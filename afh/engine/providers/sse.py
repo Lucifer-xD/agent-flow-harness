@@ -35,9 +35,10 @@ class ProviderError(Exception):
         self.response = response
 
 
-def make_client(headers: dict[str, str], transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+def make_client(headers: dict[str, str], transport: httpx.AsyncBaseTransport | None = None,
+                timeout: httpx.Timeout | None = None) -> httpx.AsyncClient:
     # ``transport`` exists so tests can plug in httpx.MockTransport.
-    return httpx.AsyncClient(timeout=TIMEOUT, headers=headers, transport=transport, follow_redirects=True)
+    return httpx.AsyncClient(timeout=timeout or TIMEOUT, headers=headers, transport=transport, follow_redirects=True)
 
 
 def join_url(base: str, path: str) -> str:

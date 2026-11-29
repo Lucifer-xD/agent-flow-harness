@@ -15,6 +15,7 @@ from typing import Any
 
 from .. import store as appstore
 from . import agents as agentmod
+from . import chatgpt_context as chatctx
 from . import commands as cmdmod
 from . import config as provcfg
 from . import hooks as hookmod
@@ -130,6 +131,7 @@ class Engine:
         self.stashes: dict[str, dict] = {}  # staged undos per session
         self.jobs = JobManager(self.publish)  # background shell commands
         self.compact_failed: dict[str, float] = {}  # session -> time of the last failed automatic compaction
+        self.overhead: dict[str, int] = {}  # ChatGPT (chat) threads: tokens of the system prompt + tool guide each request carries
         self.github = GithubAgent(self)  # /afh on issues and pull requests
         self.races = Races(self)  # one task for several models, each in its own worktree
 
@@ -1029,27 +1031,44 @@ class Engine:
         msgs = everything[live_start(everything):]  # what the model sees now: the last summary onward
         try:
             ref = self.model_ref_for(session, agent)
-            _, model = self.resolve_model(ref)
+            provider, model = self.resolve_model(ref)
         except Exception:
             return False
+        # ChatGPT (chat) has its own rules: its real window, the system prompt and tool guide counted, the
+        # newest messages kept by size, and a summary of the full text (engine/chatgpt_context.py).
+        web = chatctx.is_web(provider)
         if not force:
-            if len(msgs) < 8 or time.time() - self.compact_failed.get(session["id"], 0) < 600:
+            if len(msgs) < (3 if web else 8) or time.time() - self.compact_failed.get(session["id"], 0) < 600:
                 return False
-            last = next((m for m in reversed(msgs) if m.get("type") == "assistant" and m.get("tokens")), None)
-            measured = used_tokens(last["tokens"]) if last else 0
-            from .runner import estimate_tokens
+            if web:
+                if session["id"] not in self.overhead:
+                    tools = self.tools_for(session, agent)
+                    spec = [t.spec for t in tools] if model.tools else []
+                    self.overhead[session["id"]] = chatctx.count_text(chatctx.overhead_text(self.system_prompt_for(session, agent), spec))
+                if not chatctx.needs_compaction(to_chat(msgs), self.overhead[session["id"]], model.context, compact_ratio(self.settings())):
+                    return False
+            else:
+                last = next((m for m in reversed(msgs) if m.get("type") == "assistant" and m.get("tokens")), None)
+                measured = used_tokens(last["tokens"]) if last else 0
+                from .runner import estimate_tokens
 
-            estimated = estimate_tokens(to_chat(msgs))
-            if max(measured, estimated) < model.context * compact_ratio(self.settings()):
-                return False
-        keep_n = 6 if len(msgs) > 8 else max(1, len(msgs) // 2)
+                estimated = estimate_tokens(to_chat(msgs))
+                if max(measured, estimated) < model.context * compact_ratio(self.settings()):
+                    return False
+        if web:
+            keep_n = chatctx.keep_count(msgs, model.context) if len(msgs) > 1 else 1
+        else:
+            keep_n = 6 if len(msgs) > 8 else max(1, len(msgs) // 2)
         keep = msgs[-keep_n:]
         old = msgs[:-keep_n]
         if not old:
             return False
         self.publish(event("session.compaction.started", session["id"], messages=len(old)))
         try:
-            summary = await self.summarize_history(session["id"], ref, model, old)
+            if web:
+                summary = await chatctx.summarize(self, session["id"], ref, model.context, old)
+            else:
+                summary = await self.summarize_history(session["id"], ref, model, old)
         except asyncio.CancelledError:  # stopped mid-summary: the history stays as it was
             self.publish(event("session.compaction.ended", session["id"], skipped="stopped"))
             raise

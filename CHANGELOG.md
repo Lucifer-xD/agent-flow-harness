@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.39.2 (2026-11-29)
+
+**ChatGPT (chat) runs long tasks to the end**
+
+- **Long tasks keep going:** every request to ChatGPT (chat) carries the whole thread, and past a model's real limit ChatGPT either refused it ("too long") or quietly dropped the oldest messages, AFH's tool instructions first. AFH now knows each model's real window, counts the system prompt and tool guide too, and summarises the thread in time. Tested on GPT-5.6 Sol: a task that used to stop at 125k tokens now runs to the end.
+- **Real limits, by plan:** on Free and Go, the windows AFH measured: about 115k tokens for GPT-5.6 Sol (not the 262k ChatGPT lists), 38k for GPT-6 Instant and 42k for Thinking mini. Plus, Pro and the business plans get bigger ones, so there AFH uses what ChatGPT lists, less a margin.
+- **Summaries that keep the facts:** the summary is written from the full text, tool output included, part by part in order when the thread is bigger than the model takes. In a test it kept 10 of 10 facts from the files the model had read; the old way kept 2. Your latest message follows it word for word.
+- **Too long is fixed on the spot:** if ChatGPT still says a request is too long, AFH remembers the smaller limit, summarises, and sends the step again instead of stopping. One step that reads too much at once (eight big files, say) is shared out so it fits, and the summary and your request always stay.
+- **Big requests don't time out:** a request near the limit is half a megabyte; it no longer fails as "Timed out connecting" before ChatGPT answers.
+
 ## 1.39.1 (2026-11-29)
 
 **ChatGPT (chat) sign-in fixed**

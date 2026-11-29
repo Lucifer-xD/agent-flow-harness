@@ -499,6 +499,7 @@ const AR_PATTERNS = [
   [/^At (\d+)% of a limit$/, "عند $1٪ من الحد"], [/^Filter (\d+) models$/, "صفِّ $1 نموذجًا"], [/^Add a key to (.+)$/, "أضف مفتاحًا إلى $1"], [/^Connect (.+)$/, "اربط $1"],
   [/^Signed in as (.+)$/, "مسجّل الدخول باسم $1"], [/^(\d+) providers$/, "$1 مزوّد"],
   [/^Account switched: (.+), from (.+) to (.+?)\. (.*)$/, "تم تبديل الحساب: $1، من $2 إلى $3. $4"],
+  [/^The conversation was too long for (.+) \(about (.+) tokens; it takes about (.+)\)\. Compacting and trying again$/, "المحادثة أطول مما يقبله $1 (حوالي $2 توكن، ويقبل حوالي $3). جارٍ ضغطها والمحاولة مرة أخرى"],
   [/^All (\d+) (.+) accounts are used up\. Waiting until (.+), then continuing\.$/, "نفدت كل حسابات $2 ($1). الانتظار حتى $3 ثم المتابعة."],
   [/^Resting until (.+)$/, "في استراحة حتى $1"], [/^Now using (.+)$/, "يستخدم الآن $1"], [/^(\d+)% of a limit$/, "$1٪ من الحد"],
   [/^Good morning, (.+)$/, "صباح الخير يا $1"], [/^Good afternoon, (.+)$/, "مساء الخير يا $1"], [/^Good evening, (.+)$/, "مساء الخير يا $1"],

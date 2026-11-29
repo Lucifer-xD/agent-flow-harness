@@ -28,7 +28,12 @@ from afh.engine.providers.sse import (
     NETWORK_ERRORS, ProviderError, decode_body, error_message, http_error, iter_json, join_url,
     make_client, network_error, usage_event,
 )
+from afh.engine.chatgpt_context import READABLE as OVERFLOW_MESSAGE, is_overflow, window_for
 from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig, ProviderEvent
+
+# Every request carries the whole conversation (half a megabyte and more near the limit). With the usual
+# 20 s / 30 s, such a request failed as "Timed out connecting" before ChatGPT could even say it was too long.
+BIG_REQUEST = httpx.Timeout(connect=60.0, read=180.0, write=180.0, pool=60.0)
 
 MAX_NUDGES = 2
 MAX_PART_CHARS = 320_000  # a single message above ~330k chars is rejected
@@ -117,7 +122,7 @@ class ChatGPTWebProvider:
         nudges = 0
         refreshed = False
         text_out = ""
-        async with make_client(signed, self._transport) as client:
+        async with make_client(signed, self._transport, BIG_REQUEST) as client:
             while True:
                 try:
                     req_tok = await self._requirements(client, base)
@@ -153,7 +158,10 @@ class ChatGPTWebProvider:
                             client.headers.update(signed)
                             continue
                         if resp.status_code >= 300:
-                            yield http_error(resp.status_code, decode_body(await resp.aread()), resp.headers)
+                            ev = http_error(resp.status_code, decode_body(await resp.aread()), resp.headers)
+                            if is_overflow(ev):
+                                ev["message"] = OVERFLOW_MESSAGE
+                            yield ev
                             return
                         async for ev in self._translate(resp, input_ids):
                             if "text" in ev:
@@ -364,9 +372,13 @@ class ChatGPTWebProvider:
                 raise ProviderError(network_error(exc, url)["message"]) from exc
         if resp.status_code >= 300:
             raise ProviderError(error_message(decode_body(resp.content), resp.status_code), resp.status_code, decode_body(resp.content)[:2000])
-        out = chatgpt_chat_models(resp.json() or {})
+        out = chatgpt_chat_models(resp.json() or {}, str((self.config.auth or {}).get("plan") or ""))
         if not out:
             raise ProviderError("ChatGPT listed no models for this account")
+        learned = (self.config.extra or {}).get("windows") or {}  # sizes ChatGPT refused before: they stay smaller
+        for m in out:
+            if isinstance(learned.get(m.id), int) and 0 < learned[m.id] < m.context:
+                m.context = learned[m.id]
         return out
 
 
@@ -384,7 +396,7 @@ def _estimate(text: str) -> int:
     return max(0, round(len(text) / 4))
 
 
-def chatgpt_chat_models(data: dict) -> list[ModelInfo]:
+def chatgpt_chat_models(data: dict, plan: str = "") -> list[ModelInfo]:
     """GET /backend-api/models → the models to offer. Plans with work mode (Plus, Pro, Team…) get the
     named work-mode family (``chatgpt_chat_model``). Plans without it (Free, Go) list no ``-wm`` entries.
 
@@ -397,7 +409,7 @@ def chatgpt_chat_models(data: dict) -> list[ModelInfo]:
     account is let into. Those take another route (they come back with a ``resolved_model_slug``),
     answer as GPT-5.6 Sol, and are the only ones on these plans with Standard / Extended thinking."""
     items = [i for i in (data.get("models") or []) if isinstance(i, dict) and i.get("slug")]
-    out = [m for m in (chatgpt_chat_model(i) for i in items) if m]
+    out = [m for m in (chatgpt_chat_model(i, plan) for i in items) if m]
     if out:
         return out
     by_slug = {str(i["slug"]): i for i in items}
@@ -413,7 +425,7 @@ def chatgpt_chat_models(data: dict) -> list[ModelInfo]:
         title = str(item.get("title") or catalog.pretty_name(slug))
         lane = str(cat.get("human_category_name") or "").strip()
         name = title if not lane or lane.lower() in title.lower() else f"{title} {lane}"
-        out.append(_plain_model(item, name))
+        out.append(_plain_model(item, name, plan))
     alpha = {s for g in data.get("internal_groups") or [] if isinstance(g, dict) for s in g.get("model_ids") or []}
     for item in sorted(items, key=lambda i: str(i["slug"]), reverse=True):  # the newest gate first
         slug = str(item["slug"])
@@ -421,20 +433,21 @@ def chatgpt_chat_models(data: dict) -> list[ModelInfo]:
             continue
         seen.add(slug)
         n = slug.rsplit("_", 1)[-1]
-        out.append(_plain_model(item, f"GPT-5.6 Sol (alpha {n})" if n.isdigit() else "GPT-5.6 Sol (alpha)"))
+        out.append(_plain_model(item, f"GPT-5.6 Sol (alpha {n})" if n.isdigit() else "GPT-5.6 Sol (alpha)", plan))
     first = str(data.get("default_model_slug") or "")
     return sorted(out, key=lambda m: m.id != first)  # the account's default first
 
 
-def _plain_model(item: dict, name: str) -> ModelInfo:
+def _plain_model(item: dict, name: str, plan: str = "") -> ModelInfo:
     efforts = [str((e or {}).get("thinking_effort", e)) for e in (item.get("thinking_efforts") or []) if e]
     efforts = [e for e in efforts if e and e != "None"]
-    return ModelInfo(id=str(item["slug"]), name=name, context=int(item.get("max_tokens") or 32_000), output=16_000,
+    # The listed max_tokens is not what the model takes in this lane (see engine/chatgpt_context.py).
+    return ModelInfo(id=str(item["slug"]), name=name, context=window_for(str(item["slug"]), item.get("max_tokens") or 32_000, plan), output=16_000,
                      tools=True, reasoning=bool(efforts) or item.get("reasoning_type") == "reasoning",
                      variants=efforts, input=["text", "image"])
 
 
-def chatgpt_chat_model(item: dict) -> ModelInfo | None:
+def chatgpt_chat_model(item: dict, plan: str = "") -> ModelInfo | None:
     """One entry of GET /backend-api/models → an AFH model, or None to hide it.
 
     The account's list is noisy: the real named family (GPT-6 Astra, GPT-6.1 Sol, GPT-5.6 Terra…)
@@ -455,5 +468,5 @@ def chatgpt_chat_model(item: dict) -> ModelInfo | None:
     efforts = [str((e or {}).get("thinking_effort", e)) for e in (item.get("thinking_efforts") or []) if e]
     efforts = [e for e in efforts if e and e != "None"]
     title = item.get("title") or catalog.pretty_name(slug)
-    return ModelInfo(id=slug, name=title, context=int(item.get("max_tokens") or 200_000), output=32_000,
+    return ModelInfo(id=slug, name=title, context=window_for(slug, item.get("max_tokens") or 200_000, plan), output=32_000,
                      tools=True, reasoning=bool(efforts), variants=efforts, input=["text", "image"])

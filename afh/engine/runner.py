@@ -10,6 +10,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from . import chatgpt_context as chatctx
 from . import diagnostics as diagmod
 from . import hooks as hookmod
 from .loopguard import LoopGuard
@@ -120,6 +121,10 @@ class Interrupted(Exception):
     pass
 
 
+class ContextOverflow(Exception):
+    """ChatGPT (chat) refused the request as too long: summarise and run the step again."""
+
+
 class ProviderError(Exception):
     def __init__(self, ev: dict):
         super().__init__(ev.get("message", "provider error"))
@@ -198,6 +203,7 @@ class Run:
         self.sid = session["id"]
         self.abort = asyncio.Event()
         self.queued: list[dict] = []  # follow-up prompts sent while running
+        self.overflows = 0  # ChatGPT (chat): requests refused as too long in this run
         self.task: asyncio.Task | None = None
         self.stop_rounds = 0  # stop hooks that sent the agent back to work
         self.todo_nudged = False
@@ -285,12 +291,25 @@ class Run:
                 tools = e.tools_for(self.session, agent)
                 system = e.system_prompt_for(self.session, agent)
                 history = to_chat(store.list_messages(self.sid)[:-1], vision="image" in (model.input or []))
-                pruned = prune_history(history, model.context, system)
-                if pruned:
-                    msg["pruned"] = pruned
-                left_out = fit_history(history, model.context, system)
-                if left_out:
-                    msg["leftOut"] = left_out
+                web = chatctx.is_web(provider)
+                overhead = ""
+                if web:
+                    # A new ChatGPT chat per request: no cache to keep, and a request over the real window
+                    # silently loses its oldest messages, so it is made to fit here (normally it already does).
+                    overhead = chatctx.overhead_text(system, [t.spec for t in tools] if model.tools else [])
+                    e.overhead[self.sid] = chatctx.count_text(overhead)
+                    fitted = chatctx.fit_request(history, overhead, model.context)
+                    if fitted["cut"]:
+                        msg["cutOutputs"] = fitted["cut"]
+                    if fitted["leftOut"]:
+                        msg["leftOut"] = fitted["leftOut"]
+                else:
+                    pruned = prune_history(history, model.context, system)
+                    if pruned:
+                        msg["pruned"] = pruned
+                    left_out = fit_history(history, model.context, system)
+                    if left_out:
+                        msg["leftOut"] = left_out
                 req = ChatRequest(model=model.id, system=system, messages=history,
                                   tools=[t.spec for t in tools] if model.tools else [], variant=model_ref.get("variant") or None, max_tokens=min(model.output, self.stalls.max_tokens),
                                   reasoning=model.reasoning)
@@ -298,6 +317,16 @@ class Run:
                     tool_calls = await self._stream_step(provider, req, msg, model, model_ref)
                 except AccountSwitch:
                     continue  # the same step again; before_step picks the next account
+                except ContextOverflow:
+                    # ChatGPT (chat) said too long anyway: its window is smaller than AFH thought. Remember
+                    # that, summarise, and send the step again (each request is a new chat, so a shorter
+                    # thread is all it takes).
+                    sent = chatctx.size(history, overhead)[0]
+                    window = chatctx.learn_window(e, model_ref, model, sent)
+                    self._notice("overflow", f"The conversation was too long for {model.name} (about {sent:,} tokens; "
+                                             f"it takes about {window:,}). Compacting and trying again")
+                    await e.maybe_compact(self.session, agent, force=True)
+                    continue
                 if self.abort.is_set():
                     raise Interrupted()
                 if not tool_calls:
@@ -458,6 +487,14 @@ class Run:
                     store.save_message(self.sid, msg)
                     self.emit("session.step.ended", assistantMessageID=msg["id"], finish="switched", tokens=None, cost=None)
                     raise AccountSwitch() from err
+                if not self.abort.is_set() and chatctx.is_web(provider) and chatctx.is_overflow(err.ev) and self.overflows < chatctx.OVERFLOW_TRIES:
+                    self.overflows += 1
+                    msg["content"] = []
+                    msg["finish"] = "overflow"
+                    msg["time"]["completed"] = now_ms()
+                    store.save_message(self.sid, msg)
+                    self.emit("session.step.ended", assistantMessageID=msg["id"], finish="overflow", tokens=None, cost=None)
+                    raise ContextOverflow() from err
                 network = err.ev.get("kind") == "network"
                 retryable = network or status in RETRYABLE or bool(err.ev.get("kind") == "stream" and TEMPORARY.search(err.ev.get("message") or ""))
                 # A dropped connection (Wi-Fi, DNS, a VPN reconnecting) usually comes back within a minute or two: keep
