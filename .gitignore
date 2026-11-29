@@ -17,3 +17,4 @@ website/downloads/*.ipa
 deploy/server.local
 website/google*.html
 cli-dist/
+website/downloads/video/

@@ -239,13 +239,27 @@
 .cta .lead { margin-left: auto; margin-right: auto; }
 .cta .install { margin-left: auto; margin-right: auto; }
 
-/* who builds it */
-.maker-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 36px; align-items: center; padding: clamp(28px, 4vw, 48px); border-radius: 28px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sh-1); overflow: hidden; }
-.maker-card::before { content: ""; position: absolute; inset: auto -10% -60% auto; width: 520px; height: 520px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 74, 104, 0.16), transparent); pointer-events: none; }
-.maker-avatar { position: relative; width: 148px; height: 148px; border-radius: 50%; padding: 4px; background: conic-gradient(from 200deg, #ffb11f, #ff7a3d, #ff4a68, #e0169a, #ffb11f); box-shadow: 0 20px 60px -20px rgba(255, 74, 104, 0.6); }
-.maker-avatar span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--surface); font: 700 48px var(--display); letter-spacing: -0.04em; color: var(--ink); }
-.maker-copy .h2 { margin: 6px 0 0; }
-.maker-copy .sub { max-width: 640px; }
-.maker-links { margin-top: 22px; }
-.maker-link svg { width: 17px; height: 17px; }
-@media (max-width: 700px) { .maker-card { grid-template-columns: 1fr; gap: 22px; text-align: left; } .maker-avatar { width: 96px; height: 96px; } .maker-avatar span { font-size: 32px; } }
+
+/* the promo video under the app screenshots */
+.promo .section-head .sub { max-width: 620px; margin-left: auto; margin-right: auto; }
+.promo-film { margin: 0; aspect-ratio: 16 / 9; max-width: 100%; background: #0b0a10; }
+.promo-film video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.promo-play { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: flex-start; border: 0; padding: clamp(14px, 3vw, 28px); cursor: pointer; color: #fff; background: linear-gradient(to bottom right, rgba(8, 6, 14, 0.45), rgba(8, 6, 14, 0) 40%); font: inherit; }
+.promo-play-pill { display: inline-flex; align-items: center; gap: 12px; padding: 8px 18px 8px 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.28); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: background 0.25s, transform 0.25s; }
+.promo-play-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff; color: #120f18; }
+.promo-play-icon svg { width: 18px; height: 18px; margin-left: 2px; }
+.promo-play-label { font-weight: 600; font-size: 15px; letter-spacing: 0.01em; }
+.promo-play-label small { font-weight: 500; opacity: 0.7; margin-left: 6px; font-size: 13px; }
+.promo-play:hover .promo-play-pill, .promo-play:focus-visible .promo-play-pill { background: rgba(255, 255, 255, 0.2); transform: translateY(-1px); }
+.promo-play[hidden] { display: none; }
+.promo-play:focus-visible { outline: 2px solid #ff7a3d; outline-offset: -6px; border-radius: inherit; }
+@media (max-width: 760px) { .promo-play-pill { padding: 5px 12px 5px 5px; gap: 8px; } .promo-play-icon { width: 30px; height: 30px; } .promo-play-icon svg { width: 13px; height: 13px; } .promo-play-label { font-size: 13px; } .promo-play-label small { display: none; } }
+
+/* the big mark over "Start your flow": centered at every width (its old rules lived in film.css, which the home page no longer loads) */
+.cta-mark { display: flex; justify-content: center; width: min(300px, 70%); margin: 0 auto 28px; }
+.cta-mark .afh-mark { display: block; width: 100%; height: auto; }
+.promo-langs { display: flex; justify-content: center; gap: 6px; width: fit-content; margin: 0 auto 22px; padding: 5px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); }
+.promo-lang { border: 0; padding: 8px 18px; border-radius: 99px; background: transparent; color: var(--ink-2); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.2s, color 0.2s; }
+.promo-lang[lang="ar"] { font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif; }
+.promo-lang[aria-pressed="true"] { background: var(--ink); color: var(--bg, #fff); }
+.promo-lang:focus-visible { outline: 2px solid #ff7a3d; outline-offset: 2px; }

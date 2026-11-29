@@ -82,7 +82,7 @@ if ($LASTEXITCODE -ne 0) { throw "scp failed" }
 
 Write-Host "==> Installing on the VPS"
 # A full deploy replaces downloads/ with the local one, but keeps the promo videos uploaded to the server by hand.
-$keepDownloads = if ($PagesOnly) { "sudo cp -a $site/downloads $site.new/downloads" } else { "if [ -d $site/downloads/video ]; then sudo mkdir -p $site.new/downloads; sudo cp -a $site/downloads/video $site.new/downloads/video; fi" }
+$keepDownloads = if ($PagesOnly) { "sudo cp -a $site/downloads $site.new/downloads" } else { "if [ -d $site/downloads/video ]; then sudo mkdir -p $site.new/downloads; sudo rm -rf $site.new/downloads/video; sudo cp -a $site/downloads/video $site.new/downloads/video; fi" }
 $remote = @"
 set -e
 sudo rm -rf $site.new
