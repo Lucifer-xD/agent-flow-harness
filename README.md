@@ -40,7 +40,7 @@
 
 - **It finishes the job.** It plans the work as a to-do list you can edit, does it, runs the tests, checks the result in a real browser, and tells you plainly what's done or what's in the way.
 - **You see everything.** Code streams into the Live pane as it's written. Every thought, tool call, command and diff is in the thread, and the Context view shows exactly what the model sees.
-- **Any model, mixed freely.** 200+ providers, local models, or sign in with a plan you already pay for: ChatGPT, GitHub Copilot, Grok, Google Antigravity, MiniMax, Poe or OpenRouter. Lead with a strong model and hand work to fast, cheap ones.
+- **Any model, mixed freely.** 230+ providers, local models, or sign in with a plan you already pay for: ChatGPT, GitHub Copilot, Grok, Google Antigravity, MiniMax, Poe or OpenRouter. Lead with a strong model and hand work to fast, cheap ones.
 - **Several accounts per provider.** Add every account or key you have; when one nears its limit, AFH moves the running task to the next one without stopping it. **Settings → Models & accounts** shows each one at a glance, and every setting is one search away.
 - **You stay in control.** Choose Ask first, Full access or Read only. Stop is instant. Undo rewinds the thread *and the files on disk*.
 - **It's yours.** Everything runs and is stored on your PC. No account needed, and the app sends no telemetry. The engine is written from scratch in this repo, in plain Python.
@@ -153,14 +153,15 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **Cost you can see:** a usage meter for your plan's limits, tokens and cost per thread, and budgets that stop a run. Prompt caching is on by default for Anthropic.
 
 **Built for long sessions**
-- **Endless threads:** when a conversation fills the model's context, older parts are summarised in place, and you can still read every message. Or type `/compact`.
+- **Endless threads:** when a conversation fills the model's context, older parts are summarised for the model, and you can still read every message. Or type `/compact`.
+- **Read an earlier thread:** ask a new thread to "read the session *Build a website* and continue". The model gets that thread word for word, every message, tool call and result, never a summary.
 - **Background jobs:** dev servers, watchers and long builds run while the agent keeps working (`/jobs`).
 - **Schedules:** run a prompt every few minutes, hourly, daily, on weekdays or weekly. Each run is a new thread you can read.
 - **Bring your threads:** import from OpenCode or Zadloop, and export any thread as JSON or Markdown.
 
 **Make it yours**
 - **Three interfaces:** Pebble (your message as a bubble, the model's words in full, and its steps as a row of pebbles that open in place), Onyx (dense and monochrome, steps as quiet lines that fold when the reply is done) or Studio. Each is laid out differently, with its own parts, motion and themes.
-- **59 themes** with your own accent colour, or build your own.
+- **59 themes** (37 dark, 22 light), the same in the app and the terminal, with your own accent colour, or build your own.
 - **English and Arabic**, with a full right-to-left layout, switchable live.
 - **Slash commands:** `/goal` `/todo` `/memory` `/remember` `/compact` `/jobs` `/new` `/cost` `/review` `/fix-tests` `/explain` `/commit`, plus your own as Markdown files (`.claude/commands` works too).
 - **MCP servers and skills:** local or remote MCP servers, and skills from `~/.afh/skills` or the project. Skills made for other agents work as they are.
@@ -189,7 +190,7 @@ The optional **AFH account** is only for reaching your computers and the web cha
 
 ## Models and providers
 
-- **200+ providers** from the open [models.dev](https://models.dev) catalog: OpenAI, Anthropic, Google Gemini, Kimi, Z.AI, DeepSeek, Groq, OpenRouter, Mistral, xAI, Together, Fireworks, Cerebras, Perplexity and many more. Context sizes, effort levels, inputs and prices come from the catalog, and you can correct them by hand.
+- **230+ providers** from the open [models.dev](https://models.dev) catalog: OpenAI, Anthropic, Google Gemini, Kimi, Z.AI, DeepSeek, Groq, OpenRouter, Mistral, xAI, Together, Fireworks, Cerebras, Perplexity and many more. Context sizes, effort levels, inputs and prices come from the catalog, and you can correct them by hand.
 - **Sign in instead of pasting a key:**
   - **ChatGPT (Codex):** your Plus, Pro or Team plan.
   - **ChatGPT (chat):** the chat models on your ChatGPT plan, using your browser login.
