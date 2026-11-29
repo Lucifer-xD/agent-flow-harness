@@ -239,3 +239,77 @@
     })
     .catch(() => {});
 })();
+
+// WebMCP (document.modelContext, a W3C community draft): tools an AI agent working in this browser
+// tab can call instead of scraping the page. All of them only read public files of this site.
+(() => {
+  const mc = document.modelContext || navigator.modelContext;
+  if (!mc || typeof mc.registerTool !== "function") return;
+  const site = location.origin;
+  const PAGES = ["index", "features", "download", "cli", "models", "docs", "api", "changelog"];
+  const get = async (path) => {
+    const r = await fetch(path, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+    return r;
+  };
+  const field = (yml, key) => ((yml.match(new RegExp(`^${key}: '?([^'\n]+)'?$`, "m")) || [])[1] || "").trim();
+  const tools = [
+    {
+      name: "afh_latest_release",
+      title: "Latest AFH release",
+      description: "The newest version of Agent Flow Harness, when it came out, and how to get it: the Windows installer (with its SHA-512), the Mac DMGs, and the one-line terminal installs with their SHA-256 checksums.",
+      inputSchema: { type: "object", properties: {} },
+      annotations: { readOnlyHint: true },
+      async execute() {
+        const yml = await (await get("/downloads/latest.yml")).text();
+        const cli = await (await get("/cli.json")).json().catch(() => ({}));
+        const gh = "https://github.com/Lucifer-xD/agent-flow-harness/releases/latest/download/";
+        return {
+          version: field(yml, "version"),
+          released: field(yml, "releaseDate"),
+          windows: { installer: `${site}/downloads/${field(yml, "path")}`, sha512Base64: field(yml, "sha512"), note: "Not code-signed yet: SmartScreen may ask, choose More info → Run anyway." },
+          mac: { appleSilicon: gh + "AFH-mac-arm64.dmg", intel: gh + "AFH-mac-x64.dmg" },
+          terminal: {
+            windows: `irm ${site}/install.ps1 | iex`,
+            macAndLinux: `curl -fsSL ${site}/install.sh | bash`,
+            version: cli.version, sha256: cli.sha256,
+          },
+          source: "https://github.com/Lucifer-xD/agent-flow-harness",
+        };
+      },
+    },
+    {
+      name: "afh_search_providers",
+      title: "Search AFH's model providers",
+      description: "Search the 230+ model providers Agent Flow Harness supports by name. Each result says how many models it has, whether you sign in instead of pasting a key, and whether it runs on your own PC. Use \"local\" to list providers that run on your PC, or \"sign in\" for the ones you sign in to.",
+      inputSchema: { type: "object", properties: { query: { type: "string", description: "Part of a provider's name, like \"deepseek\" or \"openrouter\"; or \"local\" or \"sign in\"." } }, required: ["query"] },
+      annotations: { readOnlyHint: true },
+      async execute({ query = "" } = {}) {
+        const { providers } = await (await get("/data/providers.json")).json();
+        const q = String(query).trim().toLowerCase();
+        const hits = providers.filter((p) => (q === "local" ? p.local : q === "sign in" ? p.login : `${p.id} ${p.name}`.toLowerCase().includes(q)));
+        return {
+          total: providers.length,
+          matches: hits.length,
+          providers: hits.slice(0, 30).map((p) => ({ name: p.name, id: p.id, models: p.models, signIn: !!p.login, runsOnYourPC: !!p.local, docs: p.docs || undefined })),
+        };
+      },
+    },
+    {
+      name: "afh_read_page",
+      title: "Read a page of this site",
+      description: "Read a page of agentflowharness.com as Markdown: the home page, features, download, the terminal app, models, the getting-started docs, the local API reference, or the changelog.",
+      inputSchema: { type: "object", properties: { page: { type: "string", enum: PAGES } }, required: ["page"] },
+      annotations: { readOnlyHint: true },
+      async execute({ page = "index" } = {}) {
+        if (!PAGES.includes(page)) throw new Error(`page must be one of: ${PAGES.join(", ")}`);
+        return (await get(`/md/${page}.md`)).text();
+      },
+    },
+  ];
+  for (const tool of tools) {
+    try {
+      Promise.resolve(mc.registerTool(tool)).catch(() => {});
+    } catch {}
+  }
+})();

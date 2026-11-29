@@ -9,6 +9,13 @@ map $http_upgrade $afh_connection {
     ""      close;
 }
 
+# Agents that ask for Markdown (Accept: text/markdown) get the page as Markdown (md/, built by
+# scripts/site_agent_files.py at deploy time); browsers keep getting HTML
+map $http_accept $afh_markdown {
+    default             0;
+    "~*text/markdown"   1;
+}
+
 # whatever this server adds of its own; optional, and not part of the repository
 include /etc/nginx/afh-extra.con[f];
 
@@ -74,12 +81,62 @@ server {
 
     # clean addresses: /features serves features.html
     location / {
+        # the public pages as Markdown for agents that ask (the list matches PAGES in site_agent_files.py)
+        if ($afh_markdown) {
+            rewrite ^/(?:index(?:\.html)?)?$ /md/index.md last;
+            rewrite ^/(features|download|cli|models|docs|api|changelog)(?:\.html)?$ /md/$1.md last;
+        }
         try_files $uri $uri.html $uri/ =404;
         # pages (and anything unversioned) are checked again on every visit
         add_header Cache-Control "no-cache" always;
+        add_header Vary "Accept" always;
+        # where agents find the API, its description and the site index (RFC 8288)
+        add_header Link '</.well-known/api-catalog>; rel="api-catalog", </openapi.json>; rel="service-desc"; type="application/vnd.oai.openapi+json", </api>; rel="service-doc", </.well-known/ai-catalog.json>; rel="ai-catalog", </llms.txt>; rel="describedby"; type="text/markdown"' always;
         add_header Strict-Transport-Security "max-age=31536000" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location ^~ /md/ {
+        types { }
+        default_type text/markdown;
+        charset utf-8;
+        add_header Cache-Control "no-cache" always;
+        add_header Vary "Accept" always;
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+    location ~ ^/(llms\.txt|agents/.+\.md)$ {
+        types { }
+        default_type text/markdown;
+        charset utf-8;
+        add_header Cache-Control "no-cache" always;
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+    location = /openapi.json {
+        add_header Cache-Control "no-cache" always;
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # discovery files for agents (RFC 8615). The deploy skips dot folders, so they live in well-known/;
+    # everything else under /.well-known/ is still refused, as before
+    location = /.well-known/api-catalog {
+        alias /var/www/afh/well-known/api-catalog;
+        types { }
+        default_type application/linkset+json;
+        add_header Cache-Control "no-cache" always;
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+    location ~ ^/\.well-known/(agent-skills/index\.json|ai-catalog\.json|ard\.json|poppy\.json)$ {
+        alias /var/www/afh/well-known/$1;
+        types { }
+        default_type application/json;
+        add_header Cache-Control "no-cache" always;
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options "nosniff" always;
     }
 
     # styles and scripts, versioned per deploy: the pages link /v/<stamp>/js/main.js, which is

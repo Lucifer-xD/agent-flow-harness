@@ -1,4 +1,6 @@
+# Content Signals (contentsignals.org): search engines, AI answers and AI training may all use this site.
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 Disallow: /account
 Disallow: /chat
@@ -8,3 +10,6 @@ Disallow: /r/
 Disallow: /relay/
 
 Sitemap: https://agentflowharness.com/sitemap.xml
+
+# For agents: every page as Markdown, and how to drive AFH
+# https://agentflowharness.com/llms.txt

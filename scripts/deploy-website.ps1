@@ -46,6 +46,12 @@ foreach ($page in Get-ChildItem $website -Filter "*.html" | Where-Object { -not 
   $html = $html -replace '"imports": \{', ('"imports": {' + "`n      ""/js/"": ""/v/$stamp/js/"",")
   [IO.File]::WriteAllText((Join-Path $stage $page.Name), $html, (New-Object Text.UTF8Encoding $false))
 }
+# Files for AI agents, built from these pages and this version's code: the pages as Markdown,
+# llms.txt, openapi.json and the /.well-known/ discovery files (served from well-known/)
+$python = Join-Path $root ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) { $python = "python" }
+& $python (Join-Path $root "scripts\site_agent_files.py") $website $stage | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "site_agent_files.py failed" }
 $entries = @(Get-ChildItem $website -Name | Where-Object { $_ -ne "README.md" -and -not $_.StartsWith(".") -and -not $_.EndsWith(".html") -and -not ($PagesOnly -and $_ -eq "downloads") })
 $pages = @(Get-ChildItem $stage -Name)
 # Windows tar: Git's GNU tar reads "C:" as a remote host
