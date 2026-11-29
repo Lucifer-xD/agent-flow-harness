@@ -1202,3 +1202,18 @@ def test_session_list_says_who_waits(monkeypatch):
     got = {sid: api.with_running({"id": sid}) for sid in "abc"}
     assert [got[x]["waiting"] for x in "abc"] == [True, False, False]
     assert [got[x]["running"] for x in "abc"] == [True, True, False]
+
+
+def test_a_new_install_opens_in_onyx_in_its_own_look():
+    """Onyx is the default interface since 1.40.1, and the default colors are Onyx's own preset, so the first window
+    is not Onyx's layout in Studio's colors; Studio's old look is kept for whoever switches to it."""
+    import re
+    from pathlib import Path
+
+    ui = appstore.DEFAULT_SETTINGS["ui"]
+    assert ui["interface"] == "onyx" and ui["preset"] == "onyx" and ui["darkPreset"] == "onyx" and ui["lightPreset"] == "onyx-day"
+    js = (Path(__file__).resolve().parents[1] / "web" / "js" / "appearance.js").read_text(encoding="utf-8")
+    onyx = re.search(r'^  onyx: \{ name: "Onyx", accent: "(#\w+)".*?dark\("(#\w+)"(?:, "#\w+"){6}, "(#\w+)"', js, re.M)
+    assert onyx and (ui["accent"], ui["bg"], ui["text"]) == onyx.groups()
+    assert re.search(r'^  onyx: \{ mode: "dark", dark: "onyx", light: "onyx-day"', js, re.M) and ui["theme"] == "dark"
+    assert appstore.STUDIO_LOOK["preset"] == "sunset" and set(appstore.STUDIO_LOOK) == set(appstore._LOOK_KEYS)

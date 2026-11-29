@@ -23,11 +23,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "defaultAgent": "build",
     "defaultMode": "ask",  # ask | full | readonly
     "ui": {
-        "theme": "system",  # system | dark | light  (light = the Paper preset)
-        "preset": "sunset",  # sunset | midnight | forest | ocean | mono | custom
-        "accent": "#ff6a2a",
-        "bg": "#0f0d0c",
-        "text": "#f1ede9",
+        # A new install opens in Onyx, in Onyx's own look (web/js/appearance.js INTERFACE_LOOKS.onyx); Studio keeps its
+        # look in STUDIO_LOOK for anyone who switches to it.
+        "theme": "dark",  # system | dark | light
+        "preset": "onyx",  # a preset id from web/js/appearance.js PRESETS, or custom
+        "accent": "#2f71e3",
+        "bg": "#070708",
+        "text": "#ffffff",
         "font": "inter",  # inter | system | serif | mono
         "fontSize": 14,
         "radius": 12,
@@ -40,7 +42,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "logoAnim": True,
         "themeTransition": "circle",  # circle | diamond | wipe | fade | blur | none
         "msgAnim": "rise",  # rise | fade | slide | pop | blur | none
-        "interface": "studio",  # studio | flow | onyx | split | focus | compact | canvas: the layout and its parts; the theme still sets the colors
+        "interface": "onyx",  # onyx | studio | pebble: the layout and its parts; the theme still sets the colors
         "glass": True,
         "customCss": "",
         "sendKey": "enter",  # enter | ctrl-enter
@@ -48,8 +50,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "chatWidth": 820,  # px, the conversation column (drag its edge to change)
         "language": "en",  # en | ar  (the interface; the conversation follows its own text)
         "direction": "auto",  # auto (from the language) | ltr | rtl
-        "darkPreset": "sunset",  # your favourite theme of each mode, used by the dark/light switch
-        "lightPreset": "paper",
+        "darkPreset": "onyx",  # your favourite theme of each mode, used by the dark/light switch
+        "lightPreset": "onyx-day",
         "sounds": True,
         "notify": True,
         "reopenLast": True,
@@ -332,6 +334,9 @@ def _merge_defaults(data: dict, defaults: dict) -> dict:
 
 
 RETIRED_INTERFACES = ("harness", "paper", "focus", "compact", "canvas", "split", "flow")  # removed in 1.25.0 and 1.39.0
+# Studio's own look (what Studio was before Onyx became the default), for someone sent back to Studio with no saved Studio look
+STUDIO_LOOK = {"theme": "system", "preset": "sunset", "darkPreset": "sunset", "lightPreset": "paper", "accent": "#ff6a2a",
+               "accentOverride": False, "bg": "#0f0d0c", "text": "#f1ede9"}
 _LOOK_KEYS = ("theme", "preset", "darkPreset", "lightPreset", "accent", "accentOverride", "bg", "text")
 
 
@@ -340,7 +345,7 @@ def _retire_interface(settings: dict) -> dict:
     ui = settings.get("ui") or {}
     if ui.get("interface") in RETIRED_INTERFACES:
         looks = ui.get("looks") if isinstance(ui.get("looks"), dict) else {}
-        back = looks.get("studio") if isinstance(looks.get("studio"), dict) else {k: DEFAULT_SETTINGS["ui"].get(k) for k in _LOOK_KEYS}
+        back = looks.get("studio") if isinstance(looks.get("studio"), dict) else dict(STUDIO_LOOK)
         ui.update({k: back[k] for k in _LOOK_KEYS if back.get(k) is not None})
         if "accentOverride" not in back:
             ui["accentOverride"] = False
