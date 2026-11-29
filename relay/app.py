@@ -29,6 +29,7 @@ from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
+import agents
 import analytics
 
 log = logging.getLogger("afh.relay")
@@ -714,6 +715,54 @@ async def admin_stats(request: Request, days: int = 30):
                 "SELECT version, COUNT(*) FROM computers WHERE last_seen >= ? GROUP BY version ORDER BY 2 DESC", (week,))],
         }
     return data
+
+
+# ---- for AI agents: a read-only MCP server and a site search (agents.py) -------------------------
+
+MCP_MAX_BODY = 256 * 1024
+
+
+@app.post("/mcp")
+async def mcp(request: Request):
+    if limited("mcp:" + client_ip(request), 600, 3600):
+        return JSONResponse(agents.rpc_error(None, -32000, "Too many requests; try again later."), status_code=429)
+    raw = await request.body()
+    if len(raw) > MCP_MAX_BODY:
+        return JSONResponse(agents.rpc_error(None, -32600, "Request too large"), status_code=413)
+    try:
+        msg = json.loads(raw)
+    except ValueError:
+        return JSONResponse(agents.rpc_error(None, -32700, "Parse error"), status_code=400)
+    if isinstance(msg, list):
+        out = [r for r in (await asyncio.to_thread(agents.handle_rpc, m) for m in msg[:50]) if r is not None]
+        return JSONResponse(out) if out else Response(status_code=202)
+    out = await asyncio.to_thread(agents.handle_rpc, msg)
+    return JSONResponse(out) if out is not None else Response(status_code=202)
+
+
+@app.api_route("/mcp", methods=["GET", "DELETE"])
+async def mcp_other() -> Response:
+    # stateless: no server-sent stream and no session to end
+    return Response(status_code=405, headers={"Allow": "POST"})
+
+
+@app.api_route("/.well-known/search", methods=["GET", "POST", "QUERY"])
+async def site_search(request: Request, q: str = "", limit: int = 8) -> Response:
+    if limited("search:" + client_ip(request), 300, 600):
+        return Response("Too many searches; try again in a few minutes.\n", status_code=429, media_type="text/plain")
+    if not q and request.method != "GET":  # QUERY/POST with the query as text or {"q": …}
+        body = (await request.body())[:4096].decode("utf-8", "replace")
+        try:
+            q = str((json.loads(body) or {}).get("q", ""))
+        except (ValueError, AttributeError):
+            q = body
+    q = " ".join(q.split())[:300]
+    headers = {"Accept-Query": "text/plain, application/json", "Cache-Control": "no-cache"}
+    if not q:
+        return Response("# Search for agents\n\nAsk with `GET /.well-known/search?q=your+question`. Every page is also listed in "
+                        "https://agentflowharness.com/llms.txt.\n", status_code=400, media_type="text/markdown; charset=utf-8", headers=headers)
+    text = await asyncio.to_thread(agents.search_markdown, q, limit)
+    return Response(text, media_type="text/markdown; charset=utf-8", headers=headers)
 
 
 init_db()
