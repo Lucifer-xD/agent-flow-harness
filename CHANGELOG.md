@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.40.1 (2026-11-30)
+
+**New installs open in Onyx**
+
+- **Onyx by default:** A fresh install now opens in **Onyx**, in its own dark look and blue accent, instead of Studio. Nothing changes for people who already use AFH: your interface and colors stay as you set them, and Studio keeps its own look for anyone who switches to it in **Settings → Appearance**.
+
 ## 1.40.0 (2026-11-29)
 
 **Agents that test their work, and opt-in error reports**
