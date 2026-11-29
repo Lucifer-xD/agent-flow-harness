@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -620,10 +621,15 @@ def glob_to_regex(pattern: str) -> re.Pattern:
     return re.compile("^" + "".join(out) + "$", re.IGNORECASE if IS_WINDOWS else 0)
 
 
-def _walk_files(root: Path):
-    """os.walk with the skip list pruned; yields (abs_path, rel_path_with_slashes)."""
+def _walk_files(root: Path, max_depth: int | None = None):
+    """os.walk with the skip list pruned; yields (abs_path, rel_path_with_slashes). ``max_depth`` 0 lists only
+    the files in ``root``, 1 also those one folder down, and so on; None walks everything."""
+    top = len(Path(root).parts)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        if max_depth is not None and len(Path(dirpath).parts) - top >= max_depth:
+            dirnames[:] = []
+        else:
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for name in filenames:
             full = os.path.join(dirpath, name)
             try:
@@ -644,10 +650,23 @@ def split_literal_prefix(pattern: str) -> tuple[str, str]:
     return "/".join(parts[:i]), "/".join(parts[i:])
 
 
-def glob_files(root: Path, pattern: str, scan_cap: int = 20_000) -> list[tuple[float, str]]:
+GLOB_SECONDS = 15.0  # a search of a huge folder (a whole user folder, a drive) stops here and says so
+
+
+def glob_files(root: Path, pattern: str, scan_cap: int = 20_000, seconds: float | None = None) -> tuple[list[tuple[float, str]], bool]:
+    """The files under ``root`` matching ``pattern``, newest first, and whether the search stopped early.
+    Without ``**`` a match can only be as deep as the pattern has slashes, so deeper folders aren't walked:
+    ``*.md`` in a user folder reads that one folder, not all of AppData."""
     regex = glob_to_regex(pattern)
+    flat = pattern.replace("\\", "/")
+    depth = None if "**" in flat else flat.count("/")
     hits: list[tuple[float, str]] = []
-    for full, rel in _walk_files(root):
+    stop = time.monotonic() + (GLOB_SECONDS if seconds is None else seconds)
+    cut = False
+    for n, (full, rel) in enumerate(_walk_files(root, depth)):
+        if n % 256 == 0 and time.monotonic() >= stop:
+            cut = True
+            break
         if regex.match(rel):
             try:
                 hits.append((os.stat(full).st_mtime, full))
@@ -656,7 +675,7 @@ def glob_files(root: Path, pattern: str, scan_cap: int = 20_000) -> list[tuple[f
             if len(hits) >= scan_cap:
                 break
     hits.sort(key=lambda h: h[0], reverse=True)
-    return hits
+    return hits, cut
 
 
 class GlobTool(BaseTool):
@@ -689,14 +708,19 @@ class GlobTool(BaseTool):
         await ctx.permissions.require("read", [str(root)])
         if not root.is_dir():
             raise ToolError(f"Not a directory: {root}")
-        hits = await asyncio.to_thread(glob_files, root, pattern)
+        hits, cut = await asyncio.to_thread(glob_files, root, pattern)
         shown = [display_path(ctx, Path(p)) for _, p in hits[:GLOB_CAP]]
+        note = (f"(stopped after {GLOB_SECONDS:.0f} s: {display_path(ctx, root)} is very large; search a smaller `path` "
+                "or a narrower pattern to see everything)") if cut else ""
         if not shown:
-            return ToolResult(text=f"No files match {pattern!r} under {display_path(ctx, root)}.", metadata={"count": 0})
+            text = f"No files match {pattern!r} under {display_path(ctx, root)}."
+            return ToolResult(text=f"{text}\n{note}" if note else text, truncated=cut, metadata={"count": 0, "cut": cut})
         text = "\n".join(shown)
         if len(hits) > GLOB_CAP:
             text += f"\n(more… showing {GLOB_CAP} of {len(hits)} matches; narrow the pattern or path)"
-        return ToolResult(text=text, truncated=len(hits) > GLOB_CAP, metadata={"count": len(hits), "shown": len(shown)})
+        if note:
+            text += "\n" + note
+        return ToolResult(text=text, truncated=len(hits) > GLOB_CAP or cut, metadata={"count": len(hits), "shown": len(shown), "cut": cut})
 
 
 # ---- grep ------------------------------------------------------------------------------

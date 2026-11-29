@@ -596,6 +596,7 @@ async def import_chatgpt_web(creds: dict) -> dict:
             access = data.get("accessToken") or ""
             if len(access) < 20:
                 raise RuntimeError("That session is not signed in to ChatGPT. Sign in at chatgpt.com, then copy the token again.")
+            session_token = _fresh_session(data, session_token)
         else:
             access = creds.get("access", "")
             if len(access) < 20:
@@ -610,9 +611,16 @@ async def import_chatgpt_web(creds: dict) -> dict:
     user = data.get("user") or {}
     auth = {"type": "chatgpt-web", "session_token": session_token, "device_id": device_id, "ua": ua,
             "access": access, "expires": _chatgpt_web_expiry(data.get("expires")), "account_id": account_id,
-            "account": user.get("email") or "", "plan": (account.get("plan") or {}).get("type") if isinstance(account, dict) else ""}
+            "account": user.get("email") or "", "plan": (account.get("planType") or (account.get("plan") or {}).get("type") or "") if isinstance(account, dict) else ""}
     _save("chatgpt-web", {"auth": auth})
     return {"account": auth["account"], "plan": auth.get("plan") or ""}
+
+
+def _fresh_session(data: dict, old: str) -> str:
+    """/api/auth/session hands back the session cookie with a later expiry; keep that one, so the
+    login lasts as long as it does in the browser."""
+    new = data.get("sessionToken")
+    return new if isinstance(new, str) and len(new) > 20 else old
 
 
 def _chatgpt_auth(tokens: dict, old: dict) -> dict:
@@ -773,6 +781,7 @@ async def _refresh(config: ProviderConfig) -> dict:
         account = data.get("account") or {}
         account_id = account.get("id") if account.get("structure") == "workspace" and account.get("id") else auth.get("account_id", "")
         return auth | {"access": access, "expires": _chatgpt_web_expiry(data.get("expires")),
+                       "session_token": _fresh_session(data, auth.get("session_token", "")),
                        "account_id": account_id or "", "account": (data.get("user") or {}).get("email") or auth.get("account", "")}
     if auth.get("type") == "chatgpt":
         async with httpx.AsyncClient(timeout=30) as client:

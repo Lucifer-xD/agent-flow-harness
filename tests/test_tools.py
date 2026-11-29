@@ -268,6 +268,28 @@ def test_glob_no_match(project):
     assert not res.is_error and res.text.startswith("No files match")
 
 
+def test_glob_without_double_star_walks_only_as_deep_as_the_pattern(project, monkeypatch):
+    seen = []
+    walk = os.walk
+    monkeypatch.setattr(files_mod.os, "walk", lambda root: ((seen.append(d), (d, sub, f))[1] for d, sub, f in walk(root)))
+    (project / "deep" / "a" / "b").mkdir(parents=True)
+    (project / "deep" / "a" / "b" / "x.md").write_text("x", encoding="utf-8")
+    (project / "top.md").write_text("x", encoding="utf-8")
+    hits, cut = files_mod.glob_files(project, "*.md")
+    assert "top.md" in {os.path.basename(p) for _, p in hits} and "x.md" not in {os.path.basename(p) for _, p in hits} and not cut
+    assert len(seen) == 1  # only the folder itself: a user folder's AppData is never walked for `*.md`
+    seen.clear()
+    hits, _ = files_mod.glob_files(project, "*/*/*/*.md")
+    assert [os.path.basename(p) for _, p in hits] == ["x.md"]
+    assert all(os.path.relpath(d, project).count(os.sep) <= 2 for d in seen)
+
+
+def test_glob_of_a_huge_folder_stops_and_says_so(project, monkeypatch):
+    monkeypatch.setattr(files_mod, "GLOB_SECONDS", 0.0)
+    res = run(GlobTool().run(make_ctx(project), {"pattern": "**/*.py"}))
+    assert not res.is_error and "stopped after 0 s" in res.text and res.metadata["cut"]
+
+
 def test_grep_python_fallback_outputs_path_line_text(project, monkeypatch):
     monkeypatch.setattr(files_mod.shutil, "which", lambda name: None)
     ctx = make_ctx(project)

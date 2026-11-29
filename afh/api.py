@@ -1534,19 +1534,45 @@ async def chatgpt_web_connect(body: dict = Body(...)):
 
     mode = str(body.get("mode") or "chrome")
     try:
-        creds = chrome_import.parse_paste(str(body.get("text") or "")) if mode == "paste" else chrome_import.read_browser_session(body.get("browser"))
+        creds = chrome_import.parse_paste(str(body.get("text") or "")) if mode == "paste" else await _browser_chatgpt_login(body.get("browser"))
         info = await provider_auth.import_chatgpt_web(creds)
     except chrome_import.ImportError_ as exc:
         return {"ok": False, "reason": exc.reason, "error": str(exc)}
     except Exception as exc:
         return {"ok": False, "reason": "failed", "error": str(exc)}
     engine.reload_providers()
+    warning = ""
     try:
         await engine.refresh_models("chatgpt-chat")
     except Exception as err:
         log.info("refresh after chatgpt-web connect: %s", err)
+        warning = f"Connected, but ChatGPT's model list didn't load: {err}"
     engine.publish({"type": "model.updated", "data": {}})
-    return {"ok": True, **info, "source": creds.get("source", "")}
+    return {"ok": True, **info, "source": creds.get("source", ""), "warning": warning}
+
+
+async def _browser_chatgpt_login(browser: str | None) -> dict:
+    """The ChatGPT login from the user's browser. Through the AFH extension when it is connected (works
+    with the browser open and with app-bound cookies); otherwise from the cookie file, which needs the
+    browser closed."""
+    from .engine import chrome_import
+    from .engine.tools.chrome import EXTENSION
+
+    link = EXTENSION.link if EXTENSION.connected else None
+    if link is not None and (not browser or link.name.lower() == str(browser).lower()):
+        try:
+            return await chrome_import.read_via_extension(link) | {"source": f"{link.name}, through the AFH extension"}
+        except chrome_import.ImportError_:
+            raise
+        except Exception as err:  # the extension is paused, or an older one: try the file
+            log.info("chatgpt-web via the extension: %s", err)
+    try:
+        return await asyncio.to_thread(chrome_import.read_browser_session, browser)
+    except chrome_import.ImportError_ as exc:
+        if exc.reason in ("locked", "app_bound") and link is None:
+            exc.message += (" Or add the AFH extension to your browser (Settings → Agent → Your Chrome), "
+                            "and AFH reads the login with the browser open.")
+        raise
 
 
 @app.post("/api/providers/{pid}/logout")

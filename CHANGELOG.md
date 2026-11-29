@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.39.1 (2026-11-29)
+
+**ChatGPT (chat) sign-in fixed**
+
+- **Signs in with your browser open:** Connect reads your ChatGPT login through the AFH browser extension, so you no longer have to close the browser first. It also works when the browser locks its cookies with app-bound encryption.
+- **The split session token:** ChatGPT now splits its session cookie in two (`.0` and `.1`). Paste the whole cookie line, the two values, or one joined value; AFH puts the parts together.
+- **Models on Free and Go plans:** these plans have no work-mode models, so the list came up empty. Now they get what ChatGPT really serves them: GPT-6 Instant, GPT-6 Thinking mini, and GPT-5.6 Sol when the account is in its alpha, with Standard and Extended thinking. Names ChatGPT quietly answers with GPT-6 aren't listed. Plus, Pro and Team keep the full named family.
+- **Stays signed in:** AFH keeps the refreshed session ChatGPT hands back, and says so when the model list doesn't load instead of showing an empty list.
+- **Finding files no longer hangs:** in a thread on a big folder (your whole user folder, say), a search like `*.md` walked every folder below it, AppData included, for minutes. Now it only goes as deep as the pattern can match, and a search of a huge folder stops after 15 seconds and tells the model to narrow it.
+
 ## 1.39.0 (2026-11-27)
 
 **Pebble, a new interface**

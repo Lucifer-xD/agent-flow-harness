@@ -443,12 +443,13 @@ class Actions:
         out = await self.api("POST", "/api/chatgpt-web/connect", {"mode": "chrome"}, timeout=120)
         if not out.get("ok"):
             text = await self.push_screen_wait(Prompt("Connect ChatGPT (chat)", password=True, placeholder="__Secure-next-auth.session-token", save="Connect",
-                                                      sub="AFH couldn't read your browser login. On chatgpt.com open DevTools, Application, Cookies, and copy __Secure-next-auth.session-token here."))
+                                                      sub=(out.get("error") or "AFH couldn't read your browser login.") + " On chatgpt.com open DevTools, Application, "
+                                                          "Cookies, and copy __Secure-next-auth.session-token here (both its .0 and .1 parts when it's split in two)."))
             if not text:
                 return
             out = await self.api("POST", "/api/chatgpt-web/connect", {"mode": "paste", "text": text}, timeout=120)
         if out.get("ok"):
-            self.say("Connected ChatGPT chat", 4)
+            self.say(out.get("warning") or "Connected ChatGPT chat", 6 if out.get("warning") else 4)
             await self.load_catalog()
             self.draw_status()
         else:

@@ -14,6 +14,7 @@ Nothing here contacts the network; validating the session is done by the caller 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import glob
 import json
@@ -156,8 +157,65 @@ def read_browser_session(browser: str | None = None) -> dict:
     raise ImportError_("not_found", "No ChatGPT login found in your browser. Sign in to chatgpt.com first, or paste the token.")
 
 
+CHATGPT = "https://chatgpt.com"
+
+
+async def read_via_extension(link) -> dict:
+    """Read the ChatGPT login from the running browser through the AFH extension (a DevTools link,
+    see afh/engine/tools/chrome.py). The browser hands over the cookies itself, so neither the
+    locked cookie file nor app-bound encryption is in the way. It works in a background tab AFH opens
+    and closes again. First the cookie store; if that gives nothing, the tab loads
+    chatgpt.com/api/auth/session, which answers with the session as JSON."""
+    made = await link.send("Target.createTarget", {"url": "about:blank", "background": True})
+    tid = str(made.get("targetId") or "")
+    sid = ""
+    try:
+        sid = (await link.send("Target.attachToTarget", {"targetId": tid, "flatten": True})).get("sessionId") or ""
+        jar: dict[str, str] = {}
+        try:
+            got = await link.send("Network.getCookies", {"urls": [CHATGPT + "/"]}, sid, 15)
+            jar = {str(c.get("name")): str(c.get("value") or "") for c in got.get("cookies") or []
+                   if isinstance(c, dict) and _wanted(str(c.get("name")))}
+        except Exception:  # noqa: BLE001 - an older browser or a refused method: the page route below still works
+            jar = {}
+        if len(join_session(jar)) > 20:
+            return _from_jar(jar)
+        await link.send("Page.navigate", {"url": CHATGPT + "/api/auth/session"}, sid, 30)
+        text = ""
+        for _ in range(40):  # up to ~20 s for Cloudflare's check and the reply
+            await asyncio.sleep(0.5)
+            res = await link.send("Runtime.evaluate", {"expression": "document.contentType + '\\n' + (document.body ? document.body.innerText : '')",
+                                                     "returnByValue": True}, sid, 10)
+            kind, _, text = str(((res.get("result") or {}).get("value")) or "").partition("\n")
+            if "json" in kind or text.lstrip().startswith("{"):
+                break
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict) or not data.get("accessToken"):
+            raise ImportError_("not_found", "You're not signed in to ChatGPT in your browser. Sign in at chatgpt.com there, then try again.")
+        out = {"session_token": str(data.get("sessionToken") or ""), "access": str(data["accessToken"]), "expires": data.get("expires")}
+        if jar.get(DEVICE_COOKIE):
+            out["device_id"] = jar[DEVICE_COOKIE]
+        return {k: v for k, v in out.items() if v}
+    finally:
+        if sid:
+            try:
+                await link.send("Target.detachFromTarget", {"sessionId": sid}, None, 5)
+            except Exception:  # noqa: BLE001
+                pass
+        if tid:
+            try:
+                await link.send("Target.closeTarget", {"targetId": tid}, None, 5)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def parse_paste(text: str) -> dict:
-    """Accept a raw session token, a session-export JSON, or an /api/auth/session reply.
+    """Accept a raw session token (or its .0 and .1 parts), the chatgpt.com cookies (a Cookie header,
+    ``name=value`` lines, DevTools rows or a cookie-export JSON), a session-export JSON, or an
+    /api/auth/session reply.
     Returns {session_token?, access?, expires?, device_id?, ua?} — at least one of session_token/access."""
     text = (text or "").strip()
     if not text:
@@ -167,7 +225,11 @@ def parse_paste(text: str) -> dict:
             data = json.loads(text)
         except ValueError as exc:
             raise ImportError_("not_found", "That doesn't look like a valid token or JSON export.") from exc
-        if isinstance(data, list):
+        if isinstance(data, list):  # a cookie export ([{name, value, domain}, …]) or a list holding the session
+            jar = {str(d["name"]): str(d.get("value") or "") for d in data
+                   if isinstance(d, dict) and isinstance(d.get("name"), str) and _wanted(d["name"])}
+            if jar:
+                return _from_jar(jar)
             data = next((d for d in data if isinstance(d, dict)), {})
         if not isinstance(data, dict):
             raise ImportError_("not_found", "That JSON doesn't contain a session.")
@@ -188,10 +250,61 @@ def parse_paste(text: str) -> dict:
         if ua:
             out["ua"] = str(ua)
         return out
-    # a bare token string
-    if len(text) < 20 or " " in text or "\n" in text:
+    jar = parse_cookie_text(text)
+    if jar:
+        return _from_jar(jar)
+    # a bare token, or the values of the .0 and .1 parts pasted one after the other
+    parts = text.split()
+    if len(text) < 20 or not all(_tokenish(p) and (len(parts) == 1 or len(p) >= 20) for p in parts):
         raise ImportError_("not_found", "That doesn't look like a session token.")
-    return {"session_token": text}
+    return {"session_token": "".join(parts)}
+
+
+def _from_jar(jar: dict[str, str]) -> dict:
+    token = join_session(jar)
+    if len(token) < 20:
+        raise ImportError_("not_found", f"Those cookies have no {SESSION_COOKIE} (or its .0 / .1 parts). "
+                           "Copy them from chatgpt.com while you're signed in.")
+    out = {"session_token": token}
+    if jar.get(DEVICE_COOKIE):
+        out["device_id"] = jar[DEVICE_COOKIE]
+    return out
+
+
+def _tokenish(s: str) -> bool:
+    return bool(s) and all(c.isalnum() or c in "-_.~+/=%" for c in s)
+
+
+def _wanted(name: str) -> bool:
+    return name == SESSION_COOKIE or name.startswith(SESSION_COOKIE + ".") or name == DEVICE_COOKIE
+
+
+def parse_cookie_text(text: str) -> dict[str, str]:
+    """Cookies pasted as a Cookie header (``a=1; b=2``), one ``name=value`` per line, or rows copied from
+    DevTools' cookie table (name, tab, value, …). Only the names AFH uses are kept; empty when none are there."""
+    jar: dict[str, str] = {}
+    for line in text.replace("\r", "\n").split("\n"):
+        line = line.strip()
+        if line.lower().startswith("cookie:"):
+            line = line[7:].strip()
+        cells = line.split("\t")
+        if len(cells) > 1 and _wanted(cells[0].strip()):
+            jar[cells[0].strip()] = cells[1].strip()
+            continue
+        for part in line.split(";"):
+            name, eq, value = part.strip().partition("=")
+            if eq and _wanted(name.strip()):
+                jar[name.strip()] = value.strip().strip('"')
+    return jar
+
+
+def join_session(jar: dict[str, str]) -> str:
+    """The session cookie's value. NextAuth splits a long one into ``.0``, ``.1``, … parts; they join in order."""
+    if jar.get(SESSION_COOKIE):
+        return jar[SESSION_COOKIE]
+    parts = sorted((int(n.rsplit(".", 1)[1]), v) for n, v in jar.items()
+                   if n.startswith(SESSION_COOKIE + ".") and n.rsplit(".", 1)[1].isdigit())
+    return "".join(v for _, v in parts)
 
 
 def _first(data: dict, *keys: str):

@@ -109,7 +109,10 @@ class ChatGPTWebProvider:
             return
         slug = req.model
         work = slug.endswith("-wm")
-        effort = _effort(req.variant) if (work or "thinking" in slug) else None
+        if req.variant in ("standard", "extended"):  # the model's own levels, as GET /models lists them
+            effort = req.variant
+        else:
+            effort = _effort(req.variant) if (work or "thinking" in slug) else None
         turns = self._turns(req)
         nudges = 0
         refreshed = False
@@ -361,7 +364,7 @@ class ChatGPTWebProvider:
                 raise ProviderError(network_error(exc, url)["message"]) from exc
         if resp.status_code >= 300:
             raise ProviderError(error_message(decode_body(resp.content), resp.status_code), resp.status_code, decode_body(resp.content)[:2000])
-        out = [m for m in (chatgpt_chat_model(item) for item in (resp.json() or {}).get("models") or []) if m]
+        out = chatgpt_chat_models(resp.json() or {})
         if not out:
             raise ProviderError("ChatGPT listed no models for this account")
         return out
@@ -379,6 +382,56 @@ def _split_long(text: str) -> list[str]:
 
 def _estimate(text: str) -> int:
     return max(0, round(len(text) / 4))
+
+
+def chatgpt_chat_models(data: dict) -> list[ModelInfo]:
+    """GET /backend-api/models → the models to offer. Plans with work mode (Plus, Pro, Team…) get the
+    named work-mode family (``chatgpt_chat_model``). Plans without it (Free, Go) list no ``-wm`` entries.
+
+    On those plans ChatGPT answers ANY slug, even a made-up one, and echoes it back in the reply's
+    metadata, so a listed slug proves nothing: what it won't honour silently goes to GPT-6. Its hidden
+    instructions also tell every model to call itself GPT-6. Tested on a Go account (2026-11-29): the
+    extra listed slugs (gpt-5-6-mini "Luna", gpt-6-mini…), gpt-6-astra(-wm) and gpt-6-1-sol(-wm) behaved
+    exactly like a made-up slug. So these plans get only what can be told apart: their own picker
+    (one model per category: "GPT-6 Instant", "GPT-6 Thinking mini"), plus the alpha models the
+    account is let into. Those take another route (they come back with a ``resolved_model_slug``),
+    answer as GPT-5.6 Sol, and are the only ones on these plans with Standard / Extended thinking."""
+    items = [i for i in (data.get("models") or []) if isinstance(i, dict) and i.get("slug")]
+    out = [m for m in (chatgpt_chat_model(i) for i in items) if m]
+    if out:
+        return out
+    by_slug = {str(i["slug"]): i for i in items}
+    seen: set[str] = set()
+    for cat in data.get("categories") or []:
+        if not isinstance(cat, dict):
+            continue
+        slug = str(cat.get("default_model") or "")
+        item = by_slug.get(slug)
+        if not item or slug in seen or "hidden" in (item.get("tags") or []):
+            continue
+        seen.add(slug)
+        title = str(item.get("title") or catalog.pretty_name(slug))
+        lane = str(cat.get("human_category_name") or "").strip()
+        name = title if not lane or lane.lower() in title.lower() else f"{title} {lane}"
+        out.append(_plain_model(item, name))
+    alpha = {s for g in data.get("internal_groups") or [] if isinstance(g, dict) for s in g.get("model_ids") or []}
+    for item in sorted(items, key=lambda i: str(i["slug"]), reverse=True):  # the newest gate first
+        slug = str(item["slug"])
+        if slug in seen or not item.get("thinking_efforts") or not (slug in alpha or "alpha" in slug):
+            continue
+        seen.add(slug)
+        n = slug.rsplit("_", 1)[-1]
+        out.append(_plain_model(item, f"GPT-5.6 Sol (alpha {n})" if n.isdigit() else "GPT-5.6 Sol (alpha)"))
+    first = str(data.get("default_model_slug") or "")
+    return sorted(out, key=lambda m: m.id != first)  # the account's default first
+
+
+def _plain_model(item: dict, name: str) -> ModelInfo:
+    efforts = [str((e or {}).get("thinking_effort", e)) for e in (item.get("thinking_efforts") or []) if e]
+    efforts = [e for e in efforts if e and e != "None"]
+    return ModelInfo(id=str(item["slug"]), name=name, context=int(item.get("max_tokens") or 32_000), output=16_000,
+                     tools=True, reasoning=bool(efforts) or item.get("reasoning_type") == "reasoning",
+                     variants=efforts, input=["text", "image"])
 
 
 def chatgpt_chat_model(item: dict) -> ModelInfo | None:

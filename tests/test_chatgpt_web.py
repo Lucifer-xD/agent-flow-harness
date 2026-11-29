@@ -282,3 +282,122 @@ def test_decrypt_v20_is_rejected_cleanly():
     with pytest.raises(ci.ImportError_) as e:
         ci._decrypt(b"v20" + os.urandom(40), os.urandom(32))
     assert e.value.reason == "app_bound"
+
+
+# ---- the split session cookie (.0 / .1), pasted in its different shapes ----
+
+S0, S1 = "eyJ" + "a" * 60, "b" * 40
+SC = ci.SESSION_COOKIE
+
+
+def test_parse_paste_cookie_header_joins_the_parts():
+    line = f"_puid=user-x; {SC}.1={S1}; {SC}.0={S0}; oai-did=dev-1; oai-sc=zz"
+    assert ci.parse_paste(line) == {"session_token": S0 + S1, "device_id": "dev-1"}
+    assert ci.parse_paste("Cookie: " + line)["session_token"] == S0 + S1
+
+
+def test_parse_paste_two_values_one_after_the_other():
+    for sep in ("\n", " ", "\r\n", ""):
+        assert ci.parse_paste(S0 + sep + S1) == {"session_token": S0 + S1}
+
+
+def test_parse_paste_devtools_rows_and_cookie_export():
+    rows = f"{SC}.0\t{S0}\tchatgpt.com\t/\n{SC}.1\t{S1}\tchatgpt.com\t/"
+    assert ci.parse_paste(rows)["session_token"] == S0 + S1
+    export = json.dumps([{"name": "_puid", "value": "x"}, {"name": f"{SC}.1", "value": S1}, {"name": f"{SC}.0", "value": S0}])
+    assert ci.parse_paste(export)["session_token"] == S0 + S1
+
+
+def test_parse_paste_unsplit_cookie_wins_and_sentences_are_rejected():
+    import pytest
+    assert ci.parse_paste(f"{SC}={S0}; {SC}.0=old")["session_token"] == S0
+    for bad in ("this is just a sentence someone typed", "_puid=abc; oai-sc=def"):
+        with pytest.raises(ci.ImportError_):
+            ci.parse_paste(bad)
+
+
+class FakeLink:
+    """The AFH extension's DevTools link, answering the few commands the login reader sends."""
+
+    def __init__(self, cookies=None, page=""):
+        self.cookies, self.page, self.sent = cookies, page, []
+
+    async def send(self, method, params=None, session=None, timeout=30):
+        self.sent.append(method)
+        if method == "Target.createTarget":
+            assert params["background"] is True
+            return {"targetId": "7"}
+        if method == "Target.attachToTarget":
+            return {"sessionId": "s7"}
+        if method == "Network.getCookies":
+            if self.cookies is None:
+                raise RuntimeError("not allowed")
+            return {"cookies": self.cookies}
+        if method == "Runtime.evaluate":
+            return {"result": {"value": "application/json\n" + self.page}}
+        return {}
+
+
+def test_read_via_extension_from_the_cookie_store():
+    link = FakeLink(cookies=[{"name": f"{SC}.0", "value": S0}, {"name": f"{SC}.1", "value": S1}, {"name": "oai-did", "value": "d"}])
+    out = asyncio.run(ci.read_via_extension(link))
+    assert out == {"session_token": S0 + S1, "device_id": "d"}
+    assert link.sent[-2:] == ["Target.detachFromTarget", "Target.closeTarget"]  # the tab is closed again
+
+
+def test_read_via_extension_falls_back_to_the_session_page(monkeypatch):
+    async def quick(_):
+        return None
+    monkeypatch.setattr(ci.asyncio, "sleep", quick)
+    link = FakeLink(cookies=None, page=json.dumps({"accessToken": "a" * 60, "sessionToken": S0, "expires": "2026-12-01T00:00:00Z"}))
+    out = asyncio.run(ci.read_via_extension(link))
+    assert out["session_token"] == S0 and out["access"] == "a" * 60 and "Page.navigate" in link.sent
+    signed_out = FakeLink(cookies=[], page="{}")
+    import pytest
+    with pytest.raises(ci.ImportError_) as e:
+        asyncio.run(ci.read_via_extension(signed_out))
+    assert e.value.reason == "not_found" and signed_out.sent[-1] == "Target.closeTarget"
+
+
+# ---- the model list: plans with and without work mode ----
+
+from afh.engine.providers.chatgpt_web import chatgpt_chat_models  # noqa: E402
+
+
+def _m(slug, title, **kw):
+    return {"slug": slug, "title": title, "tags": kw.pop("tags", []), "max_tokens": 50_000, **kw}
+
+
+GO_ACCOUNT = {  # the shape a ChatGPT Go account answered with on 2026-11-29 (no work-mode models)
+    "default_model_slug": "gpt-6",
+    "models": [_m("gpt-5-6-mini", "GPT-5.6 Luna"), _m("gpt-5-6-t-mini", "GPT-5.6 Luna", reasoning_type="reasoning"),
+               _m("research", "Deep Research"), _m("gpt-6", "GPT-6", reasoning_type="auto"),
+               _m("gpt-6-t-mini", "GPT-6", reasoning_type="reasoning"), _m("gpt-6-mini", "GPT-6"),
+               _m("chatgpt_alpha_model_external_access_reserved_gate_13", "x", tags=["hidden"])],
+    "categories": [{"human_category_name": "Thinking mini", "default_model": "gpt-6-t-mini"},
+                   {"human_category_name": "Instant", "default_model": "gpt-6"}],
+    "internal_groups": [{"group": "alpha", "model_ids": ["chatgpt_alpha_model_external_access_reserved_gate_13"]}],
+}
+GO_ACCOUNT["models"][-1]["thinking_efforts"] = [{"thinking_effort": "standard"}, {"thinking_effort": "extended"}]
+
+
+def test_models_without_work_mode_follow_the_chatgpt_picker():
+    got = [(m.id, m.name, m.reasoning) for m in chatgpt_chat_models(GO_ACCOUNT)]
+    # Only what can be told apart: the plan's own picker and the alpha (Sol) models. Luna, GPT-6 mini and
+    # Deep Research are listed too, but on Go they answer exactly like a made-up slug.
+    assert got == [("gpt-6", "GPT-6 Instant", False), ("gpt-6-t-mini", "GPT-6 Thinking mini", True),
+                   ("chatgpt_alpha_model_external_access_reserved_gate_13", "GPT-5.6 Sol (alpha 13)", True)]
+    assert chatgpt_chat_models(GO_ACCOUNT)[-1].variants == ["standard", "extended"]
+
+
+def test_models_with_work_mode_keep_only_the_named_family():
+    data = {**GO_ACCOUNT, "models": [*GO_ACCOUNT["models"], _m("gpt-6-1-wm", "GPT-6.1 Sol", is_work_mode_model=True,
+                                                                thinking_efforts=[{"thinking_effort": "standard"}, {"thinking_effort": "extended"}])]}
+    got = chatgpt_chat_models(data)
+    assert [m.id for m in got] == ["gpt-6-1-wm"] and got[0].variants == ["standard", "extended"]
+
+
+def test_session_from_auth_session_is_kept_fresh():
+    from afh.engine import auth
+    assert auth._fresh_session({"sessionToken": S1}, S0) == S1
+    assert auth._fresh_session({}, S0) == S0 and auth._fresh_session({"sessionToken": ""}, S0) == S0

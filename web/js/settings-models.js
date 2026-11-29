@@ -85,11 +85,11 @@ export async function signIn(method, { onDone, another = false } = {}) {
 /** Connect the ChatGPT normal-chat lane: try the browser's saved login, fall back to pasting the token. */
 export async function connectChatGPTWeb(onDone) {
   const status = el("div.signin-status");
-  const paste = el("textarea.q-other", { rows: 4, placeholder: "Paste your __Secure-next-auth.session-token (or a session export JSON)" });
+  const paste = el("textarea.q-other", { rows: 4, placeholder: "Paste the chatgpt.com cookies, or the session token (both parts if it has .0 and .1)" });
   const pasteBox = el("div", { hidden: true, style: { marginTop: "12px" } },
     el("p.lead", "AFH couldn't read your browser login automatically. In your browser, open ",
       el("a", { href: "#", on: { click: (e) => { e.preventDefault(); native.openExternal("https://chatgpt.com"); } } }, "chatgpt.com"),
-      ", then DevTools → Application → Cookies → chatgpt.com, and copy the value of __Secure-next-auth.session-token."),
+      ", then DevTools → Application → Cookies → chatgpt.com. Copy __Secure-next-auth.session-token, or both __Secure-next-auth.session-token.0 and .1 when it's split in two. A whole Cookie line works too."),
     paste,
     el("div.actions", { style: { marginTop: "10px" } }, el("span", { style: { flex: 1 } }),
       el("button.btn.primary", { on: { click: () => submit("paste") } }, ico("check"), "Connect")));
@@ -114,6 +114,7 @@ export async function connectChatGPTWeb(onDone) {
     if (r.ok) {
       dlg.close();
       toast(`Connected ChatGPT chat${r.account ? ` · ${r.account}` : ""}${r.source ? ` (from ${r.source})` : ""}`, "ok");
+      if (r.warning) toast(r.warning, "err", 8000);
       onDone?.({ providerID: "chatgpt-chat" });
       return;
     }
