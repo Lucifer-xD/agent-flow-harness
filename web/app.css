@@ -2705,3 +2705,16 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 :root:not([data-ui="studio"]) .composer :is(#pick-agent, #pick-mode) > :is(.ico, svg) { color: var(--pill-c); }
 :root:not([data-ui="studio"]) .composer :is(#pick-agent, #pick-mode) .chev { color: color-mix(in srgb, var(--pill-c) 60%, var(--text-3)); }
 .card-body.maker-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* the one-time "may AFH send error reports?" card (main.js askReports) */
+.ask-reports { position: fixed; right: 18px; top: 62px; z-index: 61; display: flex; gap: 12px; width: min(400px, calc(100vw - 36px)); padding: 14px 16px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); animation: toast-in 0.4s var(--spring) both; transition: opacity 0.25s, transform 0.25s; }
+.ask-reports.out { opacity: 0; transform: translateY(8px); }
+.ar-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.ar-icon svg { width: 17px; height: 17px; }
+.ar-text { display: grid; gap: 6px; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.ar-text b { color: var(--text); font-size: 14px; font-weight: 600; }
+.ar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.ar-actions .btn { height: 30px; padding: 0 12px; font-size: 13px; }
+.ar-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ar-link:hover { color: var(--text); }

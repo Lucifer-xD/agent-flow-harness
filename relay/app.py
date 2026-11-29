@@ -31,6 +31,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 
 import agents
 import analytics
+import errors
 
 log = logging.getLogger("afh.relay")
 DB_PATH = Path(os.environ.get("AFH_RELAY_DB", "/var/lib/afh-relay/relay.db"))
@@ -765,5 +766,63 @@ async def site_search(request: Request, q: str = "", limit: int = 8) -> Response
     return Response(text, media_type="text/markdown; charset=utf-8", headers=headers)
 
 
+# ---- error reports from AFH apps that turned them on (errors.py, website/admin.html → Errors) ----
+
+REPORTS_MAX_BODY = 1024 * 1024
+
+
+@app.post("/relay/api/reports")
+async def receive_reports(request: Request):
+    if limited("reports:" + client_ip(request), 120, 3600):
+        return err("Too many reports; try again later", 429)
+    raw = await request.body()
+    if len(raw) > REPORTS_MAX_BODY:
+        return err("Too large", 413)
+    try:
+        items = (json.loads(raw) or {}).get("reports")
+    except (ValueError, AttributeError):
+        return err("Bad request")
+    if not isinstance(items, list) or not items:
+        return err("No reports")
+    accepted = await asyncio.to_thread(errors.ingest, items[:50])
+    return {"accepted": accepted}
+
+
+def admin(request: Request) -> bool:
+    user = current_user(request)
+    return bool(user and user["email"].lower() in ADMINS)
+
+
+@app.get("/relay/api/admin/errors")
+async def admin_errors(request: Request, days: int = 14, status: str = "", kind: str = "", q: str = "", version: str = "", sort: str = "recent"):
+    if not admin(request):
+        return err("Not found", 404)
+    return await asyncio.to_thread(errors.overview, days, status, kind, q[:100], version[:40], sort)
+
+
+@app.get("/relay/api/admin/errors/{fp}")
+async def admin_error(request: Request, fp: str):
+    if not admin(request):
+        return err("Not found", 404)
+    found = await asyncio.to_thread(errors.issue, fp)
+    return found if found else err("No such issue", 404)
+
+
+@app.patch("/relay/api/admin/errors/{fp}")
+async def admin_error_update(request: Request, fp: str, body: dict = Body(...)):
+    if not admin(request):
+        return err("Not found", 404)
+    found = await asyncio.to_thread(errors.update, fp, body.get("status"), body.get("note"))
+    return found if found else err("No such issue", 404)
+
+
+@app.delete("/relay/api/admin/errors/{fp}")
+async def admin_error_delete(request: Request, fp: str):
+    if not admin(request):
+        return err("Not found", 404)
+    return {"deleted": await asyncio.to_thread(errors.delete, fp)}
+
+
 init_db()
 analytics.init_db()
+errors.init_db()

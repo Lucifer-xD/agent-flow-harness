@@ -5,7 +5,7 @@ description: Install Agent Flow Harness (AFH), the free open-source AI coding ag
 
 # Agent Flow Harness (AFH)
 
-AFH is a free, open-source (MIT) AI coding agent. The desktop app runs on Windows 10/11 and macOS; the terminal app also runs on 64-bit Linux. It works with the models the user chooses: a ChatGPT, GitHub Copilot or other plan they sign in to, an API key from any of 230+ providers, or a local model (Ollama, LM Studio, vLLM, llama.cpp). Everything runs and is stored on the user's computer; the app sends no telemetry.
+AFH is a free, open-source (MIT) AI coding agent. The desktop app runs on Windows 10/11 and macOS; the terminal app also runs on 64-bit Linux. It works with the models the user chooses: a ChatGPT, GitHub Copilot or other plan they sign in to, an API key from any of 230+ providers, or a local model (Ollama, LM Studio, vLLM, llama.cpp). Everything runs and is stored on the user's computer; nothing is sent to the developer unless the user turns on error reports (opt-in; never code, prompts or keys).
 
 - Website: https://agentflowharness.com
 - Source: https://github.com/Lucifer-xD/agent-flow-harness

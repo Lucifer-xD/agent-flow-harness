@@ -146,6 +146,7 @@ function startBackend() {
       if (gracefulQuitStarted) app.quit();
       return;
     }
+    queueCrash(backendUrl ? "Backend stopped" : "Backend failed to start", signal || "", code, stderrText());
     if (!backendUrl) {
       fatal("Backend exited", `The AFH backend exited before it was ready (code ${code}).\n\n${stderrText()}`);
     } else if (!fatalShown) {
@@ -345,7 +346,10 @@ function createWindow() {
     if (isMainFrame) logErr(`did-fail-load ${code} ${desc} ${url}`);
   });
   wc.on("preload-error", (_e, preloadPath, err) => logErr("preload error in", preloadPath, err));
-  wc.on("render-process-gone", (_e, details) => logErr("renderer gone:", details.reason));
+  wc.on("render-process-gone", (_e, details) => {
+    logErr("renderer gone:", details.reason);
+    if (details.reason !== "clean-exit") queueCrash("Window crashed", details.reason, details.exitCode, "");
+  });
 
   // target=_blank / window.open → default browser; never a second Electron window.
   wc.setWindowOpenHandler(({ url }) => {
@@ -407,6 +411,26 @@ const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
 const UPDATE_LOG_MAX = 512 * 1024;
 
 const afhHome = () => process.env.AFH_HOME || path.join(os.homedir(), ".afh");
+
+/** A crash of the backend or a window, queued for the error reports the user turned on (afh/reports.py
+ *  sends them, after removing anything personal, the next time the backend runs). */
+function queueCrash(what, reason, exitCode, message) {
+  try {
+    const settings = JSON.parse(fs.readFileSync(path.join(afhHome(), "settings.json"), "utf8"));
+    if (settings?.reports?.errors !== true) return;
+    const dir = path.join(afhHome(), "reports");
+    fs.mkdirSync(dir, { recursive: true });
+    const item = {
+      kind: "crash", time: Date.now(), what, reason: String(reason || ""), exitCode: exitCode ?? null,
+      title: `${what}: ${reason || `exit code ${exitCode}`}`, message: String(message || "").slice(-3000),
+      app: { shell: "desktop", electron: process.versions.electron, desktop: app.getVersion() },
+    };
+    fs.appendFileSync(path.join(dir, "queue.jsonl"), JSON.stringify(item) + "\n");
+  } catch {}
+}
+app.on("child-process-gone", (_e, d) => {  // the GPU or a utility process
+  if (["crashed", "oom", "launch-failed", "integrity-failure"].includes(d.reason)) queueCrash(`${d.type} process crashed`, d.reason, d.exitCode, d.name || d.serviceName || "");
+});
 
 /** Updates run with no console open, so a failed one leaves its reason in logs/updates.log. */
 function logUpdate(...parts) {

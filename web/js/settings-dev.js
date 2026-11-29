@@ -217,7 +217,7 @@ export async function githubPane(pane) {
 // ---- Report a bug --------------------------------------------------------------------------
 
 export async function bugPane(pane) {
-  pane.append(...header("Report a bug", "Describe what went wrong and AFH packs a zip with what's needed to look into it: the version, your system, your settings and the backend log — with every key, token and password removed. It's saved to Downloads and sent nowhere."));
+  pane.append(...header("Report a bug", "Error reports tell the developer about problems on their own. For anything else, describe what went wrong and AFH packs a zip with what's needed to look into it: the version, your system, your settings and the backend log — with every key, token and password removed. It's saved to Downloads and sent nowhere."));
   const what = el("textarea.ta", { rows: 6, placeholder: "What happened, and what did you expect? Steps to make it happen again help the most.\n\ne.g. I pasted a screenshot, sent the message, and the thread stopped with \"Run failed\"." });
   let includeLog = true;
   const withLog = toggle(true, (v) => { includeLog = v; });
@@ -234,6 +234,7 @@ export async function bugPane(pane) {
       make.disabled = false;
     }
   } } }, ico("download"), "Create report");
+  pane.append(await reportsCard());
   pane.append(card("What went wrong", null, null, el("div.card-body", what),
     row("Include the backend log", "The last 1.5 MB, keys masked. It's usually where the cause is", withLog),
     el("div.card-body", el("div.btn-row", make), result)));
@@ -255,4 +256,57 @@ export async function bugPane(pane) {
   } catch (e) {
     box.replaceChildren(el("div.help", e.message));
   }
+}
+
+/** "Send error reports": off until the user turns it on. Shows exactly what would be sent. */
+async function reportsCard() {
+  const body = el("div.card-body");
+  let state = { enabled: null, pending: 0, next: null };
+  const load = async () => {
+    try { state = await api.get("/api/reports"); } catch {}
+    draw();
+  };
+  const sendNow = el("button.btn.ghost", { on: { click: async () => {
+    sendNow.disabled = true;
+    try {
+      const out = await api.post("/api/reports/send");
+      toast(out.sent ? `Sent ${out.sent} report${out.sent === 1 ? "" : "s"}` : "Nothing was sent — the server can't be reached right now", out.sent ? "ok" : "info", 2400);
+    } catch (e) {
+      toast(e.message, "err");
+    } finally {
+      sendNow.disabled = false;
+      load();
+    }
+  } } }, ico("send"), "Send now");
+  const draw = () => {
+    const parts = [];
+    if (state.enabled === true) {
+      parts.push(el("div.help", state.pending
+        ? `${state.pending} report${state.pending === 1 ? "" : "s"} waiting. They go out within a minute while AFH is open.`
+        : "Nothing waiting to be sent. Reports appear here before they leave this computer."));
+      if (state.pending) parts.push(el("div.btn-row", sendNow));
+      if (state.next) parts.push(el("details", el("summary", "The newest report, exactly as it will be sent"), el("pre.h-pre", JSON.stringify(state.next, null, 2))));
+    } else {
+      parts.push(el("div.help", state.enabled === false ? "Off. Nothing is collected or sent." : "Off until you choose. Nothing is collected or sent."));
+    }
+    body.replaceChildren(...parts);
+  };
+  const sw = toggle(false, async (on, t) => {
+    try {
+      state = await api.put("/api/reports", { enabled: on });
+      toast(on ? "Error reports on — thank you" : "Error reports off. Anything waiting was deleted", "ok", 2400);
+    } catch (e) {
+      t.classList.toggle("on", !on);
+      toast(e.message, "err");
+    }
+    draw();
+  });
+  await load();
+  sw.classList.toggle("on", state.enabled === true);
+  sw.setAttribute("aria-checked", String(state.enabled === true));
+  return card("Error reports",
+    "When something breaks (an engine error, a crash, or a model answering with something it shouldn't), AFH can send a short report so it gets fixed fast.",
+    null,
+    row("Send error reports", "Never your prompts, replies, code, file names, keys or e-mail. Expected replies like rate limits and used-up quota aren't sent", sw),
+    body);
 }

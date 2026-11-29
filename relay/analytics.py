@@ -1,6 +1,6 @@
 """Site analytics for the owner's admin page, read from nginx's access log of the website.
 
-Nothing extra is collected: no cookies, no tracking script, no pings from the apps. Every few minutes
+Nothing extra is collected: no cookies, no tracking script, no pings from the apps (error reports, which users opt in to, are errors.py). Every few minutes
 the relay reads the lines nginx added to the site's access log and keeps daily counts in
 analytics.db, because the logs themselves rotate away after two weeks. People are counted by a
 salted hash of address + browser; addresses are never stored.

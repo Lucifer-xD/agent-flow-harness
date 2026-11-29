@@ -149,10 +149,14 @@ def error_message(body: str, status: int | None = None) -> str:
     return f"HTTP {status}" if status else "Request failed"
 
 
+REQUEST_ID_HEADERS = {"x-request-id", "request-id", "cf-ray", "x-amzn-requestid", "x-goog-request-id", "openai-processing-ms", "x-oai-request-id"}
+
+
 def http_error(status: int, body: str, headers: Any = None) -> ProviderEvent:
     ev: ProviderEvent = {"type": "error", "message": error_message(body, status), "status": status, "kind": "http", "response": body[:2000]}
     try:  # when the limit lifts: engine/limits.py reads these to know how long an account rests
-        kept = {k.lower(): v for k, v in (headers or {}).items() if k.lower() == "retry-after" or k.lower().startswith(("x-ratelimit-reset", "anthropic-ratelimit-", "x-codex-"))}
+        kept = {k.lower(): v for k, v in (headers or {}).items() if k.lower() == "retry-after" or k.lower().startswith(("x-ratelimit-reset", "anthropic-ratelimit-", "x-codex-"))
+                or k.lower() in REQUEST_ID_HEADERS}  # the request's id: what a provider asks for when you report a problem
     except Exception:
         kept = {}
     if kept:

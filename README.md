@@ -43,7 +43,7 @@
 - **Any model, mixed freely.** 230+ providers, local models, or sign in with a plan you already pay for: ChatGPT, GitHub Copilot, Grok, Google Antigravity, MiniMax, Poe or OpenRouter. Lead with a strong model and hand work to fast, cheap ones.
 - **Several accounts per provider.** Add every account or key you have; when one nears its limit, AFH moves the running task to the next one without stopping it. **Settings → Models & accounts** shows each one at a glance, and every setting is one search away.
 - **You stay in control.** Choose Ask first, Full access or Read only. Stop is instant. Undo rewinds the thread *and the files on disk*.
-- **It's yours.** Everything runs and is stored on your PC. No account needed, and the app sends no telemetry. The engine is written from scratch in this repo, in plain Python.
+- **It's yours.** Everything runs and is stored on your PC. No account needed, and nothing is sent to us unless you turn on error reports (off until you choose; never your code, prompts or keys). The engine is written from scratch in this repo, in plain Python.
 
 ## Contents
 

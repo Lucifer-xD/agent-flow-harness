@@ -6,6 +6,10 @@
   <meta name="author" content="Mostafa Adel">
   <title>Getting started · Agent Flow Harness</title>
   <meta name="description" content="Install Agent Flow Harness, connect a model, and run your first thread. Modes, goals, helpers, approvals, undo, worktrees, commands, hooks, shortcuts and more.">
+  <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
+  <meta name="agent:method" content="GET">
+  <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
+  <meta name="agent:documentation" content="https://agentflowharness.com/llms.txt">
   <!-- seo -->
   <link rel="canonical" href="https://agentflowharness.com/docs">
   <meta property="og:url" content="https://agentflowharness.com/docs">
@@ -42,7 +46,7 @@
   <div class="world w-banner" data-view="docs">
     <canvas id="world" aria-hidden="true"></canvas>
     <section class="docs-hero">
-      <p class="eyebrow"><span class="dot"></span> Guide · AFH <span data-version>1.39.2</span></p>
+      <p class="eyebrow"><span class="dot"></span> Guide · AFH <span data-version>1.40.0</span></p>
       <h1 class="display"><span class="grad-text">Getting started.</span></h1>
       <p class="lead">From download to your first finished task in a few minutes — and everything you'll want to know after that.</p>
       <div class="cta-row">
@@ -350,7 +354,7 @@ afh race discard &lt;id&gt;</code></pre></div>
 
       <section id="data">
         <h2>Your data</h2>
-        <p>Everything stays on your computer, in <code>%USERPROFILE%\.afh</code>. Nothing is sent anywhere except to the model providers you set up — plus the update check, the daily model-catalogue refresh, and web search or voice if you turn them on. The app sends no telemetry. The website's server log counts downloads, visits and apps in use (from update checks and phone sign-ins) as daily totals, and that never includes your code or chats.</p>
+        <p>Everything stays on your computer, in <code>%USERPROFILE%\.afh</code>. Nothing is sent anywhere except to the model providers you set up — plus the update check, the daily model-catalogue refresh, and web search or voice if you turn them on. The app sends no telemetry. Error reports are off until you turn them on (the app asks once). When on, a short report about an error, a crash or a model answering with something it shouldn't is sent, with file paths, names, keys and tokens removed, and never your code, prompts or replies. The website's server log counts downloads, visits and apps in use (from update checks and phone sign-ins) as daily totals, and that never includes your code or chats.</p>
         <table class="ref">
           <tr><th>File</th><th>What's in it</th></tr>
           <tr><td><code>afh.db</code></td><td>Threads, messages and undo snapshots</td></tr>
@@ -365,7 +369,7 @@ afh race discard &lt;id&gt;</code></pre></div>
 
       <section id="help">
         <h2>Getting help</h2>
-        <p>Something wrong? <b>Settings → Report a bug → Create report</b> saves a zip to your Downloads folder with the logs and your setup — keys masked, and sent nowhere. Share it with whoever is helping you.</p>
+        <p>Something wrong? <b>Settings → Report a bug → Create report</b> saves a zip to your Downloads folder with the logs and your setup — keys masked, and sent nowhere. Share it with whoever is helping you. The same page has the <b>Error reports</b> switch, and shows the next report exactly as it will be sent.</p>
         <p>Building something on top of AFH? See the <a href="/api">API reference</a>.</p>
       </section>
 

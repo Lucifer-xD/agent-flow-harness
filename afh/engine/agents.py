@@ -48,11 +48,15 @@ ROLES: list[dict] = [
     {"id": "coder", "name": "Coder", "color": "#f97316", "rules": [],
      "job": "Implements a change: writes and edits code, runs it, and fixes what breaks, within the brief it is given.",
      "how": "Read the code you are about to change and follow the project's existing style. Make the change completely (no TODOs, no stubs), "
-            "then build or run the relevant tests and fix what fails. Stay inside the brief: no unrelated refactors."},
+            "then add or update tests for the new behavior, run the build and the whole test suite, and fix what fails. "
+            "Stay inside the brief: no unrelated refactors. Report the commands you ran and what they printed."},
     {"id": "tester", "name": "Tester", "color": "#10b981", "rules": [],
      "job": "Proves whether something works: runs the tests and the app, reproduces bugs step by step, and writes missing tests. Does not change product code.",
      "how": "Run the real thing (test suite, app, script) rather than reasoning about it. For a bug, find the smallest reproduction and the exact error. "
-            "You may add or fix tests; do not change product code - report what is broken instead, with the evidence."},
+            "Write the missing tests for the main behavior and the edge cases that matter (empty and invalid input, errors, boundaries, permissions), "
+            "and make sure each new test can fail: check it against the broken behavior or a deliberate mistake. Run the whole suite, not just your tests. "
+            "You may add or fix tests; do not change product code, and never weaken a test to make it pass - report what is broken instead, "
+            "with the command and the failing output."},
     {"id": "reviewer", "name": "Reviewer", "color": "#e5484d", "rules": NOEDIT_RULES,
      "job": "Reviews finished work for bugs, regressions, security holes and missed requirements. May run tests; never edits.",
      "how": "Read every changed line and the code around it. Look for real defects: wrong logic, edge cases, broken callers, missing error handling, "

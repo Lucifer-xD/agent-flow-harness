@@ -6,6 +6,10 @@
   <meta name="author" content="Mostafa Adel">
   <title>API reference · Agent Flow Harness</title>
   <meta name="description" content="Drive Agent Flow Harness from your own scripts: the local REST API, live events, scheduled jobs, and the Python and JavaScript SDKs.">
+  <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
+  <meta name="agent:method" content="GET">
+  <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
+  <meta name="agent:documentation" content="https://agentflowharness.com/llms.txt">
   <!-- seo -->
   <link rel="canonical" href="https://agentflowharness.com/api">
   <meta property="og:url" content="https://agentflowharness.com/api">
@@ -43,7 +47,7 @@
   <div class="world w-banner" data-view="api">
     <canvas id="world" aria-hidden="true"></canvas>
     <section class="docs-hero">
-      <p class="eyebrow"><span class="dot"></span> API v1 · AFH <span data-version>1.39.2</span></p>
+      <p class="eyebrow"><span class="dot"></span> API v1 · AFH <span data-version>1.40.0</span></p>
       <h1 class="display"><span class="grad-text">Build on AFH.</span></h1>
       <p class="lead">Everything the app does is a local HTTP API. Start an agent from a script, a git hook or CI, stream what it does live, and schedule work for later — with one key and a few lines of Python or JavaScript.</p>
       <div class="cta-row">
@@ -143,7 +147,7 @@ console.log(result.reply);</code></pre></div>
         <p>AFH picks a free port each time it starts and writes where it is to a discovery file while it runs:</p>
         <div class="code" data-lang="~/.afh/api.json"><pre><code>{
   "url": "http://127.0.0.1:53817",
-  "version": "1.39.2",
+  "version": "1.40.0",
   "pid": 18244,
   "started": 1793270000000
 }</code></pre></div>

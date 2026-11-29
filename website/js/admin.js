@@ -29,7 +29,20 @@
   const key = (color) => h("i.adm-key", { style: `background:${color}` });
   const dayLabel = (d) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
+  // Two views on one page: #errors is the error reports, anything else the analytics.
+  const view = () => (location.hash === "#errors" ? "errors" : "analytics");
+  function tabs() {
+    const now = view();
+    return h("nav.adm-tabs", { "aria-label": "Admin views" },
+      [["analytics", "Analytics", "#"], ["errors", "Errors", "#errors"]].map(([id, label, href]) =>
+        h(`a${id === now ? ".on" : ""}`, { href, ...(id === now ? { "aria-current": "page" } : {}) }, label)));
+  }
+  window.addEventListener("hashchange", () => load());
+
   async function load() {
+    if (view() === "errors" && window.AFHErrors) return window.AFHErrors.load(api);
+    window.AFHErrors?.stop();
+    document.title = "Analytics · AFH";
     let res;
     try {
       res = await fetch(`/relay/api/admin/stats?days=${days}`, { credentials: "same-origin" });
@@ -146,6 +159,7 @@
     const versionLabel = (k) => { const [p, v] = k.split(" "); return h("span", key(`var(--${p})`), " ", NAMES[p] || p, " ", h("span.mono", v)); };
 
     root.replaceChildren(
+      tabs(),
       h("div.adm-head", h("div", h("h1", "Analytics"), h("p", `Last ${days} days · updated ${updated}`)), range),
       h("div.adm-tiles",
         tile("Downloads", dlRange, `${fmt(PLATFORMS.reduce((n, [p]) => n + (dl.total[p] || 0), 0))} since counting began`,
@@ -175,5 +189,6 @@
     );
   }
 
+  const api = { root, h, svg, key, fmt, dayLabel, niceStep, bars, table, tile, tabs, message };
   load();
 })();

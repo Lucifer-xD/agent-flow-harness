@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .. import reports
 from .. import store as appstore
 from . import agents as agentmod
 from . import chatgpt_context as chatctx
@@ -141,6 +142,13 @@ class Engine:
 
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
+        reports.install_logging()  # errors AFH logs with a stack become reports (only if the user turned them on)
+        try:
+            from .providers import catalog
+
+            reports.learn_provider_ids(e.get("id") if isinstance(e, dict) else getattr(e, "id", "") for e in catalog.entries())
+        except Exception:
+            pass
         try:
             self.regroup_models()
             self.reload_providers()
@@ -154,6 +162,8 @@ class Engine:
         asyncio.ensure_future(self._refresh_catalog())
         if os.environ.get("AFH_CLI_BACKEND") == "1":
             return  # a private backend for one afh command: schedules and interrupted runs stay the app's job
+        if os.environ.get("AFH_NO_REPORTS") != "1":
+            self._reports = asyncio.ensure_future(reports.sender())
         asyncio.ensure_future(self.background_work())
 
     async def background_work(self) -> None:
@@ -286,6 +296,7 @@ class Engine:
             running = asyncio.get_running_loop()
         except RuntimeError:
             running = None
+        reports.crumb(ev)  # event names only, for the steps that led to an error report
         if running and ev.get("type") == "permission.asked":  # the phone and the sidebar name the thread that is waiting
             self._title_soon((ev.get("data") or {}).get("sessionID") or "")
 

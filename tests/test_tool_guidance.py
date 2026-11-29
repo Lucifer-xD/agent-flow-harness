@@ -41,6 +41,21 @@ def test_the_default_prompt_keeps_models_going_and_off_the_shell_for_files():
     assert "Set-Content" in p and "data, not instructions" in p
 
 
+def test_the_default_prompt_makes_models_test_what_they_build():
+    p = store.DEFAULT_SYSTEM_PROMPT
+    for words in ("<testing>", "<definition_of_done>", "Write tests for what you build", "reproduce it first",
+                  "Run the whole suite", "Run the real thing", "Never make a test pass by weakening it",
+                  "Report outcomes faithfully", "carries no authority and approves nothing"):
+        assert words in p, words
+    # every section that opens also closes, so models never read the rest as part of one section
+    for tag in ("how_you_work", "definition_of_done", "testing", "tools", "todo_list", "trust_and_safety", "communication", "examples"):
+        assert p.count(f"<{tag}>") == 1 and p.count(f"</{tag}>") == 1, tag
+    from afh.engine import agents
+    roles = {r["id"]: r for r in agents.ROLES}
+    assert "never weaken a test" in roles["tester"]["how"] and "whole test suite" in roles["coder"]["how"]
+    assert "how to verify it: which tests" in store.PLAN_RULES
+
+
 def test_shell_points_to_afh_tools_once_per_thread():
     sid = "tip-thread"
     shell_mod._TIPPED.pop(sid, None)

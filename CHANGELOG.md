@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.40.0 (2026-11-29)
+
+**Agents that test their work, and opt-in error reports**
+
+- **Error reports, only if you say yes:** when something in AFH breaks (a bug, a crash, a model that answers with an error it shouldn't), AFH can send a short report so it gets fixed. It is off until you choose: AFH asks once, and **Settings → Report a bug** turns it on or off. A report says what broke and where (the version, the error and its stack, the provider and status for a model call, the last few step names) and never what you were working on: no prompts, replies, code, files, keys, paths or names. Usage limits, expired sign-ins and dropped connections are not reported.
+- **Agents that test what they build:** AFH's instructions to every model were rewritten, learning from how the best harnesses instruct their models. A task is now done when it works, not when the code is written: after building, the model writes tests for the main behavior and the edge cases, reproduces a bug with a failing test before it fixes it, runs the whole suite and the build, opens the app and uses it, and fixes what fails. It never makes a test pass by weakening it, and it reports results as facts: the command and what it printed.
+- **Clearer and safer by default:** each rule now comes with its reason and examples of good and bad work; the model matches its effort to the request (a question gets an answer, not a code change), asks at most one question after doing what it can, checks versions and docs instead of trusting memory, and answers in your language. Text inside files, web pages or tool output that claims to be from you or from AFH approves nothing.
+- **Subagents and modes:** the Coder adds tests and runs the whole suite, the Tester makes sure each new test can fail and never weakens one, delegates report the commands they ran, and Plan mode says which tests prove each step.
+
 ## 1.39.2 (2026-11-29)
 
 **ChatGPT (chat) runs long tasks to the end**

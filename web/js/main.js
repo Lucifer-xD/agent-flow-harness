@@ -207,6 +207,33 @@ async function boot() {
   document.addEventListener("afh:continue", () => retryLast("Continue. Pick up where you left off."));
   document.addEventListener("afh:settings", (e) => openSettings(e.detail, ctx));
   if (!S.providersConfigured) setTimeout(() => openSettings("models", ctx, { onboarding: true }), 400);
+  else if (S.settings.reports?.errors == null && !location.pathname.startsWith("/r/")) setTimeout(askReports, 12000);
+}
+
+/** Once: may AFH send error reports? A small card in the corner, never a dialog in the way. */
+function askReports() {
+  if (document.querySelector(".ask-reports") || S.settings.reports?.errors != null) return;
+  const answer = async (on) => {
+    card.classList.add("out");
+    setTimeout(() => card.remove(), 260);
+    try {
+      await api.put("/api/reports", { enabled: on });
+      S.settings.reports = { ...(S.settings.reports || {}), errors: on };
+      if (on) toast("Thank you — error reports are on", "ok", 2400);
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  };
+  const card = el("div.ask-reports", { role: "dialog", "aria-label": "Error reports" },
+    el("div.ar-icon", ico("bug")),
+    el("div.ar-text",
+      el("b", "Help fix what breaks?"),
+      el("span", "When AFH hits an error, crashes, or a model answers with something strange, it can send a short report so it gets fixed. Never your prompts, code, files or keys."),
+      el("div.ar-actions",
+        el("button.btn.primary", { on: { click: () => answer(true) } }, "Send error reports"),
+        el("button.btn.ghost", { on: { click: () => answer(false) } }, "No thanks"),
+        el("button.ar-link", { on: { click: () => openSettings("bug", ctx) } }, "What's sent"))));
+  document.body.append(card);
 }
 
 export function applyAppearance() {

@@ -10,6 +10,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from .. import reports
 from . import chatgpt_context as chatctx
 from . import diagnostics as diagmod
 from . import hooks as hookmod
@@ -402,6 +403,7 @@ class Run:
             ordinal = {"text": 0, "reasoning": 0}
             msg["content"] = []
             first = True
+            began = time.monotonic()
             try:
                 async for ev in provider.stream(req):
                     if self.abort.is_set():
@@ -500,7 +502,11 @@ class Run:
                 # A dropped connection (Wi-Fi, DNS, a VPN reconnecting) usually comes back within a minute or two: keep
                 # trying for about 2.5 minutes instead of letting a long task die. Server errors get a shorter window.
                 limit = NETWORK_ATTEMPTS if network else HTTP_ATTEMPTS
-                if retryable and attempt < limit and not self.abort.is_set():
+                will_retry = retryable and attempt < limit and not self.abort.is_set()
+                if not self.abort.is_set():  # only if the user turned reports on, and never the usual limits and sign-ins
+                    reports.provider_error(provider, model, err.ev, attempt=attempt, final=not will_retry,
+                                           elapsed_ms=int((time.monotonic() - began) * 1000), streamed=not first)
+                if will_retry:
                     delay = min(30 if network else 8, 2 ** attempt)
                     # Kept on the message, so the note stays where it happened (above the retried reply).
                     msg.setdefault("retries", []).append({"attempt": attempt, "error": err.to_dict(), "time": now_ms()})
@@ -515,6 +521,11 @@ class Run:
                 store.save_message(self.sid, msg)
                 self.emit("session.step.failed", assistantMessageID=msg["id"], error=err.to_dict())
                 raise
+        if not msg["content"] and not tool_calls and finish == "stop" and not self.abort.is_set():
+            # the call "succeeded" with nothing in it: no text, no thinking, no tool call
+            reports.provider_error(provider, model, {"kind": "empty", "status": 200, "message": "The model answered with an empty reply",
+                                                     "response": f"finish={finish} output_tokens={tokens.get('output', 0)}"},
+                                   attempt=attempt, final=True, elapsed_ms=int((time.monotonic() - began) * 1000), streamed=not first)
         for p in (text_part, reasoning_part):
             if p and not p.get("_closed"):
                 self._close(p, msg)

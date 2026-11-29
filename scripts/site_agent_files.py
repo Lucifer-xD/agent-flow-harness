@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # the public pages, in the order llms.txt lists them (nginx's Markdown rewrite names the same ones)
 PAGES = ["index", "features", "download", "cli", "models", "docs", "api", "changelog"]
 SKILL = "agents/afh/SKILL.md"
+AGENT_KEYS = ("endpoint", "method", "instructions", "documentation")  # the site search, as each page's <meta name="agent:...">
 
 SKIP = {"script", "style", "svg", "noscript", "template", "button", "canvas", "nav", "footer", "header-nav", "select", "input"}
 BLOCK = {"p", "div", "section", "article", "details", "summary", "ul", "ol", "li", "table", "tr", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main", "br", "figure", "figcaption", "blockquote"}
@@ -216,7 +217,9 @@ def page_markdown(page_html: str, url: str) -> tuple[str, str, str]:
     body = m.group(1) if m else re.search(r"<body\b[^>]*>(.*)</body>", page_html, re.S).group(1)
     p = ToMarkdown()
     p.feed(body)
-    front = f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\ndescription: {json.dumps(desc, ensure_ascii=False)}\nurl: {url}\n---\n\n"
+    agent = "".join(f"  {k}: {json.dumps(meta(page_html, 'agent:' + k), ensure_ascii=False)}\n" for k in AGENT_KEYS if meta(page_html, "agent:" + k))
+    front = (f"---\ntitle: {json.dumps(title, ensure_ascii=False)}\ndescription: {json.dumps(desc, ensure_ascii=False)}\nurl: {url}\n"
+             + (f"agent:\n{agent}" if agent else "") + "---\n\n")
     return title, desc, front + f"# {title}\n\n" + (f"> {desc}\n\n" if desc else "") + p.markdown()
 
 
@@ -259,6 +262,24 @@ def openapi(api_html: str) -> dict:
     return spec
 
 
+def mcp_card(website: Path) -> dict:
+    """The relay's MCP server (relay/agents.py) describes itself; the card is that, served as a file."""
+    import importlib.util
+
+    before = os.environ.get("AFH_SITE_DIR")
+    os.environ["AFH_SITE_DIR"] = str(website)  # its version comes from the site's downloads/latest.yml
+    try:
+        spec = importlib.util.spec_from_file_location("afh_site_agents", Path(__file__).resolve().parent.parent / "relay" / "agents.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.server_card()
+    finally:
+        if before is None:
+            os.environ.pop("AFH_SITE_DIR", None)
+        else:
+            os.environ["AFH_SITE_DIR"] = before
+
+
 def build(website: Path, out: Path) -> list[str]:
     made = []
 
@@ -295,7 +316,9 @@ def build(website: Path, out: Path) -> list[str]:
              f"- [Agent skill: install and drive AFH]({SITE}/{SKILL}): {skill_desc}",
              f"- [Local API, OpenAPI]({SITE}/openapi.json): the documented endpoints of the API AFH serves on 127.0.0.1",
              f"- [API catalog]({SITE}/.well-known/api-catalog)",
-             f"- [Release feed]({SITE}/cli.json): the newest version and its SHA-256 checksums", ""]
+             f"- [Release feed]({SITE}/cli.json): the newest version and its SHA-256 checksums",
+             f"- [MCP server]({SITE}/mcp): read-only tools to search the site, read pages and get the newest release (card: {SITE}/.well-known/mcp/server-card.json)",
+             f"- [Site search]({SITE}/.well-known/search?q=install): `GET /.well-known/search?q=...`, results as Markdown", ""]
     put("llms.txt", "\n".join(llms))
 
     api_html = (website / "api.html").read_text(encoding="utf-8")
@@ -333,6 +356,7 @@ def build(website: Path, out: Path) -> list[str]:
              "representativeQueries": ["what is Agent Flow Harness", "which AI providers does AFH support", "how do I install AFH"]},
         ],
     }, indent=1, ensure_ascii=False)
+    put("well-known/mcp/server-card.json", json.dumps(mcp_card(website), indent=1, ensure_ascii=False))
     put("well-known/ai-catalog.json", catalog)
     put("well-known/ard.json", catalog)
 

@@ -43,3 +43,24 @@ def test_nginx_serves_markdown_for_the_same_pages():
     conf = (ROOT / "deploy" / "afh-website.nginx").read_text(encoding="utf-8")
     listed = re.search(r"rewrite \^/\(([\w|]+)\)", conf).group(1).split("|")
     assert sorted(listed + ["index"]) == sorted(gen.PAGES)
+
+
+def test_the_mcp_card_and_the_search_tags(tmp_path, monkeypatch):
+    monkeypatch.setenv("AFH_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("AFH_SITE_DIR", raising=False)
+    gen.build(ROOT / "website", tmp_path)
+    import os
+
+    assert "AFH_SITE_DIR" not in os.environ  # building the card leaves the environment as it was
+    card = json.loads((tmp_path / "well-known/mcp/server-card.json").read_text(encoding="utf-8"))
+    assert card["remotes"][0]["url"] == "https://agentflowharness.com/mcp"
+    assert {t["name"] for t in card["tools"]} == {"afh_latest_release", "afh_search_providers", "afh_read_page", "afh_search_site"}
+    assert re.fullmatch(r"\d+\.\d+\.\d+", card["serverInfo"]["version"])
+    for page in gen.PAGES:
+        src = (ROOT / "website" / f"{page}.html").read_text(encoding="utf-8")
+        assert gen.meta(src, "agent:endpoint") == "https://agentflowharness.com/.well-known/search?q={query}", page
+        md = (tmp_path / "md" / f"{page}.md").read_text(encoding="utf-8")
+        front = md.split("---", 2)[1]
+        assert "agent:\n  endpoint: \"https://agentflowharness.com/.well-known/search?q={query}\"\n  method: \"GET\"" in front, page
+    llms = (tmp_path / "llms.txt").read_text(encoding="utf-8")
+    assert "/mcp" in llms and "/.well-known/search" in llms

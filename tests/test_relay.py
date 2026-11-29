@@ -18,10 +18,12 @@ def relay(tmp_path, monkeypatch):
     monkeypatch.setenv("AFH_RELAY_DB", str(tmp_path / "relay.db"))
     monkeypatch.setenv("AFH_RELAY_DEV", "1")  # the test client speaks plain http
     monkeypatch.setenv("AFH_ANALYTICS_DB", str(tmp_path / "analytics.db"))
+    monkeypatch.setenv("AFH_ERRORS_DB", str(tmp_path / "errors.db"))
     monkeypatch.setenv("AFH_ACCESS_LOG", str(tmp_path / "access.log"))
     monkeypatch.setenv("AFH_ADMINS", "owner@example.com")
     monkeypatch.syspath_prepend(str(ROOT / "relay"))
-    sys.modules.pop("analytics", None)  # it reads its paths when imported
+    for name in ("analytics", "errors", "agents"):  # they read their paths when imported
+        sys.modules.pop(name, None)
     spec = importlib.util.spec_from_file_location("afh_relay_app", ROOT / "relay" / "app.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["afh_relay_app"] = mod
@@ -249,3 +251,85 @@ def test_owner_analytics_from_the_access_log(relay, tmp_path):
         f.write(hit("7.7.7.7", "/docs", chrome) + hit("7.7.7.7", "/js/layout.js", chrome))
     s = owner.get("/relay/api/admin/stats?days=365").json()
     assert s["site"]["range"] == 3 and s["site"]["views"] == 5  # page views: each page once per visitor and day
+
+
+def _report(n=0, version="1.39.2", fp="ab" * 8, kind="provider", install="1" * 32, **extra):
+    return {"id": f"{n:032x}", "time": 1_795_000_000_000, "install": install, "kind": kind, "title": "openai HTTP 500: boom",
+            "fingerprint": fp, "count": 1, "app": {"version": version, "os": "Windows 11 (10.0.26300)"},
+            "provider": {"kind": "openai", "status": 500, "response": "{}"}, **extra}
+
+
+def test_error_reports_group_into_issues(relay):
+    app = TestClient(relay.app)
+    bad = [{"kind": "nope"}, _report(1, fp="not-hex"), "x", _report(2, install="short")]
+    assert app.post("/relay/api/reports", json={"reports": bad}).json()["accepted"] == 0
+    sent = [_report(10), _report(11, install="2" * 32), _report(12, fp="cd" * 8, kind="exception", exception={"type": "KeyError"})]
+    assert app.post("/relay/api/reports", json={"reports": sent}).json()["accepted"] == 3
+    assert app.post("/relay/api/reports", json={"reports": sent[:1]}).json()["accepted"] == 0  # a resend is counted once
+
+    owner, stranger = TestClient(relay.app), TestClient(relay.app)
+    owner.post("/relay/api/signup", json={"email": "owner@example.com", "password": "correct horse"})
+    stranger.post("/relay/api/signup", json={"email": "someone@example.com", "password": "correct horse"})
+    for client in (stranger, TestClient(relay.app)):
+        assert client.get("/relay/api/admin/errors").status_code == 404
+        assert client.get(f"/relay/api/admin/errors/{'ab' * 8}").status_code == 404
+        assert client.patch(f"/relay/api/admin/errors/{'ab' * 8}", json={"status": "resolved"}).status_code == 404
+        assert client.delete(f"/relay/api/admin/errors/{'ab' * 8}").status_code == 404
+
+    o = owner.get("/relay/api/admin/errors?status=").json()
+    assert o["summary"]["open"] == 2 and o["summary"]["eventsToday"] == 3 and o["summary"]["installs"] == 2
+    top = next(i for i in o["issues"] if i["fp"] == "ab" * 8)
+    assert top["period"] == 2 and top["installs"] == 2 and top["statusCode"] == 500 and top["provider"] == "openai"
+    assert o["providers"] == [{"name": "openai", "n": 2, "issues": 1}]
+    assert owner.get("/relay/api/admin/errors?kind=exception").json()["issues"][0]["fp"] == "cd" * 8
+    assert owner.get("/relay/api/admin/errors?q=HTTP%20500").json()["issues"][0]["fp"] == "ab" * 8
+
+    one = owner.get(f"/relay/api/admin/errors/{'ab' * 8}").json()
+    assert len(one["reports"]) == 2 and one["reports"][0]["provider"]["status"] == 500 and one["installs"] == 2
+
+    # resolved, then the same version again: still resolved; a newer version: it came back
+    assert owner.patch(f"/relay/api/admin/errors/{'ab' * 8}", json={"status": "resolved", "note": "fixed in abc123"}).json()["status"] == "resolved"
+    assert owner.get("/relay/api/admin/errors").json()["summary"]["open"] == 1
+    app.post("/relay/api/reports", json={"reports": [_report(13)]})
+    assert owner.get(f"/relay/api/admin/errors/{'ab' * 8}").json()["status"] == "resolved"
+    app.post("/relay/api/reports", json={"reports": [_report(14, version="1.39.3")]})
+    back = owner.get(f"/relay/api/admin/errors/{'ab' * 8}").json()
+    assert back["status"] == "open" and back["regressed"] and back["note"] == "fixed in abc123" and back["lastVersion"] == "1.39.3"
+    assert owner.get("/relay/api/admin/errors").json()["summary"]["regressions"] == 1
+
+    assert owner.delete(f"/relay/api/admin/errors/{'ab' * 8}").json() == {"deleted": True}
+    assert owner.get(f"/relay/api/admin/errors/{'ab' * 8}").status_code == 404
+
+
+def test_the_mcp_server_and_the_site_search(relay, tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("site_agent_files", ROOT / "scripts" / "site_agent_files.py")
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    site = tmp_path / "site"
+    monkeypatch.setenv("AFH_HOME", str(tmp_path / "home"))
+    gen.build(ROOT / "website", site)
+    (site / "downloads").mkdir()
+    (site / "downloads" / "latest.yml").write_text("version: 9.8.7\n", encoding="utf-8")
+    (site / "data").mkdir()
+    (site / "data" / "providers.json").write_bytes((ROOT / "website" / "data" / "providers.json").read_bytes())
+    monkeypatch.setenv("AFH_SITE_DIR", str(site))
+    app = TestClient(relay.app)
+
+    init = app.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}).json()
+    assert init["result"]["serverInfo"]["version"] == "9.8.7" and init["result"]["protocolVersion"] == "2025-06-18"
+    assert app.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
+    tools = app.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]
+    assert len(tools) == 4 and all(t["annotations"]["readOnlyHint"] for t in tools)
+    found = app.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                   "params": {"name": "afh_search_site", "arguments": {"query": "install windows"}}}).json()["result"]
+    assert not found["isError"] and found["content"][0]["text"].startswith("# Search results for: install windows")
+    page = app.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "afh_read_page", "arguments": {"page": "nope"}}}).json()
+    assert page["result"]["isError"]
+    assert app.post("/mcp", json={"jsonrpc": "2.0", "id": 5, "method": "nope"}).json()["error"]["code"] == -32601
+    assert app.post("/mcp", content=b"{not json").status_code == 400
+    assert app.get("/mcp").status_code == 405
+
+    r = app.get("/.well-known/search?q=local%20API")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown") and "Accept-Query" in r.headers
+    assert r.text.startswith("# Search results for: local API") and "https://agentflowharness.com/api" in r.text
+    assert app.get("/.well-known/search").status_code == 400

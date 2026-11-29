@@ -6,6 +6,10 @@
   <meta name="author" content="Mostafa Adel">
   <title>Features · Agent Flow Harness</title>
   <meta name="description" content="Everything Agent Flow Harness does: goals and live to-do lists, a project memory it keeps between threads, helpers working in parallel, a built-in browser with DevTools, Red Team audits, rewind, approvals, hooks, three interfaces, 59 themes, Arabic, MCP, skills and a local API.">
+  <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
+  <meta name="agent:method" content="GET">
+  <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
+  <meta name="agent:documentation" content="https://agentflowharness.com/llms.txt">
   <!-- seo -->
   <link rel="canonical" href="https://agentflowharness.com/features">
   <meta property="og:url" content="https://agentflowharness.com/features">
@@ -428,7 +432,7 @@
           <div>
             <p class="kicker">Private by design</p>
             <h2 class="h2">Yours, on your PC.</h2>
-            <p class="sub">AFH runs and stores everything on your computer. No account needed, and the app sends no telemetry. The optional AFH account only connects your phone to your computer; it never stores your threads, files or keys.</p>
+            <p class="sub">AFH runs and stores everything on your computer. No account needed, and nothing is sent to us unless you turn on error reports. The optional AFH account only connects your phone to your computer; it never stores your threads, files or keys.</p>
           </div>
           <ul class="facts">
             <li>Threads, settings and undo history live in <span class="mono">~/.afh</span> on your PC.</li>

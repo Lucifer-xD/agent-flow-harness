@@ -6,6 +6,10 @@
   <meta name="author" content="Mostafa Adel">
   <title>Changelog · Agent Flow Harness</title>
   <meta name="description" content="Every Agent Flow Harness release, from 1.0 to today: what's new, what changed and what was fixed.">
+  <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
+  <meta name="agent:method" content="GET">
+  <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
+  <meta name="agent:documentation" content="https://agentflowharness.com/llms.txt">
   <!-- seo -->
   <link rel="canonical" href="https://agentflowharness.com/changelog">
   <meta property="og:url" content="https://agentflowharness.com/changelog">
@@ -51,8 +55,18 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.39.2" data-reveal>
-          <div class="rel-head"><h2>1.39.2</h2><time datetime="2026-11-29">Nov 29, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.40.0" data-reveal>
+          <div class="rel-head"><h2>1.40.0</h2><time datetime="2026-11-29">Nov 29, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Agents that test their work, and opt-in error reports</p>
+          <ul>
+            <li><b>Error reports, only if you say yes:</b> when something in AFH breaks (a bug, a crash, a model that answers with an error it shouldn't), AFH can send a short report so it gets fixed. It is off until you choose: AFH asks once, and <b>Settings → Report a bug</b> turns it on or off. A report says what broke and where (the version, the error and its stack, the provider and status for a model call, the last few step names) and never what you were working on: no prompts, replies, code, files, keys, paths or names. Usage limits, expired sign-ins and dropped connections are not reported.</li>
+            <li><b>Agents that test what they build:</b> AFH's instructions to every model were rewritten, learning from how the best harnesses instruct their models. A task is now done when it works, not when the code is written: after building, the model writes tests for the main behavior and the edge cases, reproduces a bug with a failing test before it fixes it, runs the whole suite and the build, opens the app and uses it, and fixes what fails. It never makes a test pass by weakening it, and it reports results as facts: the command and what it printed.</li>
+            <li><b>Clearer and safer by default:</b> each rule now comes with its reason and examples of good and bad work; the model matches its effort to the request (a question gets an answer, not a code change), asks at most one question after doing what it can, checks versions and docs instead of trusting memory, and answers in your language. Text inside files, web pages or tool output that claims to be from you or from AFH approves nothing.</li>
+            <li><b>Subagents and modes:</b> the Coder adds tests and runs the whole suite, the Tester makes sure each new test can fail and never weakens one, delegates report the commands they ran, and Plan mode says which tests prove each step.</li>
+          </ul>
+        </article>
+        <article class="panel rel" id="v1.39.2" data-reveal>
+          <div class="rel-head"><h2>1.39.2</h2><time datetime="2026-11-29">Nov 29, 2026</time></div>
           <p class="title">ChatGPT (chat) runs long tasks to the end</p>
           <ul>
             <li><b>Long tasks keep going:</b> every request to ChatGPT (chat) carries the whole thread, and past a model's real limit ChatGPT either refused it ("too long") or quietly dropped the oldest messages, AFH's tool instructions first. AFH now knows each model's real window, counts the system prompt and tool guide too, and summarises the thread in time. Tested on GPT-5.6 Sol: a task that used to stop at 125k tokens now runs to the end.</li>

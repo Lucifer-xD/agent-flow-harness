@@ -693,6 +693,45 @@ def _worktree_of(sid: str) -> dict:
     return wt
 
 
+@app.get("/api/reports")
+def reports_state():
+    """Error reports: on, off or not asked yet, and exactly what is waiting to be sent."""
+    from . import reports
+
+    waiting = reports.pending()
+    return {"enabled": reports.enabled(), "pending": len(waiting), "next": reports._finish(waiting[-1]) if waiting else None,
+            "endpoint": reports.URL}
+
+
+@app.put("/api/reports")
+def reports_set(body: dict = Body(...)):
+    from . import reports
+
+    on = body.get("enabled")
+    if not isinstance(on, bool):
+        raise ValueError("enabled must be true or false")
+    store.save_settings({"reports": {"errors": on}})
+    if not on:
+        reports.clear()
+    return reports_state()
+
+
+@app.post("/api/reports/client")
+def reports_client(body: dict = Body(...)):
+    """An error in the app's own pages; kept only if reports are on."""
+    from . import reports
+
+    reports.client_error(body if isinstance(body, dict) else {})
+    return {"ok": True}
+
+
+@app.post("/api/reports/send")
+async def reports_send():
+    from . import reports
+
+    return {"sent": await reports.send_once()}
+
+
 @app.get("/api/bugreport")
 def bugreport_preview():
     from . import bugreport
