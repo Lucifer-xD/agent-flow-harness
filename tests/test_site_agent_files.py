@@ -55,7 +55,13 @@ def test_the_mcp_card_and_the_search_tags(tmp_path, monkeypatch):
     card = json.loads((tmp_path / "well-known/mcp/server-card.json").read_text(encoding="utf-8"))
     assert card["remotes"][0]["url"] == "https://agentflowharness.com/mcp"
     assert {t["name"] for t in card["tools"]} == {"afh_latest_release", "afh_search_providers", "afh_read_page", "afh_search_site"}
-    assert re.fullmatch(r"\d+\.\d+\.\d+", card["serverInfo"]["version"])
+    # the version comes from downloads/latest.yml, which only exists where a release was built (not in CI)
+    has_release = (ROOT / "website" / "downloads" / "latest.yml").exists()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", card["serverInfo"]["version"]) if has_release else card["serverInfo"]["version"] == "unknown"
+    site = tmp_path / "site"
+    (site / "downloads").mkdir(parents=True)
+    (site / "downloads" / "latest.yml").write_text("version: 9.8.7\npath: AFH-Setup-9.8.7.exe\n", encoding="utf-8")
+    assert gen.mcp_card(site)["serverInfo"]["version"] == "9.8.7"
     for page in gen.PAGES:
         src = (ROOT / "website" / f"{page}.html").read_text(encoding="utf-8")
         assert gen.meta(src, "agent:endpoint") == "https://agentflowharness.com/.well-known/search?q={query}", page
