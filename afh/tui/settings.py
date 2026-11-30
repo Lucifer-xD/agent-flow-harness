@@ -836,9 +836,13 @@ class Panes:
     async def pane_skills(self) -> list[R]:
         d = self.ui.directory()
         installed = await self.ui.get("/api/skills/installed", directory=d) or []
-        rows = [R("button", "Find skills", "", "Search skills.sh, or see what's trending", self.find_skills), R("button", "Check for updates", "", "", self.skill_updates), head(f"Installed ({len(installed)})")]
+        rows = [self.toggle("skills", "modelPicks", "Let the model pick skills on its own",
+                            "Off: a skill reaches the model only when you run it with /name. On: every skill's name and description go with each message", default=False),
+                R("button", "Find skills", "", "Search skills.sh, or see what's trending", self.find_skills),
+                R("button", "Add from a link or folder", "", "GitHub link, owner/repo, a SKILL.md or .zip link, or a folder or .zip on this computer", self.add_skill),
+                R("button", "Check for updates", "", "", self.skill_updates), head(f"Installed ({len(installed)})")]
         for s in installed:
-            word = ("update available · " if s.get("updateAvailable") else "") + (s.get("scope") or "")
+            word = "/" + str(s.get("slug") or "").lower() + " · " + ("update available · " if s.get("updateAvailable") else "") + (s.get("scope") or "")
             rows.append(R("item", s.get("name") or s.get("slug"), word, S.one_line(s.get("description"), 100), self.skill_menu(s)))
         return rows
 
@@ -857,6 +861,17 @@ class Panes:
                 await self.ui.api("DELETE", "/api/skills", params={"slug": s.get("slug"), "scope": s.get("scope"), "directory": self.ui.directory()})
 
         return run
+
+    async def add_skill(self) -> None:
+        src = await self.wait(Prompt("Add a skill", placeholder="https://github.com/owner/repo/tree/main/skills/x, owner/repo, D:/skills/x.zip", save="Next"))
+        if not src or not src.strip():
+            return
+        scope = await self.wait(Picker("Install it for", [Item("All projects", "global"), Item("This project only", "project")], search=False))
+        if scope not in ("global", "project"):
+            return
+        out = await self.ui.api("POST", "/api/skills/install-from", {"source": src.strip(), "scope": scope, "directory": self.ui.directory()}, timeout=300)
+        names = [x.get("name") for x in (out or {}).get("installed") or []]
+        self.ui.say(f"Installed {', '.join(names)}" if names else "Nothing installed", 4)
 
     async def skill_updates(self) -> None:
         out = await self.ui.api("POST", "/api/skills/check-updates", {"directory": self.ui.directory()}, timeout=60)

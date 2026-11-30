@@ -111,3 +111,81 @@ def expand(prompt: str, args: str) -> str:
     if "$ARGUMENTS" not in prompt and args and not re.search(r"\$\d", prompt):
         out = f"{out.rstrip()}\n\n{args}"
     return out.strip()
+
+
+# ---- skills and MCP servers as commands --------------------------------------------------------------
+# Like any harness: `/skill-name what to do` runs a skill, `/server what to do` works with an MCP server's
+# tools, and `/server:prompt args` runs a prompt the server itself offers.
+
+
+def command_name(raw: str) -> str | None:
+    """A skill id or server name as a command name (`frontend/react` -> `frontend:react`), or None."""
+    n = re.sub(r"[^a-z0-9_:-]+", "-", str(raw or "").lower().replace("/", ":")).strip("-:")[:41].rstrip("-:")
+    return n if NAME.match(n) else None
+
+
+def skill_commands(skills) -> list[dict]:
+    """A skill is run by its own folder's name (`/pdf`, even when it sits deep in another folder); two skills
+    with the same folder name keep their whole path (`/team:pdf`)."""
+    skills = list(skills)
+    leaf = lambda sk: command_name(sk.id.rsplit("/", 1)[-1])  # noqa: E731
+    count: dict[str, int] = {}
+    for sk in skills:
+        count[leaf(sk) or ""] = count.get(leaf(sk) or "", 0) + 1
+    out = []
+    for sk in skills:
+        name = leaf(sk) if count.get(leaf(sk) or "") == 1 else command_name(sk.id)
+        if name:
+            out.append({"name": name, "description": sk.description or f"Use the {sk.name} skill", "args": "<what to do>",
+                        "source": "skill", "skill": sk.id, "label": sk.name})
+    return out
+
+
+def mcp_commands(servers: list[dict], prompts: list[dict]) -> list[dict]:
+    out = []
+    for s in servers:
+        name = command_name(s.get("name"))
+        if name and s.get("status") == "connected":
+            out.append({"name": name, "description": f"Work with the {s['name']} MCP server ({s.get('tools', 0)} tools)", "args": "<what to do>",
+                        "source": "mcp", "server": s["name"]})
+    for p in prompts:
+        srv, pr = command_name(p["server"]), command_name(p["name"])
+        if srv and pr and NAME.match(f"{srv}:{pr}"[:41]):
+            args = " ".join(f"<{a['name']}>" if a.get("required") else f"[{a['name']}]" for a in p.get("arguments") or [])
+            out.append({"name": f"{srv}:{pr}"[:41], "description": p.get("description") or f"{p['name']} (prompt from {p['server']})", "args": args,
+                        "source": "mcp-prompt", "server": p["server"], "prompt_name": p["name"], "arguments": p.get("arguments") or []})
+    return out
+
+
+def merge(base: list[dict], extra: list[dict]) -> list[dict]:
+    """Built-ins and your own commands keep their names; a skill or server takes a name only while it is free."""
+    taken = {c["name"] for c in base}
+    out = list(base)
+    for c in extra:
+        if c["name"] not in taken:
+            taken.add(c["name"])
+            out.append(c)
+    return out
+
+
+def prompt_arguments(spec: list[dict], args: str) -> dict[str, str]:
+    """`/server:prompt` words for the prompt's arguments: `key=value` pairs, or the words in order (the last
+    argument takes the rest; a prompt with one argument takes all of it)."""
+    names = [a["name"] for a in spec]
+    out: dict[str, str] = {}
+    try:
+        words = shlex.split(args, posix=True) if args else []
+    except ValueError:
+        words = args.split()
+    if words and all("=" in w and w.split("=", 1)[0] in names for w in words):
+        out = {w.split("=", 1)[0]: w.split("=", 1)[1] for w in words}
+    elif len(names) == 1 and args:
+        out = {names[0]: args}
+    else:
+        for i, n in enumerate(names):
+            if i < len(words):
+                out[n] = " ".join(words[i:]) if i == len(names) - 1 else words[i]
+    missing = [a["name"] for a in spec if a.get("required") and not out.get(a["name"])]
+    if missing:
+        raise ValueError(f"This prompt needs: {', '.join(missing)} (e.g. {' '.join(f'{m}=…' for m in missing)})")
+    return out

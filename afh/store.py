@@ -95,6 +95,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "reports": {"errors": None},
     # The agent loop: steps per run, and whether an out-of-date to-do list sends it back to work once.
     "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80},  # compactAt: % of the context window
+    # Installed skills reach the model only when you run one (/name or @name). modelPicks: also list them in the
+    # system prompt and give the model the `skill` tool, so it loads one by itself when a task matches.
+    "skills": {"modelPicks": False},
     # Goals: autopilot keeps the agent going until it reports the goal achieved or blocked.
     "goals": {"autopilot": True, "maxTurns": 3},
     # Error checks after edits (see engine/diagnostics.py). commands: [{name, glob, command, timeout, enabled}]

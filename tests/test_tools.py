@@ -245,6 +245,39 @@ def test_patch_inserts_after_named_line(project):
     assert path.read_text(encoding="utf-8") == "a\nX\nb\nc\n"
 
 
+SHIFTS = ("@dataclass\nclass Shift:\n    employee: str\n    end: int\n\n    @classmethod\n    def parse(cls):\n        return cls()\n\n\n"
+          "def paid_hours(s):\n    minutes = s.end\n    if minutes >= 360:\n        minutes -= 30\n    return minutes\n\n\n"
+          "def night(s):\n    if minutes >= 360:\n        return 1\n")
+
+
+def test_patch_with_bare_hunk_headers_applies_them(project):
+    # GPT models write hunks the Codex way: a bare "@@" (or "@@ def name"), no line numbers. AFH skipped every one
+    # of them, wrote the files back unchanged and still said "Applied patch ... modified (+0 -0)".
+    path = project / "shifts.py"
+    path.write_text(SHIFTS, encoding="utf-8")
+    ctx = make_ctx(project)
+    patch = ("--- a/shifts.py\n+++ b/shifts.py\n@@\n class Shift:\n     employee: str\n     end: int\n+\n+    def check(self):\n+        pass\n \n"
+             "@@ def paid_hours(s):\n     minutes = s.end\n-    if minutes >= 360:\n+    if minutes > 360:\n         minutes -= 30\n")
+    res = run(PatchTool().run(ctx, {"patch": patch}))
+    assert not res.is_error, res.text
+    text = path.read_text(encoding="utf-8")
+    assert "    def check(self):\n        pass\n" in text
+    # the second hunk lands after the first one, at paid_hours, not at the same line further down in night()
+    assert "    minutes = s.end\n    if minutes > 360:\n" in text and "def night(s):\n    if minutes >= 360:" in text
+    assert "(+4 -1)" in res.text
+
+
+def test_a_patch_that_changes_nothing_is_an_error(project):
+    path = project / "same.txt"
+    path.write_text("a\nb\n", encoding="utf-8")
+    ctx = make_ctx(project)
+    for patch in ("--- a/same.txt\n+++ b/same.txt\nsome words but no hunk\n",  # no hunk at all
+                  "--- a/same.txt\n+++ b/same.txt\n@@ -1,2 +1,2 @@\n a\n b\n"):  # a hunk that keeps everything
+        res = run(PatchTool().run(ctx, {"patch": patch}))
+        assert res.is_error and "nothing" in res.text.lower(), res.text
+    assert path.read_text(encoding="utf-8") == "a\nb\n"
+
+
 # ---- glob / grep / list -----------------------------------------------------------------
 
 

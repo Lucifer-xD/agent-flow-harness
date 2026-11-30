@@ -48,6 +48,11 @@ class FakeProvider:
         if isinstance(reply, dict):  # a raw provider event, e.g. an error
             yield reply
             return
+        extra = {}
+        if isinstance(reply, tuple):  # (text, calls, answer): words and calls in one reply; answer = the provider marks the words as its answer
+            text, reply, answer = reply
+            yield {"type": "text.delta", "text": text}
+            extra = {"answer": True} if answer else {}
         if isinstance(reply, str):
             yield {"type": "text.delta", "text": reply}
         else:
@@ -57,7 +62,7 @@ class FakeProvider:
                 yield {"type": "tool.start", "id": cid, "name": name}
                 yield {"type": "tool.end", "id": cid, "name": name, "input": inp, "raw": json.dumps(inp)}
         yield {"type": "usage", "reasoning": 0, **self.usage}
-        yield {"type": "finish", "reason": "stop" if isinstance(reply, str) else "tool_calls"}
+        yield {"type": "finish", "reason": "stop" if isinstance(reply, str) else "tool_calls", **extra}
 
     async def list_models(self):
         return []
@@ -146,6 +151,41 @@ def test_todo_tool_live_state_and_nudge_once(home, tmp_path):
     first = tool_results(e, sid)[0]
     assert first["state"]["status"] == "completed" and "(0/2 done)" in text_of(first)
     assert len(p.requests) == 4
+
+
+def test_an_answer_with_only_the_current_item_open_is_not_sent_back(home, tmp_path):
+    # The real thread: the summary came with the last item still in progress; the reminder made it write the summary twice.
+    p = FakeProvider([
+        [("todo", {"todos": [{"id": "1", "content": "Fix it", "status": "completed"}, {"id": "2", "content": "Run the report", "status": "in_progress"}]})],
+        "Fixed five bugs; 7 passed; here is the report.",
+    ])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "fix it"))
+    assert notices(e, s["id"]) == [] and len(p.requests) == 2
+    assert [t["status"] for t in e.todos(s["id"])] == ["completed", "completed"]
+
+
+def test_an_answer_that_closes_the_list_ends_the_turn(home, tmp_path):
+    # Seen live on ChatGPT (chat): the answer and the call closing the list in one reply; called again, it wrote the answer twice.
+    open_list = [("todo", {"todos": [{"id": "1", "content": "Fix it", "status": "in_progress"}]})]
+    close = [("todo", {"todos": [{"id": "1", "content": "Fix it", "status": "completed"}]})]
+    p = FakeProvider([open_list, ("Fixed; 7 passed. The report is below.", close, True), "Done again."])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "fix it"))
+    assert len(p.requests) == 2 and [t["status"] for t in e.todos(s["id"])] == ["completed"]
+    # words the provider does not mark as the answer ("Let me close the list.") still get the next call
+    p = FakeProvider([open_list, ("Let me close the list.", close, False), "Fixed; 7 passed."])
+    e = make_engine(p)
+    asyncio.run(run_prompt(e, tmp_path, "fix it"))
+    assert len(p.requests) == 3
+
+
+def test_a_question_with_the_current_item_open_keeps_the_list(home, tmp_path):
+    p = FakeProvider([[("todo", {"todos": [{"id": "1", "content": "Pick a port", "status": "in_progress"}]})], "Which port should it use?"])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "set it up"))
+    assert notices(e, s["id"]) == [] and len(p.requests) == 2
+    assert [t["status"] for t in e.todos(s["id"])] == ["in_progress"]
 
 
 def test_todo_nudge_can_be_turned_off_and_user_edit_reaches_model(home, tmp_path):

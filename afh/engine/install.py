@@ -53,10 +53,21 @@ def parse_source(source: str) -> dict:
 
     GitHub links may point inside the repo (``/tree/<ref>/<path>`` or ``/blob/<ref>/<path>/SKILL.md``);
     ``owner/repo`` alone means GitHub."""
-    raw = source.strip()
+    raw = source.strip().strip('"').strip("'")
     local = Path(raw).expanduser()
     if raw and local.exists():
+        if local.is_file() and local.suffix.lower() == ".zip":
+            return {"zipfile": local}
+        if local.is_file() and local.name.upper() == SKILL_FILE.upper():
+            return {"local": local.parent}
+        if local.is_file():
+            raise ValueError(f"{local.name} is not a skill: give a folder with a SKILL.md, a SKILL.md, or a .zip")
         return {"local": local}
+    m = re.match(r"^https?://raw\.githubusercontent\.com/([^/\s]+)/([^/\s]+)/([^/\s]+)/(.*?)/?(?:[#?].*)?$", raw)
+    if m:  # a raw file on GitHub: take its whole folder, so the skill's scripts and references come too
+        owner, repo, ref, path = m.groups()
+        path = path[: -len(SKILL_FILE)].strip("/") if path.endswith(SKILL_FILE) else path.rsplit("/", 1)[0] if "." in path.rsplit("/", 1)[-1] else path
+        return {"url": f"https://github.com/{owner}/{repo}.git", "ref": ref, "path": path, "github": f"{owner}/{repo}"}
     m = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+)/([^/\s#?]+?)(?:\.git)?(?:/(?:tree|blob)/([^/\s]+)(?:/(.*))?)?/?(?:[#?].*)?$", raw)
     if m:
         owner, repo, ref, path = m.groups()
@@ -66,9 +77,13 @@ def parse_source(source: str) -> dict:
         return {"url": f"https://github.com/{owner}/{repo}.git", "ref": ref or "", "path": path, "github": f"{owner}/{repo}"}
     if re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", raw):
         return {"url": f"https://github.com/{raw.removesuffix('.git')}.git", "ref": "", "path": "", "github": raw.removesuffix(".git")}
+    if re.match(r"^https?://", raw) and re.search(r"\.zip(?:[#?].*)?$", raw, re.I):
+        return {"zipurl": raw}
+    if re.match(r"^https?://", raw) and re.search(r"\.md(?:[#?].*)?$", raw, re.I):
+        return {"mdurl": raw}
     if re.match(r"^(https?://|git@|ssh://)", raw):
         return {"url": raw, "ref": "", "path": ""}
-    raise ValueError(f"Not a Git/GitHub link or an existing folder: {source}")
+    raise ValueError(f"Not a GitHub/Git link, a link to a SKILL.md or .zip, or a folder or .zip on this computer: {source}")
 
 
 async def _git(*args: str, cwd: str | None = None) -> tuple[int, str]:
@@ -104,15 +119,55 @@ async def fetch(src: dict, into: Path) -> Path:
         resp = await client.get(url)
     if resp.status_code != 200:
         raise RuntimeError(f"Downloading {url} failed: HTTP {resp.status_code}")
+    return unzip(resp.content, into)
+
+
+MAX_ZIP_BYTES = 200 * 1024 * 1024  # unpacked: a zip bomb stops here
+
+
+def unzip(data: bytes | Path, into: Path) -> Path:
+    """Unpack a skill archive safely (no paths outside `into`, a size cap); returns its single top folder or `into`."""
     dest = into / "zip"
-    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+    with zipfile.ZipFile(io.BytesIO(data) if isinstance(data, bytes) else data) as zf:
+        if sum(i.file_size for i in zf.infolist()) > MAX_ZIP_BYTES:
+            raise ValueError("The archive unpacks to more than 200 MB")
         for member in zf.namelist():
             target = (dest / member).resolve()
             if not str(target).startswith(str(dest.resolve())):
                 raise RuntimeError(f"unsafe path in archive: {member}")
         zf.extractall(dest)
     tops = [p for p in dest.iterdir() if p.is_dir()]
-    return tops[0] if len(tops) == 1 else dest
+    return tops[0] if len(tops) == 1 and not any(p.is_file() for p in dest.iterdir()) else dest
+
+
+async def _download(url: str) -> httpx.Response:
+    async with httpx.AsyncClient(timeout=FETCH_TIMEOUT, follow_redirects=True, headers={"User-Agent": "agent-flow-harness"}) as client:
+        resp = await client.get(url)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Downloading {url} failed: HTTP {resp.status_code}")
+    if len(resp.content) > MAX_SKILL_BYTES:
+        raise ValueError("The download is larger than 50 MB")
+    return resp
+
+
+async def materialize(src: dict, into: Path) -> Path:
+    """The folder to look for skills in, for any source parse_source understands."""
+    if "local" in src:
+        return src["local"]
+    if "zipfile" in src:
+        return unzip(src["zipfile"], into)
+    if "zipurl" in src:
+        return unzip((await _download(src["zipurl"])).content, into)
+    if "mdurl" in src:
+        text = (await _download(src["mdurl"])).text
+        meta, _ = split_frontmatter(text)
+        if not meta.get("name"):
+            raise ValueError("That file is not a SKILL.md: it has no --- name / description --- front matter")
+        folder = into / "md" / slug(str(meta["name"]))
+        folder.mkdir(parents=True)
+        (folder / SKILL_FILE).write_text(text, encoding="utf-8")
+        return folder
+    return await fetch(src, into)
 
 
 def find_skills(root: Path) -> list[Path]:
@@ -147,7 +202,7 @@ async def install_skill(source: str, scope: str, directory: str, only: list[str]
     src = parse_source(source)
     target_root = skills_dir(scope, directory)
     with tempfile.TemporaryDirectory(prefix="afh-skill-", ignore_cleanup_errors=True) as tmp:  # git packs are read-only on Windows
-        base = src["local"] if "local" in src else await fetch(src, Path(tmp))
+        base = await materialize(src, Path(tmp))
         start = (base / src["path"]) if src.get("path") else base
         if not start.exists():
             raise ValueError(f"'{src['path']}' does not exist in that repository")

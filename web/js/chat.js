@@ -99,7 +99,7 @@ export function applyEvent(t, ev) {
     case "session.inbox.enqueued": {
       const item = d.item || {};
       if (item.type === "user" && !t.byId.has(d.inboxID)) {
-        addMessage(t, { id: d.inboxID, type: "user", text: item.payload?.text || "", files: item.payload?.files, time: { created: ev.created || Date.now() }, pending: true, steer: !!item.steer });
+        addMessage(t, { id: d.inboxID, type: "user", text: item.payload?.text || "", files: item.payload?.files, command: item.payload?.command, time: { created: ev.created || Date.now() }, pending: true, steer: !!item.steer });
         return { msg: d.inboxID };
       }
       return null;

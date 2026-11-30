@@ -421,7 +421,7 @@ _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 @dataclass
 class Hunk:
-    old_start: int
+    old_start: int | None  # None: a bare "@@" header (the Codex style GPT models write), found by its context
     lines: list[str] = field(default_factory=list)  # with their leading ' ', '-', '+' or '\'
 
 
@@ -459,14 +459,15 @@ def parse_patch(text: str) -> list[FilePatch]:
             files.append(current)
             i += 2
             continue
-        m = _HUNK_RE.match(line)
-        if m and current is not None:
-            hunk = Hunk(int(m.group(1)))
+        if line.startswith("@@") and current is not None:
+            # "@@ -12,3 +12,4 @@", or a bare "@@" / "@@ def name" with no line numbers: then the context places it
+            m = _HUNK_RE.match(line)
+            hunk = Hunk(int(m.group(1)) if m else None)
             current.hunks.append(hunk)
             i += 1
             while i < len(lines):
                 body = lines[i]
-                if _HUNK_RE.match(body) or body.startswith("diff ") or (body.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ ")):
+                if body.startswith("@@") or body.startswith("diff ") or (body.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ ")):
                     break
                 if body == "":
                     # A blank context line that lost its leading space (common in model output); skip a trailing blank.
@@ -507,16 +508,26 @@ def apply_file_patch(old_text: str | None, fp: FilePatch) -> str:
 
     out = lines[:]
     offset = 0
+    cursor = 0  # where the previous hunk ended: hunks come in file order
     for n, hunk in enumerate(fp.hunks, 1):
         body = [l for l in hunk.lines if l[0] != "\\"]
         before = [l[1:] for l in body if l[0] in " -"]
         after = [l[1:] for l in body if l[0] in " +"]
-        # A zero-length old range names the line *before* the insertion, so no -1 there.
-        guess = (hunk.old_start - 1 if before else hunk.old_start) + offset
-        pos = _locate(out, before, guess)
+        if hunk.old_start is None:
+            if not before and out:
+                raise ToolError(f"Hunk {n} for {fp.path} has no line numbers and no context lines, so there is no telling where it goes. "
+                                "Add a few unchanged lines around the change.")
+            hits = [i for i in range(len(out) - len(before) + 1) if out[i:i + len(before)] == before]
+            pos = next((i for i in hits if i >= cursor), hits[0] if hits else None)
+        else:
+            # A zero-length old range names the line *before* the insertion, so no -1 there.
+            guess = (hunk.old_start - 1 if before else hunk.old_start) + offset
+            pos = _locate(out, before, guess)
         if pos is None:
-            raise ToolError(f"Hunk {n} (@@ -{hunk.old_start} @@) for {fp.path} does not apply: the context lines were not found. Read the file and regenerate the patch.")
+            where = f"@@ -{hunk.old_start} @@" if hunk.old_start is not None else "@@"
+            raise ToolError(f"Hunk {n} ({where}) for {fp.path} does not apply: the context lines were not found. Read the file and regenerate the patch.")
         out[pos:pos + len(before)] = after
+        cursor = pos + len(after)
         offset += len(after) - len(before)
         for idx, l in enumerate(hunk.lines):
             if l.startswith("\\") and idx > 0:
@@ -560,6 +571,11 @@ class PatchTool(BaseTool):
                     raise ToolError(f"File not found: {display}")
                 old = await asyncio.to_thread(read_text_exact, path)
             new = None if fp.new_path is None else apply_file_patch(old, fp)
+            if old is not None and new is not None and new == old:
+                # never "applied" when nothing changed: the model would believe it and carry on with the old code
+                why = "has no @@ hunks" if not fp.hunks else "keeps every line as it is"
+                raise ToolError(f"The patch for {display} {why}, so it would change nothing; nothing was written. "
+                                "Each change needs an @@ hunk with ' ' context lines and '-'/'+' lines.")
             plan.append((path, new, make_diff(display, old, new)))
 
         await ctx.permissions.require("edit", [str(p) for p, _, _ in plan], {"files": [d.to_dict() for _, _, d in plan]})

@@ -115,6 +115,7 @@ class _Server:
     error: str | None = None
     instructions: str | None = None
     tools: list[mt.Tool] = field(default_factory=list)
+    prompts: list[mt.Prompt] = field(default_factory=list)  # the server's own prompts: AFH offers them as /server:prompt
     client: Client | None = None
     task: asyncio.Task | None = None
     ready: asyncio.Event = field(default_factory=asyncio.Event)
@@ -246,7 +247,7 @@ class McpManager:
                     await task
                 except BaseException:  # the server was unresponsive; the kill already happened
                     pass
-        srv.client, srv.tools = None, []
+        srv.client, srv.tools, srv.prompts = None, [], []
         if srv.status != "disabled":
             srv.status = "failed" if srv.error else "pending"
         self._rebuild_tools()
@@ -288,7 +289,8 @@ class McpManager:
     def status(self) -> list[dict]:
         out = []
         for s in self._servers.values():
-            entry: dict[str, Any] = {"name": s.name, "status": s.status, "tools": len(s.tools) if s.status == "connected" else 0}
+            entry: dict[str, Any] = {"name": s.name, "status": s.status, "tools": len(s.tools) if s.status == "connected" else 0,
+                                     "prompts": len(s.prompts) if s.status == "connected" else 0}
             if s.error:
                 entry["error"] = s.error
             if s.instructions:
@@ -300,6 +302,28 @@ class McpManager:
 
     def tools(self) -> list[McpTool]:
         return list(self._tools)
+
+    def prompts(self) -> list[dict]:
+        """Prompts of the connected servers: {server, name, description, arguments: [{name, description, required}]}."""
+        return [{"server": s.name, "name": p.name, "description": p.description or p.title or "",
+                 "arguments": [{"name": a.name, "description": a.description or "", "required": bool(a.required)} for a in (p.arguments or [])]}
+                for s in self._servers.values() if s.status == "connected" for p in s.prompts]
+
+    async def get_prompt(self, server: str, name: str, arguments: dict[str, str]) -> str:
+        """The prompt's messages as one text, ready to send as the user's message."""
+        srv = self._servers.get(server)
+        if srv is None or srv.status != "connected" or srv.client is None:
+            raise ValueError(f"MCP server '{server}' is not connected")
+        try:
+            res = await srv.client.get_prompt(name, arguments or None)
+        except MCPError as exc:
+            raise ValueError(f"MCP server '{server}' refused prompt '{name}': {_describe(exc)}") from exc
+        chunks = []
+        for m in res.messages:
+            text = _content_text(m.content)
+            if text.strip():
+                chunks.append(text if m.role == "user" or len(res.messages) == 1 else f"[{m.role}]\n{text}")
+        return "\n\n".join(chunks).strip()
 
     def instructions(self) -> str:
         """Server-provided instructions, for the system prompt."""
@@ -404,8 +428,9 @@ class McpManager:
 
     async def _serve(self, srv: _Server, transport: Any, errlog: Any = None) -> None:
         async def on_message(message: Any) -> None:
-            if isinstance(message, mt.ToolListChangedNotification):
-                task = asyncio.get_running_loop().create_task(self._refresh_tools(srv))
+            if isinstance(message, (mt.ToolListChangedNotification, mt.PromptListChangedNotification)):
+                task = asyncio.get_running_loop().create_task(
+                    self._refresh_tools(srv) if isinstance(message, mt.ToolListChangedNotification) else self._refresh_prompts(srv))
                 self._refreshing.add(task)
                 task.add_done_callback(self._refreshing.discard)
             elif isinstance(message, Exception) and srv.status == "connected":
@@ -417,6 +442,7 @@ class McpManager:
         async with Client(transport, message_handler=on_message, cache=None) as client:
             srv.instructions = client.instructions
             srv.tools = await self._list_all_tools(client)
+            srv.prompts = await self._list_all_prompts(client)
             srv.client, srv.status, srv.error = client, "connected", None
             self._rebuild_tools()
             srv.ready.set()
@@ -445,6 +471,28 @@ class McpManager:
             if not cursor:
                 break
         return tools
+
+    async def _list_all_prompts(self, client: Client) -> list[mt.Prompt]:
+        """The server's prompts; a server without them (most) gives an empty list, never an error."""
+        caps = getattr(client, "server_capabilities", None)
+        if caps is not None and getattr(caps, "prompts", None) is None:
+            return []
+        prompts: list[mt.Prompt] = []
+        cursor: str | None = None
+        try:
+            for _ in range(100):
+                page = await client.list_prompts(cursor=cursor)
+                prompts.extend(page.prompts)
+                cursor = page.next_cursor
+                if not cursor:
+                    break
+        except Exception as exc:
+            log.info("mcp: prompts/list failed: %s", _describe(exc))
+        return prompts
+
+    async def _refresh_prompts(self, srv: _Server) -> None:
+        if srv.client is not None and srv.status == "connected":
+            srv.prompts = await self._list_all_prompts(srv.client)
 
     async def _refresh_tools(self, srv: _Server) -> None:
         if srv.client is None or srv.status != "connected":

@@ -151,6 +151,7 @@ class ChatGPTWebProvider:
                     headers["openai-sentinel-proof-token"] = proof
                 splitter = bridge.ToolCallSplitter()
                 stream_err: dict | None = None
+                reply: dict = {}
                 try:
                     async with client.stream("POST", join_url(base, "/backend-api/conversation"), json=body, headers=headers) as resp:
                         if resp.status_code == 401 and not refreshed:
@@ -165,7 +166,7 @@ class ChatGPTWebProvider:
                                 ev["message"] = OVERFLOW_MESSAGE
                             yield ev
                             return
-                        async for ev in self._translate(resp, input_ids, said):
+                        async for ev in self._translate(resp, input_ids, said, reply):
                             if "text" in ev:
                                 safe = splitter.push(ev["text"])
                                 if safe:
@@ -187,6 +188,11 @@ class ChatGPTWebProvider:
                     stream_err = {"message": str(exc)}
                 full, calls, unsent = splitter.finish()
                 calls = _distinct(calls)
+                if not calls and not full.strip() and not unsent.strip() and reply.get("notes") and not stream_err:
+                    # Only notes and no reply: the last note is what it had to say, so it is the answer.
+                    full = reply["notes"][-1]
+                    text_out += full
+                    yield {"type": "text.delta", "text": full}
                 if stream_err and not full and not calls:
                     yield {"type": "error", "message": error_message(json.dumps(stream_err)) or str(stream_err), "status": 502, "kind": "upstream", "response": ""}
                     return
@@ -199,7 +205,8 @@ class ChatGPTWebProvider:
                             yield {"type": "tool.delta", "id": c["id"], "text": c["raw"]}
                         yield {"type": "tool.end", "id": c["id"], "name": c["name"], "input": c["input"], "raw": c["raw"]}
                     yield usage_event(output=_estimate(full))
-                    yield {"type": "finish", "reason": "tool_calls"}
+                    # Words in its final message next to the calls are its answer (the engine may end the turn there).
+                    yield {"type": "finish", "reason": "tool_calls", **({"answer": True} if reply.get("channels") and full.strip() else {})}
                     return
                 # no tool call this sub-turn: nudge if the model stalled, else finish
                 if req.tools and nudges < MAX_NUDGES and (not full.strip() or bridge.looks_like_unfulfilled_intent(full)):
@@ -230,14 +237,23 @@ class ChatGPTWebProvider:
         po = data.get("proofofwork") or {}
         return {"token": data.get("token") or "", "pow": bool(po.get("required")), "seed": po.get("seed") or "", "difficulty": po.get("difficulty") or ""}
 
-    async def _translate(self, resp: httpx.Response, skip_ids: set[str], said: list[str] = ()) -> AsyncIterator[dict]:
+    async def _translate(self, resp: httpx.Response, skip_ids: set[str], said: list[str] = (),
+                         reply: dict | None = None) -> AsyncIterator[dict]:
         """Port of shadowgate's parseChatGPTSSE (chat turns): yields {text}/{reasoning}/{error} deltas.
         Handles full frames, wrapped full frames and delta/patch frames; thoughts become reasoning.
-        `said`: what this step already showed (before a nudge), so a word-for-word repeat isn't shown again."""
+        `said`: what this step already showed (before a nudge), so a word-for-word repeat isn't shown again.
+        `reply`: filled once the stream ends: "notes" (its thinking preambles, see `preamble`) and "channels" (it
+        marked its messages, so what is shown came from its final message)."""
         tracked: dict[str, dict] = {}   # id -> {parts, refs, final, emitted}
         meta: dict[str, dict] = {}       # id -> last full message object (for patches)
         thoughts: dict[str, str] = {}
-        state = {"last_id": "", "out_tail": "", "seen_slug": "", "errored": set()}
+        state = {"last_id": "", "out_tail": "", "seen_slug": "", "errored": set(), "reasoned": False}
+
+        def preamble(m: dict) -> bool:
+            # Thinking models write short progress notes between rounds of thinking (channel "commentary"), often
+            # several in one reply, each restating the last; the reply itself comes in channel "final". ChatGPT shows
+            # the notes inside its thinking. Shown as the answer, they were the same paragraph twice in a step.
+            return m.get("channel") == "commentary" or (m.get("metadata") or {}).get("is_thinking_preamble_message") is True
 
         def visible(m: dict) -> bool:
             if (m.get("author") or {}).get("role") != "assistant":
@@ -261,6 +277,21 @@ class ChatGPTWebProvider:
                 if p != -1:
                     raw = raw[:p]
             full = clean_visible_text(raw)
+            if t["aside"]:
+                # A note's words go to the thinking; a tool call written inside it still has to reach the parser.
+                at = re.search(r"(?:`{3,}[\w-]*\s*)?" + re.escape(bridge.OPEN), full)
+                note, full = (full, "") if not at else (full[:at.start()], full[at.start():])
+                if not at and not t["final"]:
+                    note = re.sub(r"`+[\w-]*\s*$", "", note)  # may be the fence of a call still coming
+                if note.startswith(t["noted"]) and len(note) > len(t["noted"]):
+                    d = note[len(t["noted"]):]
+                    if not t["noted"]:
+                        d = d.lstrip()
+                        d = ("\n\n" + d) if d and state["reasoned"] else d
+                    if d:
+                        t["noted"] = note
+                        state["reasoned"] = True
+                        yield {"reasoning": d}
             t["full"] = full
             if not full.strip():
                 return
@@ -316,22 +347,25 @@ class ChatGPTWebProvider:
                                 for th in m["content"]["thoughts"]).strip()
                 prev = thoughts.get(m["id"], "")
                 if txt.startswith(prev) and len(txt) > len(prev):
-                    chunk = ("" if prev else ("\n" if thoughts else "")) + txt[len(prev):]
+                    chunk = ("" if prev else ("\n" if state["reasoned"] else "")) + txt[len(prev):]
                     thoughts[m["id"]] = txt
+                    state["reasoned"] = True
                     yield {"reasoning": chunk}
                 elif not prev and txt:
                     thoughts[m["id"]] = txt
-                    yield {"reasoning": ("\n" if len(thoughts) > 1 else "") + txt}
+                    yield {"reasoning": ("\n" if state["reasoned"] else "") + txt}
+                    state["reasoned"] = True
                 return
-            if role == "assistant" and ct == "reasoning_recap" and isinstance((m.get("content") or {}).get("content"), str) and not thoughts:
+            if role == "assistant" and ct == "reasoning_recap" and isinstance((m.get("content") or {}).get("content"), str) and not state["reasoned"]:
                 thoughts[m["id"]] = m["content"]["content"]
+                state["reasoned"] = True
                 yield {"reasoning": m["content"]["content"]}
                 return
             if not visible(m):
                 return
             t = tracked.get(m["id"])
             if not t:
-                t = {"parts": [], "refs": None, "final": False, "emitted": "", "checked": False, "full": ""}
+                t = {"parts": [], "refs": None, "final": False, "emitted": "", "checked": False, "full": "", "aside": preamble(m), "noted": ""}
                 tracked[m["id"]] = t
             t["parts"] = m["content"]["parts"]
             if m.get("status") and m["status"] != "in_progress":
@@ -384,6 +418,9 @@ class ChatGPTWebProvider:
         async for frame in iter_json(resp):
             for ev in handle_data(frame):
                 yield ev
+        if reply is not None:
+            reply["notes"] = [t["noted"].strip() for t in tracked.values() if t["noted"].strip()]
+            reply["channels"] = any(m.get("channel") for m in meta.values())
 
     async def list_models(self) -> list[ModelInfo]:
         base, signed = await auth.prepare(self.config)

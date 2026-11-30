@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.40.4 (2026-11-30)
+
+**Skills and MCP servers run as commands**
+
+- **Run a skill with /name:** type `/colorspalette` and what you want, like any harness, and that skill goes to the model with your words. The **/** menu lists every installed skill by its folder name, next to your own commands.
+- **A hundred skills cost nothing:** installed skills no longer ride along with every message. A skill reaches the model only when you run it with **/name** (or mention it as **@name**). If you want the old way back, turn on **Settings → Skills → Let the model pick skills on its own**.
+- **Install skills from anywhere:** **Settings → Skills → Add a skill** takes a GitHub link (a whole repository, or one folder with a /tree/ link), owner/repo, a link to a SKILL.md or a .zip, or a folder, SKILL.md or .zip on your PC, not only the store. The terminal app has the same button. Zip files are checked so nothing lands outside the skill's folder.
+- **MCP servers as commands:** **/server what to do** tells the model to use that server's tools for the task, and a server's prompts run as **/server:prompt** with their arguments, in order or as name=value.
+- **Your command shows on your message:** the command label now shows on your message right away, not only after a reload, and the **/** menu stays inside the window on the welcome screen.
+- **ChatGPT (chat) says it once:** its short notes while it works now show as thinking, each note once, instead of as answer text; the answer is no longer written twice when the model ticks off its to-do list after answering; and a stray `</tool_call>` no longer shows at the end of a reply.
+- **Patches without line numbers:** edits whose hunks start with a bare `@@` now apply, and an edit that changes nothing says so instead of passing silently.
+
 ## 1.40.3 (2026-11-30)
 
 **Models stop starting over, and the work folds away with motion**

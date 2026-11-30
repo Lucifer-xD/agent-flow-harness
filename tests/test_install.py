@@ -81,6 +81,7 @@ def test_install_skills_from_a_folder_live_and_remove(home, tmp_path):
     # the very next step sees it: tools and the system prompt are rebuilt from disk
     s = e.create_session(str(project))
     agent = all_agents()[0]
+    appstore.save_settings({"skills": {"modelPicks": True}})  # by default a skill reaches the model only when run with /name
     assert "skill" in [t.spec.name for t in e.tools_for(s, agent)]
     prompt = e.system_prompt_for(s, agent)
     assert "pdf-tools" in prompt and "Extending AFH" in prompt

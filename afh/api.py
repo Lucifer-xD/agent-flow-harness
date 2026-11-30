@@ -827,9 +827,7 @@ async def worktree_remove(sid: str, body: dict = Body(default={})):
 
 @app.get("/api/commands")
 def list_commands(directory: str | None = None):
-    from .engine import commands as cmdmod
-
-    return cmdmod.all_commands(directory)
+    return engine.commands(directory)  # with the thread's skills and MCP servers
 
 
 @app.put("/api/commands")
@@ -847,7 +845,7 @@ def save_commands(body: dict = Body(...)):
             raise ValueError(f"/{name} needs a prompt")
         out.append({"name": name, "description": str(c.get("description") or "").strip(), "prompt": str(c["prompt"]).strip()})
     store.save_settings({"commands": out})
-    return cmdmod.all_commands(body.get("directory"))
+    return engine.commands(body.get("directory"))
 
 
 # ---- usage & cost ------------------------------------------------------------------------------------
@@ -1768,6 +1766,21 @@ def skills_installed(directory: str | None = None):
 def skills_install(body: dict = Body(...)):
     scope = "project" if body.get("scope") == "project" else "global"
     return skills_store.install(body["source"], body["slug"], scope=scope, project_dir=body.get("directory"))
+
+
+@app.post("/api/skills/install-from")
+async def skills_install_from(body: dict = Body(...)):
+    """A skill from anywhere: a GitHub/Git link (a repo or one folder of it), owner/repo, a link to a SKILL.md
+    or a .zip, or a folder, SKILL.md or .zip on this computer. A source with several skills installs them all."""
+    from .engine.install import install_skill
+
+    source = str(body.get("source") or "").strip()
+    if not source:
+        raise ValueError("Paste a link or a path")
+    scope = "project" if body.get("scope") == "project" else "global"
+    if scope == "project" and not body.get("directory"):
+        raise ValueError("Open a project first to install a skill for it only")
+    return await install_skill(source, scope, body.get("directory") or str(Path.home()))
 
 
 @app.delete("/api/skills")

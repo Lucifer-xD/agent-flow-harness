@@ -1881,7 +1881,7 @@ async function updateSlash() {
   if ($("input").value !== v) return; // typed on while loading
   if (!list.length) return closeSlash();
   list.sort((a, b) => (b.name.startsWith(q) - a.name.startsWith(q)) || 0);
-  slash.items = list.slice(0, 12);
+  slash.items = list.slice(0, 30);
   slash.index = Math.min(slash.index, slash.items.length - 1);
   slash.open = true;
   drawSlash();
@@ -1893,7 +1893,13 @@ function drawSlash() {
   box.replaceChildren(el("div.slash-head", ico("slash"), "Commands", el("span.slash-keys", "↑↓ choose · Enter run · Esc close")),
     ...slash.items.map((c, i) => el(`button.slash-item${i === slash.index ? ".on" : ""}`, { type: "button", on: { mousedown: (e) => { e.preventDefault(); pickSlash(c); }, mousemove: () => { if (slash.index !== i) { slash.index = i; drawSlash(); } } } },
       el("span.slash-name", `/${c.name}`), c.args ? el("span.slash-args", c.args) : null, el("span.slash-desc", c.description || ""),
-      el("span.slash-src", c.builtin ? "built-in" : c.source === "project" ? "project" : c.source === "global" ? "global" : "yours"))));
+      el("span.slash-src", c.builtin ? "built-in" : c.source === "skill" ? "skill" : c.source === "mcp" || c.source === "mcp-prompt" ? "MCP" : c.source === "project" ? "project" : c.source === "global" ? "global" : "yours"))));
+  // right above the message box, never taller than the room there (the welcome screen puts the box mid-window
+  // inside a wrapper that fills the page, so the stylesheet's "above the wrapper" was off the top of the window)
+  const wrap = (box.offsetParent || box.parentElement).getBoundingClientRect(), form = $("composer").getBoundingClientRect();
+  box.style.bottom = `${Math.round(wrap.bottom - form.top - 6)}px`;
+  box.style.maxHeight = `${Math.max(140, Math.min(340, form.top - 12))}px`;
+  box.querySelector(".slash-item.on")?.scrollIntoView({ block: "nearest" });
 }
 
 function closeSlash() {

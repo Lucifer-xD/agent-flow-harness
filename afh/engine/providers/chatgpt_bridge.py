@@ -255,7 +255,9 @@ def extract_tool_calls(text: str) -> tuple[str, list[dict]]:
         if obj_end != -1:
             inner = text[body_start:obj_end]
             after = text.find(CLOSE, obj_end)
-            nxt = after + len(CLOSE) if after != -1 and re.fullmatch(r"\s*(?:```)?\s*", text[obj_end:after]) else obj_end
+            # up to the closing tag, a fence, a brace too many (GPT sometimes closes its JSON once more) or a newline
+            # written as the two characters \n (it escaped the whole block once) belongs to the block
+            nxt = after + len(CLOSE) if after != -1 and re.fullmatch(r"(?:[\s}\]`]|\\[nrt])*", text[obj_end:after]) else obj_end
         else:
             close = text.find(CLOSE, body_start)
             inner = text[body_start:] if close == -1 else text[body_start:close]
@@ -346,7 +348,7 @@ class ToolCallSplitter:
         if open_at != -1:
             self.in_call = True
             self.held = ""
-            out = pending[:open_at].rstrip()
+            out = re.sub(r"`{3,}[\w-]*\s*$", "", pending[:open_at]).rstrip()  # a ```json fence around the call is not text
             self.emitted += out
             return out
         keep = 0
@@ -354,6 +356,9 @@ class ToolCallSplitter:
             if OPEN.startswith(pending[len(pending) - n:]):
                 keep = n
                 break
+        fence = re.search(r"`+[\w-]*\s*$", pending[:len(pending) - keep])
+        if fence:  # may open a fence around a call still coming: wait for the next words
+            keep = len(pending) - fence.start()
         self.held = pending[len(pending) - keep:] if keep else ""
         out = pending[:len(pending) - keep] if keep else pending
         self.emitted += out

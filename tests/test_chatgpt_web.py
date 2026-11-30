@@ -96,6 +96,20 @@ def test_extract_multiple_blocks():
     assert clean == "" and [c["name"] for c in calls] == ["read", "shell"]
 
 
+def test_a_stray_closing_brace_after_the_call_never_shows():
+    # GPT closed its JSON once too often; the "}" and the closing tag ended up at the end of the visible text
+    text = ('I will fix it now.\n<tool_call>\n{"name": "patch", "arguments": {"patch": "--- a/x\\n+++ b/x\\n@@\\n-a\\n+b\\n"}}}\n</tool_call>')
+    clean, calls = br.extract_tool_calls(text)
+    assert clean == "I will fix it now." and len(calls) == 1 and calls[0]["name"] == "patch"
+    text2 = 'Next.\n<tool_call>{"name":"read","arguments":{"path":"a"}}]\n```\n</tool_call>'
+    clean, calls = br.extract_tool_calls(text2)
+    assert clean == "Next." and len(calls) == 1
+    # seen live: a newline written as the two characters \n between the JSON and the closing tag
+    text3 = '<tool_call>\n{"name": "write", "arguments": {"path": "t.py", "content": "x = 1\\n"}}\\n</tool_call>\n<tool_call>\n{"name": "shell", "arguments": {"command": "pytest -q"}}\n</tool_call>'
+    clean, calls = br.extract_tool_calls(text3)
+    assert clean == "" and [c["name"] for c in calls] == ["write", "shell"]
+
+
 def test_block_wrapped_in_code_fence_is_a_real_call():
     text = '```\n<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>\n```'
     _clean, calls = br.extract_tool_calls(text)
@@ -277,6 +291,59 @@ def test_a_tool_call_repeated_inside_one_reply_runs_once():
     # the same call twice in one message also runs once
     p, _ = _provider_for([_sse(_msg("a1", [f"Reading.\n{POS}\n{POS}"], status="finished_successfully"))])
     assert len([e for e in _run(p, _req()) if e["type"] == "tool.end"]) == 1
+
+
+def _note(mid, text, status="finished_successfully"):
+    """A thinking preamble, as ChatGPT's thinking models send them (seen live 2026-11-30)."""
+    m = _msg(mid, [text], status=status, is_thinking_preamble_message=True)
+    m["message"]["channel"] = "commentary"
+    return m
+
+
+def _final(mid, text, status="finished_successfully"):
+    m = _msg(mid, [text], status=status)
+    m["message"]["channel"] = "final"
+    return m
+
+
+def test_thinking_preambles_go_to_the_thinking_not_the_answer():
+    # The real step: two notes saying the same thing in other words, then the calls; shown as text it read twice.
+    a = "الإصلاحات الأساسية اتطبقت. قبل اعتمادها هراجع التستات بعد التغيير."
+    b = "هتحقق دلوقتي إن الإصلاحات تعدّي التغطية الجديدة والقديمة معًا."
+    p, _ = _provider_for([_sse(_note("n1", a), _note("n2", b), _final("f1", POS))])
+    evs = _run(p, _req())
+    assert "".join(e["text"] for e in evs if e["type"] == "text.delta").strip() == ""
+    thinking = "".join(e["text"] for e in evs if e["type"] == "reasoning.delta")
+    assert thinking == f"{a}\n\n{b}"
+    assert [e["input"]["path"] for e in evs if e["type"] == "tool.end"] == ["pure_restaurant_pos.py"]
+    # a call written inside a note still runs, and the note's words stay in the thinking
+    p, _ = _provider_for([_sse(_note("n1", a), _note("n2", f"```json\n{DB}\n```"), _final("f1", ""))])
+    evs = _run(p, _req())
+    assert [e["input"]["path"] for e in evs if e["type"] == "tool.end"] == ["database.py"]
+    assert "".join(e["text"] for e in evs if e["type"] == "reasoning.delta") == a
+    assert "".join(e["text"] for e in evs if e["type"] == "text.delta").strip() == ""
+    # the answer itself comes in channel "final"
+    p, _ = _provider_for([_sse(_note("n1", a), _final("f1", "Done: 7 passed."))])
+    evs = _run(p, _req(tools_on=False))
+    assert "".join(e["text"] for e in evs if e["type"] == "text.delta") == "Done: 7 passed."
+
+
+def test_words_in_the_final_message_next_to_calls_are_marked_as_the_answer():
+    close = '<tool_call>{"name": "todo", "arguments": {"todos": []}}</tool_call>'
+    p, _ = _provider_for([_sse(_note("n1", "Closing the list."), _final("f1", "Fixed; 7 passed.\n" + close))])
+    assert _run(p, _req())[-1] == {"type": "finish", "reason": "tool_calls", "answer": True}
+    # only calls in the final message, or no channels at all (older replies): not an answer
+    p, _ = _provider_for([_sse(_note("n1", "Closing the list."), _final("f1", close))])
+    assert _run(p, _req())[-1] == {"type": "finish", "reason": "tool_calls"}
+    p, _ = _provider_for([_sse(_msg("a1", ["Fixed.\n" + close], status="finished_successfully"))])
+    assert _run(p, _req())[-1] == {"type": "finish", "reason": "tool_calls"}
+
+
+def test_a_reply_of_notes_only_shows_the_last_note_as_the_answer():
+    p, _ = _provider_for([_sse(_note("n1", "Checking the totals."), _note("n2", "All three totals match the spec."), _final("f1", ""))])
+    evs = _run(p, _req(tools_on=False))
+    assert "".join(e["text"] for e in evs if e["type"] == "text.delta") == "All three totals match the spec."
+    assert evs[-1] == {"type": "finish", "reason": "stop"}
 
 
 def test_a_nudged_reply_does_not_repeat_what_was_already_shown():

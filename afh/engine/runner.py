@@ -14,6 +14,7 @@ from .. import reports
 from . import chatgpt_context as chatctx
 from . import diagnostics as diagmod
 from . import hooks as hookmod
+from . import state as statemod
 from .loopguard import LoopGuard
 from .stall import Stalls
 from .types import BudgetExceeded, ChatMessage, ChatRequest, PermissionDenied, ToolCall, ToolContext, ToolResult, event, new_id, now_ms
@@ -208,6 +209,7 @@ class Run:
         self.task: asyncio.Task | None = None
         self.stop_rounds = 0  # stop hooks that sent the agent back to work
         self.todo_nudged = False
+        self.answered = False  # the last step's text is the model's final answer (the provider says so)
         self.work_steps = 0  # steps that ran tools other than todo/goal
         self.goal_nudge_at: int | None = None  # work_steps when autopilot last sent the agent back
         self.step_files: list[tuple[str, str]] = []  # (tool call id, absolute path) changed in this step
@@ -339,7 +341,7 @@ class Run:
                         if stalled.text:
                             continue
                         break  # it keeps ending without an answer: say so, rather than just stop
-                    nudge = await e.on_agent_stop(self)
+                    nudge = await e.on_agent_stop(self, msg)
                     if nudge and not self.abort.is_set():
                         note = {"id": new_id("msg"), "type": "synthetic", "text": nudge["text"], "time": {"created": now_ms()},
                                 "metadata": {"notice": nudge["kind"], "label": nudge.get("label", "")}}
@@ -355,6 +357,10 @@ class Run:
                 await self._diagnose(msg)
                 store.save_message(self.sid, msg)
                 if self._check_loop(msg, tool_calls):
+                    break
+                if self.answered and all(c.name in ("todo", "goal") for c in tool_calls) and not statemod.open_todos(e.todos(self.sid)):
+                    # The model gave its answer (the provider marks it) and closed the list in the same reply.
+                    # Called again, it only wrote that answer a second time.
                     break
             else:
                 self.emit("session.notice", kind="limit", label=f"Stopped after {max_steps} steps (the per-run limit) — send a message to continue")
@@ -399,6 +405,7 @@ class Run:
             text_part = reasoning_part = None
             tokens = {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
             finish = "stop"
+            self.answered = False
             tool_calls: list[ToolCall] = []
             ordinal = {"text": 0, "reasoning": 0}
             msg["content"] = []
@@ -480,6 +487,7 @@ class Run:
                         self.emit("session.served", assistantMessageID=msg["id"], slug=ev.get("slug"), experience=ev.get("experience"))
                     elif t == "finish":
                         finish = ev.get("reason", "stop")
+                        self.answered = bool(ev.get("answer"))
                     elif t == "error":
                         raise ProviderError(ev)
                 break

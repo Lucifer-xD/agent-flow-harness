@@ -1,13 +1,52 @@
 // Settings → Skills: browse skills.sh, install with one click, manage what's installed.
 
-import { api } from "./api.js";
-import { basename, confirmDialog, el, ico, icon, markdown, popover, toast } from "./ui.js";
+import { api, native } from "./api.js";
+import { basename, confirmDialog, el, ico, icon, markdown, popover, toast, toggle } from "./ui.js";
 
 const fmtInstalls = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n || 0));
 
 export async function skillsPane(pane, ctx) {
   const project = ctx.project();
-  pane.append(el("h2", "Skills"), el("p.lead", "Skills are reusable instruction packs the agent loads on demand — from skills.sh, the open skill registry used by Claude Code, Codex and Cursor. One click installs; the agent uses it on the next message."));
+  pane.append(el("h2", "Skills"), el("p.lead", "Skills are instruction packs you run yourself: type /name and what to do (for example /pdf fill this form), and only that skill goes to the model. Install them from skills.sh below, or from any GitHub link, SKILL.md, .zip or folder."));
+
+  // ---- how skills reach the model
+  const picks = !!(ctx.S.settings.skills || {}).modelPicks;
+  pane.append(el("div.card", el("div.card-head", el("div", el("h3", "Using skills"), el("p", "Run one with /name in the composer (the / menu lists them), or mention it as @name inside a message."))),
+    el("div.row", el("div.rl", el("b", "Let the model pick skills on its own"),
+      el("span", "Off: an installed skill reaches the model only when you run it, so a hundred installed skills cost nothing. On: every skill's name and description go with each message, and the model loads one by itself when a task matches.")),
+    toggle(picks, (v) => ctx.saveSettings({ skills: { modelPicks: v } }).then(() => toast(v ? "The model can pick skills by itself" : "Skills run only when you call them", "ok", 1800)).catch((e) => toast(e.message, "err"))))));
+
+  // ---- add from anywhere
+  const source = el("input.inp", { placeholder: "GitHub link, owner/repo, link to a SKILL.md or .zip, or a folder on this PC", style: { flex: "1 1 320px", minWidth: "0" } });
+  const scopeSel = el("select.inp", { style: { width: "auto" } }, el("option", { value: "global" }, "All projects"), project ? el("option", { value: "project" }, `${basename(project)} only`) : null);
+  const addBtn = el("button.btn.primary.sm", { type: "button" }, ico("plus"), "Install");
+  const addFrom = async (src) => {
+    src = (src || source.value).trim();
+    if (!src) { source.focus(); return; }
+    addBtn.disabled = true;
+    toast("Installing…", "info", 1500);
+    try {
+      const r = await api.post("/api/skills/install-from", { source: src, scope: scopeSel.value, directory: project });
+      const names = (r.installed || []).map((s) => "/" + (s.id || s.name).toLowerCase().replace(/\//g, ":"));
+      const skipped = (r.skipped || []).map((s) => `${s.folder}: ${s.reason}`);
+      if (names.length) toast(`Installed ${names.join(", ")}${skipped.length ? ` · skipped ${skipped.length}` : ""}`, "ok", 5000);
+      else toast(skipped.length ? `Nothing installed: ${skipped.join("; ")}` : "Nothing installed", "err", 7000);
+      source.value = "";
+      await drawInstalled();
+    } catch (e) {
+      toast(e.message, "err", 7000);
+    } finally {
+      addBtn.disabled = false;
+    }
+  };
+  addBtn.addEventListener("click", () => addFrom());
+  source.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addFrom(); } });
+  const pickers = native.available() ? [
+    el("button.btn.sm", { type: "button", on: { click: async () => { const f = await native.pickFolder(); if (f) addFrom(f); } } }, ico("folder"), "Folder…"),
+    el("button.btn.sm", { type: "button", on: { click: async () => { const f = ((await native.pickFiles()) || [])[0]; if (f) addFrom(f); } } }, ico("file"), "SKILL.md or .zip…"),
+  ] : [];
+  pane.append(el("div.card", el("div.card-head", el("div", el("h3", "Add a skill"), el("p", "From anywhere, not only the store. A repository with several skills installs all of them; a /tree/<branch>/<folder> link takes one."))),
+    el("div.card-body", el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" } }, source, scopeSel, addBtn, ...pickers))));
 
   // ---- installed
   const installedBox = el("div");
@@ -19,7 +58,7 @@ export async function skillsPane(pane, ctx) {
     if (!list.length) installedBox.append(el("div.empty-row", "Nothing installed yet."));
     for (const s of list) {
       installedBox.append(el("div.list-item", ico("book"),
-        el("div.li-main", el("div.li-title", s.name || s.slug, el("span.pill-tag", s.scope), s.managed ? null : el("span.pill-tag", "manual"), s.updateAvailable ? el("span.pill-tag.accent", "update") : null),
+        el("div.li-main", el("div.li-title", s.name || s.slug, el("code.pill-tag", { title: "Type this in the composer to run the skill" }, "/" + String(s.slug || "").toLowerCase()), el("span.pill-tag", s.scope), s.managed ? null : el("span.pill-tag", "manual"), s.updateAvailable ? el("span.pill-tag.accent", "update") : null),
           el("div.li-sub", { style: { fontFamily: "var(--font)", whiteSpace: "normal" } }, s.description || s.source || s.path || "")),
         s.scope !== "external" ? el("button.btn.ghost.sm.danger", { title: "Remove", on: { click: async () => {
           if (!(await confirmDialog({ title: `Remove ${s.name || s.slug}?`, body: "The skill's folder is deleted. You can reinstall it from the store.", confirm: "Remove", danger: true }))) return;
@@ -75,7 +114,7 @@ export async function skillsPane(pane, ctx) {
     toast(`Installing ${s.name || slug}…`, "info", 1500);
     try {
       await api.post("/api/skills/install", { source: s.source, slug, scope, directory: project });
-      toast(`${s.name || slug} installed — mention @${slug} or just ask; the agent will use it`, "ok", 4000);
+      toast(`${s.name || slug} installed: run it with /${String(slug).toLowerCase()}`, "ok", 4000);
       await drawInstalled();
       drawResults();
     } catch (e) {

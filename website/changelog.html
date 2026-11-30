@@ -55,8 +55,21 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.40.3" data-reveal>
-          <div class="rel-head"><h2>1.40.3</h2><time datetime="2026-11-30">Nov 30, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.40.4" data-reveal>
+          <div class="rel-head"><h2>1.40.4</h2><time datetime="2026-11-30">Nov 30, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Skills and MCP servers run as commands</p>
+          <ul>
+            <li><b>Run a skill with /name:</b> type <code>/colorspalette</code> and what you want, like any harness, and that skill goes to the model with your words. The <b>/</b> menu lists every installed skill by its folder name, next to your own commands.</li>
+            <li><b>A hundred skills cost nothing:</b> installed skills no longer ride along with every message. A skill reaches the model only when you run it with <b>/name</b> (or mention it as <b>@name</b>). If you want the old way back, turn on <b>Settings → Skills → Let the model pick skills on its own</b>.</li>
+            <li><b>Install skills from anywhere:</b> <b>Settings → Skills → Add a skill</b> takes a GitHub link (a whole repository, or one folder with a /tree/ link), owner/repo, a link to a SKILL.md or a .zip, or a folder, SKILL.md or .zip on your PC, not only the store. The terminal app has the same button. Zip files are checked so nothing lands outside the skill's folder.</li>
+            <li><b>MCP servers as commands:</b> <b>/server what to do</b> tells the model to use that server's tools for the task, and a server's prompts run as <b>/server:prompt</b> with their arguments, in order or as name=value.</li>
+            <li><b>Your command shows on your message:</b> the command label now shows on your message right away, not only after a reload, and the <b>/</b> menu stays inside the window on the welcome screen.</li>
+            <li><b>ChatGPT (chat) says it once:</b> its short notes while it works now show as thinking, each note once, instead of as answer text; the answer is no longer written twice when the model ticks off its to-do list after answering; and a stray <code>&lt;/tool_call&gt;</code> no longer shows at the end of a reply.</li>
+            <li><b>Patches without line numbers:</b> edits whose hunks start with a bare <code>@@</code> now apply, and an edit that changes nothing says so instead of passing silently.</li>
+          </ul>
+        </article>
+        <article class="panel rel" id="v1.40.3" data-reveal>
+          <div class="rel-head"><h2>1.40.3</h2><time datetime="2026-11-30">Nov 30, 2026</time></div>
           <p class="title">Models stop starting over, and the work folds away with motion</p>
           <ul>
             <li><b>GPT-5.x keeps its train of thought:</b> on ChatGPT sign-in (Codex) and the OpenAI Responses API, the model's reasoning was thrown away after every step, so each step it started thinking from zero: the same opening words again, the same files read again. AFH now sends the model's own encrypted reasoning back with each step, in the place it came from, the way the Codex CLI does, and asks for it even when no effort level is picked. It goes back only to the model and account that wrote it; if the server can't read it (after an account switch, say), the step goes on without it.</li>

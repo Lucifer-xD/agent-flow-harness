@@ -479,7 +479,7 @@ class Engine:
         from .skills import catalog_text
 
         directory = session["location"]["directory"]
-        skills = self.skills_for(directory)
+        skills = self.skills_for(directory) if self.model_picks_skills() else []
         names = []
         try:
             names = [t.spec.name for t in self.tools_for(session, agent)]
@@ -502,6 +502,11 @@ class Engine:
                 "commit your work with git when a piece is done.")
         return promptmod.build(agent_system=agent.system, directory=directory, skills_text=catalog_text(skills) if skills else "",
                                mcp_instructions=self.mcp.instructions() if self.mcp else "", settings=self.settings(), extra=extra)
+
+    def model_picks_skills(self) -> bool:
+        """False (the default): a skill reaches the model only when the user runs it with /name or @name,
+        so a hundred installed skills cost nothing until one is used."""
+        return bool((self.settings().get("skills") or {}).get("modelPicks", False))
 
     def skills_for(self, directory: str) -> list:
         from .skills import discover
@@ -528,7 +533,7 @@ class Engine:
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())
-        skills = self.skills_for(session["location"]["directory"])
+        skills = self.skills_for(session["location"]["directory"]) if self.model_picks_skills() else []
         if skills:
             tools.append(SkillTool(skills))
         if self.mcp:
@@ -718,9 +723,10 @@ class Engine:
             fields["model"] = model
         if fields:
             session = self.store.update_session(sid, **fields)
-        from .skills import discover, mentioned
+        from .skills import discover, mentioned, supporting_files, to_model_output
 
         command = None
+        loaded: list = []  # skills run with /name: their instructions go in right after the message
         parsed = cmdmod.parse(text) if text.lstrip().startswith("/") else None
         if parsed:
             name, args = parsed
@@ -733,9 +739,28 @@ class Engine:
                 await self.compact_now(sid)
                 return {"command": "compact"}
             else:
-                found = next((c for c in cmdmod.all_commands(session["location"]["directory"], self.settings()) if c["name"] == name and c.get("prompt")), None)
-                if found:
+                found = next((c for c in self.commands(session["location"]["directory"]) if c["name"] == name), None)
+                if found and found.get("prompt"):
                     text, command = cmdmod.expand(found["prompt"], args), {"name": name, "args": args, "source": found.get("source")}
+                elif found and found.get("source") == "skill":
+                    sk = next((x for x in discover(session["location"]["directory"], appstore.AFH_DIR) if x.id == found["skill"]), None)
+                    if sk:
+                        loaded.append(sk)
+                        text = args or f"Use the {sk.name} skill."
+                        command = {"name": name, "args": args, "source": "skill"}
+                elif found and found.get("source") == "mcp":
+                    if not args:
+                        raise ValueError(f"Write what to do after /{name}, e.g. /{name} list what you can do")
+                    tools = self.mcp.tool_names(found["server"]) if self.mcp else []
+                    shown = ", ".join(tools[:15]) + (f" and {len(tools) - 15} more" if len(tools) > 15 else "")
+                    text = f"{args}\n\nUse the tools of the MCP server \"{found['server']}\" for this ({shown})."
+                    command = {"name": name, "args": args, "source": "mcp"}
+                elif found and found.get("source") == "mcp-prompt":
+                    values = cmdmod.prompt_arguments(found.get("arguments") or [], args)
+                    text = await self.mcp.get_prompt(found["server"], found["prompt_name"], values)
+                    if not text:
+                        raise ValueError(f"The MCP server {found['server']} sent an empty prompt for /{name}")
+                    command = {"name": name, "args": args, "source": "mcp"}
                 elif any(c["name"] == name for c in cmdmod.BUILTINS):
                     raise ValueError(f"/{name} runs in the composer of the AFH window")
         goal = self.goal(sid)
@@ -754,9 +779,15 @@ class Engine:
         if steer:
             msg["steer"] = True
         self.store.add_message(sid, msg)
-        self.publish(event("session.inbox.enqueued", sid, inboxID=msg["id"], item={"type": "user", "payload": {"text": text, "files": files or []}, "delivery": "steer", "steer": steer}))
+        self.publish(event("session.inbox.enqueued", sid, inboxID=msg["id"], item={"type": "user", "payload": {"text": text, "files": files or [], **({"command": command} if command else {})},
+                                                                                    "delivery": "steer", "steer": steer}))
         self.publish(event("session.inbox.delivered", sid, inboxID=msg["id"]))
+        for sk in loaded:
+            self.store.add_message(sid, {"id": new_id("msg"), "type": "system", "text": to_model_output(sk, supporting_files(sk)),
+                                         "metadata": {"notice": "skill", "instructionSources": [sk.id]}, "time": {"created": now_ms()}})
         for sk in mentioned(text, discover(session["location"]["directory"], appstore.AFH_DIR)):
+            if sk in loaded:
+                continue
             self.store.add_message(sid, {"id": new_id("msg"), "type": "system", "text": f"Skill {sk.id} ({sk.name}):\n\n{sk.body}", "metadata": {"notice": "skill", "instructionSources": [sk.id]}, "time": {"created": now_ms()}})
         run = self.runs.get(sid)
         if run:
@@ -764,6 +795,15 @@ class Engine:
             return msg
         self.start_run(session)
         return msg
+
+    def commands(self, directory: str | None) -> list[dict]:
+        """Every slash command a thread in `directory` can run: built-ins, yours, then its skills and MCP servers."""
+        from .skills import discover
+
+        extra = cmdmod.skill_commands(discover(directory, appstore.AFH_DIR))
+        if self.mcp:
+            extra += cmdmod.mcp_commands(self.mcp.status(), self.mcp.prompts())
+        return cmdmod.merge(cmdmod.all_commands(directory, self.settings()), extra)
 
     def start_run(self, session: dict) -> Run:
         run = Run(self, session)
@@ -933,9 +973,9 @@ class Engine:
             self.store.update_session(sid, metadata={**meta, "afh": afh}, updated=s["time"]["updated"])
         self.publish(event("session.goal.updated", sid, goal=None))
 
-    async def on_agent_stop(self, run: Run) -> dict | None:
-        """The model ended its turn without tool calls. Returns {kind, text} to make it continue:
-        a stop hook that failed, goal autopilot, or (once per run) an out-of-date to-do list."""
+    async def on_agent_stop(self, run: Run, msg: dict | None = None) -> dict | None:
+        """The model ended its turn without tool calls (`msg`: that last reply). Returns {kind, text} to make it continue:
+        a stop hook that failed, goal autopilot, or (once per run) a to-do list with work still waiting."""
         sid = run.sid
         settings = self.settings()
         directory = run.session["location"]["directory"]
@@ -967,6 +1007,13 @@ class Engine:
                 self.publish(event("session.notice", sid, kind="goal", label=f"Autopilot paused after {goal.get('maxTurns')} continuations — reply to keep going"))
         todos = self.todos(sid)
         left = statemod.open_todos(todos)
+        said = "".join(p.get("text") or "" for p in (msg or {}).get("content") or [] if p.get("type") == "text").strip()
+        if left and said and not any(t["status"] == "pending" for t in left) and (settings.get("agent") or {}).get("todoNudge", True):
+            # Nothing is waiting: the item still in progress is the one this answer reports on. Sending the model back
+            # only to tick it made it write the whole answer a second time. A question leaves the list as it is.
+            if not said.endswith(("?", "؟")):
+                self.set_todos(sid, [{**t, "status": "completed"} if t["status"] == "in_progress" else t for t in todos], by="agent")
+            return None
         if left and not run.todo_nudged and (settings.get("agent") or {}).get("todoNudge", True):
             run.todo_nudged = True
             return {"kind": "todo", "label": f"{len(left)} to-do item{'s' if len(left) != 1 else ''} still open — checking",

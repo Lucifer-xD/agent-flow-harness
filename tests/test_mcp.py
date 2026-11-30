@@ -92,7 +92,7 @@ async def test_filesystem_server_end_to_end(tmp_path):
         assert status["fs"]["status"] == "connected" and status["fs"]["tools"] > 0, status
         assert status["fs"]["transport"] == "stdio"
         assert status["broken"]["status"] == "failed" and "nonexistent-cmd-xyz" in status["broken"]["error"]
-        assert status["off"] == {"name": "off", "status": "disabled", "tools": 0}
+        assert status["off"] == {"name": "off", "status": "disabled", "tools": 0, "prompts": 0}
 
         tools = {t.spec.name: t for t in mgr.tools()}
         assert "fs_read_file" in tools or "fs_read_text_file" in tools, list(tools)
