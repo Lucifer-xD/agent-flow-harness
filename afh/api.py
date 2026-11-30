@@ -384,7 +384,8 @@ def fork_session(sid: str, body: dict = Body(default={})):
 @app.get("/api/sessions/{sid}/messages")
 def get_messages(sid: str):
     session_or_404(sid)
-    return engine.store.list_messages(sid)
+    # the model's encrypted reasoning (often tens of kB a step) is for the provider, not for the screen
+    return [{k: v for k, v in m.items() if k != "replay"} if "replay" in m else m for m in engine.store.list_messages(sid)]
 
 
 @app.post("/api/sessions/{sid}/prompt")

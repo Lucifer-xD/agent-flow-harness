@@ -5,12 +5,20 @@ Requests are stateless (``store: false``): the whole history is sent as input it
 Reasoning arrives as summary text; tool calls as ``function_call`` output items whose arguments
 stream in ``response.function_call_arguments.delta`` events.
 
+The model's reasoning goes back too. With ``store: false`` the server keeps nothing between requests,
+so the only way GPT-5.x keeps its train of thought from one step to the next is the encrypted reasoning
+item it hands over (``include: ["reasoning.encrypted_content"]``), sent back in place, without its id
+(nothing is stored under it). Without it every step starts thinking from zero, which is how a model
+ends up writing the same opening again and reading the same files again. Only the model and account
+that wrote it can read it; when the server refuses it anyway, the request goes again without it.
+
 Knobs read from ``config.extra``: ``effort_map`` (rename variants), ``body`` (extra fields).
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import AsyncIterator
 
 import httpx
@@ -21,7 +29,9 @@ from afh.engine.providers.sse import (
     NETWORK_ERRORS, ProviderError, decode_body, error_message, http_error, image_data, iter_json, join_url,
     make_client, network_error, parse_tool_input, stream_error, usage_event,
 )
-from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig, ProviderEvent
+from afh.engine.types import ChatMessage, ChatRequest, ModelInfo, ProviderConfig, ProviderEvent
+
+UNREADABLE = re.compile(r"encrypted|reasoning", re.I)  # a 400 about reasoning sent back: send the step without it
 
 
 class OpenAIResponsesProvider:
@@ -40,17 +50,21 @@ class OpenAIResponsesProvider:
         h.update(self.config.headers)
         return h
 
-    def build_body(self, req: ChatRequest) -> dict:
+    def build_body(self, req: ChatRequest, replay: bool = True) -> dict:
         extra = self.config.extra
-        body: dict = {"model": req.model, "instructions": req.system or "", "input": self.translate_messages(req),
+        # A reasoning model reasons whether or not an effort was picked (the server's default then), so its reasoning is
+        # always asked for and sent back; only the effort itself depends on the pick.
+        thinks = bool(req.reasoning)
+        body: dict = {"model": req.model, "instructions": req.system or "", "input": self.translate_messages(req, reasoning=replay and thinks),
                       "stream": True, "store": False}
         if req.tools:
             body["tools"] = [{"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters, "strict": False} for t in req.tools]
             body["tool_choice"] = "auto"
             body["parallel_tool_calls"] = True
-        if req.variant and req.reasoning:
-            effort = req.variant if self.chatgpt else extra.get("effort_map", {}).get(req.variant, req.variant)  # ChatGPT lists its own levels
-            body["reasoning"] = {"effort": effort, "summary": "auto"}
+        if thinks:
+            body["reasoning"] = {"summary": "auto"}
+            if req.variant:
+                body["reasoning"]["effort"] = req.variant if self.chatgpt else extra.get("effort_map", {}).get(req.variant, req.variant)  # ChatGPT lists its own levels
             body["include"] = ["reasoning.encrypted_content"]
         if not self.chatgpt:  # the Codex backend rejects both
             if req.max_tokens:
@@ -60,7 +74,17 @@ class OpenAIResponsesProvider:
         body.update(extra.get("body", {}))
         return body
 
-    def translate_messages(self, req: ChatRequest) -> list[dict]:
+    def _reasoning_of(self, m: ChatMessage, model: str) -> list[tuple[int, dict]]:
+        """The reasoning items this model wrote for message `m`, as they go back: without the id."""
+        out = []
+        for r in m.items:
+            it = r.get("item") if isinstance(r, dict) else None
+            if (isinstance(it, dict) and it.get("type") == "reasoning" and it.get("encrypted_content") and r.get("provider") == self.config.id
+                    and r.get("model") == model and (r.get("account") or "") == (self.config.account_id or "")):
+                out.append((int(r.get("at") or 0), {"type": "reasoning", "summary": it.get("summary") or [], "encrypted_content": it["encrypted_content"]}))
+        return out
+
+    def translate_messages(self, req: ChatRequest, reasoning: bool = False) -> list[dict]:
         out: list[dict] = []
         for m in req.messages:
             if m.role == "system":
@@ -73,9 +97,16 @@ class OpenAIResponsesProvider:
                         parts.append({"type": "input_image", "image_url": f"data:{data[0]};base64,{data[1]}"})
                 out.append({"role": "user", "content": parts or [{"type": "input_text", "text": ""}]})
             elif m.role == "assistant":
+                # Each reasoning item goes back where it was: before the message, or before the call it led to
+                # (`at` = calls before it). One that came after the last call led to nothing and is left out.
+                thoughts = self._reasoning_of(m, req.model) if reasoning else []
+                if m.text or m.tool_calls:
+                    out.extend(r for at, r in thoughts if at == 0)
                 if m.text:
                     out.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": m.text}]})
-                for c in m.tool_calls:
+                for k, c in enumerate(m.tool_calls):
+                    if k:
+                        out.extend(r for at, r in thoughts if at == k)
                     out.append({"type": "function_call", "call_id": c.id, "name": c.name, "arguments": json.dumps(c.input, ensure_ascii=False)})
             elif m.role == "tool":
                 out.append({"type": "function_call_output", "call_id": m.tool_call_id, "output": m.text})
@@ -89,12 +120,15 @@ class OpenAIResponsesProvider:
             return
         url = join_url(base, "/responses")
         body = self.build_body(req)
+        replayed = any(i.get("type") == "reasoning" for i in body["input"])
+        refreshed = False
         async with make_client(self.headers() | signed, self._transport) as client:
-            for attempt in (0, 1):
+            while True:
                 try:
                     async with client.stream("POST", url, json=body) as resp:
                         usage.observe(usage.key(self.config), resp.headers)
-                        if resp.status_code == 401 and attempt == 0 and auth.signed_in(self.config):
+                        if resp.status_code == 401 and not refreshed and auth.signed_in(self.config):
+                            refreshed = True
                             await resp.aread()  # a revoked token: refresh once and retry
                             try:
                                 base, signed = await auth.prepare(self.config, req, force=True)
@@ -104,7 +138,13 @@ class OpenAIResponsesProvider:
                             client.headers.update(signed)
                             continue
                         if resp.status_code >= 300:
-                            yield http_error(resp.status_code, decode_body(await resp.aread()), resp.headers)
+                            text = decode_body(await resp.aread())
+                            if replayed and resp.status_code == 400 and UNREADABLE.search(text):
+                                # reasoning this server can't read (another account wrote it, say): the step goes on without it
+                                replayed = False
+                                body = self.build_body(req, replay=False)
+                                continue
+                            yield http_error(resp.status_code, text, resp.headers)
                             return
                         async for ev in self._parse(resp):
                             yield ev
@@ -116,22 +156,28 @@ class OpenAIResponsesProvider:
     async def _parse(self, resp: httpx.Response) -> AsyncIterator[ProviderEvent]:
         calls: dict[str, dict] = {}  # item id -> {call_id, name, raw, ended}
         summary_parts = 0
+        last = ""  # what was streamed last: "reasoning", "text" or "tool"
+        gap = False  # a new summary part began: a paragraph break before its first words
         finish = "cut"  # until the server says the reply is complete
         async for ev in iter_json(resp):
             t = ev.get("type") or ""
             if t in ("response.refusal.delta", "response.output_text.delta"):
                 if ev.get("delta"):
+                    last = "text"
                     yield {"type": "text.delta", "text": ev["delta"]}
             elif t in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
                 if ev.get("delta"):
-                    yield {"type": "reasoning.delta", "text": ev["delta"]}
+                    # The break goes with the words, never on its own: alone, after the answer had begun, it opened
+                    # an empty thinking block ("Thought for 0.0s").
+                    yield {"type": "reasoning.delta", "text": ("\n\n" if gap else "") + ev["delta"]}
+                    last, gap = "reasoning", False
             elif t == "response.reasoning_summary_part.added":
                 summary_parts += 1
-                if summary_parts > 1:
-                    yield {"type": "reasoning.delta", "text": "\n\n"}
+                gap = summary_parts > 1 and last == "reasoning"
             elif t == "response.output_item.added":
                 item = ev.get("item") or {}
                 if item.get("type") == "function_call":
+                    last = "tool"
                     call = {"call_id": item.get("call_id") or item.get("id"), "name": item.get("name", ""), "raw": item.get("arguments") or "", "ended": False}
                     calls[item.get("id") or call["call_id"]] = call
                     yield {"type": "tool.start", "id": call["call_id"], "name": call["name"]}
@@ -144,6 +190,9 @@ class OpenAIResponsesProvider:
                     yield {"type": "tool.delta", "id": call["call_id"], "text": ev["delta"]}
             elif t == "response.output_item.done":
                 item = ev.get("item") or {}
+                if item.get("type") == "reasoning" and item.get("encrypted_content"):
+                    yield {"type": "reasoning.item", "item": item}  # sent back next step (see the top of this file)
+                    continue
                 call = calls.get(item.get("id") or item.get("call_id") or "")
                 if item.get("type") == "function_call" and call and not call["ended"]:
                     call["ended"] = True

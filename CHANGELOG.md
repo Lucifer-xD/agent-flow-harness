@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.40.3 (2026-11-30)
+
+**Models stop starting over, and the work folds away with motion**
+
+- **GPT-5.x keeps its train of thought:** on ChatGPT sign-in (Codex) and the OpenAI Responses API, the model's reasoning was thrown away after every step, so each step it started thinking from zero: the same opening words again, the same files read again. AFH now sends the model's own encrypted reasoning back with each step, in the place it came from, the way the Codex CLI does, and asks for it even when no effort level is picked. It goes back only to the model and account that wrote it; if the server can't read it (after an account switch, say), the step goes on without it.
+- **No more empty "Thought for 0.0s":** the break between two parts of the model's thinking was sent on its own and opened an empty thinking block after the answer had started. It now goes with the words that follow it.
+- **A compacted task carries on where it was:** when a long run is compacted half way, the summary now keeps your request word for word and says which files were read and what was found in them, what is done and the next step. Before, the model could lose all of that and start the task over.
+- **No band-aid in the loop guard:** with the causes fixed, the loop guard looks back 8 steps again, as before 1.40.2.
+- **Worked for, with motion:** when a run you are watching ends, its steps lift into the **Worked for** bar one after another while the column closes, and the bar settles with its check and a light passing through it. In Onyx, Studio and Pebble; off with reduced motion or the Animations switch.
+
 ## 1.40.2 (2026-11-30)
 
 **The answer stays in front, and no more repeated steps**

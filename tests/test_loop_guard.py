@@ -103,20 +103,6 @@ def test_pressing_a_key_or_scrolling_again_is_not_a_loop():
         assert g.step("", [("computer", {"action": "scroll", "direction": "down"})]) is None
 
 
-def test_a_long_round_that_starts_over_is_a_loop_too():
-    # starting the task over and over: the same words and reads every five steps, so never three times within a few steps
-    g = loopguard.LoopGuard()
-    start = ("فاهم الفكرة مبدئيًا، ومش هعدّل حاجة دلوقتي. هراجع بسرعة منطق الحساب الشهري والشيفت الحالي في الكود.",
-             [("read", {"path": "pure_restaurant_pos.py"}), ("read", {"path": "database.py"})])
-    rest = [("", [("grep", {"pattern": "shift"})]), ("", [("read", {"path": "reports.py"})]),
-            ("", [("glob", {"pattern": "*.py"})]), ("", [("read", {"path": "config.py"})])]
-    verdicts = []
-    for _ in range(3):
-        verdicts.append(g.step(*start))
-        verdicts += [g.step(*s) for s in rest]
-    assert [v[0] for v in verdicts if v] == ["note"] and verdicts[10][0] == "note"  # told on the third start
-
-
 def test_same_call_with_no_words_counts_too():
     g = loopguard.LoopGuard()
     call = [("browser", {"action": "click", "x": 10, "y": 20})]

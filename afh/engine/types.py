@@ -99,6 +99,9 @@ class ChatMessage:
     tool_call_id: str = ""  # tool role: which call this answers
     tool_name: str = ""
     images: list[str] = field(default_factory=list)  # data: URLs or file paths (user only)
+    # assistant only: what the provider handed over to get back with this message, as the runner stored it
+    # ({"provider", "model", "account", "at": calls before it, "item": {...}}): the Responses API's encrypted reasoning
+    items: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -116,6 +119,7 @@ class ChatRequest:
 # Provider events (dicts, so adapters stay simple):
 #   {"type": "text.delta", "text": str}
 #   {"type": "reasoning.delta", "text": str}
+#   {"type": "reasoning.item", "item": dict}             # opaque reasoning the model wants back next step (Responses)
 #   {"type": "tool.start", "id": str, "name": str}
 #   {"type": "tool.delta", "id": str, "text": str}            # raw JSON argument text as it streams
 #   {"type": "tool.end", "id": str, "name": str, "input": dict | None, "raw": str}

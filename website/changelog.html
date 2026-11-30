@@ -55,8 +55,19 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.40.2" data-reveal>
-          <div class="rel-head"><h2>1.40.2</h2><time datetime="2026-11-30">Nov 30, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.40.3" data-reveal>
+          <div class="rel-head"><h2>1.40.3</h2><time datetime="2026-11-30">Nov 30, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Models stop starting over, and the work folds away with motion</p>
+          <ul>
+            <li><b>GPT-5.x keeps its train of thought:</b> on ChatGPT sign-in (Codex) and the OpenAI Responses API, the model's reasoning was thrown away after every step, so each step it started thinking from zero: the same opening words again, the same files read again. AFH now sends the model's own encrypted reasoning back with each step, in the place it came from, the way the Codex CLI does, and asks for it even when no effort level is picked. It goes back only to the model and account that wrote it; if the server can't read it (after an account switch, say), the step goes on without it.</li>
+            <li><b>No more empty "Thought for 0.0s":</b> the break between two parts of the model's thinking was sent on its own and opened an empty thinking block after the answer had started. It now goes with the words that follow it.</li>
+            <li><b>A compacted task carries on where it was:</b> when a long run is compacted half way, the summary now keeps your request word for word and says which files were read and what was found in them, what is done and the next step. Before, the model could lose all of that and start the task over.</li>
+            <li><b>No band-aid in the loop guard:</b> with the causes fixed, the loop guard looks back 8 steps again, as before 1.40.2.</li>
+            <li><b>Worked for, with motion:</b> when a run you are watching ends, its steps lift into the <b>Worked for</b> bar one after another while the column closes, and the bar settles with its check and a light passing through it. In Onyx, Studio and Pebble; off with reduced motion or the Animations switch.</li>
+          </ul>
+        </article>
+        <article class="panel rel" id="v1.40.2" data-reveal>
+          <div class="rel-head"><h2>1.40.2</h2><time datetime="2026-11-30">Nov 30, 2026</time></div>
           <p class="title">The answer stays in front, and no more repeated steps</p>
           <ul>
             <li><b>Your answer never folds away:</b> when a reply is done, AFH folds the work under <b>Worked for…</b> and keeps the model's answer in front. If the model wrote its summary and then ticked off its to-do list (often because AFH reminded it that items were still open), the summary used to fold away with the work and the reply looked empty. Now the answer is the model's words after its last real step, wherever they are, and the copy and fork buttons stay under it.</li>

@@ -899,6 +899,10 @@ function stillAnimations(node, seen) {
   for (const n of node.querySelectorAll("[data-tool]")) if (seen.has(n.dataset.tool)) n.style.animation = "none";
 }
 
+const FOLD_MS = 760; // how long the fold into "Worked for" plays (motion.css)
+// not while the window is out of sight: frames don't run then, and the work would wait open until you came back
+const canFold = () => !document.hidden && !document.body.classList.contains("no-anim") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export class ChatView {
   constructor(root, scroller, opts) {
     this.root = root;
@@ -910,6 +914,8 @@ export class ChatView {
     this.streaming = new Set();
     this.openTools = new Set();
     this.openThinks = new Set();
+    this.wasLive = new Set(); // replies seen running in this view: when one of them ends, its work folds away with motion
+    this.folding = false; // set while a batch of redraws runs, so a reply that just ended is drawn open one last time
     this.frame = 0;
     this.stick = true;
     this.autoScrolling = false;
@@ -960,6 +966,7 @@ export class ChatView {
 
   renderAll(quiet = false) {
     const t = this.thread;
+    this.wasLive.clear(); // a reply that ended while the thread was out of view folds without motion
     const seen = new Set(this.nodes.keys());
     const seenTools = quiet ? toolIds(this.root) : new Set();
     // Someone reading further up stays on the message they were reading: drawing the thread again empties it
@@ -1072,8 +1079,19 @@ export class ChatView {
             turns.add(m);
           }
         }
+        const fold = canFold();
+        this.folding = fold;
         for (const id of this.pending) this.rerender(id);
-        for (const m of turns) { const T = this.turnOf(m); this.applyTurn(T.id, T.collapsed, T.live); }
+        this.folding = false;
+        const done = new Set();
+        for (const m of turns) {
+          const T = this.turnOf(m);
+          if (done.has(T.id)) continue;
+          done.add(T.id);
+          // the reply you watched just ended: its work slides up into "Worked for" instead of vanishing
+          if (!T.live && this.wasLive.delete(T.id) && T.collapsed && fold) this.foldTurn(T.id);
+          else this.applyTurn(T.id, T.collapsed, T.live);
+        }
         this.pending.clear();
         this.streaming.clear();
       }
@@ -1336,7 +1354,10 @@ export class ChatView {
       el("button.icon-btn", { title: "Fork thread from here", html: icon("branch"), on: { click: () => this.opts.onFork(m.id) } }));
     const avatar = el("div.avatar", this.opts.avatar ? this.opts.avatar(m.live) : null);
     const files = rich && last && !m.live ? this.turnFiles(list.slice(j, i + 1)) : null;
-    const T = rich ? this.turnOf(m) : null;
+    let T = rich ? this.turnOf(m) : null;
+    if (T?.live) this.wasLive.add(T.id);
+    // the run you watched just ended: drawn open once more, and foldTurn then folds it with motion
+    else if (T?.collapsed && this.folding && this.wasLive.has(T.id)) T = { ...T, collapsed: false };
     const foot = rich && actions ? this.replyFoot(T, m, actions) : actions;
     // Studio: everything the model did on the way (its notes, thinking and steps) sits in one work column
     // under a "Worked for …" bar; the answer at the end of the reply stays outside it. The answer is the
@@ -1483,10 +1504,33 @@ export class ChatView {
     return bar;
   }
 
-  applyTurn(id, shut, live) {
+  /** The fold at the end of a run: the work is on screen open (drawn so by this batch), and two frames later it
+   *  shuts with .folding on, so the steps lift into the bar one after another, top first, while the column closes
+   *  (motion.css). The messages give up their room only when it is over. */
+  foldTurn(id) {
+    const nodes = () => this.root.querySelectorAll(`[data-turn="${id}"]`);
+    let i = 0;
+    for (const n of nodes()) {
+      n.classList.add("folding");
+      if (n.classList.contains("work")) n.style.setProperty("--fold-d", `${Math.min(i++, 7) * 34}ms`);
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      this.applyTurn(id, true, false, true);
+      setTimeout(() => {
+        for (const n of nodes()) {
+          if (!n.classList.contains("folding")) continue;
+          n.classList.remove("folding");
+          n.style.removeProperty("--fold-d");
+          if (n.classList.contains("work")) n.closest(".msg")?.classList.toggle("work-shut", n.classList.contains("shut"));
+        }
+      }, FOLD_MS);
+    }));
+  }
+
+  applyTurn(id, shut, live, keepRoom = false) {
     for (const n of this.root.querySelectorAll(`[data-turn="${id}"]`)) {
       n.classList.toggle("shut", shut);
-      if (n.classList.contains("work")) n.closest(".msg")?.classList.toggle("work-shut", shut);
+      if (n.classList.contains("work") && !keepRoom) n.closest(".msg")?.classList.toggle("work-shut", shut);
       if (!shut && live == null && n.classList.contains("work")) {
         n.classList.add("opening");
         setTimeout(() => n.classList.remove("opening"), 700);

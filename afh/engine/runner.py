@@ -180,7 +180,7 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
                      for p in m.get("content", []) if p.get("type") == "tool"]
             if not text and not calls:
                 continue
-            out.append(ChatMessage("assistant", text, reasoning=reasoning, tool_calls=calls))
+            out.append(ChatMessage("assistant", text, reasoning=reasoning, tool_calls=calls, items=list(m.get("replay") or [])))
             for p in m.get("content", []):
                 if p.get("type") != "tool":
                     continue
@@ -402,6 +402,7 @@ class Run:
             tool_calls: list[ToolCall] = []
             ordinal = {"text": 0, "reasoning": 0}
             msg["content"] = []
+            msg.pop("replay", None)
             first = True
             began = time.monotonic()
             try:
@@ -432,6 +433,12 @@ class Run:
                             self.emit("session.reasoning.started", assistantMessageID=msg["id"], ordinal=ordinal["reasoning"])
                         reasoning_part["text"] += ev["text"]
                         self.emit("session.reasoning.delta", assistantMessageID=msg["id"], ordinal=reasoning_part["ordinal"], delta=ev["text"])
+                    elif t == "reasoning.item":
+                        # The model's own reasoning, encrypted, to send back with this message next step: without it a
+                        # Responses model (GPT-5.x, Codex) starts every step from zero and repeats itself. Kept in the thread
+                        # with who made it, since only the same model and account can read it.
+                        msg.setdefault("replay", []).append({"provider": provider.config.id, "model": model.id,
+                                                             "account": provider.config.account_id or "", "at": len(tool_calls), "item": ev["item"]})
                     elif t == "tool.start":
                         for p in (text_part, reasoning_part):
                             if p and not p.get("_closed"):

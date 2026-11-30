@@ -88,18 +88,22 @@ def split_chunks(text: str, size: int) -> list[str]:
     return chunks
 
 
+# A run can be compacted half way through a task, and then this summary is all the model knows of it: without what was
+# read and found, and the step it was on, it starts the task over (the same opening, the same files read again).
 SUMMARY_PROMPT = ("Summarise this coding conversation for the assistant that will continue it: the user's requests and goal, decisions made, "
-                  "files created or changed (paths), commands that matter and their results, what is done, what is left, and any open questions. "
-                  "This summary replaces the messages, so be complete but tight (roughly 200 to 700 words, short sections); keep exact names, paths and numbers. "
+                  "files read (paths) and the facts found in them and in command output that the task needs (exact values, with the path), "
+                  "files created or changed (paths), commands that matter and their results, what is done (so it is not done again), "
+                  "what is left, the next step the assistant was about to take, and any open questions. "
+                  "This summary replaces the messages, so be complete but tight (roughly 200 to 900 words, short sections); keep exact names, paths and numbers. "
                   "Write the summary itself after the ANSWER: marker, all on following lines.")
 PART_PROMPT = ("This is part {n} of {total} of a long coding conversation, in order. Summarise this part for the assistant that will continue "
-               "the conversation: what the user asked, what was decided and built (files, paths, commands, results), problems and how they ended. "
+               "the conversation: what the user asked, what was decided and built (files, paths, commands, results), files read and the facts found in them, problems and how they ended. "
                "Keep exact names and numbers; be compact. Write the summary after the ANSWER: marker, all on following lines.")
 MERGE_PROMPT = ("These are summaries of consecutive parts of one long coding conversation, oldest first. Merge them into one summary for the "
                 "assistant that will continue it: the project and the user's goals, what exists now (files, features, decisions), what changed over "
                 "time where it still matters, what is left and open questions. Later parts win when they disagree. This summary replaces the whole "
                 "history, so be thorough: roughly 600 to 1500 words under the headings Project and goals, Current state, Key decisions, Files and "
-                "commands, Problems and how they ended, Next steps. Keep exact names, paths and numbers. Write the summary after the ANSWER: marker, all on following lines.")
+                "commands (read and changed, with what was found), Problems and how they ended, Next steps. Keep exact names, paths and numbers. Write the summary after the ANSWER: marker, all on following lines.")
 
 
 
@@ -1081,7 +1085,8 @@ class Engine:
             if web:
                 summary = await chatctx.summarize(self, session["id"], ref, model.context, old)
             else:
-                summary = await self.summarize_history(session["id"], ref, model, old)
+                # the request being worked on goes in word for word, as on ChatGPT (chat): never only a paraphrase of it
+                summary = chatctx.with_request(await self.summarize_history(session["id"], ref, model, old), old)
         except asyncio.CancelledError:  # stopped mid-summary: the history stays as it was
             self.publish(event("session.compaction.ended", session["id"], skipped="stopped"))
             raise

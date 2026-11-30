@@ -31,3 +31,39 @@
 
 /* Split: the light that runs along the work line is a short bar that slides, not a moving background */
 @keyframes sp-sweep { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
+
+/* ---- the fold: when a run you watched ends, its work slides up into "Worked for" ----------------------------
+   Played once, at the end of a run (never for a thread you open later). The chat view draws the work open one last
+   time with .folding, then shuts it: each step lifts and fades toward the bar, top first and one after another,
+   while the column closes under them; the bar settles, its check pops in and a light passes through it once.
+   The steps move by transform and opacity only; the column's rows close in one transition, nothing loops. */
+:root:is([data-ui="studio"], [data-ui="onyx"]) .work.folding {
+  transition: grid-template-rows 0.56s cubic-bezier(0.32, 0.72, 0, 1) calc(var(--fold-d, 0ms) + 90ms), opacity 0.3s ease calc(var(--fold-d, 0ms) + 330ms);
+}
+:root:root .work.folding.shut .work-in > * { animation: fold-in 0.42s cubic-bezier(0.32, 0.72, 0, 1) both; animation-delay: var(--fold-d, 0ms); transform-origin: 50% 0; }
+:root:root .work.folding.shut .work-in > :nth-child(2) { animation-delay: calc(var(--fold-d, 0ms) + 30ms); }
+:root:root .work.folding.shut .work-in > :nth-child(3) { animation-delay: calc(var(--fold-d, 0ms) + 60ms); }
+:root:root .work.folding.shut .work-in > :nth-child(4) { animation-delay: calc(var(--fold-d, 0ms) + 90ms); }
+:root:root .work.folding.shut .work-in > :nth-child(n + 5) { animation-delay: calc(var(--fold-d, 0ms) + 120ms); }
+@keyframes fold-in { to { opacity: 0; transform: translateY(-16px) scale(0.96); } }
+/* the line beside the steps is drawn back up into the bar */
+:root:is([data-ui="studio"], [data-ui="onyx"]) .work.folding.shut .work-in::before { animation: fold-line 0.46s cubic-bezier(0.32, 0.72, 0, 1) both; animation-delay: var(--fold-d, 0ms); }
+@keyframes fold-line { to { transform: scaleY(0); opacity: 0; } }
+
+/* Pebble: the steps are inline pebbles (no column to close), so they pop away in turn and the work leaves after */
+:root[data-ui="pebble"] .work.folding.shut:not(.live) { display: contents; }
+:root[data-ui="pebble"] .work.folding.shut :is(.peb-row > *, .work-in > :not(.peb-row)) { animation: fold-pop 0.4s cubic-bezier(0.32, 0.72, 0, 1) both; animation-delay: var(--fold-d, 0ms); }
+:root[data-ui="pebble"] .work.folding.shut .peb-row > :nth-child(2) { animation-delay: calc(var(--fold-d, 0ms) + 25ms); }
+:root[data-ui="pebble"] .work.folding.shut .peb-row > :nth-child(3) { animation-delay: calc(var(--fold-d, 0ms) + 50ms); }
+:root[data-ui="pebble"] .work.folding.shut .peb-row > :nth-child(n + 4) { animation-delay: calc(var(--fold-d, 0ms) + 75ms); }
+@keyframes fold-pop { to { opacity: 0; transform: translateY(-10px) scale(0.86); } }
+
+/* the bar takes it in */
+:root:root .turn-bar.folding { position: relative; overflow: hidden; animation: fold-land 0.6s cubic-bezier(0.34, 1.4, 0.64, 1) 0.12s both; }
+:root:root .turn-bar.folding::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--accent) 18%, transparent) 50%, transparent 75%);
+  transform: translateX(-100%); animation: fold-sheen 0.8s cubic-bezier(0.4, 0, 0.2, 1) 0.28s both; }
+:root:root .turn-bar.folding .tb-mark { animation: fold-check 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both; }
+@keyframes fold-land { 0% { transform: translateY(4px); opacity: 0.6; } 55% { transform: translateY(-1px) scale(1.012); opacity: 1; } 100% { transform: none; } }
+@keyframes fold-sheen { to { transform: translateX(100%); } }
+@keyframes fold-check { from { transform: scale(0.3) rotate(-30deg); opacity: 0; } }
