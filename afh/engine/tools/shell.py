@@ -290,7 +290,14 @@ class ShellTool(BaseTool):
 
         elapsed = time.monotonic() - started
         output = clean_clixml(buf.decode("utf-8", errors="replace")).replace("\r\n", "\n").strip()
+        full = output
         output, truncated = truncate_output(output)
+        if truncated:  # the middle is cut from what the model sees, never lost: the whole output goes to a file
+            from ..toolfix import save_full
+
+            saved = save_full(full, f"shell_{int(time.time() * 1000)}")
+            output += (f"\n[{len(full):,} characters in all; the middle was cut. The whole output is in {saved}: "
+                       "read it with the read tool (offset and limit) or search it with grep]") if saved else ""
         code = proc.returncode if proc.returncode is not None else -1
         text = output or "(no output)"
         if timed_out:

@@ -1159,7 +1159,6 @@ class Actions:
                 items.append(Item(s.get("title") or "New thread", ("thread", s), S.ago((s.get("time") or {}).get("updated")), "Threads"))
         except CliError:
             pass
-        ref = self.model_ref() or {}
         items += [Item(m.get("name") or m["id"], ("model", {"id": m["id"], "providerID": m["providerID"]}), self.provider_name(m["providerID"]), "Models", False, m["id"]) for m in self.models]
         items += [Item(row[0], ("theme", tid), "dark" if row[2] else "light", "Themes", False, "theme color") for tid, row in themes.PRESETS.items()]
         picked = await self.push_screen_wait(Picker("Command palette", items, placeholder="Search actions, settings, threads, models, themes", width=90))

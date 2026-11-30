@@ -18,7 +18,7 @@ from afh.engine import install as instmod
 from afh.engine import mcp as mcpmod
 from afh.engine.agents import all_agents
 
-from tests.test_engine_features import FakeProvider, home, make_engine, run_prompt  # noqa: F401 - home is a fixture
+from test_engine_features import FakeProvider, home, make_engine, run_prompt  # noqa: F401 - home is a fixture
 
 SKILL = "---\nname: colors\ndescription: Builds a colour palette from a brand colour\n---\nAlways answer with five hex colours.\n"
 DEMO_SERVER = '''
@@ -203,3 +203,19 @@ def test_install_from_links(home, tmp_path, monkeypatch):
     monkeypatch.setattr(instmod, "_download", fake_download)
     out = asyncio.run(instmod.install_skill("https://example.com/s/SKILL.md", "global", str(tmp_path)))
     assert [i["name"] for i in out["installed"]] == ["colors"] and (home / "skills" / "colors" / "SKILL.md").exists()
+
+
+def test_a_skill_run_before_a_compaction_still_reaches_the_model_after_it():
+    from afh.engine.runner import to_chat
+
+    skill = {"type": "system", "text": "SKILL colors: always five hex colours.", "metadata": {"notice": "skill", "instructionSources": ["colors"]}}
+    msgs = [{"type": "user", "text": "/colors coffee"}, skill, {"type": "assistant", "content": [{"type": "text", "text": "done"}]},
+            {"type": "compaction", "text": "The user asked for a palette."}, {"type": "user", "text": "now a darker one"}]
+    texts = [m.text for m in to_chat(msgs)]
+    assert texts[0].startswith("Summary of the conversation so far") and "always five hex colours" in texts[2]
+    assert sum("always five hex colours" in t for t in texts) == 1 and texts[-1] == "now a darker one"
+    # run again after the compaction: it is in the live part already, so it is not repeated
+    texts = [m.text for m in to_chat(msgs + [dict(skill)])]
+    assert sum("always five hex colours" in t for t in texts) == 1
+    # no compaction: nothing is carried
+    assert sum("always five hex colours" in m.text for m in to_chat(msgs[:3])) == 1

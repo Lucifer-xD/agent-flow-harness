@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.40.5 (2026-11-30)
+
+**A sturdier engine**
+
+- **Skills last through a compaction:** a skill you ran with **/name** still applies after the conversation is summarised, so the next request follows it without typing the command again.
+- **Summaries are summaries:** the model now sees the old conversation as a transcript to summarise, so it no longer answers the request instead of summarising it, and it keeps your requirements and the state of the work (uncommitted, committed, pushed, released). **/compact** on ChatGPT (chat) summarises everything before your latest request instead of saying there is nothing to compact.
+- **Busy servers are waited out:** an overloaded model (529), a server behind Cloudflare that is down (530) and other passing errors are tried again with growing waits, as long as the server asks for (up to 15 minutes). A used-up plan stops at once with the reason.
+- **Too long for the model:** on every provider, a request the model refuses as too long is summarised and sent again; if there is nothing older to summarise, the run stops with the provider's own words.
+- **A clean last step:** when a run reaches its step limit, the last step has tools off and the model sums up what it did and what is left, instead of stopping mid-task.
+- **Tools from other harnesses:** a call to `bash`, `Read`, `str_replace` and similar runs the matching AFH tool, and arguments sent as the wrong type (a number as text, an object as a JSON string) are fixed from the tool's schema.
+- **Huge outputs saved, not dumped:** a tool output over 2,000 lines or 50 KB keeps its start, and the whole text is saved to a file the model can read or search.
+- **Promises kept:** a model that says what it will do next and then stops without doing it is sent back once to do it.
+- **Fixes:** ChatGPT (chat) shows each thinking note once and counts the tokens it sent; a web page that a proxy returns instead of the API reads as its title, not raw HTML; the plan strip no longer breaks with no goal; the sign-in screen comes back properly when a sign-in ends; and an AFH link opened in a tab that is already open signs in.
+
 ## 1.40.4 (2026-11-30)
 
 **Skills and MCP servers run as commands**

@@ -221,3 +221,17 @@ def test_a_run_that_never_answers_ends_with_a_notice(home, tmp_path):
 def test_a_failed_result_reaches_the_model_once():
     m = {"type": "assistant", "content": [{"type": "tool", "id": "a", "name": "chrome", "state": {"status": "error", "input": {}, "error": {"message": "Not connected"}, "content": [{"type": "text", "text": "Not connected. Open it."}]}}]}
     assert to_chat([m])[-1].text == "Error: Not connected. Open it."
+
+
+def test_a_short_answer_after_promising_a_step_is_sent_back_once():
+    # Live 2026-11-30 (ChatGPT): note "I'll create the florist palette in florist-palette.md.", answer "PALETTE-SKILL-USED", no call.
+    s = Stalls()
+    m = msg("PALETTE-SKILL-USED", think="PALETTE-SKILL-USED\n\nI'll create the florist palette with exactly five roles in `florist-palette.md`.")
+    got = s.check(m, worked=False)
+    assert got and "florist-palette.md" in got.text and "Do it now" in got.text
+    assert s.check(m, worked=False) is None  # once
+    # a real answer after such a note, or a note about how to answer, is a real ending
+    assert Stalls().check(msg("The palette is in florist-palette.md: five colours, all checked against WCAG AA. " * 2,
+                              think="I'll create the file."), worked=True) is None
+    assert Stalls().check(msg("321", think="I'll just give the number."), worked=True) is None
+    assert Stalls().check(msg("321", think="Let me answer with the count."), worked=True) is None

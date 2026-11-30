@@ -15,6 +15,10 @@ MAX_TOKENS = 32_000  # a reply's limit; grows when a reply runs into it
 MAX_TOKENS_TOP = 128_000
 KEEP_THOUGHTS = 6000  # characters of its own thinking a stopped model gets back
 # A tool call written out as text, in the formats models are trained on, at the very end of the reply.
+# The last note of the thinking says what it does next ("I'll create the file."): a short answer after it
+# and no tool call means it stopped before doing it (seen live on ChatGPT, 2026-11-30).
+PROMISE = re.compile(r"(?:^|\n)\s*(?:now,?\s+|next,?\s+|then,?\s+)?(?:i['’]ll|i will|i['’]m going to|i am going to|let me)\s+(?!(?:be|just|answer|reply|respond|explain|summari[sz]e|tell|say|keep|give|state|list|go with|return|output|mention|note|confirm|provide|share|present|write (?:the|my|a|an) (?:answer|reply|response|summary))\b)[^\n]{3,}$", re.I)
+SHORT_ANSWER = 80
 TEXT_CALL = re.compile(r"(</tool_call>|</function>|</invoke>|</function_calls>|<\|tool_calls?_(section_)?end\|>|<\|tool_call_end\|>|<｜tool▁calls?▁end｜>)\s*$")
 
 
@@ -70,6 +74,11 @@ class Stalls:
         elif not text and not (self.spoke and not thoughts):
             why = "Your last reply ended without an answer and without calling a tool" + (", right after thinking." if thoughts else ".")
             label = "The model stopped after thinking, without an answer" if thoughts else "The model sent an empty reply"
+        elif not self.announced and len(text) <= SHORT_ANSWER and PROMISE.search(thoughts.rstrip()):
+            self.announced = True
+            promise = thoughts.rstrip().splitlines()[-1].strip()
+            return Stall("The model stopped before doing what it said. AFH asked it to carry on.",
+                         f'You wrote "{promise[:300]}" and then ended your turn without doing it. Do it now. If the task is finished, say so in a sentence.')
         elif worked and not self.announced and text.endswith((":", "：")):
             self.announced = True
             return Stall("The model stopped before doing what it said. AFH asked it to carry on.",

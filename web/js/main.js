@@ -82,7 +82,12 @@ function showSetup(message) {
 
 function showLogin() {
   if (document.querySelector(".login-box")) return;
-  $("boot-status").textContent = "";
+  if (!$("boot")) {
+    // The sign-in ran out after the app had loaded (the start screen is gone): bring a screen back to sign in on,
+    // instead of failing on the missing one and leaving every action broken with "Cannot set properties of null".
+    document.body.append(el("div#boot.boot", el("div#boot-mark.boot-mark", logoNode({ size: 110 })), el("div.boot-title", "Agent Flow Harness"),
+      el("div#boot-status.boot-status", "Your sign-in has ended. Sign in again, or open AFH again from the computer it runs on.")));
+  } else $("boot-status").textContent = "";
   const pw = el("input.inp", { type: "password", placeholder: "Password", autocomplete: "current-password", style: { maxWidth: "260px" } });
   const err = el("div", { style: { color: "var(--bad)", fontSize: "12.5px", minHeight: "18px" } });
   const go = async () => {

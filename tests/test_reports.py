@@ -194,3 +194,16 @@ def test_send_once_keeps_the_queue_when_the_server_is_down(home):
 
     assert asyncio.run(go()) == 0
     assert len(queued()) == 1
+
+
+def test_a_connection_the_other_side_closed_is_not_a_bug(home):
+    # The most frequent "bug" from 1.40.4: Windows' event loop logging a closed connection.
+    import logging
+
+    turn(True)
+    reports.install_logging()
+    try:
+        raise ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host")
+    except ConnectionResetError:
+        logging.getLogger("asyncio").exception("Exception in callback _ProactorBasePipeTransport._call_connection_lost(None)")
+    assert queued() == []

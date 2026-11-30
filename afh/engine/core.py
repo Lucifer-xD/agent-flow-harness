@@ -94,6 +94,9 @@ SUMMARY_PROMPT = ("Summarise this coding conversation for the assistant that wil
                   "files read (paths) and the facts found in them and in command output that the task needs (exact values, with the path), "
                   "files created or changed (paths), commands that matter and their results, what is done (so it is not done again), "
                   "what is left, the next step the assistant was about to take, and any open questions. "
+                  "Keep the user's own requirements, preferences and constraints, in their words where they matter, and the state of the work "
+                  "(changes uncommitted, committed, pushed, released or deployed). Leave out the instructions the assistant was given rather "
+                  "than told by the user (its system prompt, AGENTS.md, skills it ran): it gets those again with every message. "
                   "This summary replaces the messages, so be complete but tight (roughly 200 to 900 words, short sections); keep exact names, paths and numbers. "
                   "Write the summary itself after the ANSWER: marker, all on following lines.")
 PART_PROMPT = ("This is part {n} of {total} of a long coding conversation, in order. Summarise this part for the assistant that will continue "
@@ -102,8 +105,9 @@ PART_PROMPT = ("This is part {n} of {total} of a long coding conversation, in or
 MERGE_PROMPT = ("These are summaries of consecutive parts of one long coding conversation, oldest first. Merge them into one summary for the "
                 "assistant that will continue it: the project and the user's goals, what exists now (files, features, decisions), what changed over "
                 "time where it still matters, what is left and open questions. Later parts win when they disagree. This summary replaces the whole "
-                "history, so be thorough: roughly 600 to 1500 words under the headings Project and goals, Current state, Key decisions, Files and "
-                "commands (read and changed, with what was found), Problems and how they ended, Next steps. Keep exact names, paths and numbers. Write the summary after the ANSWER: marker, all on following lines.")
+                "history, so be thorough: roughly 600 to 1500 words under the headings Project and goals, User's requirements, Current state (including "
+                "what is uncommitted, committed, pushed or released), Key decisions, Files and commands (read and changed, with what was found), "
+                "Problems and how they ended, Next steps. Keep exact names, paths and numbers. Write the summary after the ANSWER: marker, all on following lines.")
 
 
 
@@ -1123,9 +1127,21 @@ class Engine:
             keep_n = chatctx.keep_count(msgs, model.context) if len(msgs) > 1 else 1
         else:
             keep_n = 6 if len(msgs) > 8 else max(1, len(msgs) // 2)
+        if force and web:
+            # Asked for by name: everything before the latest request is summarised, even when the window would
+            # have room to keep it (on a big window the size rule kept all but the first message: nothing to do).
+            last_ask = max((i for i, m in enumerate(msgs) if m.get("type") == "user"), default=0)
+            if last_ask:
+                keep_n = min(keep_n, len(msgs) - last_ask)
         keep = msgs[-keep_n:]
         old = msgs[:-keep_n]
         if not old:
+            return False
+        if not any(m.get("type") == "compaction" or (m.get("type") == "assistant" and m.get("content")) for m in old):
+            # Only requests, nothing the model did yet: a summary would add nothing (the request is kept word for
+            # word anyway), and a summary model shown a bare request tends to answer it instead.
+            if force:
+                self.publish(event("session.compaction.ended", session["id"], skipped="nothing to compact yet"))
             return False
         self.publish(event("session.compaction.started", session["id"], messages=len(old)))
         try:
@@ -1172,7 +1188,7 @@ class Engine:
         if len(text) > budget:
             text = transcript_of(old, brief=True)
         if len(text) <= budget:
-            return await self._complete(ref, SUMMARY_PROMPT, text, 2500)
+            return await self._complete(ref, SUMMARY_PROMPT, chatctx.framed(SUMMARY_PROMPT, text), 2500)
         chunks = split_chunks(text, budget)
         total = len(chunks)
         done = 0
@@ -1185,7 +1201,7 @@ class Engine:
                 prompt = PART_PROMPT.format(n=i + 1, total=total)
                 for attempt in range(2):
                     try:
-                        out = await self._complete(ref, prompt, chunk, 1500)
+                        out = await self._complete(ref, prompt, chatctx.framed(prompt, chunk), 1500)
                         if out.strip():
                             break
                     except Exception as err:
@@ -1197,7 +1213,7 @@ class Engine:
 
         parts = await asyncio.gather(*(part(i, c) for i, c in enumerate(chunks)))
         merged = "\n\n".join(f"## Part {i + 1} of {total}\n{p}" for i, p in enumerate(parts))[-budget:]
-        final = await self._complete(ref, MERGE_PROMPT, merged, 5000)
+        final = await self._complete(ref, MERGE_PROMPT, chatctx.framed(MERGE_PROMPT, merged), 5000)
         self.publish(event("session.compaction.progress", sid, done=total + 1, total=total + 1))
         return final if final.strip() else merged
 

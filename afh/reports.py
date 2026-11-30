@@ -351,6 +351,10 @@ class _Handler(logging.Handler):
         exc = record.exc_info[1]
         if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
             return
+        if record.name == "asyncio" and isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            # Windows' event loop logs a connection the other side closed (a browser tab, a dropped stream) as an
+            # error; nothing failed in AFH, and it was the most frequent "bug" in the reports.
+            return
         try:
             exception(exc, where=f"{record.name}: {record.getMessage()[:160]}")
         except Exception:

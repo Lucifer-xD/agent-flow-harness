@@ -7,8 +7,10 @@ the timeouts we want for streaming, and small message helpers (images, tool argu
 from __future__ import annotations
 
 import base64
+import html
 import json
 import mimetypes
+import re
 import secrets
 import ssl
 import sys
@@ -144,6 +146,15 @@ def error_message(body: str, status: int | None = None) -> str:
     if msg := _find_message(data):
         return msg
     text = body.strip()
+    if text[:300].lower().lstrip("﻿").startswith(("<!doctype", "<html", "<!--", "<head")) or "<html" in text[:300].lower():
+        # A proxy's error page (Cloudflare, nginx…) in front of the API: its title says what happened, the
+        # rest is markup. It used to reach the user and the error reports as raw HTML.
+        title = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+        heading = re.search(r"<h1[^>]*>(.*?)</h1>", text, re.I | re.S)
+        words = [" ".join(re.sub(r"<[^>]+>", " ", html.unescape(m.group(1))).split()) for m in (title, heading) if m]
+        words = [w for i, w in enumerate(words) if w and w not in words[:i]]
+        label = " — ".join(words)[:200] or "the server answered with a web page instead of the API"
+        return label
     if text:
         return text[:500]
     return f"HTTP {status}" if status else "Request failed"

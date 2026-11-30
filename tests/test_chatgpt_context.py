@@ -192,3 +192,20 @@ def test_other_providers_still_fail_on_a_refused_request(home, tmp_path):
     asyncio.run(run_prompt(e, tmp_path, "go"))
     assert any(ev["type"] == "session.execution.failed" for ev in e.events)
     assert e.find_model({"providerID": "fake", "id": "m"}).context == 60_000
+
+
+def test_compact_by_name_summarises_everything_before_the_latest_request_even_on_a_big_window(home, tmp_path):
+    # Live 2026-11-30: on a 115k window /compact kept all but the first message and said "Nothing to compact yet".
+    e = engine_with(WebProvider([]), 115_000)
+    sid = _thread(e, tmp_path, outputs=2, tokens=500)
+    sent = []
+
+    async def complete(ref, system, text, max_tokens=200):
+        sent.append(text)
+        return "Summary: value-0=48210 and value-1=48211 were read."
+
+    e._complete = complete
+    assert asyncio.run(e.compact_now(sid)) is True
+    msgs = e.store.list_messages(sid)
+    assert [m["type"] for m in msgs[-2:]] == ["compaction", "user"] and msgs[-1]["text"] == "Now write deploy.yaml."
+    assert "value-1=48211" in "".join(sent) and "<transcript>" in sent[0]

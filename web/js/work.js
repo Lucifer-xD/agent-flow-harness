@@ -109,7 +109,8 @@ function planStrip(t, goal, todos, opts) {
   const current = todos.find((x) => x.status === "in_progress") || todos.find((x) => x.status === "pending");
   const finished = c.of > 0 && c.done === c.of;
   const gst = goal?.status || "active";
-  const now = !live.length ? goal.text : finished ? "Every step is done" : current ? (current.status === "in_progress" && current.activeForm) || current.content : "Plan";
+  // No live steps and no goal happens too: every step cancelled, or the list opened by hand while empty.
+  const now = !live.length ? goal?.text || "Plan" : finished ? "Every step is done" : current ? (current.status === "in_progress" && current.activeForm) || current.content : "Plan";
   return el(`button.plan-strip${opts.busy ? ".busy" : ""}${finished ? ".done" : ""}${live.length ? "" : ".goal-only"}`, { type: "button", title: "Open the plan", on: { click: () => opts.onOpen?.() } },
     live.length ? el("span.ps-ring", finished ? ico("check") : progressRing(c.done, c.of, 18)) : el(`span.ps-ring.goal.${gst}`, ico(gst === "achieved" ? "check" : gst === "blocked" ? "alert" : "target")),
     el("span.ps-now", { title: now }, now),

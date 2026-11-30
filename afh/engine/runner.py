@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import re
 import time
 from typing import TYPE_CHECKING, Any
@@ -14,7 +15,9 @@ from .. import reports
 from . import chatgpt_context as chatctx
 from . import diagnostics as diagmod
 from . import hooks as hookmod
+from . import limits as limitsmod
 from . import state as statemod
+from . import toolfix
 from .loopguard import LoopGuard
 from .stall import Stalls
 from .types import BudgetExceeded, ChatMessage, ChatRequest, PermissionDenied, ToolCall, ToolContext, ToolResult, event, new_id, now_ms
@@ -25,7 +28,19 @@ if TYPE_CHECKING:
 log = logging.getLogger("afh.runner")
 
 MAX_STEPS = 200
-RETRYABLE = {429, 500, 502, 503, 504}
+RETRYABLE = {408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529, 530}  # 530: Cloudflare can't reach the server (a tunnel that is down)  # 529: Claude overloaded; 52x: Cloudflare
+RETRY_WAIT_MAX = 15 * 60  # the longest wait a server's retry-after is honoured for, within one step
+# The request was more than the model's window, in the words each API uses (ChatGPT chat has its own: chatgpt_context).
+CONTEXT_OVERFLOW = re.compile(
+    r"prompt is too long|context[_ ]length[_ ]exceeded|maximum context length|context_window_exceeded|exceeds? (?:the )?(?:model'?s? )?"
+    r"(?:maximum )?context(?: window| length)?|too many (?:input )?tokens|input (?:token count|is too long)|"
+    r"exceeds the (?:maximum|max)(?: number of)?(?: input)? tokens|reduce the length of the messages|request_too_large", re.I)
+
+
+def is_context_overflow(ev: dict) -> bool:
+    if ev.get("kind") == "network" or ev.get("status") == 429:  # 429 "Request too large … tokens per min" is a rate limit
+        return False
+    return ev.get("status") == 413 or bool(CONTEXT_OVERFLOW.search(f"{ev.get('message') or ''} {ev.get('response') or ''}"))
 # Errors a server sends in the middle of a reply that go away by themselves.
 TEMPORARY = re.compile(r"overload|temporar|try again|timed? ?out|unavailable|internal (server )?error|server[_ ]error|bad gateway|capacity", re.I)
 NETWORK_ATTEMPTS = 9  # waits 2+4+8+16+30+30+30+30 s between tries
@@ -124,7 +139,11 @@ class Interrupted(Exception):
 
 
 class ContextOverflow(Exception):
-    """ChatGPT (chat) refused the request as too long: summarise and run the step again."""
+    """The request was refused as too long: summarise and run the step again."""
+
+    def __init__(self, ev: dict | None = None):
+        super().__init__("the conversation is too long for the model")
+        self.ev = ev or {}
 
 
 class ProviderError(Exception):
@@ -136,6 +155,10 @@ class ProviderError(Exception):
         e = self.ev
         return {"type": e.get("kind") or "ProviderError", "message": e.get("message", ""), "status": e.get("status"), "response": e.get("response")}
 
+
+MAX_STEPS_NOTE = ("[AFH: this run has reached its step limit, so this is your last step and tools are off: any tool you call is not run. "
+                  "Answer in text only: say the step limit was reached, what you have done so far, what is left, and what to do next. "
+                  "The user can send a message to let you carry on.]")
 
 STEER_NOTE = ("[The user sent this note while you were working. You were not stopped. Take it into account now: change your approach, "
               "your plan or the to-do list if it asks for that, then carry on from where you are. Don't start over, and don't stop just to reply to it.]\n\n")
@@ -153,7 +176,19 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
     With `vision`, the newest tool screenshots (browser) follow their results as an image message;
     older ones are left out so a long browsing session doesn't fill the context with pictures."""
     out: list[ChatMessage] = []
-    live = messages[live_start(messages):]
+    start = live_start(messages)
+    live = messages[start:]
+    # Skills the user ran (/name, @name) before a compaction stay in force after it, word for word: a summary
+    # would only describe them. Each goes once, right after the summary.
+    kept: dict[str, str] = {}
+    for m in messages[:start]:
+        if m.get("type") == "system" and (m.get("metadata") or {}).get("notice") == "skill" and m.get("text"):
+            key = ",".join((m.get("metadata") or {}).get("instructionSources") or []) or m["text"]
+            kept.pop(key, None)
+            kept[key] = m["text"]
+    live_skills = {",".join((m.get("metadata") or {}).get("instructionSources") or []) or m.get("text", "")
+                   for m in live if m.get("type") == "system" and (m.get("metadata") or {}).get("notice") == "skill"}
+    carried = [t for k, t in kept.items() if k not in live_skills]
     recent_shots: set[str] = set()
     if vision:
         ids = [p["id"] for m in live if m.get("type") == "assistant" for p in m.get("content", [])
@@ -174,6 +209,9 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
         elif t == "compaction":
             out.append(ChatMessage("user", "Summary of the conversation so far (earlier messages were compacted):\n\n" + m.get("text", "")))
             out.append(ChatMessage("assistant", "Understood — I'll continue from that summary."))
+            if m is live[0]:
+                for text in carried:
+                    out.append(ChatMessage("user", "A skill I ran earlier in this conversation, still in force:\n\n" + text))
         elif t == "assistant":
             text = "\n\n".join(p.get("text", "") for p in m.get("content", []) if p.get("type") == "text" and p.get("text"))
             reasoning = "\n".join(p.get("text", "") for p in m.get("content", []) if p.get("type") == "reasoning" and p.get("text"))
@@ -313,6 +351,10 @@ class Run:
                     left_out = fit_history(history, model.context, system)
                     if left_out:
                         msg["leftOut"] = left_out
+                final = step == max_steps - 1
+                if final:
+                    # The last step a run gets: no more work, a summary instead of stopping mid-task in silence.
+                    history.append(ChatMessage("user", MAX_STEPS_NOTE))
                 req = ChatRequest(model=model.id, system=system, messages=history,
                                   tools=[t.spec for t in tools] if model.tools else [], variant=model_ref.get("variant") or None, max_tokens=min(model.output, self.stalls.max_tokens),
                                   reasoning=model.reasoning)
@@ -320,18 +362,35 @@ class Run:
                     tool_calls = await self._stream_step(provider, req, msg, model, model_ref)
                 except AccountSwitch:
                     continue  # the same step again; before_step picks the next account
-                except ContextOverflow:
-                    # ChatGPT (chat) said too long anyway: its window is smaller than AFH thought. Remember
-                    # that, summarise, and send the step again (each request is a new chat, so a shorter
-                    # thread is all it takes).
-                    sent = chatctx.size(history, overhead)[0]
-                    window = chatctx.learn_window(e, model_ref, model, sent)
-                    self._notice("overflow", f"The conversation was too long for {model.name} (about {sent:,} tokens; "
-                                             f"it takes about {window:,}). Compacting and trying again")
-                    await e.maybe_compact(self.session, agent, force=True)
+                except ContextOverflow as over:
+                    if web:
+                        # ChatGPT (chat) said too long anyway: its window is smaller than AFH thought. Remember
+                        # that, summarise, and send the step again (each request is a new chat, so a shorter
+                        # thread is all it takes).
+                        sent = chatctx.size(history, overhead)[0]
+                        window = chatctx.learn_window(e, model_ref, model, sent)
+                        self._notice("overflow", f"The conversation was too long for {model.name} (about {sent:,} tokens; "
+                                                 f"it takes about {window:,}). Compacting and trying again")
+                    else:
+                        # The API refused the request as longer than the model's window (AFH's estimate was low:
+                        # code and other scripts take more tokens per character). Summarise and send it again.
+                        self._notice("overflow", f"The conversation was too long for {model.name}. Compacting and trying again")
+                    if not await e.maybe_compact(self.session, agent, force=True) and not web:
+                        # nothing older to summarise (one huge request or tool output): sending it again would only
+                        # be refused again, so the run stops with the provider's own words.
+                        raise ProviderError(over.ev)
                     continue
                 if self.abort.is_set():
                     raise Interrupted()
+                if final:
+                    for p in msg["content"]:  # it was told tools are off: whatever it called anyway is not run
+                        if p.get("type") == "tool" and p.get("state", {}).get("status") == "pending":
+                            p["state"] = {"status": "error", "input": p["state"].get("input") or {}, "content": [],
+                                          "error": {"type": "ToolError", "message": "Not run: the run reached its step limit"}}
+                            self.emit("session.tool.failed", assistantMessageID=msg["id"], id=p["id"], error=p["state"]["error"], content=[], metadata={}, executed=False)
+                    store.save_message(self.sid, msg)
+                    self.emit("session.notice", kind="limit", label=f"Stopped after {max_steps} steps (the per-run limit) — send a message to continue")
+                    break
                 if not tool_calls:
                     if self.queued:
                         continue  # a note arrived while answering: go around once more so the model reads it
@@ -504,16 +563,29 @@ class Run:
                     store.save_message(self.sid, msg)
                     self.emit("session.step.ended", assistantMessageID=msg["id"], finish="switched", tokens=None, cost=None)
                     raise AccountSwitch() from err
-                if not self.abort.is_set() and chatctx.is_web(provider) and chatctx.is_overflow(err.ev) and self.overflows < chatctx.OVERFLOW_TRIES:
+                overflow = chatctx.is_overflow(err.ev) if chatctx.is_web(provider) else is_context_overflow(err.ev)
+                if not self.abort.is_set() and overflow and self.overflows < chatctx.OVERFLOW_TRIES:
                     self.overflows += 1
                     msg["content"] = []
                     msg["finish"] = "overflow"
                     msg["time"]["completed"] = now_ms()
                     store.save_message(self.sid, msg)
                     self.emit("session.step.ended", assistantMessageID=msg["id"], finish="overflow", tokens=None, cost=None)
-                    raise ContextOverflow() from err
+                    raise ContextOverflow(err.ev) from err
                 network = err.ev.get("kind") == "network"
-                retryable = network or status in RETRYABLE or bool(err.ev.get("kind") == "stream" and TEMPORARY.search(err.ev.get("message") or ""))
+                kind, _ = limitsmod.classify(err.ev)
+                text = f"{err.ev.get('message') or ''} {err.ev.get('response') or ''}".lower()
+                # How long the server asked to wait (retry-after, a reset time in the error). A wait past the cap is a
+                # limit that lifts later: say so now instead of retrying in vain.
+                asked = 0.0 if network else max(0.0, limitsmod.reset_time(err.ev) - time.time())
+                # A used-up plan or quota (no point in retrying), told apart from a per-minute rate limit ("Rate limit
+                # reached for … requests per min" is OpenAI's rate limit) and from a limit the server says lifts soon.
+                plan = kind == "used_up" and not asked and (status == 402 or (
+                    limitsmod._plan_words(text) and not any(w in text for w in limitsmod._RATE)))
+                retryable = network or kind == "overloaded" or (status in RETRYABLE and not plan) or bool(
+                    err.ev.get("kind") == "stream" and TEMPORARY.search(err.ev.get("message") or ""))
+                if asked > RETRY_WAIT_MAX:
+                    retryable = False
                 # A dropped connection (Wi-Fi, DNS, a VPN reconnecting) usually comes back within a minute or two: keep
                 # trying for about 2.5 minutes instead of letting a long task die. Server errors get a shorter window.
                 limit = NETWORK_ATTEMPTS if network else HTTP_ATTEMPTS
@@ -522,7 +594,9 @@ class Run:
                     reports.provider_error(provider, model, err.ev, attempt=attempt, final=not will_retry,
                                            elapsed_ms=int((time.monotonic() - began) * 1000), streamed=not first)
                 if will_retry:
-                    delay = min(30 if network else 8, 2 ** attempt)
+                    # 2, 4, 8, 10 s (30 s for the network), a little jitter so parallel runs don't retry in step, and
+                    # never sooner than the server asked
+                    delay = round(max(min(30 if network else 10, 2 ** attempt) * random.uniform(1.0, 1.2), asked), 1)
                     # Kept on the message, so the note stays where it happened (above the retried reply).
                     msg.setdefault("retries", []).append({"attempt": attempt, "error": err.to_dict(), "time": now_ms()})
                     msg["content"] = []
@@ -604,9 +678,14 @@ class Run:
         part = next((p for p in msg["content"] if p.get("type") == "tool" and p["id"] == call.id), None)
         if part is None:
             return
+        tool, renamed = toolfix.resolve(call.name, tools)
+        called_as = call.name
+        if renamed:  # kept under the real name: the card shows the right tool, and the history names a tool that exists
+            call.name = part["name"] = tool.spec.name
+        if tool is not None and "_raw" not in call.input:
+            call.input = toolfix.repair_input(tool, call.input)  # "20" for a number, "false" for a boolean, ...
         part["state"] = {"status": "running", "input": call.input, "metadata": {}}
         self.emit("session.tool.called", assistantMessageID=msg["id"], id=call.id, input=call.input, executed=False)
-        tool = next((t for t in tools if t.spec.name == call.name), None)
         started = time.time()
         settings = self.engine.settings()
         directory = self.session["location"]["directory"]
@@ -652,6 +731,14 @@ class Run:
                         if notes:
                             result.text = result.text + "\n\n" + "\n\n".join(notes)
         meta = dict(result.metadata)
+        if tool is not None and tool.spec.name not in toolfix.UNCAPPED:
+            result.text, saved = toolfix.cap(result.text, call.id)
+            if saved:
+                meta["outputPath"] = saved
+                result.truncated = True
+        if renamed:
+            result.text = renamed + "\n\n" + result.text
+            meta["calledAs"] = called_as
         if hook_runs:
             meta["hooks"] = [{k: r[k] for k in ("name", "event", "code", "output", "ms")} for r in hook_runs]
         if result.files:

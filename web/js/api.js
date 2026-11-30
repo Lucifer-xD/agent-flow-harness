@@ -15,6 +15,15 @@ try {
   else token = sessionStorage.getItem("afh-token");
 } catch {}
 if (fromHash) history.replaceState(null, "", location.pathname);
+// The link AFH prints (…/#token=…) opened in a tab that is already showing: only the hash changes and the
+// page does not load again, so it stayed on the sign-in screen. Take the new token and start over.
+addEventListener("hashchange", () => {
+  const t = new URLSearchParams(location.hash.slice(1)).get("token");
+  if (!t) return;
+  try { sessionStorage.setItem("afh-token", t); } catch {}
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+});
 
 async function request(method, path, body, retries = 6) {
   const res = await fetch(BASE + path, {

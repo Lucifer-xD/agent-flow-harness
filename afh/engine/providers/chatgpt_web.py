@@ -204,7 +204,7 @@ class ChatGPTWebProvider:
                         if c["raw"]:
                             yield {"type": "tool.delta", "id": c["id"], "text": c["raw"]}
                         yield {"type": "tool.end", "id": c["id"], "name": c["name"], "input": c["input"], "raw": c["raw"]}
-                    yield usage_event(output=_estimate(full))
+                    yield usage_event(input=_sent(req), output=_estimate(full))
                     # Words in its final message next to the calls are its answer (the engine may end the turn there).
                     yield {"type": "finish", "reason": "tool_calls", **({"answer": True} if reply.get("channels") and full.strip() else {})}
                     return
@@ -217,7 +217,7 @@ class ChatGPTWebProvider:
                     continue
                 if unsent:
                     yield {"type": "text.delta", "text": unsent}
-                yield usage_event(output=_estimate(full))
+                yield usage_event(input=_sent(req), output=_estimate(full))
                 yield {"type": "finish", "reason": "cut" if stream_err else "stop"}
                 return
 
@@ -290,8 +290,15 @@ class ChatGPTWebProvider:
                         d = ("\n\n" + d) if d and state["reasoned"] else d
                     if d:
                         t["noted"] = note
-                        state["reasoned"] = True
-                        yield {"reasoning": d}
+                        # ChatGPT often sends the same note again inside its thoughts: show it once.
+                        if any(" ".join(note.split()) in " ".join(x.split()) for x in thoughts.values()):
+                            t["hid"] = True
+                        else:
+                            if t.get("hid"):  # began like the thoughts but says more: show all of it
+                                t["hid"] = False
+                                d = ("\n\n" if state["reasoned"] else "") + note.lstrip()
+                            state["reasoned"] = True
+                            yield {"reasoning": d}
             t["full"] = full
             if not full.strip():
                 return
@@ -343,7 +350,9 @@ class ChatGPTWebProvider:
             ct = (m.get("content") or {}).get("content_type") or ""
             role = (m.get("author") or {}).get("role")
             if role == "assistant" and ct == "thoughts" and isinstance((m.get("content") or {}).get("thoughts"), list):
-                txt = "\n".join("\n".join(x for x in (th.get("summary"), th.get("content")) if isinstance(x, str) and x)
+                noted_now = {" ".join(x["noted"].split()) for x in tracked.values() if x.get("aside") and x.get("noted")}
+                txt = "\n".join("\n".join(x for x in (th.get("summary"), th.get("content"))
+                                          if isinstance(x, str) and x and " ".join(x.split()) not in noted_now)
                                 for th in m["content"]["thoughts"]).strip()
                 prev = thoughts.get(m["id"], "")
                 if txt.startswith(prev) and len(txt) > len(prev):
@@ -357,6 +366,8 @@ class ChatGPTWebProvider:
                     state["reasoned"] = True
                 return
             if role == "assistant" and ct == "reasoning_recap" and isinstance((m.get("content") or {}).get("content"), str) and not state["reasoned"]:
+                if re.match(r"\s*(?:worked|thought|reasoned)\s+for\b", m["content"]["content"], re.I):
+                    return
                 thoughts[m["id"]] = m["content"]["content"]
                 state["reasoned"] = True
                 yield {"reasoning": m["content"]["content"]}
@@ -467,6 +478,17 @@ def _split_long(text: str) -> list[str]:
 
 def _estimate(text: str) -> int:
     return max(0, round(len(text) / 4))
+
+
+def _sent(req: ChatRequest) -> int:
+    """About how many tokens went in: ChatGPT reports none, and counting only the reply showed "1 tokens"
+    under a turn that had read a 47 KB file."""
+    from afh.engine import chatgpt_context as chatctx
+
+    try:
+        return chatctx.size(req.messages, req.system)[0]
+    except Exception:
+        return 0
 
 
 def chatgpt_chat_models(data: dict, plan: str = "") -> list[ModelInfo]:

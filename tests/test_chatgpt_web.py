@@ -522,3 +522,31 @@ def test_session_from_auth_session_is_kept_fresh():
     from afh.engine import auth
     assert auth._fresh_session({"sessionToken": S1}, S0) == S1
     assert auth._fresh_session({}, S0) == S0 and auth._fresh_session({"sessionToken": ""}, S0) == S0
+
+
+def _thoughts(mid, *pairs):
+    return {"message": {"id": mid, "author": {"role": "assistant"}, "status": "finished_successfully", "metadata": {},
+                        "content": {"content_type": "thoughts", "thoughts": [{"summary": s, "content": c} for s, c in pairs]}}}
+
+
+def _recap(mid, text):
+    return {"message": {"id": mid, "author": {"role": "assistant"}, "status": "finished_successfully", "metadata": {},
+                        "content": {"content_type": "reasoning_recap", "content": text}}}
+
+
+def test_a_note_repeated_inside_the_thoughts_is_shown_once():
+    # Seen live 2026-11-30: the thinking read "note / Checked existing palette file / note".
+    note = "I'll build a five-colour palette around `#2E86AB` and save it to `palette.md`."
+    for order in ((_note("n1", note), _thoughts("t1", ("Checked existing palette file", note))),
+                  (_thoughts("t1", ("Checked existing palette file", note)), _note("n1", note))):
+        p, _ = _provider_for([_sse(*order, _final("f1", POS))])
+        thinking = "".join(e["text"] for e in _run(p, _req()) if e["type"] == "reasoning.delta")
+        assert thinking.count(note) == 1 and "Checked existing palette file" in thinking
+    # a note that only begins like the thoughts is still shown whole
+    p, _ = _provider_for([_sse(_thoughts("t1", (None, "Reading the file")), _note("n1", "Reading the file, then the tests."), _final("f1", POS))])
+    assert "Reading the file, then the tests." in "".join(e["text"] for e in _run(p, _req()) if e["type"] == "reasoning.delta")
+
+
+def test_a_worked_for_recap_is_not_saved_as_thinking():
+    p, _ = _provider_for([_sse(_recap("r1", "Worked for a couple of seconds"), _final("f1", "Done."))])
+    assert not [e for e in _run(p, _req(tools_on=False)) if e["type"] == "reasoning.delta"]
