@@ -521,8 +521,9 @@ class Run:
                 store.save_message(self.sid, msg)
                 self.emit("session.step.failed", assistantMessageID=msg["id"], error=err.to_dict())
                 raise
-        if not msg["content"] and not tool_calls and finish == "stop" and not self.abort.is_set():
-            # the call "succeeded" with nothing in it: no text, no thinking, no tool call
+        if not msg["content"] and not tool_calls and finish == "stop" and not self.abort.is_set() and not self.stalls.spoke:
+            # the call "succeeded" with nothing in it: no text, no thinking, no tool call (after an answer and a
+            # to-do update, an empty step is the model ending its turn, not a fault)
             reports.provider_error(provider, model, {"kind": "empty", "status": 200, "message": "The model answered with an empty reply",
                                                      "response": f"finish={finish} output_tokens={tokens.get('output', 0)}"},
                                    attempt=attempt, final=True, elapsed_ms=int((time.monotonic() - began) * 1000), streamed=not first)

@@ -238,6 +238,60 @@ def test_stream_nudges_when_model_announces_without_block():
     assert evs[-1]["reason"] == "tool_calls"
 
 
+INTRO = "فاهم الفكرة مبدئيًا، ومش هعدّل حاجة دلوقتي. هراجع بسرعة منطق الحساب الشهري والشيفت الحالي في الكود."
+POS = '<tool_call>\n{"name": "read", "arguments": {"path": "pure_restaurant_pos.py"}}\n</tool_call>'
+DB = '<tool_call>\n{"name": "read", "arguments": {"path": "database.py"}}\n</tool_call>'
+
+
+def _hidden_tool_turn(mid):
+    """ChatGPT running one of its own tools inside the reply: hidden from the user, and then a new message follows."""
+    return {"message": {"id": mid, "author": {"role": "assistant"}, "recipient": "python", "content": {"content_type": "code", "text": "print(1)"},
+                        "metadata": {"message_type": "next"}, "status": "finished_successfully"}}
+
+
+def test_a_message_repeated_inside_one_reply_is_shown_once():
+    # the same paragraph came back as a second message of the same reply, and was shown twice
+    p, _ = _provider_for([_sse(_msg("a1", [INTRO], status="finished_successfully"), _hidden_tool_turn("h1"),
+                               _msg("a2", [INTRO], status="finished_successfully"))])
+    text = "".join(e["text"] for e in _run(p, _req(tools_on=False)) if e["type"] == "text.delta")
+    assert text == INTRO
+    # a repeat that then goes on: only the new words are added
+    p, _ = _provider_for([_sse(_msg("a1", [INTRO], status="finished_successfully"), _hidden_tool_turn("h1"),
+                               _msg("a2", [INTRO + "\n\nDone: both files agree."], status="finished_successfully"))])
+    text = "".join(e["text"] for e in _run(p, _req(tools_on=False)) if e["type"] == "text.delta")
+    assert text == INTRO + "\n\nDone: both files agree."
+    # different words are never swallowed, even when they start the same way
+    p, _ = _provider_for([_sse(_msg("a1", ["Let me check."], status="finished_successfully"), _hidden_tool_turn("h1"),
+                               _msg("a2", ["Let me check the other file."], status="finished_successfully"))])
+    text = "".join(e["text"] for e in _run(p, _req(tools_on=False)) if e["type"] == "text.delta")
+    assert "Let me check the other file." in text
+
+
+def test_a_tool_call_repeated_inside_one_reply_runs_once():
+    # "Read pos, Read database, Read pos" in one step: the reply's second message repeated the first call
+    p, _ = _provider_for([_sse(_msg("a1", [f"{INTRO}\n{POS}\n{DB}"], status="finished_successfully"), _hidden_tool_turn("h1"),
+                               _msg("a2", [f"{INTRO}\n{POS}"], status="finished_successfully"))])
+    evs = _run(p, _req())
+    assert [e["input"]["path"] for e in evs if e["type"] == "tool.end"] == ["pure_restaurant_pos.py", "database.py"]
+    assert "".join(e["text"] for e in evs if e["type"] == "text.delta").strip() == INTRO
+    # the same call twice in one message also runs once
+    p, _ = _provider_for([_sse(_msg("a1", [f"Reading.\n{POS}\n{POS}"], status="finished_successfully"))])
+    assert len([e for e in _run(p, _req()) if e["type"] == "tool.end"]) == 1
+
+
+def test_a_nudged_reply_does_not_repeat_what_was_already_shown():
+    said = "I will read the file now, then compare the monthly totals with the shift report."
+    bodies = [
+        _sse(_msg("a1", [said], status="finished_successfully")),
+        _sse(_msg("a2", [f"{said}\n" + '<tool_call>{"name": "read", "arguments": {"path": "a.txt"}}</tool_call>'], status="finished_successfully")),
+    ]
+    p, seen = _provider_for(bodies)
+    evs = _run(p, _req())
+    assert seen["n"] == 2
+    assert "".join(e["text"] for e in evs if e["type"] == "text.delta").count(said) == 1
+    assert [e["name"] for e in evs if e["type"] == "tool.start"] == ["read"]
+
+
 # ---- chrome import: paste parsing + cookie decryption ----
 
 import os

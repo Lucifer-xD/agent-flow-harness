@@ -56,6 +56,14 @@ def test_the_default_prompt_makes_models_test_what_they_build():
     assert "how to verify it: which tests" in store.PLAN_RULES
 
 
+def test_the_default_prompt_puts_the_answer_last():
+    # the app shows the words after the last step as the answer; a to-do update after them folds the summary away
+    p = store.DEFAULT_SYSTEM_PROMPT
+    todo = p.split("<todo_list>")[1].split("</todo_list>")[0]
+    assert "Close the list before your final message, never after it" in todo and '"Worked for"' in todo
+    assert "This final message is the last thing in your turn: no tool call comes after it, not even a to-do update" in p
+
+
 def test_shell_points_to_afh_tools_once_per_thread():
     sid = "tip-thread"
     shell_mod._TIPPED.pop(sid, None)

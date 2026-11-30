@@ -12,7 +12,9 @@ import json
 import re
 from collections import deque
 
-WINDOW = 8  # steps looked back on
+# Steps looked back on. It was 8, which missed a model that starts the task over every five or six steps (the same
+# opening words and the same reads each round, never three times within 8 steps). A file change clears it anyway.
+WINDOW = 24
 NOTE_AT = 3  # the same thing this many times within the window: tell the model
 STOP_AT = 3  # after the note, the same thing this many more times: stop the run
 MIN_TEXT = 24  # shorter words ("Let me check.") are too common to mean anything

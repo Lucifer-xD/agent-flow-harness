@@ -36,6 +36,7 @@ from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig, ProviderEve
 BIG_REQUEST = httpx.Timeout(connect=60.0, read=180.0, write=180.0, pool=60.0)
 
 MAX_NUDGES = 2
+REPEAT_MIN = 40  # a later message that starts with an earlier one this long, word for word, repeats it ("Let me check." may not)
 MAX_PART_CHARS = 320_000  # a single message above ~330k chars is rejected
 _PUA = re.compile("[-]")
 _PUA_SPAN = re.compile("[\\s\\S]*?")
@@ -122,6 +123,7 @@ class ChatGPTWebProvider:
         nudges = 0
         refreshed = False
         text_out = ""
+        said: list[str] = []  # what earlier tries of this step (before a nudge) already showed
         async with make_client(signed, self._transport, BIG_REQUEST) as client:
             while True:
                 try:
@@ -163,7 +165,7 @@ class ChatGPTWebProvider:
                                 ev["message"] = OVERFLOW_MESSAGE
                             yield ev
                             return
-                        async for ev in self._translate(resp, input_ids):
+                        async for ev in self._translate(resp, input_ids, said):
                             if "text" in ev:
                                 safe = splitter.push(ev["text"])
                                 if safe:
@@ -184,6 +186,7 @@ class ChatGPTWebProvider:
                         return
                     stream_err = {"message": str(exc)}
                 full, calls, unsent = splitter.finish()
+                calls = _distinct(calls)
                 if stream_err and not full and not calls:
                     yield {"type": "error", "message": error_message(json.dumps(stream_err)) or str(stream_err), "status": 502, "kind": "upstream", "response": ""}
                     return
@@ -201,6 +204,7 @@ class ChatGPTWebProvider:
                 # no tool call this sub-turn: nudge if the model stalled, else finish
                 if req.tools and nudges < MAX_NUDGES and (not full.strip() or bridge.looks_like_unfulfilled_intent(full)):
                     nudges += 1
+                    said.append(full)
                     turns = [*turns, {"role": "assistant", "text": full, "images": []},
                              {"role": "user", "text": bridge.NUDGE_EMPTY_MESSAGE if not full.strip() else bridge.NUDGE_MESSAGE, "images": []}]
                     continue
@@ -226,9 +230,10 @@ class ChatGPTWebProvider:
         po = data.get("proofofwork") or {}
         return {"token": data.get("token") or "", "pow": bool(po.get("required")), "seed": po.get("seed") or "", "difficulty": po.get("difficulty") or ""}
 
-    async def _translate(self, resp: httpx.Response, skip_ids: set[str]) -> AsyncIterator[dict]:
+    async def _translate(self, resp: httpx.Response, skip_ids: set[str], said: list[str] = ()) -> AsyncIterator[dict]:
         """Port of shadowgate's parseChatGPTSSE (chat turns): yields {text}/{reasoning}/{error} deltas.
-        Handles full frames, wrapped full frames and delta/patch frames; thoughts become reasoning."""
+        Handles full frames, wrapped full frames and delta/patch frames; thoughts become reasoning.
+        `said`: what this step already showed (before a nudge), so a word-for-word repeat isn't shown again."""
         tracked: dict[str, dict] = {}   # id -> {parts, refs, final, emitted}
         meta: dict[str, dict] = {}       # id -> last full message object (for patches)
         thoughts: dict[str, str] = {}
@@ -256,6 +261,24 @@ class ChatGPTWebProvider:
                 if p != -1:
                     raw = raw[:p]
             full = clean_visible_text(raw)
+            t["full"] = full
+            if not full.strip():
+                return
+            if not t["checked"]:
+                # A reply can hold several messages (ChatGPT ran one of its own tools in between, or this is the try
+                # after a nudge), and the next one often starts by repeating the last word for word, tool calls
+                # included. Shown and parsed again, that was the same paragraph twice and the same file read twice.
+                earlier = [*said, *(x["full"] for x in tracked.values() if x is not t and x.get("full"))]
+                body = full.lstrip()
+                for prev in (e.strip() for e in earlier):
+                    if len(prev) < REPEAT_MIN:
+                        continue
+                    if prev.startswith(body):
+                        return  # so far a copy of what is already there: wait (a finished copy is dropped)
+                    if body.startswith(prev):
+                        t["emitted"] = full[:len(full) - len(body) + len(prev)]  # skip the copy, keep what it adds
+                        break
+                t["checked"] = True
             if full.startswith(t["emitted"]):
                 delta = full[len(t["emitted"]):]
             elif not t["emitted"]:
@@ -308,7 +331,7 @@ class ChatGPTWebProvider:
                 return
             t = tracked.get(m["id"])
             if not t:
-                t = {"parts": [], "refs": None, "final": False, "emitted": ""}
+                t = {"parts": [], "refs": None, "final": False, "emitted": "", "checked": False, "full": ""}
                 tracked[m["id"]] = t
             t["parts"] = m["content"]["parts"]
             if m.get("status") and m["status"] != "in_progress":
@@ -384,6 +407,19 @@ class ChatGPTWebProvider:
 
 class _AuthExpired(Exception):
     pass
+
+
+def _distinct(calls: list[dict]) -> list[dict]:
+    """One reply asking for the very same action twice (same name, same arguments) gets it once: the second
+    was the model repeating itself, and running it again only doubles the work and the context."""
+    seen: set[str] = set()
+    out = []
+    for c in calls:
+        key = c["name"] + " " + json.dumps(c["input"], sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out
 
 
 def _split_long(text: str) -> list[str]:

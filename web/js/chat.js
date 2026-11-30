@@ -1192,7 +1192,11 @@ export class ChatView {
         if (!n) return null;
         const icons = { goal: "target", hook: "hook", todo: "checklist", limit: "alert", resume: "refresh", chrome: "globe", "chrome-setup": "globe", account: "user", loop: "alert", stalled: "alert" };
         const label = m.metadata?.label || (n === "goal" ? "Goal not achieved yet — continuing" : n === "hook" ? "A stop hook failed — continuing" : n === "todo" ? "To-do items still open — checking" : "Notice");
-        return el(`div.notice.${n}`, anim, ico(icons[n] || "info"), el("span", label),
+        // "To-do items still open": once the reply is done it folds away with the work, so it never sits between
+        // the answer and the end of the reply.
+        const T = n === "todo" && this.opts.rich?.() ? this.turnOf(m) : null;
+        const fold = T && !T.live && T.tools.length ? { dataset: { turn: T.id } } : null;
+        return el(`div.notice.${n}${fold ? ".in-turn" : ""}${fold && T.collapsed ? ".shut" : ""}`, { ...anim, ...fold }, ico(icons[n] || "info"), el("span", label),
           n === "chrome-setup" ? el("button.btn.sm", { type: "button", on: { click: () => document.dispatchEvent(new CustomEvent("afh:settings", { detail: "agent" })) } }, "Add the AFH extension") : null,
           n === "stalled" && !m.text ? el("button.btn.sm", { type: "button", on: { click: () => document.dispatchEvent(new CustomEvent("afh:continue")) } }, "Continue") : null, m.text ? el("details", el("summary", "what the agent was told"), el("pre", m.text)) : null);
       }
@@ -1248,15 +1252,24 @@ export class ChatView {
     let j = i;
     while (j > 0 && list[j - 1].type !== "user") j--;
     const t0 = list[j - 1]?.time?.created || m.time?.created || 0; // when this turn began
-    const last = next?.type !== "assistant";
+    // The last message of the reply that shows anything: a final step with nothing in it (the model closed its
+    // to-do list and had nothing more to say) draws nothing, so the one before it carries the answer and footer.
+    const shows = (x) => x.live || x.retrying || x.error || x.stopped || x.retries?.length ||
+      x.content.some((p) => p.type === "tool" || (p.type === "text" && (p.live || p.text)) || (p.type === "reasoning" && settings.ui.showReasoning && (p.live || p.text)));
+    let after = i + 1;
+    while (list[after]?.type === "assistant" && !shows(list[after])) after++;
+    const last = list[after]?.type !== "assistant";
     const inRun = !!this.thread.busy && !list.slice(i + 1).some((x) => x.type === "user"); // part of the reply being worked on right now
     const rich = !!this.opts.rich?.(); // Studio: a reply's work folds under one bar, a logo on each reply, files changed at the end
     const parts = [];
     const kinds = []; // what each part is: think, text, tool, note
-    const add = (node, kind) => { parts.push(node); kinds.push(kind); };
+    const srcs = []; // where each part sits in m.content (notes added after the content: Infinity)
+    let at = 0;
+    const add = (node, kind) => { parts.push(node); kinds.push(kind); srcs.push(at); };
     const lastText = [...m.content].reverse().find((p) => p.type === "text");
     let joins = null; // Onyx: worked out once per draw, when the first step needs it
-    for (const p of m.content) {
+    for (const [ci, p] of m.content.entries()) {
+      at = ci;
       if (p.type === "reasoning") {
         if (!settings.ui.showReasoning || (!p.text && !p.live)) continue;
         const key = m.id + ":" + p.ordinal;
@@ -1288,13 +1301,14 @@ export class ChatView {
         add(node, "tool");
       }
     }
+    at = Infinity;
     const stopped = m.stopped || isStop(m.error);
     const last2 = this.thread.messages[this.thread.messages.length - 1] === m;
     if (m.error && !stopped && !(last2 && this.thread.error)) add(errorCard(m.error, { model: this.opts.modelName(m.model) }), "note");
     if (stopped) add(el("div.sys-note", "Stopped"), "note");
     if (!parts.length && !m.live && !m.retries?.length) return null;
     if (!parts.length && (m.live || m.retrying)) add(el("div.think.live", el("span.think-head", el("span.think-label", m.retrying ? "Waiting to retry" : "Working"))), "think");
-    if (m.retries?.length) { parts.unshift(retryNote(m)); kinds.unshift("note"); }
+    if (m.retries?.length) { parts.unshift(retryNote(m)); kinds.unshift("note"); srcs.unshift(-1); }
 
     // Output already includes reasoning; input is the uncached part, so add what the cache served.
     const tokens = m.tokens ? fmtTokens((m.tokens.input || 0) + (m.tokens.cache?.read || 0) + (m.tokens.cache?.write || 0) + (m.tokens.output || 0)) + " tokens" : null;
@@ -1325,21 +1339,23 @@ export class ChatView {
     const T = rich ? this.turnOf(m) : null;
     const foot = rich && actions ? this.replyFoot(T, m, actions) : actions;
     // Studio: everything the model did on the way (its notes, thinking and steps) sits in one work column
-    // under a "Worked for …" bar; the answer at the end of the reply stays outside it.
+    // under a "Worked for …" bar; the answer at the end of the reply stays outside it. The answer is the
+    // model's words after its last real step, even when a to-do update or a later message comes after them.
     let body = el("div.msg-body", parts);
     let workOnly = false; // a later message of the reply that holds nothing but work: it takes no room while the reply is folded
     if (T && T.tools.length) {
-      let from = parts.length;
-      if (last && !m.live) while (from > 0 && (kinds[from - 1] === "text" || kinds[from - 1] === "note")) from--;
-      const work = parts.slice(0, from);
-      const answer = parts.slice(from);
+      const A = this.answerFrom(T);
+      const mk = T.msgs.indexOf(m);
+      const isAnswer = (q) => !!A && (kinds[q] === "text" || kinds[q] === "note") && (mk > A.k || (mk === A.k && srcs[q] >= A.at));
+      const work = [], workKinds = [], answer = [];
+      parts.forEach((node, q) => { if (isAnswer(q)) answer.push(node); else { work.push(node); workKinds.push(kinds[q]); } });
       workOnly = cont && work.length > 0 && !answer.length;
       body = el("div.msg-body",
         cont ? null : this.turnBar(T),
         cont ? null : this.turnTrack(T),
-        work.length ? el(`div.work${T.collapsed ? ".shut" : ""}${T.live ? ".live" : ""}`, { dataset: { turn: T.id } }, el("div.work-in", isOnyxUI() ? this.groupSteps(m, work, kinds) : isPebbleUI() ? pebbleRows(work, kinds) : work)) : null,
+        work.length ? el(`div.work${T.collapsed ? ".shut" : ""}${T.live ? ".live" : ""}`, { dataset: { turn: T.id } }, el("div.work-in", isOnyxUI() ? this.groupSteps(m, work, workKinds) : isPebbleUI() ? pebbleRows(work, workKinds) : work)) : null,
         // With the work open, a line says where the steps end and the answer begins.
-        answer.length && last && !m.live ? el(`div.answer-mark${T.collapsed ? ".shut" : ""}`, { dataset: { turn: T.id } }, "Answer") : null,
+        answer.length && mk === A.first ? el(`div.answer-mark${T.collapsed ? ".shut" : ""}`, { dataset: { turn: T.id } }, "Answer") : null,
         answer.length ? el("div.answer", answer) : null);
     }
     return el(`div.msg.assistant${m.live ? ".live" : ""}${cont ? ".cont" : ""}${last ? "" : ".more"}${T && T.tools.length ? ".has-work" : ""}${workOnly ? ".work-only" : ""}${workOnly && T.collapsed ? ".work-shut" : ""}`,
@@ -1421,6 +1437,23 @@ export class ChatView {
     const live = turn.some((x) => x.live) || (!!this.thread.busy && b === msgs.length - 1);
     const collapsed = this.openTools.has("tc:" + id) ? true : this.openTools.has("t:" + id) ? false : !live && tools.length >= 3;
     return { id, msgs: turn, tools, live, collapsed };
+  }
+
+  /** Where a finished reply's answer starts: right after its last real step. Updating the to-do list or the goal
+   *  is not work, so a summary written before the final "mark it all done" (AFH asks for that when items are
+   *  left open) still counts as the answer. {k: message index in T.msgs, at: content index, first: the first
+   *  message holding answer text}, or null while the reply runs. */
+  answerFrom(T) {
+    if (T.live) return null;
+    let k = 0, at = 0;
+    T.msgs.forEach((x, mi) => x.content.forEach((p, ci) => {
+      if (p.type === "tool" && !/^(todo|todowrite|todoread|goal)$/.test((p.name || "").toLowerCase())) { k = mi; at = ci + 1; }
+    }));
+    let first = -1;
+    for (let mi = k; mi < T.msgs.length && first < 0; mi++) {
+      if (T.msgs[mi].content.some((p, ci) => p.type === "text" && p.text?.trim() && (mi > k || ci >= at))) first = mi;
+    }
+    return { k, at, first };
   }
 
   /** "Worked for 1m 12s · Edited 3 files · Ran 2 commands": click to fold or unfold the work. */

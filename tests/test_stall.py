@@ -53,6 +53,37 @@ def test_an_empty_reply_after_the_answer_is_a_real_ending():
     assert s.check(msg(), worked=True).text
 
 
+def test_an_answer_then_closing_the_to_do_list_is_a_real_ending():
+    # the summary ends a step, AFH sends the model back for its open to-do items, it only ticks them off
+    s = Stalls()
+    assert s.check(msg("Built it; pytest: 12 passed."), worked=True) is None
+    s.progress(msg(tools=["todo"]), [Call("todo")])
+    assert s.check(msg(), worked=True) is None
+    # real work after the answer: a new answer is owed again
+    s.progress(msg(tools=["edit"]), [Call("edit")])
+    s.progress(msg(tools=["todo"]), [Call("todo")])
+    assert s.check(msg(), worked=True).text
+    # and a to-do update with no answer before it is not an ending
+    t = Stalls()
+    t.progress(msg(tools=["todo"]), [Call("todo")])
+    assert t.check(msg(), worked=True).text
+
+
+def test_the_to_do_nudge_does_not_make_the_model_repeat_its_answer(home, tmp_path):
+    from test_engine_features import FakeProvider as Fake
+    fake = Fake([
+        [("todo", {"todos": [{"id": "1", "content": "Build", "status": "in_progress"}, {"id": "2", "content": "Test", "status": "pending"}]})],
+        "Built it; pytest: 12 passed.",  # the answer, with the list still open
+        [("todo", {"merge": True, "todos": [{"id": "1", "status": "completed"}, {"id": "2", "status": "completed"}]})],
+        "",  # nothing more to say
+    ])
+    msgs = play(fake, tmp_path, "build it")
+    notes = [m for m in msgs if m["type"] == "synthetic"]
+    assert [n["metadata"]["notice"] for n in notes] == ["todo"]  # no "empty reply" stall after it
+    assert "don't write it again" in notes[0]["text"]
+    assert len(fake.requests) == 4
+
+
 @pytest.mark.parametrize("m,words", [
     (msg(think="x", ending="length"), "output limit"),
     (msg("Half an ans", ending="length"), "Continue exactly where you stopped"),

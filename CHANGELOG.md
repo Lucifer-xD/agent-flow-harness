@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.40.2 (2026-11-30)
+
+**The answer stays in front, and no more repeated steps**
+
+- **Your answer never folds away:** when a reply is done, AFH folds the work under **Worked for…** and keeps the model's answer in front. If the model wrote its summary and then ticked off its to-do list (often because AFH reminded it that items were still open), the summary used to fold away with the work and the reply looked empty. Now the answer is the model's words after its last real step, wherever they are, and the copy and fork buttons stay under it.
+- **Models close the list first:** the instructions now tell every model to bring its to-do list up to date before the final message and to write that message last, and AFH's reminder about open items no longer makes the model repeat its answer. A reply that ends by just ticking off the list is no longer treated as an empty answer.
+- **No more doubled replies on ChatGPT (chat):** one ChatGPT reply can arrive as several messages, and the next one often repeats the last word for word. AFH showed the repeat (the same paragraph twice) and ran its actions again (the same file read twice in one step). Now a repeat is shown once and the same action in one reply runs once; a reply after a nudge no longer repeats what was already on screen.
+- **A model that starts over is caught:** AFH's loop guard looked back only 8 steps, so a model that started the whole task over every five or six steps, with the same words and the same reads each time, was never noticed. It now looks back 24 steps: the model is told to change course, and stopped if it keeps going round.
+
 ## 1.40.1 (2026-11-30)
 
 **New installs open in Onyx**

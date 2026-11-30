@@ -968,7 +968,9 @@ class Engine:
             return {"kind": "todo", "label": f"{len(left)} to-do item{'s' if len(left) != 1 else ''} still open — checking",
                     "text": ("You ended your turn, but your to-do list still has open items:\n" + statemod.render_todos(left) +
                              "\n\nIf they are done, mark them completed (todo tool). If they are no longer needed, mark them cancelled. "
-                             "Otherwise keep working on them now. If you stopped because you need the user's answer, keep the list as it is and end your turn with the question.")}
+                             "If that is all and your last message already told the user the result, don't write it again: "
+                             "update the list and end your turn without more text, and the user keeps seeing your answer. "
+                             "Otherwise keep working on them now, and end with your final message after the last step. If you stopped because you need the user's answer, keep the list as it is and end your turn with the question.")}
         return None
 
     async def after_run(self, session: dict) -> None:

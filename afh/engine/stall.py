@@ -33,12 +33,17 @@ class Stalls:
         self.max_tokens = MAX_TOKENS
         self.tries = 0
         self.announced = False  # sent back once for ending on "Now I'll do this:"
-        self.spoke = False  # the step before this one already held the answer, next to a to-do update
+        self.spoke = False  # the answer is already written and only the to-do list or the goal was updated since
+        self.answered = False  # the model ended a step with its answer (AFH may still send it back to close the to-do list)
 
     def progress(self, msg: dict, calls: list) -> None:
         """The model called tools: whatever held it up is over."""
         self.tries = 0
-        self.spoke = bool(_said(msg, "text")) and all(c.name in ("todo", "goal") for c in calls)
+        only_plan = all(c.name in ("todo", "goal") for c in calls)
+        # Text next to the update, or an answer given before AFH asked it to close its open to-do items.
+        self.spoke = only_plan and (bool(_said(msg, "text")) or self.answered)
+        if not only_plan:
+            self.answered = False
 
     def check(self, msg: dict, worked: bool) -> Stall | None:
         """The model ended its turn without calling a tool. None when that is a real ending."""
@@ -70,6 +75,8 @@ class Stalls:
             return Stall("The model stopped before doing what it said. AFH asked it to carry on.",
                          "You ended your turn after announcing a next step, without doing it. Do it now. If the task is finished, say so in a sentence.")
         if not why:
+            if text:
+                self.answered = True
             return None
         self.tries += 1
         if self.tries > TRIES:
