@@ -124,7 +124,10 @@ def main() -> None:
     parser.add_argument("--headless", action="store_true", help="only print the URL (for development)")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--safe", action="store_true", help="safe mode: start with every plugin off")
     args = parser.parse_args()
+    if args.safe:
+        os.environ["AFH_SAFE_MODE"] = "1"  # read by afh.engine.plugins: no plugin starts
     store.AFH_DIR.mkdir(parents=True, exist_ok=True)
     if sys.stderr is None:  # pythonw.exe has no console; keep a log file instead
         sys.stdout = sys.stderr = open(store.AFH_DIR / "afh.log", "w", encoding="utf-8", buffering=1)

@@ -22,6 +22,8 @@ from .engine import memory as memmod
 from .engine import config as provcfg
 from .engine import migrate
 from .engine.core import engine
+from .engine.plugins import HOST as plugins
+from .engine.plugins import installer as plugin_installer
 from .engine.providers.catalog import STATIC_MODELS, entries as catalog_entries
 from .engine.types import ChatMessage, ChatRequest
 
@@ -133,6 +135,8 @@ async def bootstrap():
         await asyncio.sleep(0.1)
     out.update(models_payload(), agents=agents_payload(), ready=engine.ready.is_set(), error=engine.error)
     out["providersConfigured"] = bool(provcfg.load()["providers"])
+    out["plugins"] = plugins.ui()  # what the window loads from the plugins that are on
+    out["safeMode"] = plugins_safe()
     out["migration"] = {**migrate.available(), "done": bool(((settings.get("migration") or {}).get("opencode") or {}).get("done"))}
     return out
 
@@ -1662,9 +1666,11 @@ def _save_mcp(servers: list[dict]) -> None:
 def list_mcp():
     status = {s["name"]: s for s in (engine.mcp.status() if engine.mcp else [])}
     out = []
-    for s in _mcp_servers():
+    mine = _mcp_servers()
+    taken = {s["name"] for s in mine}
+    for s in [*mine, *(x for x in plugins.mcp_servers() if x["name"] not in taken)]:
         st = status.get(s["name"], {})
-        out.append({"name": s["name"], "source": "afh", "type": s.get("type", "local"), "command": s.get("command"), "url": s.get("url"), "disabled": bool(s.get("disabled")),
+        out.append({"name": s["name"], "source": "plugin" if s.get("plugin") else "afh", **({"plugin": s["plugin"]} if s.get("plugin") else {}), "type": s.get("type", "local"), "command": s.get("command"), "url": s.get("url"), "disabled": bool(s.get("disabled")),
                     "environment": {k: "••••" for k in (s.get("environment") or {})}, "headers": {k: "••••" for k in (s.get("headers") or {})},
                     "status": {"status": "disabled" if s.get("disabled") else st.get("status", "pending"), "error": st.get("error"), "tools": st.get("tools", 0)}})
     return out
@@ -2233,6 +2239,176 @@ async def events(request: Request):
             engine.unsubscribe(queue)
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+# ---- plugins ---------------------------------------------------------------------------
+
+
+def plugins_safe() -> bool:
+    from .engine.plugins import safe_mode
+
+    return safe_mode()
+
+
+def _plugin_or_404(pid: str):
+    plugins.scan()
+    p = plugins.plugins.get(pid)
+    if p is None:
+        raise KeyError(f"No plugin {pid}")
+    return p
+
+
+@app.get("/api/plugins")
+def list_plugins():
+    return {"plugins": plugins.list(), "safe": plugins_safe(), "dir": str(plugin_installer.plugins_dir()), "indexes": plugin_installer.indexes()}
+
+
+@app.get("/api/plugins/ui")
+def plugins_ui():
+    return {"plugins": plugins.ui(), "safe": plugins_safe()}
+
+
+@app.post("/api/plugins/preview")
+async def preview_plugin(body: dict = Body(...)):
+    """Download and read a plugin (GitHub/Git link, .zip link or file, folder); nothing is installed or run."""
+    source = str(body.get("source") or "").strip()
+    if not source:
+        raise ValueError("Paste a GitHub link, a .zip, or a folder")
+    return await plugin_installer.preview(source)
+
+
+@app.post("/api/plugins/install")
+async def install_plugin(body: dict = Body(...)):
+    return {"installed": await plugin_installer.confirm(str(body.get("token") or ""), body.get("ids"), bool(body.get("enable", True)))}
+
+
+@app.post("/api/plugins/new")
+def new_plugin(body: dict = Body(...)):
+    return plugin_installer.scaffold(str(body.get("id") or "").strip(), str(body.get("name") or ""), str(body.get("description") or ""),
+                                     body.get("folder") or None, backend=body.get("backend", True) is not False, frontend=body.get("frontend", True) is not False)
+
+
+@app.post("/api/plugins/link")
+async def link_plugin(body: dict = Body(...)):
+    return await plugin_installer.link(str(body.get("folder") or ""))
+
+
+@app.get("/api/plugins/browse")
+async def browse_plugins(refresh: bool = False):
+    return await plugin_installer.browse(refresh)
+
+
+@app.put("/api/plugins/indexes")
+def set_plugin_indexes(body: dict = Body(...)):
+    urls = [str(u).strip() for u in body.get("indexes") or [] if str(u).strip().startswith(("https://", "http://"))]
+    current = dict((store.load_settings().get("plugins") or {}))
+    current["indexes"] = urls
+    store.replace_setting("plugins", current)
+    return {"indexes": urls}
+
+
+@app.post("/api/plugins/safe")
+async def set_plugins_safe(body: dict = Body(...)):
+    """Safe mode: every plugin stops now and none starts until it is off again."""
+    on = bool(body.get("on"))
+    store.save_settings({"plugins": {"safe": on}})
+    if on:
+        await plugins.stop()
+        for p in plugins.plugins.values():
+            if plugins.enabled(p.id):
+                p.status = "safe"
+    else:
+        for p in list(plugins.plugins.values()):
+            if p.status == "safe":
+                p.status = "off"
+        for pid in [p.id for p in plugins.plugins.values() if plugins.enabled(p.id)]:
+            await plugins.activate(pid)
+    plugins._publish("plugin.changed", plugin=None, status="safe" if on else "on")
+    return list_plugins()
+
+
+@app.post("/api/plugins/{pid}/enabled")
+async def enable_plugin(pid: str, body: dict = Body(...)):
+    _plugin_or_404(pid)
+    return plugins.public(await plugins.set_enabled(pid, bool(body.get("enabled"))))
+
+
+@app.post("/api/plugins/{pid}/reload")
+async def reload_plugin(pid: str):
+    _plugin_or_404(pid)
+    return plugins.public(await plugins.reload(pid))
+
+
+@app.post("/api/plugins/{pid}/approve")
+async def approve_plugin(pid: str):
+    _plugin_or_404(pid)
+    return plugins.public(await plugins.approve(pid))
+
+
+@app.put("/api/plugins/{pid}/settings")
+async def plugin_settings_put(pid: str, body: dict = Body(...)):
+    """Save a plugin's settings; a secret left as •••• keeps its value. The plugin reads them live."""
+    p = _plugin_or_404(pid)
+    schema = {s["key"]: s for s in (p.manifest or {}).get("settings") or []}
+    values = {}
+    for k, v in (body.get("values") or {}).items():
+        if k not in schema:
+            continue
+        if schema[k]["type"] == "secret" and v == "••••":
+            continue
+        values[k] = v
+    store.save_settings({"plugins": {"values": {pid: values}}})
+    plugins._publish("plugin.settings", plugin=pid)
+    return plugins.public(p)
+
+
+@app.delete("/api/plugins/{pid}")
+async def delete_plugin(pid: str):
+    await plugin_installer.remove(pid)
+    return {"ok": True}
+
+
+@app.api_route("/api/plugin/{pid}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+async def plugin_route(pid: str, path: str, request: Request):
+    """A plugin's own API (``afh.route``), behind the same sign-in as the rest."""
+    reg = plugins.route_for(pid, path, request.method)
+    if reg is None:
+        return JSONResponse({"error": f"The plugin {pid} has no {request.method} /{path}"}, status_code=404)
+    p = plugins.plugins.get(pid)
+    try:
+        import inspect
+
+        out = reg.value(request)
+        if inspect.isawaitable(out):
+            out = await out
+    except Exception as err:
+        if p:
+            p.fail(f"route /{path}", err)
+        return JSONResponse({"error": f"{type(err).__name__}: {err}"}, status_code=500)
+    if isinstance(out, FastResponse):
+        return out
+    if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], int):
+        status, out = out
+    else:
+        status = 200
+    if isinstance(out, (bytes, bytearray)):
+        return FastResponse(bytes(out), status_code=status, media_type="application/octet-stream")
+    if isinstance(out, str):
+        return FastResponse(out, status_code=status, media_type="text/plain; charset=utf-8")
+    return JSONResponse(out, status_code=status)
+
+
+@app.get("/plugins/{pid}/{path:path}")
+def plugin_file(pid: str, path: str):
+    """A file of a plugin that is on (its frontend, styles, images...), for the AFH window."""
+    p = plugins.plugins.get(pid)
+    if p is None or p.status != "on":
+        return JSONResponse({"error": "not found"}, status_code=404)
+    target = (p.dir / path).resolve()
+    if p.dir.resolve() not in target.parents or not target.is_file() or ".git" in target.relative_to(p.dir.resolve()).parts:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    media = "text/javascript" if target.suffix in (".js", ".mjs") else None
+    return FileResponse(target, media_type=media, headers={"Cache-Control": "no-cache"})
 
 
 # ---- static UI -----------------------------------------------------------------------

@@ -147,6 +147,31 @@ export const INTERFACE_LOOKS = {
   studio: { mode: "dark", dark: "sunset", light: "paper", own: [], show: ["sunset", "midnight", "forest", "paper"] },
 };
 const OWN = new Set(Object.values(INTERFACE_LOOKS).flatMap((l) => l.own));
+
+/** A theme from a plugin: {id, name, accent, dark, colors: {bg, side, panel, panel2, panel3, border, border2, text, text2, text3, code}, accent0?, accent2?}. */
+export function registerTheme(t, plugin) {
+  if (!t?.id || !t.colors || !t.accent) throw new Error("A theme needs an id, an accent and its colors");
+  if (PRESETS[t.id] && !PRESETS[t.id].plugin) throw new Error(`${t.id} is one of AFH's own themes`);
+  const c = t.colors;
+  PRESETS[t.id] = { name: t.name || t.id, accent: t.accent, ...(t.accent0 ? { accent0: t.accent0 } : {}), ...(t.accent2 ? { accent2: t.accent2 } : {}),
+    bg: c.bg, side: c.side, panel: c.panel, panel2: c.panel2, panel3: c.panel3, border: c.border, border2: c.border2, text: c.text, text2: c.text2, text3: c.text3, code: c.code,
+    dark: t.dark !== false, plugin };
+}
+
+/** An interface from a plugin: {id, name, sub, mode, dark, light}. Its CSS styles html[data-ui="<id>"]; `own` are the themes made for it. */
+export function registerInterface(f, plugin, own = []) {
+  if (!f?.id) throw new Error("An interface needs an id");
+  if (INTERFACES.some((x) => x.id === f.id && !x.plugin)) throw new Error(`${f.id} is one of AFH's own interfaces`);
+  const i = INTERFACES.findIndex((x) => x.id === f.id);
+  const entry = { id: f.id, name: f.name || f.id, sub: f.sub || "", plugin };
+  if (i >= 0) INTERFACES[i] = entry;
+  else INTERFACES.push(entry);
+  const mode = f.mode === "light" ? "light" : "dark";
+  const dark = PRESETS[f.dark] ? f.dark : own.find((id) => PRESETS[id]?.dark) || "sunset";
+  const light = PRESETS[f.light] ? f.light : own.find((id) => PRESETS[id] && !PRESETS[id].dark) || "paper";
+  INTERFACE_LOOKS[f.id] = { mode, dark, light, own: own.filter((id) => PRESETS[id]) };
+  for (const id of INTERFACE_LOOKS[f.id].own) OWN.add(id);
+}
 /** The themes to offer in this interface: its own, then the classic ones. */
 export function themesFor(iface) {
   const own = (INTERFACE_LOOKS[iface] || INTERFACE_LOOKS.studio).own;

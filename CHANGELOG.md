@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.41.0 (2026-12-01)
+
+**Plugins**
+
+- **Add anything to AFH:** a plugin can give the agent new tools and slash commands, run code at every step of a run (change the system prompt or the request, rewrite your message, block or change a tool call, change a tool's result, send the agent back to work before it stops), add modes and subagents, model providers, MCP servers, skills and hooks, add its own API routes, and in the window add Workbench panels, buttons in the top bar, the composer and the sidebar, slash commands, its own look for messages and tool cards, themes and whole interfaces.
+- **Install in two steps:** **Settings → Plugins → Add a plugin** takes a GitHub link, owner/repo, a .zip or a folder. You see what it adds, what it says it can touch and whether it runs code before anything is installed. **Browse** reads plugin lists (AFH's community list, and any you add).
+- **Make one by asking:** `/make-plugin <what it should do>` and the agent writes the plugin, turns it on, loads it and fixes what fails. **Make one** has starting files and a way to work on a plugin in your own folder.
+- **Safe by design:** a plugin whose files change after you installed it is paused until you allow the new files; every call into a plugin is guarded, so a broken one shows its errors on its card and never takes AFH down; if AFH closes while a plugin is starting, that plugin is turned off; **safe mode** starts AFH with no plugin running.
+- **Everywhere:** the terminal app has a Plugins tab and gets plugin themes, and `afh plugin list | add | on | off | reload | remove | new | link | safe` works from any terminal.
+- **The guide and five examples:** the plugin guide covers the manifest, the Python API and the window API; the examples are a guard against dangerous commands, a scratchpad you share with the agent, a theme, a whole interface (Zen) and a run timer.
+
 ## 1.40.5 (2026-11-30)
 
 **A sturdier engine**

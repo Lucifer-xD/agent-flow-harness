@@ -1,0 +1,21 @@
+{
+  "id": "zen",
+  "name": "Zen",
+  "version": "1.0.0",
+  "description": "An interface for writing with the agent and nothing else: the sidebar folds away until you reach for it, the conversation sits in one calm column, the composer floats.",
+  "author": "AFH examples",
+  "afh": ">=1.41.0",
+  "contributes": {
+    "themes": [
+      {"id": "zen-ink", "name": "Ink", "dark": true, "accent": "#d9b77e",
+       "colors": {"bg": "#111110", "side": "#141413", "panel": "#1a1918", "panel2": "#201f1d", "panel3": "#2a2826",
+                  "border": "#262422", "border2": "#35322f", "text": "#ece7df", "text2": "#b0a99e", "text3": "#7a746b", "code": "#0c0c0b"}},
+      {"id": "zen-rice", "name": "Rice paper", "dark": false, "accent": "#a0662b",
+       "colors": {"bg": "#f5f1e8", "side": "#efeadf", "panel": "#fbf8f2", "panel2": "#f1ece2", "panel3": "#e7e0d3",
+                  "border": "#e2dbcd", "border2": "#d2c8b6", "text": "#1d1a16", "text2": "#5a5348", "text3": "#8d8577", "code": "#efe9dd"}}
+    ],
+    "interfaces": [
+      {"id": "zen", "name": "Zen", "sub": "One calm column; the sidebar waits at the edge", "css": "zen.css", "mode": "dark", "dark": "zen-ink", "light": "zen-rice"}
+    ]
+  }
+}

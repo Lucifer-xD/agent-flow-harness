@@ -55,8 +55,20 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.40.5" data-reveal>
-          <div class="rel-head"><h2>1.40.5</h2><time datetime="2026-11-30">Nov 30, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.41.0" data-reveal>
+          <div class="rel-head"><h2>1.41.0</h2><time datetime="2026-12-01">Dec 1, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Plugins</p>
+          <ul>
+            <li><b>Add anything to AFH:</b> a plugin can give the agent new tools and slash commands, run code at every step of a run (change the system prompt or the request, rewrite your message, block or change a tool call, change a tool's result, send the agent back to work before it stops), add modes and subagents, model providers, MCP servers, skills and hooks, add its own API routes, and in the window add Workbench panels, buttons in the top bar, the composer and the sidebar, slash commands, its own look for messages and tool cards, themes and whole interfaces.</li>
+            <li><b>Install in two steps:</b> <b>Settings → Plugins → Add a plugin</b> takes a GitHub link, owner/repo, a .zip or a folder. You see what it adds, what it says it can touch and whether it runs code before anything is installed. <b>Browse</b> reads plugin lists (AFH's community list, and any you add).</li>
+            <li><b>Make one by asking:</b> <code>/make-plugin &lt;what it should do&gt;</code> and the agent writes the plugin, turns it on, loads it and fixes what fails. <b>Make one</b> has starting files and a way to work on a plugin in your own folder.</li>
+            <li><b>Safe by design:</b> a plugin whose files change after you installed it is paused until you allow the new files; every call into a plugin is guarded, so a broken one shows its errors on its card and never takes AFH down; if AFH closes while a plugin is starting, that plugin is turned off; <b>safe mode</b> starts AFH with no plugin running.</li>
+            <li><b>Everywhere:</b> the terminal app has a Plugins tab and gets plugin themes, and <code>afh plugin list | add | on | off | reload | remove | new | link | safe</code> works from any terminal.</li>
+            <li><b>The guide and five examples:</b> the plugin guide covers the manifest, the Python API and the window API; the examples are a guard against dangerous commands, a scratchpad you share with the agent, a theme, a whole interface (Zen) and a run timer.</li>
+          </ul>
+        </article>
+        <article class="panel rel" id="v1.40.5" data-reveal>
+          <div class="rel-head"><h2>1.40.5</h2><time datetime="2026-11-30">Nov 30, 2026</time></div>
           <p class="title">A sturdier engine</p>
           <ul>
             <li><b>Skills last through a compaction:</b> a skill you ran with <b>/name</b> still applies after the conversation is summarised, so the next request follows it without typing the command again.</li>

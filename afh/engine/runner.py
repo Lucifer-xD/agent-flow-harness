@@ -19,6 +19,7 @@ from . import limits as limitsmod
 from . import state as statemod
 from . import toolfix
 from .loopguard import LoopGuard
+from .plugins import HOST as PLUGINS
 from .stall import Stalls
 from .types import BudgetExceeded, ChatMessage, ChatRequest, PermissionDenied, ToolCall, ToolContext, ToolResult, event, new_id, now_ms
 
@@ -331,6 +332,10 @@ class Run:
                 self.emit("session.step.started", assistantMessageID=msg["id"], agent=agent.id, model=model_ref, started=msg["time"]["created"])
                 tools = e.tools_for(self.session, agent)
                 system = e.system_prompt_for(self.session, agent)
+                if PLUGINS.has("system_prompt"):
+                    changed = await PLUGINS.chain("system_prompt", system, self._plugin_info(agent, model_ref))
+                    if isinstance(changed, str):
+                        system = changed
                 history = to_chat(store.list_messages(self.sid)[:-1], vision="image" in (model.input or []))
                 web = chatctx.is_web(provider)
                 overhead = ""
@@ -358,6 +363,10 @@ class Run:
                 req = ChatRequest(model=model.id, system=system, messages=history,
                                   tools=[t.spec for t in tools] if model.tools else [], variant=model_ref.get("variant") or None, max_tokens=min(model.output, self.stalls.max_tokens),
                                   reasoning=model.reasoning)
+                if PLUGINS.has("request"):
+                    changed = await PLUGINS.chain("request", req, self._plugin_info(agent, model_ref))
+                    if isinstance(changed, ChatRequest):
+                        req = changed
                 try:
                     tool_calls = await self._stream_step(provider, req, msg, model, model_ref)
                 except AccountSwitch:
@@ -696,7 +705,13 @@ class Run:
             result = ToolResult(text=CUT_CALL if msg.get("ending") in ("length", "cut") else "The tool arguments were not valid JSON. Try again with well-formed arguments.", is_error=True)
         else:
             blocked = None
-            pre = hookmod.hooks_for(settings, "pre_tool", call.name)
+            if PLUGINS.has("tool_before"):
+                verdict = await PLUGINS.tool_before({"tool": call.name, "input": call.input}, self._plugin_info(agent, None, call_id=call.id))
+                if verdict.get("block"):
+                    blocked = {"name": f"plugin {verdict['plugin']}", "output": verdict["block"]}
+                else:
+                    call.input = part["state"]["input"] = verdict["input"]
+            pre = hookmod.hooks_for(settings, "pre_tool", call.name) if not blocked else []
             if pre:
                 payload = {"event": "pre_tool", "tool": call.name, "input": call.input, "files": hookmod.files_of(call.input), "sessionID": self.sid, "project": directory}
                 runs = await hookmod.run_all(pre, payload, directory, settings.get("shell"))
@@ -730,6 +745,8 @@ class Run:
                                  for r in runs if r["output"] or r["code"] != 0]
                         if notes:
                             result.text = result.text + "\n\n" + "\n\n".join(notes)
+                if PLUGINS.has("tool_after"):
+                    result = await PLUGINS.tool_after(result, {"tool": call.name, "input": call.input}, self._plugin_info(agent, None, call_id=call.id))
         meta = dict(result.metadata)
         if tool is not None and tool.spec.name not in toolfix.UNCAPPED:
             result.text, saved = toolfix.cap(result.text, call.id)
@@ -752,6 +769,11 @@ class Run:
             part["state"] = {"status": "completed", "input": call.input, "content": content, "metadata": meta}
             self.emit("session.tool.success", assistantMessageID=msg["id"], id=call.id, content=content, metadata=meta, executed=True)
         self.engine.store.save_message(self.sid, msg)
+
+    def _plugin_info(self, agent: Any, model_ref: dict | None, **more: Any) -> dict:
+        """What a plugin hook is told about where it runs."""
+        return {"session": self.session, "sessionID": self.sid, "directory": self.session["location"]["directory"], "agent": getattr(agent, "id", None),
+                "model": model_ref or (self.msg or {}).get("model"), "engine": self.engine, **more}
 
     @staticmethod
     def _abs(file: str, directory: str) -> str:

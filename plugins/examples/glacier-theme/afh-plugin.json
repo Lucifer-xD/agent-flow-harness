@@ -1,0 +1,18 @@
+{
+  "id": "glacier-theme",
+  "name": "Glacier",
+  "version": "1.0.0",
+  "description": "A cold blue theme, dark and light. Only colors: no code runs.",
+  "author": "AFH examples",
+  "afh": ">=1.41.0",
+  "contributes": {
+    "themes": [
+      {"id": "glacier", "name": "Glacier", "dark": true, "accent": "#5ec8ff", "accent0": "#9be7ff", "accent2": "#7a8cff",
+       "colors": {"bg": "#0a1118", "side": "#0c141c", "panel": "#101a24", "panel2": "#15212d", "panel3": "#1c2a38",
+                  "border": "#1e2c3a", "border2": "#2b3d4f", "text": "#e6f1fa", "text2": "#a5b8c8", "text3": "#6d8396", "code": "#070d13"}},
+      {"id": "glacier-day", "name": "Glacier day", "dark": false, "accent": "#1f8fd6", "accent0": "#4cb8f0", "accent2": "#5161e0",
+       "colors": {"bg": "#f2f7fb", "side": "#e9f0f6", "panel": "#ffffff", "panel2": "#eef4f9", "panel3": "#e2ebf3",
+                  "border": "#dce6ef", "border2": "#c7d5e2", "text": "#0f1a24", "text2": "#4a5b6b", "text3": "#83939f", "code": "#ebf2f8"}}
+    ]
+  }
+}

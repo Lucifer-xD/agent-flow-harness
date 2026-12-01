@@ -229,7 +229,7 @@ def entries() -> dict[str, dict]:
 
     data = modelsdev.load()
     if _entries_cache and _entries_cache[0] == id(data):
-        return _entries_cache[1]
+        return with_plugins(_entries_cache[1])
     out = {pid: {**k, "params": k.get("params", []), "source": "afh"} for pid, k in KNOWN.items()}
     for dev_id, p in data.items():
         e = _generated(dev_id, p) if isinstance(p, dict) else None
@@ -240,7 +240,18 @@ def entries() -> dict[str, dict]:
             out[dev_id]["shadow"] = known_id
             out[known_id].setdefault("models_count", out[dev_id].get("models_count"))
     _entries_cache = (id(data), out)
-    return out
+    return with_plugins(out)
+
+
+def with_plugins(out: dict[str, dict]) -> dict[str, dict]:
+    """Providers a plugin that is on lists under Connect a provider (never in the cache: plugins come and go).
+    A plugin's entry wins over a models.dev entry of the same id (the user installed it), never over AFH's own."""
+    from afh.engine.plugins import HOST as plugins
+
+    extra = plugins.catalog_entries()
+    if not extra:
+        return out
+    return {**out, **{k: v for k, v in extra.items() if k not in KNOWN}}
 
 
 def render_url(template: str, params: dict | None) -> str:
@@ -489,6 +500,11 @@ def make_provider(config: ProviderConfig, transport: httpx.AsyncBaseTransport | 
     from afh.engine.providers.openai_compat import OpenAICompatProvider
     from afh.engine.providers.openai_responses import OpenAIResponsesProvider
 
+    from afh.engine.plugins import HOST as plugins
+
+    factory = plugins.provider_factory(config.kind)  # a wire protocol a plugin brings
+    if factory is not None:
+        return factory(config)
     if config.kind == "responses":
         return OpenAIResponsesProvider(config, transport=transport)
     if config.kind == "chatgpt-web":

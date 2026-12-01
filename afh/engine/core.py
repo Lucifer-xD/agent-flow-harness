@@ -28,6 +28,7 @@ from . import state as statemod
 from . import worktree as wtmod
 from .github import GithubAgent
 from .install import HarnessTool
+from .plugins import HOST as PLUGINS
 from .race import Races
 from .design import DesignTool
 from .design import prompt_section as design_prompt
@@ -165,6 +166,10 @@ class Engine:
         except Exception as err:
             log.exception("engine start")
             self.error = str(err)
+        try:
+            await PLUGINS.start(self)  # after MCP: a plugin's MCP servers join the running manager
+        except Exception:
+            log.exception("plugins start")
         self.ready.set()
         self.publish(event("afh.ready"))
         asyncio.ensure_future(self._refresh_catalog())
@@ -268,6 +273,10 @@ class Engine:
             self.publish(event("agent.updated"))
 
     async def stop(self) -> None:
+        try:
+            await PLUGINS.stop()
+        except Exception:
+            log.exception("plugins stop")
         if getattr(self, "scheduler", None):
             self.scheduler.stop()
         self.github.stop()
@@ -319,6 +328,11 @@ class Engine:
                 put(q)
             elif not loop.is_closed():
                 loop.call_soon_threadsafe(put, q)
+        if PLUGINS.listeners:  # plugins hear every event, on the engine's loop
+            if running is not None and running is self.loop:
+                PLUGINS.on_event(ev)
+            elif self.loop is not None and not self.loop.is_closed():
+                self.loop.call_soon_threadsafe(PLUGINS.on_event, ev)
 
     # ---- providers & models -------------------------------------------------------------
 
@@ -550,7 +564,7 @@ class Engine:
                 tools.append(SubagentTool(self, leader=True))
         elif agent.kind in ("builtin", "custom") and agentmod.subagent_ids(self.settings()):
             tools.append(SubagentTool(self, leader=False))
-        return tools
+        return PLUGINS.apply_tools(tools)  # plugin tools, and built-ins a plugin replaces or wraps
 
     def is_read_only(self, session: dict, agent: agentmod.AgentConfig) -> bool:
         # Read-only = no edits AND no commands (Plan, Read only, Explorer). An agent that only may not edit
@@ -592,6 +606,8 @@ class Engine:
                 pass
         self.mcp = McpManager()
         servers = (self.settings().get("mcp") or {}).get("servers", [])
+        taken = {s.get("name") for s in servers if isinstance(s, dict)}
+        servers = [*servers, *(s for s in PLUGINS.mcp_servers() if s["name"] not in taken)]
         try:
             await self.mcp.start([s for s in servers if isinstance(s, dict)])
         except Exception as err:
@@ -759,6 +775,19 @@ class Engine:
                     shown = ", ".join(tools[:15]) + (f" and {len(tools) - 15} more" if len(tools) > 15 else "")
                     text = f"{args}\n\nUse the tools of the MCP server \"{found['server']}\" for this ({shown})."
                     command = {"name": name, "args": args, "source": "mcp"}
+                elif found and found.get("source") == "plugin" and found.get("handler"):
+                    reg = PLUGINS.find_command(name)
+                    out = await PLUGINS.call(type(reg)(reg.plugin, reg.value["handler"]), f"command /{name}", args,
+                                             {"session": session, "directory": session["location"]["directory"], "engine": self}, timeout=None) if reg else None
+                    if isinstance(out, dict) and out.get("reply"):
+                        reply = {"id": new_id("msg"), "type": "synthetic", "text": "",
+                                 "metadata": {"notice": "plugin", "plugin": reg.plugin, "label": str(out["reply"])[:4000]}, "time": {"created": now_ms()}}
+                        self.store.add_message(sid, reply)
+                        self.publish(event("session.notice", sid, kind="plugin", label=str(out["reply"]), message=reply))
+                        return {"command": name, "reply": out["reply"]}
+                    if not isinstance(out, str) or not out.strip():
+                        return {"command": name}
+                    text, command = out, {"name": name, "args": args, "source": "plugin"}
                 elif found and found.get("source") == "mcp-prompt":
                     values = cmdmod.prompt_arguments(found.get("arguments") or [], args)
                     text = await self.mcp.get_prompt(found["server"], found["prompt_name"], values)
@@ -772,6 +801,10 @@ class Engine:
             # The user replied: a fresh autopilot budget, and a blocked goal is back in play.
             self.update_goal(sid, status="active" if goal.get("status") == "blocked" else None, turns=0, exhausted=False)
 
+        if PLUGINS.has("message"):
+            changed = await PLUGINS.chain("message", text, {"session": session, "directory": session["location"]["directory"], "command": command, "engine": self})
+            if isinstance(changed, str):
+                text = changed
         msg = {"id": new_id("msg"), "type": "user", "text": text, "time": {"created": now_ms()}}
         if command:
             msg["command"] = command
@@ -807,6 +840,7 @@ class Engine:
         extra = cmdmod.skill_commands(discover(directory, appstore.AFH_DIR))
         if self.mcp:
             extra += cmdmod.mcp_commands(self.mcp.status(), self.mcp.prompts())
+        extra = PLUGINS.command_list() + extra + [dict(cmdmod.MAKE_PLUGIN)]
         return cmdmod.merge(cmdmod.all_commands(directory, self.settings()), extra)
 
     def start_run(self, session: dict) -> Run:
@@ -994,6 +1028,12 @@ class Engine:
                     body = "\n\n".join(f"Hook '{r['name']}':\n{r['output'] or '(no output)'}" for r in blocking)
                     return {"kind": "hook", "text": f"A stop hook did not pass, so the work is not finished yet. Fix this, then finish again:\n\n{body}",
                             "label": f"Stop hook failed: {', '.join(r['name'] for r in blocking)} — continuing"}
+        if run.stop_rounds < hookmod.STOP_ROUNDS and PLUGINS.has("stop"):
+            last = "".join(p.get("text", "") for p in (msg or {}).get("content", []) if p.get("type") == "text")
+            hit = await PLUGINS.stop(last, {"session": run.session, "directory": directory, "engine": self})
+            if hit:
+                run.stop_rounds += 1
+                return {"kind": "hook", "text": hit[1], "label": f"Plugin {hit[0]} sent the agent back to work"}
         goal = self.goal(sid)
         if goal and goal.get("status") == "active" and goal.get("autopilot"):
             if run.goal_nudge_at is not None and run.work_steps == run.goal_nudge_at and not goal.get("exhausted"):

@@ -108,6 +108,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "budget": {"perThread": 0, "perDay": 0},
     # The terminal app: its own theme choice (empty = follow the desktop app's) and recent models.
     "tui": {"theme": "", "recentModels": []},
+    # Plugins (afh/engine/plugins): which are on, their settings, the SHA-256 of the files you allowed, where each came
+    # from, folders linked for development, safe mode (none load) and the plugin lists the Browse tab reads.
+    "plugins": {"enabled": {}, "values": {}, "approved": {}, "sources": {}, "dev": {}, "safe": False,
+                "indexes": ["https://raw.githubusercontent.com/Lucifer-xD/afh-plugins/main/index.json"]},
     # "commands" (slash commands) is left out on purpose: absent = AFH's starter commands.
 }
 

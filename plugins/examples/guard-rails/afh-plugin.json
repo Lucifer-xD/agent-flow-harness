@@ -1,0 +1,14 @@
+{
+  "id": "guard-rails",
+  "name": "Guard rails",
+  "version": "1.0.0",
+  "description": "Stops the agent before it runs a dangerous command: deleting the whole disk, force-pushing, dropping a database. You can add your own patterns.",
+  "author": "AFH examples",
+  "afh": ">=1.41.0",
+  "backend": "backend.py",
+  "permissions": ["tools"],
+  "settings": [
+    {"key": "patterns", "label": "Also block (one regular expression per line)", "type": "textarea", "default": "", "help": "Matched against every shell command the agent runs, ignoring case."},
+    {"key": "forcePush", "label": "Block git push --force", "type": "toggle", "default": true}
+  ]
+}

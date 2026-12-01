@@ -798,6 +798,87 @@ def cmd_github(client: Client, a: argparse.Namespace) -> int:
     return OK
 
 
+def cmd_plugin(client: Client, a: argparse.Namespace) -> int:
+    """afh plugin [list|add SOURCE|on ID|off ID|reload ID|remove ID|new ID|link FOLDER|safe on/off]"""
+    act, vals = a.action, list(a.values or [])
+
+    def need(what: str) -> str:
+        if not vals:
+            raise CliError(f"Which {what}? afh plugin {act} <{what}>", USAGE)
+        return vals[0]
+
+    def show(p: dict) -> None:
+        state = p["status"] + (" (developing)" if p.get("dev") else "")
+        print(f"  {p['id']:<24} {p.get('version') or '':<9} {state:<20} {p.get('name')}")
+        if p.get("error"):
+            print("    " + paint("31", p["error"]))
+
+    if act == "add":
+        pv = client.request("POST", "/api/plugins/preview", {"source": need("source")}, timeout=300)
+        ok = [x for x in pv.get("plugins") or [] if x.get("id")]
+        for x in pv.get("plugins") or []:
+            if x.get("error"):
+                note(paint("33", f"{x['folder']}: {x['error']}"))
+        if not ok:
+            raise CliError("No plugin there", FAILED)
+        print(f"From {pv['source']}" + (f" @ {pv['commit'][:10]}" if pv.get("commit") else ""))
+        for x in ok:
+            print(f"\n{x['name']} {x.get('version') or ''}" + (f" by {x['author']}" if x.get("author") else ""))
+            if x.get("description"):
+                print(f"  {x['description']}")
+            print("  Adds: " + ("; ".join(x.get("adds") or []) or "nothing"))
+            if x.get("permissions"):
+                print("  Can: " + "; ".join(y["label"] for y in x["permissions"]))
+        if any(x.get("runsCode") for x in ok):
+            print(paint("33", "\nIt runs code on your computer with your permissions. Install it only if you trust who made it."))
+        if not a.yes:
+            if not sys.stdin.isatty():
+                raise CliError("Add -y to install without a question", USAGE)
+            if input("Install? [y/N] ").strip().lower() not in ("y", "yes"):
+                return OK
+        out = client.request("POST", "/api/plugins/install", {"token": pv["token"], "enable": True}, timeout=120)
+        for p in out.get("installed") or []:
+            show(p)
+        return OK
+    if act in ("on", "off"):
+        show(client.request("POST", f"/api/plugins/{need('id')}/enabled", {"enabled": act == "on"}, timeout=90))
+        return OK
+    if act == "reload":
+        p = client.request("POST", f"/api/plugins/{need('id')}/reload", {}, timeout=90)
+        show(p)
+        for e in p.get("errors") or []:
+            print(f"    {e['where']}: {e['message']}")
+        return OK if p["status"] in ("on", "off") else FAILED
+    if act == "remove":
+        client.request("DELETE", f"/api/plugins/{need('id')}")
+        print(f"Removed {vals[0]}")
+        return OK
+    if act == "new":
+        out = client.request("POST", "/api/plugins/new", {"id": need("id"), "name": " ".join(vals[1:])})
+        print(f"Made {out['name']} in {out['dir']}. Edit it, then: afh plugin on {out['id']}  (and afh plugin reload {out['id']} after changes)")
+        return OK
+    if act == "link":
+        out = client.request("POST", "/api/plugins/link", {"folder": str(Path(need("folder")).resolve())})
+        print(f"Linked {out['name']} from {out['dir']}. Turn it on: afh plugin on {out['id']}")
+        return OK
+    if act == "safe":
+        on = (vals[0] if vals else "on").lower() in ("on", "1", "true", "yes")
+        client.request("POST", "/api/plugins/safe", {"on": on}, timeout=90)
+        print("Safe mode on: no plugin runs" if on else "Safe mode off: plugins run again")
+        return OK
+    d = client.get("/api/plugins")
+    if a.json:
+        print(json.dumps(d["plugins"], indent=2))
+        return OK
+    if d.get("safe"):
+        print(paint("33", "Safe mode is on: no plugin runs (afh plugin safe off)"))
+    if not d["plugins"]:
+        print("No plugins. Add one: afh plugin add <GitHub link, .zip or folder>, or make one: afh plugin new <id>")
+    for p in d["plugins"]:
+        show(p)
+    return OK
+
+
 def cmd_status(client: Client, a: argparse.Namespace) -> int:
     info = client.get("/api/models")
     print(f"AFH {__version__}")
@@ -959,6 +1040,11 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("action", nargs="?", choices=["status", "on", "off", "add", "remove", "allow", "mode"], default="status")
     g.add_argument("values", nargs="*", help="owner/repo, logins, or ask/full")
     g.add_argument("--path", default=".", help="the local clone (default: here)")
+    pl = sub.add_parser("plugin", help="plugins: list, add SOURCE, on/off/reload/remove ID, new ID [name], link FOLDER, safe on/off")
+    pl.add_argument("action", nargs="?", choices=["list", "add", "on", "off", "reload", "remove", "new", "link", "safe"], default="list")
+    pl.add_argument("values", nargs="*")
+    pl.add_argument("-y", "--yes", action="store_true", help="add: install without asking")
+    pl.add_argument("--json", action="store_true")
     sv = sub.add_parser("serve", help="run the backend in this terminal, for SSH or a server")
     sv.add_argument("--port", type=int)
     sub.add_parser("install", help="put the afh command on your PATH")
@@ -992,7 +1078,8 @@ def main(argv: list[str] | None = None) -> int:
             note(paint("31", str(err)))
             return FAILED
     commands: dict[str, Callable] = {"run": cmd_run, "threads": cmd_threads, "show": cmd_show, "diff": cmd_diff, "models": cmd_models,
-                                     "provider": cmd_providers, "accounts": cmd_accounts, "status": cmd_status, "race": cmd_race, "github": cmd_github}
+                                     "provider": cmd_providers, "accounts": cmd_accounts, "status": cmd_status, "race": cmd_race, "github": cmd_github,
+                                     "plugin": cmd_plugin}
     client = None
     try:
         if a.command:

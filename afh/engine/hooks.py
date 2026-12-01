@@ -34,8 +34,10 @@ BLOCK_CODE = 2
 
 
 def hooks_for(settings: dict | None, event_name: str, tool: str | None = None) -> list[dict]:
+    from .plugins import HOST as plugins
+
     out = []
-    for h in (settings or {}).get("hooks") or []:
+    for h in [*((settings or {}).get("hooks") or []), *plugins.shell_hooks()]:
         if not isinstance(h, dict) or h.get("enabled") is False or h.get("event") != event_name or not str(h.get("command") or "").strip():
             continue
         matcher = str(h.get("matcher") or "").strip()

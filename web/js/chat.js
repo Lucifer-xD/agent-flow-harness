@@ -730,6 +730,7 @@ function toolDetail(p, name, input, out, meta) {
 function renderTool(p, openSet, thread, t0) {
   const name = (p.name || "tool").toLowerCase();
   if (name === "subagent" && hooks.delegation) return hooks.delegation(p, { thread, open: openSet });
+  if (hooks.tool) { const own = hooks.tool(p, thread); if (own) return own; } // a plugin draws this tool's card
   if (name === "todo") return renderTodoTool(p, openSet, t0, thread);
   if (name === "goal") { const g = renderGoalTool(p, openSet); if (g) return g; }
   if (name === "question") { const q = renderQuestionTool(p); if (q) return q; }
@@ -1186,6 +1187,12 @@ export class ChatView {
   }
 
   renderMessage(m, quiet) {
+    const node = this.drawMessage(m, quiet);
+    if (node && hooks.message) hooks.message(node, m, this.thread); // plugins may change how a message looks
+    return node;
+  }
+
+  drawMessage(m, quiet) {
     const settings = this.opts.settings();
     const anim = quiet ? { style: { animation: "none" } } : {};
     switch (m.type) {

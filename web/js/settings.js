@@ -13,11 +13,13 @@ import { bugPane, developerPane, githubPane, schedulesPane } from "./settings-de
 import { remotePane } from "./settings-remote.js";
 import { updatesCard } from "./updates.js";
 import { skillsPane } from "./settings-skills.js";
+import { pluginsPane } from "./settings-plugins.js";
 import { basename, confirmDialog, copyText, el, ico, icon, modal, slidePills, toast, toggle } from "./ui.js";
 
 const GROUPS = [
   ["Basics", [["general", "General", "sliders"], ["appearance", "Appearance", "sparkle"], ["personalization", "Personalization", "user"]]],
   ["Models", [["models", "Models & accounts", "cpu"], ["usage", "Usage & cost", "coin"]]],
+  ["Extend", [["plugins", "Plugins", "puzzle"]]],
   ["How the agent works", [["agent", "Agent", "checklist"], ["delegation", "Delegation", "branch"], ["prompts", "Prompts & agents", "scroll"], ["skills", "Skills", "book"],
     ["mcp", "MCP servers", "plug"], ["commands", "Commands", "slash"], ["hooks", "Hooks", "hook"], ["schedules", "Schedules", "clock"]]],
   ["Connect", [["github", "GitHub", "github"], ["remote", "Remote control", "globe"], ["developer", "Developer", "code"]]],
@@ -35,6 +37,8 @@ const FIND = {
   appearance: [["Interface", "studio focus compact canvas layout"], ["Theme", "dark light mode colors"], ["Accent", "color"], ["Font", "typeface inter serif mono"], ["Text size", "font size zoom"],
     ["Corner roundness", "radius"], ["Density", "compact comfortable"], ["Your messages", "bubbles flat"], ["Glass effect", "blur translucent"], ["Animations", "motion"], "Animation speed",
     "Theme switch effect", "New messages", "Logo flows while a model works", ["Custom CSS", "style"]],
+  plugins: [["Add a plugin", "install extension addon github zip marketplace"], ["Browse", "plugin list index community"], ["Make one", "create build develop new plugin"],
+    ["Safe mode", "disable all plugins broken crash"]],
   personalization: ["Use personalization", ["About you", "name role"], ["How it responds", "tone length concise detailed custom instructions"]],
   models: [["Default model", "model"], ["Your providers", "accounts keys sign-ins models visibility"], ["Connect a provider", "api key sign in add provider openai anthropic gemini chatgpt copilot grok openrouter ollama local custom endpoint"],
     ["Several accounts", "rotation switch limit threshold 90% order used up wait"]],
@@ -180,7 +184,10 @@ export function openSettings(tab = "general", ctx, opts = {}) {
   m.box.classList.add("settings");
   ctx.onReady = () => current && ["mcp"].includes(current) && show(current);
   let timer = 0;
-  ctx.onCatalogEvent = () => { if (current === "mcp") { clearTimeout(timer); timer = setTimeout(() => show(current), 900); } };
+  ctx.onCatalogEvent = (type) => {
+    if (current === "mcp") { clearTimeout(timer); timer = setTimeout(() => show(current), 900); }
+    if (current === "plugins" && String(type || "").startsWith("plugin.")) { clearTimeout(timer); timer = setTimeout(() => ctx.onPluginsChanged?.(), 300); }
+  };
   ctx.redraw = (id, o) => show(id, o);
   instance = { show };
   show(tab, opts);
@@ -297,6 +304,7 @@ const PANES = {
   delegation: (pane, ctx) => delegationPane(pane, ctx),
   models: (pane, ctx, opts) => modelsPane(pane, ctx, opts),
   skills: (pane, ctx) => skillsPane(pane, ctx),
+  plugins: (pane, ctx) => pluginsPane(pane, ctx),
   remote: (pane, ctx) => remotePane(pane, ctx),
   agent: (pane, ctx) => agentPane(pane, ctx),
   hooks: (pane, ctx) => hooksPane(pane, ctx),

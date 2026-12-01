@@ -7,6 +7,7 @@ import { INTERFACE_LOOKS, PRESETS, applyAppearance as applyTheme, themeTransitio
 import { applyLanguage } from "./i18n.js";
 import { initInterface } from "./interface.js";
 import { openPalette } from "./palette.js";
+import { P as PLUGINS, activatePlugins, declarePlugins, drawHomeSlots, firePluginEvent, isPluginPanel, pluginCommands, renderPanel, runPluginCommand } from "./plugins.js";
 import { openContextEditor } from "./context.js";
 import { initLive, liveState, onLiveEvent, renderLive } from "./livefile.js";
 import { logoNode, setWorking } from "./logo.js";
@@ -187,6 +188,8 @@ async function boot() {
   S.agents = data.agents;
   S.migration = data.migration || {};
   S.providersConfigured = !!data.providersConfigured;
+  S.pluginsSafe = !!data.safeMode;
+  declarePlugins(data.plugins, data.safeMode); // their themes and interfaces exist before the look is applied
   applyAppearance();
   applyChatWidth(S.settings.ui.chatWidth);
   initDelegate(ctx);
@@ -200,6 +203,7 @@ async function boot() {
   wire();
   wireInterface();
   wireBrowser();
+  activatePlugins({ S, ctx, addTab: addPluginTab, showTab, refreshDrawer, send: (text) => submit(text), openThread, newThread: () => showHome() });
   connectEvents(onEvent, (state) => $("conn").className = "conn " + (state === "open" ? "ok" : "bad"));
   $("app").hidden = false;
   $("boot").classList.add("gone");
@@ -710,6 +714,8 @@ function showHome() {
       el("h3.hero-h", ico("sparkle"), el("span", "Suggested tasks")),
       el("div.suggest", ideas.map(([icon, title, text], i) => el("button", { type: "button", dataset: { tone: String(i) }, style: { animationDelay: `${160 + i * 45}ms` }, on: { click: () => { setInput(text); $("input").focus(); } } },
         el("span.sg-ico", ico(icon)), el("b", title), el("span", text)))))));
+  root.append(el("div.plugin-slot", { dataset: { slot: "home" } }));
+  drawHomeSlots();
   mountWelcome(name ? `${greet}, ${name}` : greet, ideas);
 }
 
@@ -1360,6 +1366,16 @@ const wbBody = (kind) => document.querySelector(`#wb-panes [data-body="${kind}"]
 const wbTitle = (kind) => document.querySelector(`#wb-panes [data-title="${kind}"]`);
 const wbDrawn = { context: null }; // which thread the Context tab was drawn for (it is a full editor; redraw only when needed)
 
+/** A plugin's Workbench tab (afh.panel): a tab button and its pane, like the built-in ones. */
+function addPluginTab(key, title, iconName) {
+  if (WB_TABS.includes(key)) return;
+  WB_TABS.push(key);
+  $("wb-tabs").append(el("button.wb-tab.plugin-tab", { type: "button", role: "tab", dataset: { tab: key }, title }, ico(iconName), el("span.wb-lbl", title)));
+  $("wb-panes").append(el("section.wb-pane", { dataset: { pane: key }, hidden: true },
+    el("div.drawer-head", el("div.drawer-title", { dataset: { title: key } })), el("div.drawer-body", { dataset: { body: key } })));
+  syncPills();
+}
+
 /** Toggle a tab: clicking the chip of the open tab closes the workbench, anything else shows that tab. */
 function openDrawer(kind) {
   if (S.drawer === kind) return closeDrawer();
@@ -1446,6 +1462,10 @@ async function refreshDrawer(reason = "changes") {
   syncWatchTab();
   syncPanelTabs();
   if (!S.drawer || S.drawer === "browser") return;
+  if (isPluginPanel(S.drawer)) { // a plugin's tab draws itself, with or without a thread
+    if (reason !== "changes") renderPanel(S.drawer, wbBody(S.drawer), wbTitle(S.drawer));
+    return;
+  }
   if (!t) {
     for (const k of WB_TABS) if (k !== "browser") { wbBody(k).replaceChildren(el("div.drawer-empty", ico(wbTab(k).querySelector(".ico").dataset.icon || "list"), el("div", "Open a thread to use the workbench."))); wbTitle(k).replaceChildren(); }
     wbDrawn.context = null;
@@ -1858,6 +1878,24 @@ async function attach() {
   renderAttachments();
 }
 
+// ---- plugins -----------------------------------------------------------------------------------
+
+/** A plugin was turned on or off, installed, removed or reloaded: its window parts only change on a reload. */
+let pluginCheck = null;
+function pluginsChanged() {
+  invalidateCommands();
+  clearTimeout(pluginCheck);
+  pluginCheck = setTimeout(async () => {
+    try {
+      const { plugins } = await api.get("/api/plugins/ui");
+      const sig = (list) => JSON.stringify((list || []).map((p) => [p.id, p.v, p.frontend, p.styles, p.themes?.length, p.interfaces?.length]).sort());
+      if (sig(plugins) === sig(PLUGINS.list)) return;
+      if (document.querySelector(".settings-plugins")) return; // the Plugins page reloads the window itself
+      toast(el("span", "Plugins changed. ", el("button.btn.sm", { type: "button", on: { click: () => location.reload() } }, "Reload the window")), "info", 12000);
+    } catch {}
+  }, 400);
+}
+
 // ---- slash commands menu ---------------------------------------------------------------------
 
 const slash = { open: false, items: [], index: 0 };
@@ -1870,7 +1908,8 @@ async function commandList() {
   } catch {
     cmdCache = { dir: project(), at: Date.now(), list: [] };
   }
-  return cmdCache.list;
+  const taken = new Set(cmdCache.list.map((c) => c.name));
+  return [...cmdCache.list, ...pluginCommands().filter((c) => !taken.has(c.name))];
 }
 const invalidateCommands = () => { cmdCache.at = 0; };
 
@@ -1898,7 +1937,7 @@ function drawSlash() {
   box.replaceChildren(el("div.slash-head", ico("slash"), "Commands", el("span.slash-keys", "↑↓ choose · Enter run · Esc close")),
     ...slash.items.map((c, i) => el(`button.slash-item${i === slash.index ? ".on" : ""}`, { type: "button", on: { mousedown: (e) => { e.preventDefault(); pickSlash(c); }, mousemove: () => { if (slash.index !== i) { slash.index = i; drawSlash(); } } } },
       el("span.slash-name", `/${c.name}`), c.args ? el("span.slash-args", c.args) : null, el("span.slash-desc", c.description || ""),
-      el("span.slash-src", c.builtin ? "built-in" : c.source === "skill" ? "skill" : c.source === "mcp" || c.source === "mcp-prompt" ? "MCP" : c.source === "project" ? "project" : c.source === "global" ? "global" : "yours"))));
+      el("span.slash-src", c.builtin ? "built-in" : c.source === "plugin" ? "plugin" : c.source === "skill" ? "skill" : c.source === "mcp" || c.source === "mcp-prompt" ? "MCP" : c.source === "project" ? "project" : c.source === "global" ? "global" : "yours"))));
   // right above the message box, never taller than the room there (the welcome screen puts the box mid-window
   // inside a wrapper that fills the page, so the stylesheet's "above the wrapper" was off the top of the window)
   const wrap = (box.offsetParent || box.parentElement).getBoundingClientRect(), form = $("composer").getBoundingClientRect();
@@ -1946,6 +1985,7 @@ async function localCommand(text) {
   const name = m[1].toLowerCase(), args = (m[2] || "").trim();
   const t = S.current;
   const clear = () => { $("input").value = ""; autosize(); renderComposerState(); };
+  if (PLUGINS.commands.has(name) && !(await commandList()).some((c) => c.name === name && !c.local)) { clear(); await runPluginCommand(name, args); return true; }
   if (name === "new") { clear(); showHome(); return true; }
   if (name === "goal" && !args) { clear(); editGoal(); return true; }
   if (name === "memory") { clear(); openMemory(); return true; }
@@ -2076,6 +2116,8 @@ let restartPill = null;
 let screenSeen = 0; // when the phone last looked at this screen
 function onEvent(ev) {
   const type = ev.type || "";
+  firePluginEvent(ev);
+  if (type === "plugin.changed") pluginsChanged();
   if (type === "computer.active" || type === "computer.fx" || type === "computer.teach") return; // drawn by the desktop overlay
   if (type === "computer.apps.changed") { ctx.onComputerAppsChanged?.(); return; }
   if (type === "chrome.sites.changed") { ctx.onChromeSitesChanged?.(); return; }
@@ -2202,7 +2244,7 @@ async function openThreadIn(id, directory) {
   await openThread(id);
 }
 
-export const ctx = { S, saveSettings, reloadCatalog, project, modelName, invalidateCommands, setLanguage, openThread: openThreadIn, onReady: null, onCatalogEvent: null };
+export const ctx = { S, saveSettings, reloadCatalog, project, modelName, invalidateCommands, setLanguage, setInput: (t) => { setInput(t); $("input").focus(); }, openThread: openThreadIn, onReady: null, onCatalogEvent: null };
 window.__afh = { S, D, ctx, view, live: liveState }; // for debugging from the devtools console
 
 // ---- sidebar: open, or hidden completely with a button in the top bar to bring it back ---------------

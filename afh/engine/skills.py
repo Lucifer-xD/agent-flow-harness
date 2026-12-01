@@ -203,6 +203,12 @@ def skill_roots(project_dir: str | None, home: Path, user_home: Path | None = No
         base = Path(xdg) / Path(*parts[1:]) if (xdg and parts[0] == ".config" and user_home is None) else user.joinpath(*parts)
         roots.append((label, base))
     roots.append(("afh", Path(home) / "skills"))
+    try:
+        from .plugins import HOST as plugins
+
+        roots += plugins.skill_dirs()  # skills a plugin that is on brings along
+    except Exception:
+        pass
     if project_dir:
         for label, parts in PROJECT_ROOTS:
             roots.append((label, Path(project_dir).joinpath(*parts)))

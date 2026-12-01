@@ -53,6 +53,7 @@
 - [On your phone and on the web](#on-your-phone-and-on-the-web)
 - [Models and providers](#models-and-providers)
 - [Everyday use](#everyday-use)
+- [Plugins](#plugins)
 - [Build on it: API and SDKs](#build-on-it-api-and-sdks)
 - [Private by design](#private-by-design)
 - [Run it from source](#run-it-from-source)
@@ -165,6 +166,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **English and Arabic**, with a full right-to-left layout, switchable live.
 - **Slash commands:** `/goal` `/todo` `/memory` `/remember` `/compact` `/jobs` `/new` `/cost` `/review` `/fix-tests` `/explain` `/commit`, plus your own as Markdown files (`.claude/commands` works too).
 - **MCP servers and skills:** local or remote MCP servers, and skills from `~/.afh/skills` or the project. Skills made for other agents work as they are.
+- **Plugins:** add a feature, a tool, a provider, a theme or a whole interface. See [Plugins](#plugins).
 
 <p align="center">
   <img src="docs/screenshots/settings-themes.webp" width="820" alt="The Appearance settings with the theme gallery" />
@@ -229,6 +231,33 @@ See the full list at [agentflowharness.com/models](https://agentflowharness.com/
 | `Ctrl+B` | Hide or show the sidebar |
 | `Ctrl+Shift+B` | Built-in browser |
 | `Ctrl+,` | Settings |
+
+## Plugins
+
+A plugin can add almost anything to AFH or change it: tools and slash commands for the agent, code that runs at
+every step of a run (change the prompt, block a command, check the work before the agent stops), new model
+providers, MCP servers, skills, new routes in the API, and in the window new panels, buttons, themes and whole
+interfaces.
+
+- **Install one** in **Settings → Plugins** from a GitHub link, `owner/repo`, a `.zip` or a folder. You see what it
+  adds and what it can touch before anything runs. `afh plugin add <source>` works in a terminal.
+- **Make one** by asking: `/make-plugin a Pomodoro timer next to the message box`. The agent writes it, loads it
+  and fixes what fails. Or start from the files: `afh plugin new my-plugin`.
+- **Safe by default:** a plugin whose files change is paused until you allow the new files, a plugin that breaks
+  never takes AFH down with it, and **safe mode** (`run.py --safe`) starts with every plugin off.
+
+The guide: [`afh/engine/data/plugins.md`](afh/engine/data/plugins.md). Five examples to copy:
+[`plugins/examples`](plugins/examples) (a guard against dangerous commands, a shared scratchpad, a theme, a whole
+interface, and a run timer).
+
+```python
+# backend.py
+def activate(afh):
+    @afh.hook("tool_before")
+    def no_force_push(call, info):
+        if call["tool"] == "shell" and "push --force" in call["input"].get("command", ""):
+            return {"block": "Force-pushing is not allowed here."}
+```
 
 ## Build on it: API and SDKs
 

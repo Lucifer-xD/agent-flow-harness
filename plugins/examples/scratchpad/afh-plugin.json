@@ -1,0 +1,12 @@
+{
+  "id": "scratchpad",
+  "name": "Scratchpad",
+  "version": "1.0.0",
+  "description": "A notes pad for each project, shared by you and the agent: a Scratchpad tab in the Workbench, and a scratchpad tool the agent reads and writes.",
+  "author": "AFH examples",
+  "afh": ">=1.41.0",
+  "backend": "backend.py",
+  "frontend": "ui.js",
+  "styles": ["style.css"],
+  "permissions": ["ui"]
+}

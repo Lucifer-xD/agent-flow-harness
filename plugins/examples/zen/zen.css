@@ -1,0 +1,40 @@
+/* Zen: everything below only applies while the Zen interface is picked (html[data-ui="zen"]). */
+html[data-ui="zen"] {
+  --font: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+html[data-ui="zen"] body { letter-spacing: 0.005em; }
+
+/* The sidebar folds to a thin edge and slides out when the mouse reaches it. */
+html[data-ui="zen"] .app { grid-template-columns: 14px minmax(0, 1fr) auto; }
+/* The sidebar leaves the grid (it floats), so place the rest by hand. */
+html[data-ui="zen"] .app > .main { grid-column: 2; grid-row: 1; }
+html[data-ui="zen"] .app > .drawer { grid-column: 3; grid-row: 1; }
+/* Zen owns the sidebar whether or not the app has it "hidden": it always waits at the edge. */
+html[data-ui="zen"] .app .sidebar, html[data-ui="zen"] .app.sb-hidden .sidebar {
+  position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w, 272px); z-index: 40;
+  transform: translateX(calc(-100% + 14px)); opacity: 0.35; visibility: visible; pointer-events: auto;
+  box-shadow: 0 0 0 1px var(--border), 24px 0 60px -30px rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s var(--ease), opacity 0.25s;
+}
+html[data-ui="zen"] .app .sidebar:hover, html[data-ui="zen"] .app .sidebar:focus-within { transform: none; opacity: 1; }
+html[data-ui="zen"] .app .sb-scrim { display: none; }
+
+/* A quiet top bar: it only shows itself on hover. */
+html[data-ui="zen"] .topbar { border-bottom-color: transparent !important; background: transparent !important; opacity: 0.25; transition: opacity 0.25s; }
+html[data-ui="zen"] .topbar:hover, html[data-ui="zen"] .topbar:focus-within { opacity: 1; }
+
+/* One readable column. */
+html[data-ui="zen"] .msg { font-size: 15.5px; line-height: 1.75; }
+html[data-ui="zen"] .msg.user .bubble { background: transparent; border: 0; border-left: 2px solid var(--accent); border-radius: 0; padding: 2px 0 2px 14px; font-style: italic; color: var(--text-2); }
+
+/* The composer floats: no frame until you write. */
+html[data-ui="zen"] .composer-wrap { padding-bottom: 22px; }
+html[data-ui="zen"] .composer {
+  max-width: 720px; border-radius: 16px; border-color: transparent; background: color-mix(in srgb, var(--panel) 80%, transparent);
+  box-shadow: 0 18px 50px -28px rgba(0, 0, 0, 0.55); backdrop-filter: blur(10px);
+}
+html[data-ui="zen"] .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+@media (max-width: 760px) {
+  html[data-ui="zen"] .app { grid-template-columns: 0 minmax(0, 1fr) auto; }
+}

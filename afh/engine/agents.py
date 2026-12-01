@@ -95,6 +95,10 @@ def all_agents(settings: dict | None = None) -> list[AgentConfig]:
     for aid, cfg in (s.get("agents") or {}).items():
         agents.append(AgentConfig(aid, cfg.get("name") or aid.title(), cfg.get("description", ""), cfg.get("mode", "primary"), overrides.get(aid) or cfg.get("system") or base,
                                   _model_ref(cfg.get("model")), READONLY_RULES if cfg.get("readonly") else [], False, cfg.get("color"), "custom"))
+    from .plugins import HOST as plugins
+
+    have = {a.id for a in agents}
+    agents += [a for a in plugins.agent_list() if a.id not in have]  # modes and subagents from plugins
     deleg = s.get("delegation", {})
     taken = {a.id for a in agents}
     if subagents_on(s):

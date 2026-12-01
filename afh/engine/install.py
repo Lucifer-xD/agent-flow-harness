@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from .core import Engine
 
 ACTIONS = ("list", "install_skill", "remove_skill", "add_mcp", "remove_mcp", "add_command", "remove_command",
-           "add_hook", "remove_hook", "add_agent", "remove_agent")
+           "add_hook", "remove_hook", "add_agent", "remove_agent", "install_plugin", "new_plugin", "reload_plugin", "remove_plugin")
 SLUG = re.compile(r"[^a-z0-9_-]+")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$")
 IDENT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -309,7 +309,13 @@ class HarnessTool:
             "- add_hook: name, event (pre_tool | post_tool | stop), command, matcher (regex on tool names), timeout.\n"
             "- remove_hook: name.\n"
             "- add_agent: id, name, description, system (its instructions), model (\"provider/model\"), readonly.\n"
-            "- remove_agent: id."
+            "- remove_agent: id.\n"
+            "- install_plugin: source = GitHub/Git link, owner/repo, a .zip link or file, or a folder with an afh-plugin.json; it is turned on.\n"
+            "- new_plugin: id (lowercase-with-dashes), name, description: makes a new plugin's starting files, linked so edits apply on reload. "
+            "Read the plugin guide it names before writing the plugin.\n"
+            "- reload_plugin: id: run the plugin's current files again (after you edit them); reports its status and errors.\n"
+            "- remove_plugin: id.\n"
+            "Plugins extend AFH with code (tools, commands, hooks into every run, providers, routes, themes, interfaces, panels and buttons in the window)."
         ),
         parameters={
             "type": "object",
@@ -334,6 +340,7 @@ class HarnessTool:
                 "system": {"type": "string"},
                 "model": {"type": "string"},
                 "readonly": {"type": "boolean"},
+                "plugin_id": {"type": "string", "description": "new_plugin / reload_plugin / remove_plugin: the plugin's id"},
             },
             "required": ["action"],
         },
@@ -539,4 +546,66 @@ class HarnessTool:
         out += ["", "## Custom agents"]
         out += [f"- {k}: {v.get('name', k)} - {v.get('description', '')}" for k, v in (s.get("agents") or {}).items()] or ["(none)"]
         out += [f"- delegate {d.get('id')}: {d.get('job', '')}" for d in (s.get("delegation") or {}).get("delegates", [])]
+        from .plugins import HOST as plugins
+
+        out += ["", "## Plugins"]
+        out += [f"- `{p['id']}` {p['name']} {p.get('version') or ''}: {p['status']}{' (linked for development)' if p['dev'] else ''} ({p['dir']})"
+                + (f" error: {p['error']}" if p.get("error") else "") for p in plugins.list()] or ["(none)"]
         return "\n".join(out)
+
+    # -- plugins --
+
+    async def install_plugin(self, ctx: ToolContext, input: dict) -> ToolResult:
+        from .plugins import installer
+
+        source = str(input.get("source") or "").strip()
+        if not source:
+            raise ValueError("source is required")
+        await self._ask(ctx, "Install a plugin", f"install the AFH plugin from {source} (it runs code inside AFH)", source)
+        shown = await installer.preview(source)
+        bad = [x for x in shown["plugins"] if x.get("error")]
+        done = await installer.confirm(shown["token"])
+        lines = [f"Installed {p['name']} ({p['id']} {p.get('version') or ''}): {p['status']}" + (f", error: {p['error']}" if p.get("error") else "") for p in done]
+        lines += [f"Skipped {x['folder']}: {x['error']}" for x in bad]
+        return ToolResult(text="\n".join(lines), metadata={"action": "install_plugin"})
+
+    async def new_plugin(self, ctx: ToolContext, input: dict) -> ToolResult:
+        from .plugins import installer
+
+        pid = str(input.get("plugin_id") or input.get("id") or "").strip()
+        await self._ask(ctx, "Make a plugin", f"create the AFH plugin {pid}", pid)
+        made = installer.scaffold(pid, str(input.get("name") or ""), str(input.get("description") or ""))
+        from .plugins import HOST as plugins
+
+        await plugins.set_enabled(pid, True)  # the user asked for it: on, so reload_plugin really runs it
+        self._changed("plugin.changed")
+        guide = Path(__file__).resolve().parent / "data" / "plugins.md"
+        return ToolResult(text=(f"Made the plugin {pid} in {made['dir']} and turned it on (linked for development: edit its files, then reload_plugin).\n"
+                                f"Starting files: afh-plugin.json, backend.py (Python, inside AFH), ui.js (the window).\n"
+                                f"Read the plugin guide first: {guide}\n"
+                                "When the files are ready, call harness reload_plugin with this id and check its status and errors."),
+                          metadata={"action": "new_plugin", "dir": made["dir"]})
+
+    async def reload_plugin(self, ctx: ToolContext, input: dict) -> ToolResult:
+        from .plugins import HOST as plugins
+
+        pid = str(input.get("plugin_id") or input.get("id") or "").strip()
+        plugins.scan()
+        if pid not in plugins.plugins:
+            raise KeyError(f"No plugin {pid}")
+        p = await plugins.reload(pid)
+        info = plugins.public(p)
+        errs = "\n".join(f"- {e['where']}: {e['message']}\n{e.get('trace', '')[-1500:]}" for e in info["errors"])
+        self._changed("plugin.changed")
+        return ToolResult(text=(f"{info['name']}: {info['status']}" + (f" — {info['error']}" if info.get("error") else "")
+                                + ("" if plugins.enabled(pid) else " (it is off: the user turns it on in Settings → Plugins; its manifest was checked)")
+                                + f"\nRegistered: {json.dumps(info['registered'])}" + (f"\nRecent errors:\n{errs}" if errs else "")),
+                          is_error=info["status"] in ("error", "broken"), metadata={"action": "reload_plugin"})
+
+    async def remove_plugin(self, ctx: ToolContext, input: dict) -> ToolResult:
+        from .plugins import installer
+
+        pid = str(input.get("plugin_id") or input.get("id") or "").strip()
+        await self._ask(ctx, "Remove a plugin", f"remove the AFH plugin {pid}", pid)
+        await installer.remove(pid)
+        return ToolResult(text=f"Removed the plugin {pid}.", metadata={"action": "remove_plugin"})

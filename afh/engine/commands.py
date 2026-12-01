@@ -42,6 +42,22 @@ DEFAULTS = [
 ]
 
 
+# Always there (unless one of yours has the name): describe a plugin and the agent builds it.
+MAKE_PLUGIN = {
+    "name": "make-plugin", "description": "Describe a plugin; the agent writes it, loads it and fixes what fails", "args": "<what it should do>", "source": "afh",
+    "prompt": ("Make an AFH plugin that does this: $ARGUMENTS\n\n"
+               "1. Read the plugin guide first (the harness tool's new_plugin action names the file). Pick what the plugin needs: a Python backend "
+               "(tools, commands, hooks into every run, providers, routes), a window frontend (panels, buttons, slash commands, message changes), "
+               "styles, themes or a whole interface. Keep it to what was asked.\n"
+               "2. Call harness new_plugin with a short lowercase id, a name and a one-line description. It makes the starting files, links the folder and turns the plugin on.\n"
+               "3. Write the plugin's files there (replace the example code), and its afh-plugin.json (permissions it needs, settings it takes).\n"
+               "4. Call harness reload_plugin and read the status and errors; fix and reload until it loads without errors. "
+               "For a backend, test what you can (call its route or tool logic); for a window part, check the JavaScript for mistakes.\n"
+               "5. Tell me what it does, where its files are, and that window parts (panels, buttons, themes, interfaces) appear after the window reloads (Ctrl+R); "
+               "I can turn it off or remove it in Settings → Plugins."),
+}
+
+
 def _front_matter(text: str) -> tuple[dict, str]:
     if not text.startswith("---"):
         return {}, text

@@ -2719,3 +2719,9 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .ar-actions .btn { height: 30px; padding: 0 12px; font-size: 13px; }
 .ar-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ar-link:hover { color: var(--text); }
+
+/* Plugins (web/js/plugins.js): places in the window a plugin can put things. The slot itself takes no room. */
+.plugin-slot { display: contents; }
+.plugin-slot-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.plugin-slot[data-slot="sidebar"] > .plugin-slot-item, .plugin-slot[data-slot="home"] > .plugin-slot-item { display: flex; }
+.wb-tab.plugin-tab .wb-lbl { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }

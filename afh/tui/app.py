@@ -335,6 +335,8 @@ class AFH(Actions, App):
         self.models = boot.get("models") or []
         self.agents = boot.get("agents") or []
         self.provider_names = boot.get("providerNames") or {}
+        for theme in themes.add_plugin_themes(boot.get("plugins")):
+            self.register_theme(theme)
         self.composer.send_key = (self.settings.get("ui") or {}).get("sendKey") or "enter"
         agent = self.settings.get("agent") or {}
         self.compact_at = agent.get("compactAt") or COMPACT_AT

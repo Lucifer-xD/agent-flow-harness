@@ -25,7 +25,7 @@ from .look import keys
 from .widgets import bar, gradient
 
 SPEEDS = (0.5, 1.0, 1.5, 2.0)
-TABS = [("general", "General"), ("appearance", "Appearance"), ("personalization", "Personalization"), ("models", "Models & accounts"), ("usage", "Usage & cost"),
+TABS = [("general", "General"), ("appearance", "Appearance"), ("personalization", "Personalization"), ("models", "Models & accounts"), ("usage", "Usage & cost"), ("plugins", "Plugins"),
         ("agent", "Agent"), ("delegation", "Delegation"), ("prompts", "Prompts & agents"), ("skills", "Skills"), ("mcp", "MCP servers"), ("commands", "Commands"), ("hooks", "Hooks"),
         ("schedules", "Schedules"), ("github", "GitHub"), ("remote", "Remote control"), ("developer", "Developer"), ("bug", "Report a bug"), ("about", "About")]
 HOOK_EVENTS = [("Before a tool runs", "pre_tool"), ("After a tool ran", "post_tool"), ("When a run ends", "stop")]
@@ -1174,6 +1174,73 @@ class Panes:
                 R("number", "Port", d.get("port") or 0, "0 picks a free port. Takes effect after a restart.", port), R("item", "Discovery file", d.get("discovery") or ""),
                 R("button", "Put afh on your PATH", "", "", install), R("button", "New API key", "", "", new_key), head(f"Keys ({len(d.get('keys') or [])})")]
         rows += [R("item", k.get("name"), k.get("prefix") or "", f"Last used {S.ago(k['lastUsed'])}" if k.get("lastUsed") else "Not used yet", drop(k)) for k in d.get("keys") or []]
+        return rows
+
+    # plugins
+
+    async def pane_plugins(self) -> list[R]:
+        ui = self.ui
+        d = await ui.get("/api/plugins")
+
+        async def add() -> None:
+            src = await self.wait(Prompt("Add a plugin", placeholder="GitHub link, owner/repo, a .zip, or a folder", save="Read it"))
+            if not src:
+                return
+            pv = await ui.api("POST", "/api/plugins/preview", {"source": src}, timeout=300)
+            ok = [x for x in pv.get("plugins") or [] if x.get("id")]
+            if not ok:
+                ui.say("; ".join(x.get("error") or "" for x in pv.get("plugins") or []) or "No plugin there", 6)
+                return
+            text = "\n\n".join(f"{x['name']} {x.get('version') or ''}" + (f" by {x['author']}" if x.get("author") else "") + f"\n{x.get('description') or ''}"
+                                 + "\nAdds: " + ("; ".join(x.get("adds") or []) or "nothing")
+                                 + ("\nCan: " + "; ".join(y["label"] for y in x.get("permissions") or []) if x.get("permissions") else "") for x in ok)
+            warn = "\n\nIt runs code on your computer with your permissions. Install it only if you trust who made it." if any(x.get("runsCode") for x in ok) else ""
+            if await self.wait(Confirm(f"Install {', '.join(x['name'] for x in ok)}?", f"From {pv.get('source')}" + (f" @ {pv['commit'][:10]}" if pv.get("commit") else "")
+                                       + "\n\n" + text + warn, "Install")):
+                out = await ui.api("POST", "/api/plugins/install", {"token": pv["token"], "enable": True}, timeout=120)
+                ui.say("Installed " + ", ".join(f"{p['name']} ({p['status']})" for p in out.get("installed") or []), 5)
+
+        async def safe(value: bool) -> None:
+            await ui.api("POST", "/api/plugins/safe", {"on": bool(value)}, timeout=60)
+
+        def switch(p: dict) -> Callable[[Any], Awaitable[None]]:
+            async def run(value: bool) -> None:
+                r = await ui.api("POST", f"/api/plugins/{p['id']}/enabled", {"enabled": bool(value)}, timeout=90)
+                if value and r.get("status") != "on":
+                    ui.say(f"{p['name']}: {r.get('error') or r.get('status')}", 6)
+
+            return run
+
+        def manage(p: dict) -> Callable[[], Awaitable[None]]:
+            async def run() -> None:
+                errs = "\n".join(f"- {e['where']}: {e['message']}" for e in p.get("errors") or [])
+                body = (f"{p.get('description') or ''}\n\nStatus: {p['status']}" + (f" — {p['error']}" if p.get("error") else "")
+                        + "\nAdds: " + ("; ".join(p.get("adds") or []) or "nothing") + f"\nFolder: {p['dir']}" + (f"\n\nRecent errors:\n{errs}" if errs else ""))
+                picked = await self.wait(Picker(p["name"], [Item("Reload", "reload", "Run its current files again"), Item("Details and errors", "info"),
+                                                              Item("Remove", "remove", "Delete its files and saved data")], search=False, sub=f"{p['status']} · {p['dir']}"))
+                if picked == "reload":
+                    r = await ui.api("POST", f"/api/plugins/{p['id']}/reload", {}, timeout=90)
+                    ui.say(f"{p['name']}: {r.get('status')}" + (f" — {r.get('error')}" if r.get("error") else ""), 5)
+                elif picked == "info":
+                    await self.wait(Viewer(p["name"], body))
+                elif picked == "remove" and await self.wait(Confirm(f"Remove {p['name']}?", "Its files and its saved data are deleted.", "Remove", danger=True)):
+                    await ui.api("DELETE", f"/api/plugins/{p['id']}")
+
+            return run
+
+        rows = [note("Plugins add to AFH or change it: tools, commands, hooks into every step, providers, themes and interfaces. They run with your permissions; "
+                     "install them only from people you trust. Window parts (panels, buttons, interfaces) show in the desktop app."),
+                R("button", "Add a plugin", "", "From a GitHub link, a .zip or a folder; you see what it adds first", add),
+                R("toggle", "Safe mode", bool(d.get("safe")), "Stops every plugin and starts none until it is off", safe), head(f"Installed ({len(d.get('plugins') or [])})")]
+        for p in d.get("plugins") or []:
+            state = {"on": "on", "off": "off", "error": "failed to start", "broken": "can't be read", "changed": "files changed: allow them in the desktop app",
+                     "incompatible": "needs another AFH version", "safe": "paused (safe mode)"}.get(p["status"], p["status"])
+            if p["status"] in ("broken", "incompatible"):
+                rows.append(R("item", p["name"], state, p.get("error") or "", manage(p)))
+                continue
+            rows.append(R("toggle", f"{p['name']} {p.get('version') or ''}".strip(), bool(p.get("enabled")) and p["status"] != "off",
+                          f"{state} · {p.get('description') or ''}"[:160], switch(p)))
+            rows.append(R("button", f"Manage {p['name']}", "", "Reload, remove, see its errors", manage(p)))
         return rows
 
     # remote

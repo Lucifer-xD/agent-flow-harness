@@ -91,6 +91,24 @@ def build(theme_id: str, name: str, accent: str, dark: bool, colors: tuple) -> T
     )
 
 
+def add_plugin_themes(plugins: list[dict] | None) -> list[Theme]:
+    """Themes from the plugins that are on (the same ones the desktop window gets), added to the table."""
+    out = []
+    for p in plugins or []:
+        for t in p.get("themes") or []:
+            c = t.get("colors") or {}
+            try:
+                row = (str(t.get("name") or t["id"]), t["accent"], bool(t.get("dark", True)),
+                       tuple(c[k] for k in ("bg", "side", "panel", "panel2", "panel3", "border", "border2", "text", "text2", "text3", "code")))
+            except (KeyError, TypeError):
+                continue
+            if t["id"] in PRESETS and len(PRESETS[t["id"]]) < 5:  # one of AFH's own themes keeps its colors
+                continue
+            PRESETS[t["id"]] = row + ("plugin",)
+            out.append(build(t["id"], *row))
+    return out
+
+
 def all_themes() -> list[Theme]:
     return [build(tid, row[0], row[1], row[2], row[3]) for tid, row in PRESETS.items()]
 
