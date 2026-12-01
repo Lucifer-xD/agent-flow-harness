@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.0 (2026-12-02)
+
+**Connectors and the plugin store**
+
+- **Connectors:** the agent can work inside your apps through their official MCP servers: Gmail, Google Drive, Calendar, Docs and Sheets, Notion, Linear, Jira and Confluence, GitHub, Sentry, Vercel, Supabase, Figma, Canva, Stripe, PayPal, Zapier and more. Open Settings → Connectors, click Connect and sign in once in your browser; the sign-in stays on your computer and renews itself. Any remote MCP server can be added by its link.
+- **The plugin store:** Settings → Plugins → Store lists plugins made by people who use AFH: tools, commands, themes and whole interfaces. One click installs one, checked against its published checksum, and Updates brings installed ones up to date. The store is on the website too, at agentflowharness.com/plugins.
+- **Publish your own:** Publish on a plugin you made (or `afh plugin publish`) puts it in the store for everyone. Plugins with no code, like themes, go live at once; plugins that run code are read by the AFH team first. Anyone can report a plugin.
+- **A new Plugins page:** Installed, Store and Make one in tabs, cards with icons, and a layout that works in a narrow window.
+- **In the terminal:** the terminal app has a Connectors tab, and `afh plugin store` and `afh plugin publish` work from any terminal.
+- **A new video:** the video on the website tells a new story, in English and Egyptian Arabic: a client emails at 2 AM, and AFH builds her store by morning.
+
 ## 1.41.1 (2026-12-01)
 
 **Plugins, fixed**

@@ -29,12 +29,12 @@
   const key = (color) => h("i.adm-key", { style: `background:${color}` });
   const dayLabel = (d) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-  // Two views on one page: #errors is the error reports, anything else the analytics.
-  const view = () => (location.hash === "#errors" ? "errors" : "analytics");
+  // Three views on one page: #errors is the error reports, #store the plugin store review, anything else the analytics.
+  const view = () => (location.hash === "#errors" ? "errors" : location.hash === "#store" ? "store" : "analytics");
   function tabs() {
     const now = view();
     return h("nav.adm-tabs", { "aria-label": "Admin views" },
-      [["analytics", "Analytics", "#"], ["errors", "Errors", "#errors"]].map(([id, label, href]) =>
+      [["analytics", "Analytics", "#"], ["errors", "Errors", "#errors"], ["store", "Store", "#store"]].map(([id, label, href]) =>
         h(`a${id === now ? ".on" : ""}`, { href, ...(id === now ? { "aria-current": "page" } : {}) }, label)));
   }
   window.addEventListener("hashchange", () => load());
@@ -42,6 +42,7 @@
   async function load() {
     if (view() === "errors" && window.AFHErrors) return window.AFHErrors.load(api);
     window.AFHErrors?.stop();
+    if (view() === "store" && window.AFHStore) return window.AFHStore.load(api);
     document.title = "Analytics · AFH";
     let res;
     try {

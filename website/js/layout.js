@@ -5,7 +5,7 @@
 // reads), so the version, size, date and checksum shown anywhere are always the real ones.
 (() => {
   const page = document.body.dataset.page || "";
-  const LINKS = [["features", "Product"], ["cli", "Terminal"], ["models", "Models"], ["docs", "Docs"], ["api", "API"], ["changelog", "Changelog"]];
+  const LINKS = [["features", "Product"], ["cli", "Terminal"], ["models", "Models"], ["plugins", "Plugins"], ["docs", "Docs"], ["api", "API"], ["changelog", "Changelog"]];
   const link = ([id, label]) => `<a href="/${id}"${page === id ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
   // the app's own logo, at work (the animation is in styles.css, the same as AFH's)
   let uid = 0;
@@ -51,7 +51,7 @@
     menu.innerHTML = `<nav aria-label="Menu">${[["", "Home"], ...LINKS, ["download", "Download"]].map(([id, label], i) =>
       `<a href="/${id}" style="--i:${i}"${page === (id || "home") ? ' class="active"' : ""}>${label}</a>`).join("")}</nav>
       <div class="menu-auth" data-auth-menu><a class="btn btn-ghost" href="/account">Sign in</a><a class="btn btn-primary" href="/account?signup">Create account</a></div>
-      <p class="menu-foot">AFH <span data-version>1.41.1</span> · the desktop app for Windows</p>`;
+      <p class="menu-foot">AFH <span data-version>1.42.0</span> · the desktop app for Windows</p>`;
     nav.after(menu);
     nav.querySelector(".theme-btn").addEventListener("click", () => window.afhTheme.set(window.afhTheme.get() === "dark" ? "light" : "dark"));
     const burger = nav.querySelector(".burger");
@@ -95,10 +95,10 @@
         <div class="footer-brand">
           <a class="brand" href="/">${markSvg(40)}<span>Agent Flow Harness</span></a>
           <p>A coding agent that plans, delegates and writes code on your own computer, with the models you choose. A desktop app for Windows, also on Mac.</p>
-          <a class="footer-release" href="/changelog"><span class="dot"></span>Version <span data-version>1.41.1</span> · <span data-date>Nov 30, 2026</span></a>
+          <a class="footer-release" href="/changelog"><span class="dot"></span>Version <span data-version>1.42.0</span> · <span data-date>Nov 30, 2026</span></a>
         </div>
         <nav class="footer-cols" aria-label="Footer">
-          <div><h4>Product</h4><a href="/features">Features</a><a href="/features#modes">Modes</a><a href="/cli">Terminal</a><a href="/models">Models</a><a href="/download">Download</a><a href="/changelog">Changelog</a></div>
+          <div><h4>Product</h4><a href="/features">Features</a><a href="/features#modes">Modes</a><a href="/cli">Terminal</a><a href="/models">Models</a><a href="/plugins">Plugins</a><a href="/plugins#connectors">Connectors</a><a href="/download">Download</a><a href="/changelog">Changelog</a></div>
           <div><h4>Use it</h4><a href="/docs">Getting started</a><a href="/docs#providers">Add a provider</a><a href="/chat">Web chat</a><a href="/computers">Your computers</a><a href="/account?signup">Create account</a></div>
           <div><h4>Developers</h4><a href="/api">API reference</a><a href="/sdk/afh_sdk.py" download>Python SDK</a><a href="/sdk/afh.mjs" download>JavaScript SDK</a><a href="/api#events">Live events</a><a href="/docs#faq">FAQ</a></div>
         </nav>

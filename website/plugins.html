@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="Mostafa Adel">
+  <title>Plugins &amp; connectors · Agent Flow Harness</title>
+  <meta name="description" content="The AFH plugin store: tools, commands, themes and whole interfaces made by people who use AFH, installed with one click. Plus connectors for Gmail, Drive, Notion, GitHub, Figma and more.">
+  <!-- seo -->
+  <link rel="canonical" href="https://agentflowharness.com/plugins">
+  <meta property="og:url" content="https://agentflowharness.com/plugins">
+  <meta property="og:site_name" content="Agent Flow Harness">
+  <meta property="og:image" content="https://agentflowharness.com/assets/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:title" content="Plugins &amp; connectors · Agent Flow Harness">
+  <meta property="og:description" content="Tools, commands, themes and whole interfaces made by people who use AFH, installed with one click. Plus connectors for the apps you work in.">
+  <meta property="og:type" content="website">
+  <!-- /seo -->
+  <meta name="theme-color" content="#f6f5f3">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/pages.css">
+  <link rel="stylesheet" href="/world.css">
+  <link rel="stylesheet" href="/store.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body data-page="plugins" data-scene="models">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <header data-nav></header>
+
+  <main>
+    <div class="world w-banner" data-view="plugins">
+      <canvas id="world" aria-hidden="true"></canvas>
+      <section class="page-hero center staged">
+        <div class="page-copy">
+        <p class="kicker" data-reveal>Plugins &amp; connectors</p>
+        <h1 class="display" data-reveal style="--d:.08s">Make AFH<br><span class="grad-text">yours.</span></h1>
+        <p class="lead" data-reveal style="--d:.16s">Tools, commands, themes and whole interfaces made by people who use AFH, one click to install. And connectors that let the agent work in Gmail, Drive, Notion, GitHub and the rest of your apps.</p>
+        <div class="cta-row" data-reveal style="--d:.24s">
+          <a class="btn btn-primary" href="#store">Browse the store</a>
+          <a class="btn btn-ghost" href="#connectors">See connectors</a>
+        </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="wrap">
+      <section class="section" id="store" data-scene='{"ring":1,"activity":0.6}'>
+        <div class="section-head" data-reveal>
+          <p class="kicker">The store</p>
+          <h2 class="h2">One click, and it's in.</h2>
+          <p class="sub">Press Install in AFH and the app opens on that plugin. Plugins that run code are read by the AFH team before they go up; themes and styles go up at once.</p>
+        </div>
+        <div class="panel toolbar">
+          <label class="search">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" placeholder="Search plugins…" aria-label="Search plugins" data-search>
+          </label>
+          <div class="filters" role="group" aria-label="Filter" data-kinds>
+            <button type="button" class="on" data-kind="">All</button>
+            <button type="button" data-kind="plugin">Plugins</button>
+            <button type="button" data-kind="theme">Themes</button>
+            <button type="button" data-kind="interface">Interfaces</button>
+          </div>
+          <select class="sort" aria-label="Sort" data-sort>
+            <option value="popular">Popular first</option>
+            <option value="new">Newest</option>
+            <option value="name">A–Z</option>
+          </select>
+        </div>
+        <p class="count" data-count aria-live="polite">Loading the store…</p>
+        <div class="sgrid" data-plugins></div>
+      </section>
+
+      <section class="section" id="connectors" data-scene='{"net":1,"activity":1.1}'>
+        <div class="section-head" data-reveal>
+          <p class="kicker">Connectors</p>
+          <h2 class="h2">The agent, in your apps.</h2>
+          <p class="sub">Each connector is the app's own official server. Sign in once in your browser, and the agent can read your mail, find a file in Drive, update a Linear issue or check a deploy. Sign-ins stay on your computer.</p>
+        </div>
+        <div class="cgrid" data-connectors></div>
+        <p class="cnote">In AFH: Settings → Connectors. Any other app's remote MCP server can be added there too.</p>
+      </section>
+
+      <section class="section" id="publish" data-scene='{"net":1,"activity":0.9}'>
+        <div class="panel publish" data-reveal>
+          <div>
+            <p class="kicker">Publish yours</p>
+            <h2 class="h2">Built something? Share it.</h2>
+            <p class="sub">Describe a plugin and the agent writes it with <code>/make-plugin</code>, or build it yourself from the starting files. Then publish it from Settings → Plugins → Make &amp; publish, signed in to your free AFH account.</p>
+            <div class="cta-row"><a class="btn btn-ghost" href="https://github.com/Lucifer-xD/agent-flow-harness/blob/main/afh/engine/data/plugins.md" target="_blank" rel="noopener">Read the plugin guide</a></div>
+          </div>
+          <ol class="steps">
+            <li><b>Make it</b><span>Ask the agent, or start from the starting files and press Reload as you go.</span></li>
+            <li><b>Publish</b><span>One button in the app, or <code>afh plugin publish my-plugin</code> in a terminal.</span></li>
+            <li><b>It goes up</b><span>Right away for themes and styles; after a quick review for plugins that run code.</span></li>
+          </ol>
+        </div>
+      </section>
+    </div>
+
+    <section class="cta-band wrap">
+      <h2 class="display" data-reveal>Get the<br><span class="grad-text">app.</span></h2>
+      <p class="lead" data-reveal style="--d:.08s">Plugins and connectors work in the free desktop app for Windows, also on Mac, and in the terminal: <code>afh plugin add store:pomodoro</code>.</p>
+      <div class="cta-row" data-reveal style="--d:.16s">
+        <a class="btn btn-primary btn-big" href="/download" data-os-cta>Download AFH</a>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="sdialog" data-dialog aria-labelledby="sd-title"></dialog>
+
+  <footer data-footer></footer>
+  <script src="/js/layout.js"></script>
+  <script type="module" src="/js/page.js"></script>
+  <script type="module" src="/js/store.js"></script>
+  <script type="module" src="/js/world.js"></script>
+</body>
+</html>

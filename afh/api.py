@@ -20,6 +20,7 @@ from . import __version__, cloud, devapi, remote, skills_store, store, transfer
 from .engine import agents as agentmod
 from .engine import memory as memmod
 from .engine import config as provcfg
+from .engine import connectors
 from .engine import migrate
 from .engine.core import engine
 from .engine.plugins import HOST as plugins
@@ -242,7 +243,7 @@ def delete_agent(agent_id: str):
 def _project_path(path: str) -> Path:
     """A path inside one of the user's project folders (or AFH's worktrees), or an error."""
     target = Path(path).expanduser().resolve()
-    roots = [Path(p).resolve() for p in store.load_settings().get("projects", [])] + [(store.AFH_DIR / "worktrees").resolve()]
+    roots = [Path(p).resolve() for p in store.load_settings().get("projects", [])] + [(store.AFH_DIR / "worktrees").resolve(), plugin_installer.plugins_dir().resolve()]
     if not any(target == r or r in target.parents for r in roots):
         raise ValueError("That file is outside your project folders")
     return target
@@ -770,7 +771,7 @@ def reveal(body: dict = Body(...)):
     import sys
 
     target = Path(str(body.get("path") or "")).expanduser().resolve()
-    roots = [Path(p).resolve() for p in store.load_settings().get("projects", [])] + [(store.AFH_DIR / "worktrees").resolve()]
+    roots = [Path(p).resolve() for p in store.load_settings().get("projects", [])] + [(store.AFH_DIR / "worktrees").resolve(), plugin_installer.plugins_dir().resolve()]
     if not any(target == r or r in target.parents for r in roots):
         raise ValueError("That folder is outside your projects")
     if not target.exists():
@@ -1730,6 +1731,60 @@ async def reconnect_mcp(name: str):
     return {"ok": ok}
 
 
+# ---- connectors ---------------------------------------------------------------------------
+
+
+@app.get("/api/connectors")
+async def list_connectors(refresh: bool = False):
+    connectors.ENGINE = engine
+    if refresh:
+        await connectors.refresh_catalog(force=True)
+    else:
+        asyncio.create_task(connectors.refresh_catalog())
+    return connectors.public()
+
+
+@app.post("/api/connectors/{cid}/connect")
+async def connect_connector(cid: str, body: dict = Body(default={})):
+    connectors.ENGINE = engine
+    return await connectors.connect(cid, token=str((body or {}).get("token") or ""))
+
+
+@app.post("/api/connectors/{cid}/cancel")
+def cancel_connector(cid: str):
+    connectors.cancel(cid)
+    return {"ok": True}
+
+
+@app.post("/api/connectors/{cid}/enabled")
+async def toggle_connector(cid: str, body: dict = Body(...)):
+    await connectors.set_enabled(cid, bool(body.get("enabled")))
+    return connectors.public()
+
+
+@app.delete("/api/connectors/{cid}")
+async def disconnect_connector(cid: str):
+    await connectors.disconnect(cid)
+    return connectors.public()
+
+
+@app.post("/api/connectors/custom")
+async def add_custom_connector(body: dict = Body(...)):
+    cid = connectors.add_custom(str(body.get("name") or ""), str(body.get("url") or ""), str(body.get("auth") or "oauth"))
+    try:
+        result = await connectors.connect(cid)
+    except Exception:
+        await connectors.disconnect(cid)
+        raise
+    return {"id": cid, **result}
+
+
+@app.put("/api/connectors/google")
+def set_google_client(body: dict = Body(...)):
+    connectors.set_google(str(body.get("clientId") or ""), str(body.get("clientSecret") or ""))
+    return connectors.public()
+
+
 @app.post("/api/restart")
 def restart():
     return restart_soon()
@@ -2298,6 +2353,58 @@ async def browse_plugins(refresh: bool = False):
     return await plugin_installer.browse(refresh)
 
 
+# ---- the AFH plugin store (relay/store.py is the other side) ----
+
+@app.get("/api/plugins/store")
+async def plugin_store(q: str = "", kind: str = "", sort: str = "popular", refresh: bool = False):
+    from .engine.plugins import storeclient
+    return await storeclient.listing(q, kind, sort, refresh)
+
+
+@app.get("/api/plugins/store/updates")
+async def plugin_store_updates():
+    from .engine.plugins import storeclient
+    return {"updates": await storeclient.updates()}
+
+
+@app.get("/api/plugins/store/mine")
+async def plugin_store_mine():
+    from .engine.plugins import storeclient
+    return await storeclient.mine()
+
+
+@app.get("/api/plugins/store/{pid}")
+async def plugin_store_detail(pid: str):
+    from .engine.plugins import storeclient
+    return await storeclient.detail(pid)
+
+
+@app.post("/api/plugins/store/{pid}/install")
+async def plugin_store_install(pid: str, body: dict = Body(default={})):
+    from .engine.plugins import storeclient
+    return {"installed": await storeclient.install(pid, str((body or {}).get("version") or ""))}
+
+
+@app.post("/api/plugins/store/{pid}/report")
+async def plugin_store_report(pid: str, body: dict = Body(...)):
+    from .engine.plugins import storeclient
+    await storeclient.report(pid, str(body.get("reason") or "")[:2000])
+    return {"ok": True}
+
+
+@app.delete("/api/plugins/store/{pid}")
+async def plugin_store_unpublish(pid: str):
+    from .engine.plugins import storeclient
+    await storeclient.unpublish(pid)
+    return {"ok": True}
+
+
+@app.post("/api/plugins/{pid}/publish")
+async def plugin_publish(pid: str):
+    from .engine.plugins import storeclient
+    return await storeclient.publish(pid)
+
+
 @app.put("/api/plugins/indexes")
 def set_plugin_indexes(body: dict = Body(...)):
     urls = [str(u).strip() for u in body.get("indexes") or [] if str(u).strip().startswith(("https://", "http://"))]
@@ -2396,6 +2503,19 @@ async def plugin_route(pid: str, path: str, request: Request):
     if isinstance(out, str):
         return FastResponse(out, status_code=status, media_type="text/plain; charset=utf-8")
     return JSONResponse(out, status_code=status)
+
+
+@app.get("/plugin-icon/{pid}")
+def plugin_icon(pid: str):
+    """A plugin's picture (icon.svg, .png or .webp at the top of its folder), on or off."""
+    from .engine.plugins.host import ICON_FILES
+
+    p = plugins.plugins.get(pid)
+    f = next((p.dir / n for n in ICON_FILES if (p.dir / n).is_file()), None) if p else None
+    if f is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    media = {".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp"}[f.suffix]
+    return FileResponse(f, media_type=media, headers={"Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
 
 
 @app.get("/plugins/{pid}/{path:path}")

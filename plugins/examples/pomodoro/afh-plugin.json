@@ -1,0 +1,13 @@
+{
+  "id": "pomodoro",
+  "name": "Pomodoro",
+  "version": "1.0.0",
+  "description": "A 25-minute focus timer beside the message box and a /pomodoro command, plus a focus_log tool the agent can write to.",
+  "author": "AFH examples",
+  "afh": ">=1.41.0",
+  "permissions": [
+    "ui"
+  ],
+  "backend": "backend.py",
+  "frontend": "ui.js"
+}

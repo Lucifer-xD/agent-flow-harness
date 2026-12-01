@@ -1,7 +1,7 @@
 {
   "name": "agent-flow-harness",
   "productName": "Agent Flow Harness",
-  "version": "1.41.1",
+  "version": "1.42.0",
   "description": "Desktop shell for Agent Flow Harness (AFH), an open-source desktop coding agent.",
   "main": "main.js",
   "private": true,
@@ -44,6 +44,14 @@
       {
         "from": "../extension",
         "to": "extension"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "Agent Flow Harness",
+        "schemes": [
+          "afh"
+        ]
       }
     ],
     "asar": true,

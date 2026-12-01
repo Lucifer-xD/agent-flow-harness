@@ -15,8 +15,11 @@ $hostname = if ($env:AFH_SERVER) { $env:AFH_SERVER } elseif (Test-Path $serverFi
 $ssh = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
 
 $tmp = Join-Path $env:TEMP "afh-relay.tgz"
+Write-Host "==> Building the store's starter plugins"
+python (Join-Path $root "scripts\make-store-seed.py")
+if ($LASTEXITCODE -ne 0) { throw "make-store-seed failed" }
 Write-Host "==> Packing relay"
-& (Join-Path $env:SystemRoot "System32\tar.exe") -czf $tmp --exclude "__pycache__" -C (Join-Path $root "relay") app.py agents.py analytics.py errors.py requirements.txt static
+& (Join-Path $env:SystemRoot "System32\tar.exe") -czf $tmp --exclude "__pycache__" -C (Join-Path $root "relay") app.py agents.py analytics.py errors.py store.py requirements.txt static store_seed
 if ($LASTEXITCODE -ne 0) { throw "tar failed" }
 
 Write-Host "==> Uploading"
@@ -29,7 +32,7 @@ id afh-relay >/dev/null 2>&1 || sudo useradd --system --home /var/lib/afh-relay 
 sudo mkdir -p /opt/afh-relay /var/lib/afh-relay
 sudo chown afh-relay:afh-relay /var/lib/afh-relay
 sudo chmod 700 /var/lib/afh-relay
-sudo rm -rf /opt/afh-relay/static
+sudo rm -rf /opt/afh-relay/static /opt/afh-relay/store_seed
 sudo tar -xzf /tmp/afh-relay.tgz -C /opt/afh-relay
 rm -f /tmp/afh-relay.tgz
 if [ ! -x /opt/afh-relay/venv/bin/uvicorn ]; then sudo python3 -m venv /opt/afh-relay/venv; fi

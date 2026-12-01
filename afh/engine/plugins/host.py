@@ -67,6 +67,9 @@ def folder_hash(folder: Path) -> str:
     return h.hexdigest()
 
 
+ICON_FILES = ("icon.svg", "icon.png", "icon.webp")  # a plugin's picture, at the top of its folder
+
+
 def plugin_settings() -> dict:
     s = (store.load_settings().get("plugins") or {})
     return s if isinstance(s, dict) else {}
@@ -571,7 +574,7 @@ class PluginHost:
         return {
             "id": p.id, "name": m.get("name") or p.id, "version": m.get("version"), "description": m.get("description", ""), "author": m.get("author", ""),
             "homepage": m.get("homepage", ""), "status": p.status, "enabled": self.enabled(p.id), "error": p.error, "errors": p.errors[-5:], "dev": p.dev,
-            "dir": str(p.dir), "permissions": [{"id": k, "label": mf.PERMISSIONS[k]} for k in m.get("permissions") or []],
+            "dir": str(p.dir), "icon": next((n for n in ICON_FILES if (p.dir / n).is_file()), ""), "permissions": [{"id": k, "label": mf.PERMISSIONS[k]} for k in m.get("permissions") or []],
             "adds": mf.summary(m) if m else [], "settings": settings,
             "source": ((plugin_settings().get("sources") or {}).get(p.id) or {}),
             "registered": {"tools": [r.value.spec.name for r in self.tools if r.plugin == p.id], "wraps": [r.extra["tool"] for r in self.wraps if r.plugin == p.id],

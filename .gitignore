@@ -18,3 +18,4 @@ deploy/server.local
 website/google*.html
 cli-dist/
 website/downloads/video/
+relay/store_seed/

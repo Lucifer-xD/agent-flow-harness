@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld("afh", {
     }
   },
 
+  /** The afh://plugin/<id> or afh://connector/<id> link that opened the app, once ({ kind, id } or null). */
+  takeLink: () => ipcRenderer.invoke("afh:link:take"),
+
   /** Opens an http(s) URL in the user's default browser. Other schemes are rejected. */
   openExternal: (url) => ipcRenderer.invoke("afh:open-external", String(url)),
 

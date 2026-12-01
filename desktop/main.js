@@ -52,9 +52,48 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   if (IS_WIN) app.setAppUserModelId(APP_ID);
-  app.on("second-instance", () => showWindow());
+  registerLinks();
+  takeLink(process.argv);
+  app.on("second-instance", (_event, argv) => {
+    showWindow();
+    if (takeLink(argv)) sendEvent({ type: "link" });
+  });
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    if (takeLink([url]) && app.isReady()) {
+      showWindow();
+      sendEvent({ type: "link" });
+    }
+  });
   startBackend();
   app.whenReady().then(onReady);
+}
+
+// ---- afh:// links ------------------------------------------------------------------------
+// The website's "Install in AFH" and "Connect in AFH" buttons open afh://plugin/<id> and afh://connector/<id>.
+// A link only opens the right page in the window; installing or connecting still takes the user's click there.
+
+let pendingLink = null;
+
+function registerLinks() {
+  try {
+    if (app.isPackaged) app.setAsDefaultProtocolClient("afh");
+    else if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient("afh", process.execPath, [path.resolve(process.argv[1])]);
+  } catch (err) {
+    logErr("could not register afh:// links", err);
+  }
+}
+
+function takeLink(argv) {
+  for (const arg of argv || []) {
+    const m = /^afh:\/\/(plugin|connector)\/([a-z0-9][a-z0-9._-]{0,63})\/?$/i.exec(String(arg).trim());
+    if (m) {
+      pendingLink = { kind: m[1].toLowerCase(), id: m[2].toLowerCase(), at: Date.now() };
+      log("link", pendingLink.kind, pendingLink.id);
+      return true;
+    }
+  }
+  return false;
 }
 
 // ---- backend process ---------------------------------------------------------------------
@@ -602,6 +641,11 @@ ipcMain.handle("afh:pick-files", async (event) => {
 });
 
 ipcMain.handle("afh:open-external", (_event, url) => openExternal(url));
+ipcMain.handle("afh:link:take", () => {
+  const link = pendingLink;
+  pendingLink = null;
+  return link && Date.now() - link.at < 10 * 60 * 1000 ? { kind: link.kind, id: link.id } : null;
+});
 
 ipcMain.handle("afh:window:minimize", (event) => {
   const w = windowOf(event);

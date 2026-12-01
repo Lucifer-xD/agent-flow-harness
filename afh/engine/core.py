@@ -608,6 +608,11 @@ class Engine:
         servers = (self.settings().get("mcp") or {}).get("servers", [])
         taken = {s.get("name") for s in servers if isinstance(s, dict)}
         servers = [*servers, *(s for s in PLUGINS.mcp_servers() if s["name"] not in taken)]
+        from . import connectors
+
+        connectors.ENGINE = self
+        taken = {s.get("name") for s in servers if isinstance(s, dict)}
+        servers = [*servers, *(s for s in connectors.mcp_servers() if s["name"] not in taken)]
         try:
             await self.mcp.start([s for s in servers if isinstance(s, dict)])
         except Exception as err:

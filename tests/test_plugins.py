@@ -94,7 +94,7 @@ def test_version_ranges(spec, version, ok):
 
 def test_every_example_plugin_is_valid_and_fits_this_version():
     ids = sorted(d.name for d in EXAMPLES.iterdir() if d.is_dir())
-    assert ids == ["glacier-theme", "guard-rails", "run-timer", "scratchpad", "zen"]
+    assert ids == ["glacier-theme", "guard-rails", "pomodoro", "run-timer", "scratchpad", "zen"]
     for d in EXAMPLES.iterdir():
         m = mf.load(d)
         assert m["id"] == d.name and mf.version_ok(m["afh"], __version__), d.name

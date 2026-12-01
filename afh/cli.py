@@ -799,7 +799,7 @@ def cmd_github(client: Client, a: argparse.Namespace) -> int:
 
 
 def cmd_plugin(client: Client, a: argparse.Namespace) -> int:
-    """afh plugin [list|add SOURCE|on ID|off ID|reload ID|remove ID|new ID|link FOLDER|safe on/off]"""
+    """afh plugin [list|store [words]|add SOURCE|store:ID|publish ID|on ID|off ID|reload ID|remove ID|new ID|link FOLDER|safe on/off]"""
     act, vals = a.action, list(a.values or [])
 
     def need(what: str) -> str:
@@ -813,6 +813,46 @@ def cmd_plugin(client: Client, a: argparse.Namespace) -> int:
         if p.get("error"):
             print("    " + paint("31", p["error"]))
 
+    if act == "store":
+        d = client.request("GET", "/api/plugins/store?" + urllib.parse.urlencode({"q": " ".join(vals), "refresh": "true"}), timeout=60)
+        if a.json:
+            print(json.dumps(d, indent=2))
+            return OK
+        for x in d.get("plugins") or []:
+            flags = " ".join(f for f, on in (("verified", x.get("verified")), ("runs code", x.get("hasCode")),
+                                             ("installed", x.get("installed")), ("update", x.get("update"))) if on)
+            print(f"  {x['id']:<24} {x.get('version') or '':<9} {x.get('name')}" + (f"  [{flags}]" if flags else ""))
+            if x.get("description"):
+                print(f"    {x['description'][:110]}")
+        if not d.get("plugins"):
+            print("Nothing in the store matches")
+        else:
+            print("\nInstall one: afh plugin add store:<id>")
+        return OK
+    if act == "publish":
+        out = client.request("POST", f"/api/plugins/{need('id')}/publish", {}, timeout=180)
+        if out.get("status") == "pending":
+            print(f"Sent {out.get('name') or vals[0]} {out.get('version') or ''}. It runs code, so it goes live after a review.")
+        else:
+            print(f"Published {out.get('name') or vals[0]} {out.get('version') or ''}: anyone can install it with  afh plugin add store:{vals[0]}")
+        return OK
+    if act == "add" and need("source").startswith("store:"):
+        pid = vals[0].split(":", 1)[1].strip()
+        x = client.request("GET", f"/api/plugins/store/{pid}", timeout=60)
+        print(f"{x['name']} {x.get('version') or ''} by {x.get('author') or x.get('owner') or 'unknown'}" + ("  (verified)" if x.get("verified") else ""))
+        if x.get("description"):
+            print(f"  {x['description']}")
+        if x.get("hasCode"):
+            print(paint("33", "It runs code on your computer with your permissions. Install it only if you trust who made it."))
+        if not a.yes:
+            if not sys.stdin.isatty():
+                raise CliError("Add -y to install without a question", USAGE)
+            if input("Install? [y/N] ").strip().lower() not in ("y", "yes"):
+                return OK
+        out = client.request("POST", f"/api/plugins/store/{pid}/install", {}, timeout=300)
+        for p in out.get("installed") or []:
+            show(p)
+        return OK
     if act == "add":
         pv = client.request("POST", "/api/plugins/preview", {"source": need("source")}, timeout=300)
         ok = [x for x in pv.get("plugins") or [] if x.get("id")]
@@ -1040,8 +1080,8 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("action", nargs="?", choices=["status", "on", "off", "add", "remove", "allow", "mode"], default="status")
     g.add_argument("values", nargs="*", help="owner/repo, logins, or ask/full")
     g.add_argument("--path", default=".", help="the local clone (default: here)")
-    pl = sub.add_parser("plugin", help="plugins: list, add SOURCE, on/off/reload/remove ID, new ID [name], link FOLDER, safe on/off")
-    pl.add_argument("action", nargs="?", choices=["list", "add", "on", "off", "reload", "remove", "new", "link", "safe"], default="list")
+    pl = sub.add_parser("plugin", help="plugins: list, store [words], add SOURCE|store:ID, publish ID, on/off/reload/remove ID, new ID [name], link FOLDER, safe on/off")
+    pl.add_argument("action", nargs="?", choices=["list", "store", "add", "publish", "on", "off", "reload", "remove", "new", "link", "safe"], default="list")
     pl.add_argument("values", nargs="*")
     pl.add_argument("-y", "--yes", action="store_true", help="add: install without asking")
     pl.add_argument("--json", action="store_true")

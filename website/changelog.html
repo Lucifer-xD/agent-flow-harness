@@ -55,8 +55,20 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.41.1" data-reveal>
-          <div class="rel-head"><h2>1.41.1</h2><time datetime="2026-12-01">Dec 1, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.42.0" data-reveal>
+          <div class="rel-head"><h2>1.42.0</h2><time datetime="2026-12-02">Dec 2, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Connectors and the plugin store</p>
+          <ul>
+            <li><b>Connectors:</b> the agent can work inside your apps through their official MCP servers: Gmail, Google Drive, Calendar, Docs and Sheets, Notion, Linear, Jira and Confluence, GitHub, Sentry, Vercel, Supabase, Figma, Canva, Stripe, PayPal, Zapier and more. Open <b>Settings → Connectors</b>, click Connect and sign in once in your browser; the sign-in stays on your computer and renews itself. Any remote MCP server can be added by its link.</li>
+            <li><b>The plugin store:</b> <b>Settings → Plugins → Store</b> lists plugins made by people who use AFH: tools, commands, themes and whole interfaces. One click installs one, checked against its published checksum, and Updates brings installed ones up to date. The store is on the website too, at agentflowharness.com/plugins.</li>
+            <li><b>Publish your own:</b> Publish on a plugin you made (or <code>afh plugin publish</code>) puts it in the store for everyone. Plugins with no code, like themes, go live at once; plugins that run code are read by the AFH team first. Anyone can report a plugin.</li>
+            <li><b>A new Plugins page:</b> Installed, Store and Make one in tabs, cards with icons, and a layout that works in a narrow window.</li>
+            <li><b>In the terminal:</b> the terminal app has a Connectors tab, and <code>afh plugin store</code> and <code>afh plugin publish</code> work from any terminal.</li>
+            <li><b>A new video:</b> the video on the website tells a new story, in English and Egyptian Arabic: a client emails at 2 AM, and AFH builds her store by morning.</li>
+          </ul>
+        </article>
+        <article class="panel rel" id="v1.41.1" data-reveal>
+          <div class="rel-head"><h2>1.41.1</h2><time datetime="2026-12-01">Dec 1, 2026</time></div>
           <p class="title">Plugins, fixed</p>
           <ul>
             <li><b>Plugins always load fresh:</b> a plugin's Python code is read from its files every time it starts or reloads. Before, a file you changed and reloaded within the same second could run its old code, and a leftover cache file next to a plugin was used without being part of the files you allowed.</li>

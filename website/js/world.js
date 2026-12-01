@@ -280,7 +280,7 @@ const caps = [...document.querySelectorAll(".w-cap")].map((el) => ({ el, a: +el.
 const rail = document.getElementById("rail"), count = document.getElementById("count"), hint = document.getElementById("hint");
 // The home has the journey (#world-sec); an inner page has a banner: one view of the place, drifting slowly.
 const sec = document.getElementById("world-sec") || document.querySelector(".world.w-banner"), banner = sec.classList.contains("w-banner");
-const VIEWS = { features: [-0.9, 46, 9, 11], docs: [0.7, 52, 14, 11], download: [0.02, 62, 22, 9], changelog: [-2.25, 58, 11, 10], models: [2.4, 52, 16, 10], cli: [-0.35, 42, 7.5, 10], api: [1.55, 50, 10, 11], lost: [-0.62, 185, 32, -39, -56] };
+const VIEWS = { features: [-0.9, 46, 9, 11], docs: [0.7, 52, 14, 11], download: [0.02, 62, 22, 9], changelog: [-2.25, 58, 11, 10], models: [2.4, 52, 16, 10], plugins: [-1.55, 48, 12, 10], cli: [-0.35, 42, 7.5, 10], api: [1.55, 50, 10, 11], lost: [-0.62, 185, 32, -39, -56] };
 const view = VIEWS[sec.dataset.view] || [-0.75, 150, 30, 10]; // angle around the mark, distance, height, the height it looks at (and on a tall screen, if given)
 let target = 0, prog = 0, px = 0, py = 0, tx = 0, ty = 0;
 // The journey is as long as its section: progress is how far the section has scrolled past the top of the screen.

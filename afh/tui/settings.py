@@ -26,7 +26,7 @@ from .widgets import bar, gradient
 
 SPEEDS = (0.5, 1.0, 1.5, 2.0)
 TABS = [("general", "General"), ("appearance", "Appearance"), ("personalization", "Personalization"), ("models", "Models & accounts"), ("usage", "Usage & cost"), ("plugins", "Plugins"),
-        ("agent", "Agent"), ("delegation", "Delegation"), ("prompts", "Prompts & agents"), ("skills", "Skills"), ("mcp", "MCP servers"), ("commands", "Commands"), ("hooks", "Hooks"),
+        ("connectors", "Connectors"), ("agent", "Agent"), ("delegation", "Delegation"), ("prompts", "Prompts & agents"), ("skills", "Skills"), ("mcp", "MCP servers"), ("commands", "Commands"), ("hooks", "Hooks"),
         ("schedules", "Schedules"), ("github", "GitHub"), ("remote", "Remote control"), ("developer", "Developer"), ("bug", "Report a bug"), ("about", "About")]
 HOOK_EVENTS = [("Before a tool runs", "pre_tool"), ("After a tool ran", "post_tool"), ("When a run ends", "stop")]
 WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -1241,6 +1241,82 @@ class Panes:
             rows.append(R("toggle", f"{p['name']} {p.get('version') or ''}".strip(), bool(p.get("enabled")) and p["status"] != "off",
                           f"{state} · {p.get('description') or ''}"[:160], switch(p)))
             rows.append(R("button", f"Manage {p['name']}", "", "Reload, remove, see its errors", manage(p)))
+        return rows
+
+    # connectors
+
+    async def pane_connectors(self) -> list[R]:
+        ui = self.ui
+        d = await ui.get("/api/connectors")
+        LABEL = {"connected": "connected", "paused": "paused", "signin": "needs you to sign in again", "error": "failed", "connecting": "connecting",
+                 "signing-in": "waiting for you in the browser", "off": "not connected"}
+
+        async def begin(c: dict, out: dict) -> None:
+            if out.get("url"):
+                webbrowser.open(out["url"])
+                ui.say(f"Finish signing in to {c['name']} in your browser", 8)
+            else:
+                ui.say(f"{c['name']} connected", 4)
+
+        def connect(c: dict) -> Callable[[], Awaitable[None]]:
+            async def run() -> None:
+                if c.get("auth") == "google" and not (d.get("google") or {}).get("configured"):
+                    ui.say("Google apps need your own Google client first: set it up in the desktop app under Settings → Connectors", 8)
+                    return
+                token = ""
+                if c.get("auth") == "token":
+                    tok = c.get("token") or {}
+                    token = await self.wait(Prompt(f"Connect {c['name']}", password=True, placeholder=tok.get("label") or "Access token",
+                                                   sub=tok.get("help") or "", save="Connect"))
+                    if not token:
+                        return
+                await begin(c, await ui.api("POST", f"/api/connectors/{c['id']}/connect", {"token": token}, timeout=120))
+
+            return run
+
+        def switch(c: dict) -> Callable[[Any], Awaitable[None]]:
+            async def run(value: bool) -> None:
+                await ui.api("POST", f"/api/connectors/{c['id']}/enabled", {"enabled": bool(value)}, timeout=90)
+
+            return run
+
+        def manage(c: dict) -> Callable[[], Awaitable[None]]:
+            async def run() -> None:
+                picked = await self.wait(Picker(c["name"], [Item("Sign in again", "again", "Use this when it says to sign in"), Item("Disconnect", "drop", "Forget its sign-in on this computer")],
+                                                search=False, sub=f"{LABEL.get(c['state'], c['state'])} · {c.get('url') or ''}"))
+                if picked == "again":
+                    await connect(c)()
+                elif picked == "drop" and await self.wait(Confirm(f"Disconnect {c['name']}?", "Its sign-in is deleted from this computer.", "Disconnect", danger=True)):
+                    await ui.api("DELETE", f"/api/connectors/{c['id']}")
+
+            return run
+
+        async def custom() -> None:
+            name = await self.wait(Prompt("Add a connector", placeholder="Its name, like Our wiki", save="Next"))
+            if not name:
+                return
+            url = await self.wait(Prompt(f"{name}: MCP server link", placeholder="https://…/mcp", save="Connect"))
+            if url:
+                out = await ui.api("POST", "/api/connectors/custom", {"name": name, "url": url, "auth": "oauth"}, timeout=120)
+                await begin({"name": name}, out)
+
+        rows = [note("Connectors let the agent work inside your apps (Gmail, Drive, GitHub, Notion, Linear, Stripe…) through their official MCP servers. "
+                     "Sign in once; the sign-in stays on this computer."),
+                R("button", "Add your own", "", "Any remote MCP server, by its link", custom)]
+        cats = {x["id"]: x["name"] for x in d.get("categories") or []}
+        for cat in [x["id"] for x in d.get("categories") or []]:
+            items = [c for c in d.get("connectors") or [] if (c.get("category") or ("custom" if c.get("custom") else "")) == cat]
+            if not items:
+                continue
+            rows.append(head(cats.get(cat, cat)))
+            for c in items:
+                st = c.get("state") or "off"
+                sub = LABEL.get(st, st) + (f" · {c['tools']} tools" if c.get("tools") else "") + (f" · {c['error']}" if c.get("error") and st in ("error", "signin") else "")
+                if st == "off":
+                    rows.append(R("button", f"Connect {c['name']}", "", (c.get("description") or "")[:150], connect(c)))
+                else:
+                    rows.append(R("toggle", c["name"], st != "paused", sub[:160], switch(c)))
+                    rows.append(R("button", f"Manage {c['name']}", "", "Sign in again or disconnect", manage(c)))
         return rows
 
     # remote

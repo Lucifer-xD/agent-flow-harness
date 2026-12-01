@@ -6,8 +6,8 @@
   const len = document.querySelector("[data-promo-len]");
   if (!video || !play) return;
   const CUTS = {
-    en: { file: "afh-promo-en", poster: "/assets/promo-poster-en.webp", length: "3:59" },
-    ar: { file: "afh-promo-ar-v5", poster: "/assets/promo-poster.webp", length: "3:39" },
+    en: { file: "afh-promo-en-v6", poster: "/assets/promo-poster-en-v6.webp", length: "4:02" },
+    ar: { file: "afh-promo-ar-v6", poster: "/assets/promo-poster-ar-v6.webp", length: "3:24" },
   };
   const big = matchMedia("(min-width: 900px)");
   let lang = "en";

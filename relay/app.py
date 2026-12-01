@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 import agents
 import analytics
 import errors
+import store
 
 log = logging.getLogger("afh.relay")
 DB_PATH = Path(os.environ.get("AFH_RELAY_DB", "/var/lib/afh-relay/relay.db"))
@@ -826,3 +827,4 @@ async def admin_error_delete(request: Request, fp: str):
 init_db()
 analytics.init_db()
 errors.init_db()
+store.install(app, db=db, current_user=current_user, digest=digest, limited=limited, client_ip=client_ip, admins=ADMINS, data_dir=DB_PATH.parent)

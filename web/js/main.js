@@ -215,7 +215,16 @@ async function boot() {
   $("input").focus();
   document.addEventListener("afh:continue", () => retryLast("Continue. Pick up where you left off."));
   document.addEventListener("afh:settings", (e) => openSettings(e.detail, ctx));
-  if (!S.providersConfigured) setTimeout(() => openSettings("models", ctx, { onboarding: true }), 400);
+  // afh://plugin/<id> and afh://connector/<id> (the website's "Install in AFH" buttons): open that page; the user still clicks
+  const takeLink = async () => {
+    const link = await window.afh?.takeLink?.().catch(() => null);
+    if (link?.kind === "plugin") openSettings("plugins", ctx, { plugin: link.id });
+    else if (link?.kind === "connector") openSettings("connectors", ctx, { connector: link.id });
+    return !!link;
+  };
+  window.afh?.onEvent?.((ev) => { if (ev?.type === "link") takeLink(); });
+  if (await takeLink()) { /* the link's page is open */ }
+  else if (!S.providersConfigured) setTimeout(() => openSettings("models", ctx, { onboarding: true }), 400);
   else if (S.settings.reports?.errors == null && !location.pathname.startsWith("/r/")) setTimeout(askReports, 12000);
 }
 
@@ -2176,7 +2185,7 @@ function onEvent(ev) {
     refreshSessionsSoon();
   }
   if (type.startsWith("model.") || type.startsWith("agent.")) reloadCatalogSoon();
-  if (type.startsWith("mcp.") || type.startsWith("plugin.")) ctx.onCatalogEvent?.(type);
+  if (type.startsWith("mcp.") || type.startsWith("plugin.") || type.startsWith("connectors.")) ctx.onCatalogEvent?.(type);
 
   const t = sid && S.threads.get(sid);
   if (t && applyWorkEvent(t, ev)) {
