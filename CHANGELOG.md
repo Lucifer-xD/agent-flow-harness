@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.41.1 (2026-12-01)
+
+**Plugins, fixed**
+
+- **Plugins always load fresh:** a plugin's Python code is read from its files every time it starts or reloads. Before, a file you changed and reloaded within the same second could run its old code, and a leftover cache file next to a plugin was used without being part of the files you allowed.
+
 ## 1.41.0 (2026-12-01)
 
 **Plugins**

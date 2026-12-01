@@ -17,6 +17,8 @@ from __future__ import annotations
 import asyncio
 import fnmatch
 import hashlib
+import importlib.abc
+import importlib.machinery
 import importlib.util
 import inspect
 import logging
@@ -695,9 +697,41 @@ def _purge_modules(pid: str) -> None:
         del sys.modules[k]
 
 
+class _SourceOnly(importlib.machinery.SourceFileLoader):
+    """Plugin code always runs from its .py files: no .pyc is read or written. A cached .pyc can be stale
+    (a file rewritten within the same second at the same size) and __pycache__ is outside the approved hash."""
+
+    def get_code(self, fullname: str) -> types.CodeType:
+        path = self.get_filename(fullname)
+        return self.source_to_code(self.get_data(path), path)
+
+
+class _PluginFinder(importlib.abc.MetaPathFinder):
+    """Finds a plugin's own modules (``afh_plugin_<id>.helpers``) with the source-only loader."""
+
+    def find_spec(self, fullname: str, path: Any, target: Any = None) -> Any:
+        if not fullname.startswith("afh_plugin_") or "." not in fullname or not path:
+            return None
+        leaf = fullname.rpartition(".")[2]
+        for d in path:
+            pkg_init = Path(d) / leaf / "__init__.py"
+            if pkg_init.is_file():
+                return importlib.util.spec_from_file_location(fullname, pkg_init, loader=_SourceOnly(fullname, str(pkg_init)),
+                                                              submodule_search_locations=[str(pkg_init.parent)])
+            file = Path(d) / f"{leaf}.py"
+            if file.is_file():
+                return importlib.util.spec_from_file_location(fullname, file, loader=_SourceOnly(fullname, str(file)))
+        return None
+
+
+_FINDER = _PluginFinder()
+
+
 def _import(p: Plugin) -> types.ModuleType:
     """The plugin's backend as ``afh_plugin_<id>.<file>``: its folder is a package, so it can import its
     own modules (``from . import helpers``). A ``lib/`` folder is put on sys.path for bundled libraries."""
+    if _FINDER not in sys.meta_path:
+        sys.meta_path.insert(0, _FINDER)
     _purge_modules(p.id)
     name = _pkg(p.id)
     pkg = types.ModuleType(name)
@@ -709,7 +743,7 @@ def _import(p: Plugin) -> types.ModuleType:
         sys.path.append(str(lib))
     file = p.dir / p.manifest["backend"]
     mod_name = f"{name}.{file.stem}"
-    spec = importlib.util.spec_from_file_location(mod_name, file)
+    spec = importlib.util.spec_from_file_location(mod_name, file, loader=_SourceOnly(mod_name, str(file)))
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load {file}")
     mod = importlib.util.module_from_spec(spec)

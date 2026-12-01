@@ -555,6 +555,34 @@ def test_scaffold_reload_and_remove_a_new_plugin(plugs):
     asyncio.run(go())
 
 
+def test_reload_never_runs_stale_bytecode(plugs, tmp_path):
+    """A file rewritten within the same second at the same size must still load fresh, helpers included
+    (Python's .pyc check is mtime + size), and plugin code never leaves a __pycache__ behind."""
+    async def go():
+        d = make(tmp_path, "fresh", "from . import helper\n\n\ndef activate(afh):\n"
+                 "    @afh.tool('t_' + helper.NAME, 'x', {'type': 'object', 'properties': {}})\n"
+                 "    async def t(ctx, input):\n        return 'ok'\n")
+        stamp = 1_700_000_000
+
+        def write_helper(name):
+            (d / "helper.py").write_text(f"NAME = '{name}'\n", encoding="utf-8")
+            for f in (d / "backend.py", d / "helper.py"):
+                os.utime(f, (stamp, stamp))
+
+        write_helper("aaaa")
+        await installer.link(str(d))
+        p = await HOST.set_enabled("fresh", True)
+        assert p.status == "on", p.error
+        assert [r.value.spec.name for r in HOST.tools] == ["t_aaaa"]
+        write_helper("bbbb")
+        p = await HOST.reload("fresh")
+        assert p.status == "on", p.error
+        assert [r.value.spec.name for r in HOST.tools] == ["t_bbbb"]
+        assert not (d / "__pycache__").exists()
+
+    asyncio.run(go())
+
+
 def test_secret_settings_never_reach_the_window(plugs):
     async def go():
         make(plugs, "keys", "def activate(afh):\n    afh.log.info('token set: %s', bool(afh.setting('token')))\n",
