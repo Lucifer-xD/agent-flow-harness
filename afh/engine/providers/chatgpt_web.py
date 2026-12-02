@@ -4,7 +4,7 @@ Drives ChatGPT's own web backend with a browser session (imported from the user'
 the way shadowgate does: session cookie → access token (``auth.prepare``) → sentinel
 requirements + proof-of-work (``pow.py``) → ``POST /backend-api/conversation`` SSE. The bare
 chat slugs are the unmetered lane (they do not spend Codex / work credits); ``-wm`` slugs with
-``conversation_origin: "tpp"`` are the metered work lane.
+``conversation_origin: "tpp"`` are the work lane (unmetered in a temporary chat; see chatgpt_chat_models).
 
 The backend has no native function calling, so ``chatgpt_bridge`` teaches the chat model a text
 protocol and this adapter turns ``<tool_call>`` blocks back into ordinary tool events — so AFH's
@@ -36,6 +36,15 @@ from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig, ProviderEve
 BIG_REQUEST = httpx.Timeout(connect=60.0, read=180.0, write=180.0, pool=60.0)
 
 MAX_NUDGES = 2
+# Work-mode models (Astra, Sol…) carry ChatGPT's own container (container.exec / functions.exec, api_tool.*) and reach
+# for it even after writing AFH tool calls. Its work runs hidden on OpenAI's machine for minutes (the run looked stuck,
+# then answered with a sandbox:/mnt/data link). Seen live 2026-12-02; no request field turns the container off.
+MAX_SANDBOX_STOPS = 2
+SANDBOX_NUDGE = ("You just used {tool}, ChatGPT's own container. It is NOT the user's machine: its files, its output and "
+                 "any sandbox: link are thrown away and never reach the user, so that step was stopped. Do every step "
+                 "through the harness instead: reply now with the <tool_call> block(s) for the next action (write files "
+                 "with the write tool, run commands with the bash tool, read with the read tool). Never use container, "
+                 "exec, python, api_tool or any other built-in tool of your own here.")
 REPEAT_MIN = 40  # a later message that starts with an earlier one this long, word for word, repeats it ("Let me check." may not)
 MAX_PART_CHARS = 320_000  # a single message above ~330k chars is rejected
 _PUA = re.compile("[-]")
@@ -140,6 +149,7 @@ class ChatGPTWebProvider:
         work = slug.endswith("-wm")
         turns = self._turns(req)
         nudges = 0
+        stops = 0  # times its own sandbox was cut off this step
         refreshed = False
         text_out = ""
         said: list[str] = []  # what earlier tries of this step (before a nudge) already showed
@@ -171,6 +181,7 @@ class ChatGPTWebProvider:
                 splitter = bridge.ToolCallSplitter()
                 stream_err: dict | None = None
                 reply: dict = {}
+                sandboxed = ""  # its own tool it reached for, when that ended this try
                 try:
                     async with client.stream("POST", join_url(base, "/backend-api/conversation"), json=body, headers=headers) as resp:
                         if resp.status_code == 401 and not refreshed:
@@ -200,6 +211,12 @@ class ChatGPTWebProvider:
                             elif "error" in ev:
                                 stream_err = ev["error"]
                                 break
+                            elif "sandbox" in ev and req.tools:
+                                if bridge.CLOSE in splitter.buf and bridge.extract_tool_calls(splitter.buf)[1]:
+                                    break  # its AFH calls are written: run them now instead of waiting on the sandbox
+                                if stops < MAX_SANDBOX_STOPS:
+                                    sandboxed = ev["sandbox"]
+                                    break
                 except NETWORK_ERRORS as exc:
                     if not text_out:
                         yield network_error(exc, base)
@@ -230,6 +247,12 @@ class ChatGPTWebProvider:
                     # Words in its final message next to the calls are its answer (the engine may end the turn there).
                     yield {"type": "finish", "reason": "tool_calls", **({"answer": True} if reply.get("channels") and full.strip() else {})}
                     return
+                if sandboxed:  # cut off in its own sandbox before any AFH call: send it back to the harness
+                    stops += 1
+                    said.append(full)
+                    turns = [*turns, {"role": "assistant", "text": full, "images": []},
+                             {"role": "user", "text": SANDBOX_NUDGE.format(tool=sandboxed), "images": []}]
+                    continue
                 # no tool call this sub-turn: nudge if the model stalled, else finish
                 if req.tools and nudges < MAX_NUDGES and (not full.strip() or bridge.looks_like_unfulfilled_intent(full)):
                     nudges += 1
@@ -269,7 +292,7 @@ class ChatGPTWebProvider:
         tracked: dict[str, dict] = {}   # id -> {parts, refs, final, emitted}
         meta: dict[str, dict] = {}       # id -> last full message object (for patches)
         thoughts: dict[str, str] = {}
-        state = {"last_id": "", "out_tail": "", "seen_slug": "", "errored": set(), "reasoned": False}
+        state = {"last_id": "", "out_tail": "", "seen_slug": "", "errored": set(), "reasoned": False, "sandbox": set()}
 
         def preamble(m: dict) -> bool:
             # Thinking models write short progress notes between rounds of thinking (channel "commentary"), often
@@ -371,6 +394,9 @@ class ChatGPTWebProvider:
                 state["seen_slug"] = md["model_slug"]
             ct = (m.get("content") or {}).get("content_type") or ""
             role = (m.get("author") or {}).get("role")
+            if role == "assistant" and m.get("recipient") not in (None, "", "all") and m["id"] not in state["sandbox"]:
+                state["sandbox"].add(m["id"])
+                yield {"sandbox": str(m["recipient"])}  # a call to ChatGPT's own tools (container.exec, python…)
             if role == "assistant" and ct == "thoughts" and isinstance((m.get("content") or {}).get("thoughts"), list):
                 noted_now = {" ".join(x["noted"].split()) for x in tracked.values() if x.get("aside") and x.get("noted")}
                 txt = "\n".join("\n".join(x for x in (th.get("summary"), th.get("content"))

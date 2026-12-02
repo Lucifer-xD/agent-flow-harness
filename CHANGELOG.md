@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.3 (2026-12-02)
+
+**Astra and the work models build on your computer, not in ChatGPT's sandbox**
+
+- **No more frozen runs on the work models:** GPT-6.2 Astra, Sol and the rest of the work family carry ChatGPT's own hidden container and kept using it next to AFH's tools: the run looked stuck for minutes and then answered with a sandbox:/mnt/data link. AFH now stops that the moment it starts. Calls the model already wrote for AFH run at once, and if it went to its container first, it is told to do the step with AFH's tools.
+- **Files land in your project:** a build asked of Astra now writes its files through AFH's write tool, in your project folder (checked live: a 3D room in index.html, built and opened in a browser, about four minutes).
+- **Plain chat is unchanged:** with no tools in play, ChatGPT may still use its own tools to answer.
+
 ## 1.42.2 (2026-12-02)
 
 **The real Astra, Sol, Terra and Luna in ChatGPT (chat)**

@@ -627,3 +627,46 @@ def test_a_note_repeated_inside_the_thoughts_is_shown_once():
 def test_a_worked_for_recap_is_not_saved_as_thinking():
     p, _ = _provider_for([_sse(_recap("r1", "Worked for a couple of seconds"), _final("f1", "Done."))])
     assert not [e for e in _run(p, _req(tools_on=False)) if e["type"] == "reasoning.delta"]
+
+
+def _sandbox(mid, tool="functions.exec"):
+    """A work model calling ChatGPT's own container (seen live 2026-12-02: container.exec / functions.exec)."""
+    return {"message": {"id": mid, "author": {"role": "assistant"}, "recipient": tool, "channel": "commentary",
+                        "content": {"content_type": "text", "parts": [""]}, "metadata": {"message_type": "next"},
+                        "status": "finished_successfully"}}
+
+
+def test_written_calls_run_as_soon_as_it_turns_to_its_own_sandbox():
+    # It wrote its AFH calls, then went on in its container for minutes; the calls now run at once.
+    late = _final("f2", "Here is your file: [index.html](sandbox:/mnt/data/index.html)")
+    p, seen = _provider_for([_sse(_final("f1", "Checking first.\n\n" + POS), _sandbox("x1"), late)])
+    evs = _run(p, _req())
+    assert seen["n"] == 1
+    assert [e["input"] for e in evs if e["type"] == "tool.end"] == [{"path": "pure_restaurant_pos.py"}]
+    assert "sandbox:" not in "".join(e["text"] for e in evs if e["type"] == "text.delta")
+    assert evs[-1]["reason"] == "tool_calls"
+
+
+def test_its_own_sandbox_before_any_call_is_stopped_and_it_is_told_to_use_the_harness():
+    from afh.engine.providers.chatgpt_web import SANDBOX_NUDGE
+    sent = []
+    bodies = [_sse(_final("f1", "I'll look around."), _sandbox("x1", "container.exec"), _final("f2", "Done: sandbox:/mnt/data/a.txt")),
+              _sse(_final("f3", POS))]
+    p, seen = _provider_for(bodies)
+    real = p.build_body
+    p.build_body = lambda turns, *a: (sent.append(turns), real(turns, *a))[1]
+    evs = _run(p, _req())
+    assert seen["n"] == 2
+    assert sent[1][-1]["text"] == SANDBOX_NUDGE.format(tool="container.exec")
+    assert [e["name"] for e in evs if e["type"] == "tool.start"] == ["read"]
+    assert "sandbox:" not in "".join(e["text"] for e in evs if e["type"] == "text.delta")
+
+
+def test_the_sandbox_is_stopped_at_most_twice_and_left_alone_without_tools():
+    body = _sse(_final("f1", "Working."), _sandbox("x1"), _final("f2", "All done."))
+    p, seen = _provider_for([body])
+    _run(p, _req())
+    assert seen["n"] == 3  # stopped twice, then left to finish (a further nudge may follow)
+    p, seen = _provider_for([body])
+    text = "".join(e["text"] for e in _run(p, _req(tools_on=False)) if e["type"] == "text.delta")
+    assert seen["n"] == 1 and "All done." in text  # plain chat: its own tools are its business
