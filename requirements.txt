@@ -9,3 +9,5 @@ mcp>=2.3.0
 pillow>=10.0
 textual>=8.2,<9
 comtypes>=1.4; sys_platform == "win32"
+# cryptography 50 links OpenSSL dynamically on Intel Macs, and the frozen app then fails at start
+cryptography>=44,<50
