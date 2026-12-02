@@ -24,7 +24,8 @@ _OVERLOAD = ("overloaded", "capacity", "server_is_overloaded", "engine_overloade
 _PLAN = ("usage_limit_reached", "usage limit", "quota", "insufficient_quota", "exceeded_current_quota", "credits", "insufficient balance",
          "limit reached", "limit has been reached", "reached your", "resource_exhausted", "exhausted",
          "\"code\":\"1308\"", "\"code\": \"1308\"", "\"code\":1308", "\"code\": 1308", "\"code\":\"1310\"", "\"code\":1310", "\"code\": 1310",
-         "plan limit", "weekly limit", "5-hour", "daily limit", "monthly limit")
+         "plan limit", "weekly limit", "5-hour", "daily limit", "monthly limit",
+         "model_cap", "cap_exceeded", "usage cap", "message cap", "hit the limit", "hit your limit")  # ChatGPT's per-model caps
 _RATE = ("rate limit", "rate_limit", "ratelimit", "too many requests", "requests per", "tokens per", "rpm", "tpm")
 
 PLAN_REST = 3600  # a used-up plan with no reset time given: check again in an hour
@@ -61,7 +62,7 @@ def _plan_words(text: str) -> bool:
     return any(w in text for w in _PLAN)
 
 
-_SECONDS = re.compile(r"(?:resets?_in_seconds|reset_after_seconds|retry_after(?:_seconds)?)\D{0,4}(\d+(?:\.\d+)?)", re.I)
+_SECONDS = re.compile(r"(?:resets?_in_seconds|reset_after_seconds|retry_after(?:_seconds)?|clears_in)\D{0,4}(\d+(?:\.\d+)?)", re.I)
 _EPOCH = re.compile(r"(?:resets?_at|reset_time|resettime|nextresettime)\D{0,4}(\d{10,13})", re.I)
 _ISO = re.compile(r"(?:resets?_at|reset_time|resettime|nextresettime|resets at)\W{0,5}(\d{4}-\d\d-\d\dt\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?)", re.I)
 _DELAY = re.compile(r"retrydelay\W{0,5}(\d+(?:\.\d+)?)s", re.I)

@@ -241,11 +241,6 @@
   & .msg.user .user-actions .icon-btn { width: 28px; height: 28px; border-radius: 999px; color: var(--text-3); transition: background 0.15s var(--ox-ease-2), color 0.15s; }
   & .msg.user .user-actions .icon-btn:hover { background: var(--ox-row); color: var(--text); }
   & .msg.user .user-actions .icon-btn svg { width: 15px; height: 15px; }
-  & .revert-bar { gap: 10px; padding: 10px 12px; border: 0; border-radius: 16px; background: var(--ox-glass); box-shadow: inset 0 1px 0 var(--ox-hi), 0 0 0 1px var(--ox-glass-edge), var(--ox-glass-sh); font-size: 13.5px; color: var(--text-2); }
-  & .revert-bar b { font-weight: 550; color: var(--text); }
-  & .revert-bar > .ico { color: var(--text-2); }
-  & .composer-wrap > .revert-bar { margin-bottom: 12px; }
-  & .revert-bar .btn.primary { background: var(--text); border-color: transparent; color: var(--bg); box-shadow: var(--ox-send-sh); }
   /* the reply: no name, no avatar. Its work is one quiet line you can open. */
   & .msg-meta { display: none; }
   & .turn-bar { position: static; display: flex; justify-content: flex-start; width: calc(100% + 16px); height: 28px; margin: 0 -8px 2px; padding: 0 8px; border-radius: 8px; font-size: 14px; color: var(--text-3); transition: background 0.15s var(--ox-ease-2), color 0.15s; }

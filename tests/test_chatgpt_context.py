@@ -41,13 +41,16 @@ def big(tag: str, tokens: int) -> str:
 def test_windows_are_the_measured_ones_not_the_listed_ones():
     assert chatctx.window_for(SOL, 262_144) == 115_000
     assert chatctx.window_for("gpt-6", 52_815) == 38_000
-    assert chatctx.window_for("gpt-6-t-mini", 262_144) == 42_000
-    assert chatctx.window_for("gpt-6-1-sol-wm", 262_144) == 115_000  # not measured: at most the default
+    assert chatctx.window_for("gpt-6-t-mini", 262_144) == 40_000
+    assert chatctx.window_for("gpt-6-1-sol-wm", 262_144) == 40_000  # measured: every work-mode slug kept ~44k
     assert chatctx.window_for("small", 30_000) == 30_000
-    # measured on Go; bigger plans get bigger windows: there the listed one, less a margin
+    # measured on Go (2026-11-29) and Plus (2026-12-02): Plus lists 262k for Thinking and keeps ~44k
     assert chatctx.window_for(SOL, 262_144, "go") == 115_000
-    assert chatctx.window_for(SOL, 262_144, "plus") == 235_929
-    assert chatctx.window_for("gpt-6-1-sol-wm", 400_000, "pro") == 360_000
+    assert chatctx.window_for(SOL, 262_144, "plus") == 115_000
+    assert chatctx.window_for("gpt-6-2-thinking", 262_144, "plus") == 40_000
+    assert chatctx.window_for("gpt-6-2-instant", 52_815, "plus") == 40_000
+    # not measured: what /models lists, less a margin, never more than the alpha window
+    assert chatctx.window_for("gpt-6-1-sol-wm", 400_000, "pro") == 115_000
     assert chatctx.window_for("gpt-6", 52_815, "team") == 47_533
     got = {m.id: m.context for m in chatgpt_chat_models(GO_ACCOUNT)}
     assert got["gpt-6"] == 38_000 and got[SOL.replace("13", "13")] <= 115_000

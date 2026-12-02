@@ -41,6 +41,9 @@ export const modelsChanged = () => window.dispatchEvent(new CustomEvent("afh:mod
 const EFFORT = {
   default: ["Auto", "The provider's default"],
   none: ["None", "Answers straight away"],
+  instant: ["Instant", "Answers straight away, no thinking"],
+  standard: ["Standard", "Balanced thinking and speed"],
+  extended: ["Extended", "Thinks longer on hard tasks"],
   minimal: ["Minimal", "Barely thinks, fastest"],
   low: ["Low", "Quick, light thinking"],
   medium: ["Medium", "Balanced speed and depth"],

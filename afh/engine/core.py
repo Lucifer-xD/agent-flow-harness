@@ -161,6 +161,7 @@ class Engine:
         try:
             self.regroup_models()
             self.reload_providers()
+            self._refresh_old_chatgpt_lists()
             await self.start_mcp()
             self.error = None
         except Exception as err:
@@ -381,6 +382,19 @@ class Engine:
             except Exception as err:
                 log.warning("models of %s not regrouped: %s", pid, err)
 
+    def _refresh_old_chatgpt_lists(self) -> None:
+        """A ChatGPT (chat) list saved by an older AFH (work-mode names such as GPT-6.2 Astra, which all
+        answered as GPT-6) is fetched again in the background, so the picker shows the real models."""
+        for pid, p in self.providers.items():
+            if getattr(p.config, "kind", "") == "chatgpt-web" and any(m.id.endswith("-wm") for m in self.models.get(pid, [])):
+                async def again(pid=pid):
+                    try:
+                        await self.refresh_models(pid)
+                    except Exception as err:
+                        log.info("models for %s not fetched again: %s", pid, err)
+
+                self.loop.create_task(again())
+
     def use_account(self, pid: str):
         """Rebuild one provider for the account now in use (engine/accounts.py switched it)."""
         from .providers.catalog import make_provider
@@ -471,6 +485,12 @@ class Engine:
 
             p = self.providers.get(ref.get("providerID"))
             moved = regrouped(getattr(getattr(p, "config", None), "extra", None) or {}, str(ref.get("id") or ""))
+            if not moved and getattr(getattr(p, "config", None), "kind", "") == "chatgpt-web":
+                # ChatGPT (chat) lists one model per version now, and no work-mode names (see chatgpt_web.regrouped)
+                from .providers.chatgpt_web import regrouped as chat_regrouped
+
+                listed = [m.id for m in self.models.get(ref["providerID"], []) if not m.hidden]
+                moved = chat_regrouped(str(ref.get("id") or ""), listed)
             if moved and self.model_available({**ref, "id": moved[0]}):
                 ref = {**ref, "id": moved[0], "variant": moved[1]}
                 if session.get("model") and session["model"].get("id") != ref["id"] and session.get("id"):

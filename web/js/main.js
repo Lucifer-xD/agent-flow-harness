@@ -638,8 +638,6 @@ function onyxProjects(box) {
 }
 
 async function openThread(id) {
-  const rb = document.querySelector(".revert-bar"); // a rewind waiting for "Keep" belongs to the thread it was made in
-  if (rb && rb.dataset.thread !== id) rb.remove();
   closePopover();
   let t = S.threads.get(id);
   const session = S.sessions.find((s) => s.id === id) || (await api.get(`/api/sessions/${id}`));
@@ -864,20 +862,9 @@ async function revertTo(messageId, mode = "both") {
     try { await api.post(`/api/sessions/${t.id}/revert/clear`); } catch {}
     return toast("No file was changed after that message", "ok", 3000);
   }
-  const nFiles = `${files} file${files > 1 ? "s" : ""}`;
-  const said = mode === "files" ? ["Files restored. ", `${nFiles} went back to how ${files > 1 ? "they were" : "it was"} before that message; the chat is unchanged. Keep it, or put everything back.`]
-    : mode === "chat" ? ["Chat rewound. ", "Messages after that point are set aside; your files were not touched. Keep it, or put everything back."]
-    : ["Rewound. ", `Messages after that point are set aside${files ? ` and ${nFiles} restored on disk` : ""}. Keep it, or put everything back.`];
-  document.querySelector(".revert-bar")?.remove();
-  const bar = el("div.revert-bar", ico("undo"),
-    el("span", el("b", said[0]), said[1]),
-    el("button.btn.ghost.sm", { on: { click: async () => { try { await api.post(`/api/sessions/${t.id}/revert/clear`); } catch (e) { toast(e.message, "err"); } bar.remove(); reloadCurrent(t.id); } } }, "Put it back"),
-    el("button.btn.primary.sm", { on: { click: async () => { try { await api.post(`/api/sessions/${t.id}/revert/commit`); toast("Undone", "ok"); } catch (e) { toast(e.message, "err"); } bar.remove(); reloadCurrent(t.id); } } }, ico("check"), "Keep"));
+  // The rewind is kept at once: no "Keep / Put it back" bar (the user asked for none, 2026-12-02).
+  try { await api.post(`/api/sessions/${t.id}/revert/commit`); } catch {}
   await reloadCurrent(t.id);
-  // It sits on top of the message box, not in the conversation: the conversation is redrawn as events come in.
-  bar.dataset.thread = t.id;
-  ($("composer-wrap") || $("messages")).prepend(bar);
-  bar.scrollIntoView({ behavior: "smooth", block: "nearest" });
   // The message you undid goes back into the composer, ready to edit and send again.
   if (mode !== "files" && undone?.type === "user" && undone.text) {
     const input = $("input");
@@ -2139,7 +2126,6 @@ function onEvent(ev) {
     return;
   }
   if (type === "schedule.failed") { toast(`Scheduled job "${ev.data?.job?.name}" couldn't start: ${ev.data?.error}`, "err", 8000); return; }
-  if (type === "session.revert.committed" && ev.data?.sessionID === S.current?.id) document.querySelector(".revert-bar")?.remove();
   if (type === "screen.viewed") { // the phone app is looking at this screen: say so, once in a while
     if (Date.now() - screenSeen > 120000) toast("Your phone is viewing this screen");
     screenSeen = Date.now();

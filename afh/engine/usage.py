@@ -170,6 +170,28 @@ async def _chatgpt(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
     return out
 
 
+async def _chatgpt_web(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
+    """ChatGPT (chat): the plan, and the per-model caps ChatGPT reports in ``model_limits`` of
+    /backend-api/conversation/init (empty until a cap is near). The chat lane does not draw on the Codex
+    meter (/wham/usage stayed at 0% through ~70 Plus requests on 2026-12-02), so that one isn't shown here."""
+    base, h = await auth.prepare(config)
+    resp = await client.post(f"{base}/backend-api/conversation/init", headers=h,
+                             json={"gizmo_id": None, "requested_default_model": None, "conversation_id": None, "timezone_offset_min": 0})
+    if resp.status_code >= 300:
+        raise RuntimeError(f"{resp.status_code} from chatgpt.com")
+    data = resp.json() or {}
+    windows = []
+    for i, lim in enumerate(x for x in data.get("model_limits") or [] if isinstance(x, dict)):
+        slug = str(lim.get("model_slug") or lim.get("slug") or lim.get("model") or f"model {i + 1}")
+        remaining, total = _num(lim.get("remaining")), _num(lim.get("limit") or lim.get("max"))
+        used = (100.0 * (1 - remaining / total)) if remaining is not None and total else (100.0 if lim.get("blocked") or remaining == 0 else None)
+        windows.append(_window(f"cap-{slug}", slug, used, lim.get("resets_after") or lim.get("reset_after") or lim.get("clears_in")))
+    out: dict = {"windows": windows, "plan": (config.auth or {}).get("plan") or ""}
+    if any(w.get("usedPercent") == 100.0 for w in windows):
+        out["limited"] = True
+    return out
+
+
 async def _copilot(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
     gh = (config.auth or {}).get("github", "")
     data = await _get(client, "https://api.github.com/copilot_internal/user",
@@ -315,6 +337,8 @@ def live_source(config: ProviderConfig):
     kind = (config.auth or {}).get("type")
     if kind == "chatgpt":
         return _chatgpt
+    if kind == "chatgpt-web":
+        return _chatgpt_web
     if kind == "copilot":
         return _copilot
     if kind == "antigravity":

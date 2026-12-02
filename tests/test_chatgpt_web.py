@@ -511,11 +511,66 @@ def test_models_without_work_mode_follow_the_chatgpt_picker():
     assert chatgpt_chat_models(GO_ACCOUNT)[-1].variants == ["standard", "extended"]
 
 
-def test_models_with_work_mode_keep_only_the_named_family():
-    data = {**GO_ACCOUNT, "models": [*GO_ACCOUNT["models"], _m("gpt-6-1-wm", "GPT-6.1 Sol", is_work_mode_model=True,
-                                                                thinking_efforts=[{"thinking_effort": "standard"}, {"thinking_effort": "extended"}])]}
-    got = chatgpt_chat_models(data)
-    assert [m.id for m in got] == ["gpt-6-1-wm"] and got[0].variants == ["standard", "extended"]
+def _preset(i, title, slug, effort=None):
+    return {"id": i, "title": title, "model_slug": slug, "preset_type": "available", **({"thinking_effort": effort} if effort else {})}
+
+
+def _version(vid, name, stem):
+    return {"id": vid, "display_text_for_intelligence": name, "enabled": True, "intelligence_presets": [
+        _preset(0, "Instant", f"{stem}-instant"), _preset(1, "Medium", f"{stem}-thinking", "standard"), _preset(2, "High", f"{stem}-thinking", "extended")]}
+
+
+EFFORTS = [{"thinking_effort": "standard"}, {"thinking_effort": "extended"}]
+PLUS_ACCOUNT = {  # the shape a ChatGPT Plus account answered with on 2026-12-02
+    "default_model_slug": "gpt-6-2",
+    "models": [*(_m(f"{v}-wm", t, is_work_mode_model=True, thinking_efforts=EFFORTS) for v, t in (("gpt-6.2-astra", "GPT-6.2 Astra"), ("gpt-6-sol", "GPT-6 Sol"))),
+               *(_m(f"{stem}-{lane}", name, max_tokens=262_144 if lane == "thinking" else 52_815, **({"thinking_efforts": EFFORTS} if lane == "thinking" else {}))
+                 for stem, name in (("gpt-6-2", "GPT-6.2"), ("gpt-6", "GPT-6"), ("gpt-5-6", "GPT-5.6 Sol")) for lane in ("instant", "thinking")),
+               _m("gpt-6-2", "GPT-6.2"), _m("gpt-6-t-mini", "GPT-6"),
+               _m("chatgpt_alpha_model_external_access_reserved_gate_13", "x", tags=["hidden"], thinking_efforts=EFFORTS, max_tokens=262_144)],
+    "versions": [_version("latest", "GPT-6.2", "gpt-6-2"), _version("6", "GPT-6", "gpt-6"), _version("5.6", "GPT-5.6 Sol", "gpt-5-6")],
+    "internal_groups": [{"group": "alpha", "model_ids": ["chatgpt_alpha_model_external_access_reserved_gate_13"]}],
+}
+
+
+def test_plus_lists_chatgpts_own_picker_and_no_work_mode_names():
+    from afh.engine.providers.chatgpt_web import resolve
+
+    got = chatgpt_chat_models(PLUS_ACCOUNT, "plus")
+    # GPT-6.2 Astra, GPT-6 Sol… all answered as the same "GPT-6" on Plus: they are not offered.
+    assert [(m.id, m.name) for m in got] == [("gpt-6-2-thinking", "GPT-6.2"), ("gpt-6-thinking", "GPT-6"), ("gpt-5-6-thinking", "GPT-5.6 Sol"),
+                                             ("chatgpt_alpha_model_external_access_reserved_gate_13", "GPT-5.6 Sol (alpha 13)")]
+    assert got[0].variants == ["instant", "medium", "high"] and got[-1].variants == ["standard", "extended"]
+    # each effort is the slug and thinking level ChatGPT's own picker sends
+    assert [resolve("gpt-6-2-thinking", v) for v in got[0].variants] == [("gpt-6-2-instant", None), ("gpt-6-2-thinking", "standard"), ("gpt-6-2-thinking", "extended")]
+    assert resolve("gpt-6-2-thinking", None) == ("gpt-6-2-thinking", None)
+    # the windows measured on Plus: ~44k for the picker's models, ~128k for the alpha gate
+    assert got[0].context == 40_000 and got[-1].context == 115_000
+
+
+def test_a_version_of_another_shape_is_listed_slug_by_slug():
+    odd = {**PLUS_ACCOUNT, "versions": [{"id": "x", "display_text_for_intelligence": "GPT-7", "intelligence_presets": [
+        _preset(0, "Fast", "gpt-6-2"), _preset(1, "Deep", "gpt-6-thinking", "extended")]}]}
+    got = [(m.id, m.name) for m in chatgpt_chat_models(odd, "plus")]
+    assert got[:2] == [("gpt-6-2", "GPT-7 Instant"), ("gpt-6-thinking", "GPT-7 Thinking")]
+
+
+def test_threads_on_an_old_model_id_move_to_the_new_list():
+    from afh.engine.providers.chatgpt_web import regrouped
+
+    listed = ["gpt-6-2-thinking", "gpt-6-thinking"]
+    assert regrouped("gpt-6.2-astra-wm", listed) == ("gpt-6-2-thinking", "medium")
+    assert regrouped("gpt-6-instant", listed) == ("gpt-6-thinking", "instant")
+    assert regrouped("gpt-6-2-thinking", listed) is None and regrouped("gpt-6.2-astra-wm", []) is None
+
+
+def test_a_chatgpt_cap_in_the_stream_is_a_plan_limit():
+    from afh.engine import limits
+
+    cap = {"type": "error", "status": 429, "message": "You've reached the current usage cap for GPT-6.2 Thinking.",
+           "response": '{"code": "model_cap_exceeded", "clears_in": 3600}'}
+    kind, until = limits.classify(cap)
+    assert kind == "used_up" and 3500 < until - __import__("time").time() <= 3600
 
 
 def test_session_from_auth_session_is_kept_fresh():

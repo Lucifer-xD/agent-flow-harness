@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.1 (2026-12-02)
+
+**ChatGPT Plus, the real models**
+
+- **ChatGPT (chat) shows the real models:** the list is now exactly ChatGPT's own picker: GPT-6.2, GPT-6 and GPT-5.6 Sol, each with Instant, Medium and High, plus the alpha GPT-5.6 Sol where your account has it. The Astra, Sol, Terra and Luna work-mode names are gone: tested on a Plus account, every one of them answered as the same GPT-6. Threads that used one carry on with GPT-6.2.
+- **Go and Plus:** each plan gets its own list from ChatGPT, and the effort you pick is sent the way ChatGPT itself sends it (Instant is the instant model, Medium and High are the thinking model at standard and extended).
+- **The real limits:** measured on Plus: ChatGPT keeps about 44k tokens of a chat on every picker model (128k on the alpha) and refuses requests above about 190k characters, whatever its model list says. AFH now summarises before that, so long threads no longer lose their start without a word. A model's Plus cap is treated as a limit: AFH switches to your next account, or waits until it lifts.
+- **Rewind:** rewinding no longer shows a Keep / Put it back bar; it just happens, and your message goes back into the box.
+
 ## 1.42.0 (2026-12-02)
 
 **Connectors and the plugin store**

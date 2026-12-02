@@ -36,10 +36,18 @@ if TYPE_CHECKING:
 KIND = "chatgpt-web"
 
 # Windows to use, in tokens: a little under what was measured, since AFH's count is an estimate.
+# Measured live on Go (2026-11-29) and on Plus (2026-12-02): past the window ChatGPT silently drops the
+# oldest messages. On both plans every model in the picker (GPT-6.2, GPT-6 and GPT-5.6 Sol, Instant and
+# Thinking at any effort, and the work-mode slugs) kept ~43.6k tokens and lost ~45.6k, whatever /models
+# lists (262,144 for the Thinking models); only the alpha gates (GPT-5.6 Sol) keep ~128k (lost at ~138k).
 SOL_WINDOW = 115_000
-WINDOWS = {"gpt-6": 38_000, "gpt-6-t-mini": 42_000}
-DEFAULT_WINDOW = 115_000  # anything not measured (work-mode models on Plus/Pro, new slugs): at most this
-CHAR_LIMIT = 480_000  # all messages together; 413 at about 519,500
+CHAT_WINDOW = 40_000
+WINDOWS = {"gpt-6": 38_000, "gpt-6-t-mini": 40_000}
+DEFAULT_WINDOW = CHAT_WINDOW  # anything else on a measured plan
+# All messages together, in characters: ChatGPT answers 413 message_length_exceeds_limit above it. Plus
+# took 191,451 and refused 196,485 (2026-12-02; Go took up to ~519,500 on 2026-11-29). For English or code
+# this binds before the token window (about 32k tokens), so it is the real limit there.
+CHAR_LIMIT = 180_000
 MIN_WINDOW = 8_000
 
 KEEP_SHARE = 0.25  # after a summary, the newest messages stay word for word up to this share of the window
@@ -53,10 +61,10 @@ def is_web(provider: Any) -> bool:
     return getattr(cfg, "kind", "") == KIND
 
 
-# The windows above were measured on Go, the smallest paid plan. Plus, Pro and the business plans get
-# bigger ones, so there AFH takes what /models lists, less a margin (and the 413 safety net still
-# learns a smaller one if ChatGPT refuses). An unknown plan is treated like Go: too small is only early.
-MEASURED_PLANS = {"", "free", "go"}
+# Measured on Go and Plus. Pro and the business plans were not: there AFH takes what /models lists less a
+# margin, but no more than the alpha window (Plus lists 262k and keeps 44k), and the 413 safety net learns a
+# smaller one if ChatGPT refuses. An unknown plan is treated like the measured ones: too small is only early.
+MEASURED_PLANS = {"", "free", "go", "plus"}
 LISTED_SHARE = 0.9
 
 
@@ -64,7 +72,7 @@ def window_for(slug: str, listed: int | None, plan: str = "") -> int:
     """The window AFH uses for a model, from its slug, what /models lists and the account's plan."""
     listed = int(listed or 0) or DEFAULT_WINDOW
     if (plan or "").strip().lower() not in MEASURED_PLANS:
-        return int(listed * LISTED_SHARE)
+        return min(int(listed * LISTED_SHARE), SOL_WINDOW)
     if "alpha" in slug:
         return min(listed, SOL_WINDOW)
     if slug in WINDOWS:

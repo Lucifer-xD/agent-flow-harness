@@ -21,7 +21,7 @@ from typing import AsyncIterator
 
 import httpx
 
-from afh.engine import auth
+from afh.engine import auth, limits
 from afh.engine.providers import catalog, chatgpt_bridge as bridge
 from afh.engine.providers.pow import PoW
 from afh.engine.providers.sse import (
@@ -48,6 +48,29 @@ def _effort(variant: str | None) -> str | None:
     if not variant:
         return None
     return "extended" if variant in ("high", "xhigh", "max", "extended") else "standard"
+
+
+# ChatGPT's own picker (GET /models ``versions``) shows one entry per model version with "intelligence
+# presets": Instant (the version's instant slug, no thinking), Medium (its thinking slug, effort standard)
+# and High (thinking, effort extended). AFH lists each version once, under its thinking slug, with those
+# presets as its effort levels; ``resolve`` turns the pair back into what ChatGPT is sent.
+PRESET_EFFORTS = {"medium": "standard", "high": "extended"}
+INSTANT = "instant"
+
+
+def resolve(model: str, variant: str | None) -> tuple[str, str | None]:
+    """(slug, thinking_effort) to send for a model id and the effort level chosen in AFH."""
+    v = (variant or "").strip().lower()
+    if v in ("", "default", "auto"):
+        return model, None
+    if v == INSTANT:
+        return (model[: -len("-thinking")] + "-instant" if model.endswith("-thinking") else model), None
+    if v in ("standard", "extended"):  # the model's own levels, as GET /models lists them
+        return model, v
+    if v in PRESET_EFFORTS:
+        return model, PRESET_EFFORTS[v]
+    thinks = model.endswith("-wm") or "thinking" in model or "alpha" in model
+    return model, (_effort(v) if thinks else None)
 
 
 def clean_visible_text(s: str) -> str:
@@ -113,12 +136,8 @@ class ChatGPTWebProvider:
         except Exception as exc:
             yield {"type": "error", "message": str(exc), "status": 401, "kind": "auth", "response": ""}
             return
-        slug = req.model
+        slug, effort = resolve(req.model, req.variant)
         work = slug.endswith("-wm")
-        if req.variant in ("standard", "extended"):  # the model's own levels, as GET /models lists them
-            effort = req.variant
-        else:
-            effort = _effort(req.variant) if (work or "thinking" in slug) else None
         turns = self._turns(req)
         nudges = 0
         refreshed = False
@@ -194,7 +213,10 @@ class ChatGPTWebProvider:
                     text_out += full
                     yield {"type": "text.delta", "text": full}
                 if stream_err and not full and not calls:
-                    yield {"type": "error", "message": error_message(json.dumps(stream_err)) or str(stream_err), "status": 502, "kind": "upstream", "response": ""}
+                    raw = json.dumps(stream_err)
+                    capped = limits.classify({"message": raw, "status": None})[0] == "used_up"  # this plan's cap for the model
+                    yield {"type": "error", "message": error_message(raw) or str(stream_err), "status": 429 if capped else 502,
+                           "kind": "http" if capped else "upstream", "response": raw[:2000]}
                     return
                 if calls:
                     if unsent:
@@ -492,35 +514,36 @@ def _sent(req: ChatRequest) -> int:
 
 
 def chatgpt_chat_models(data: dict, plan: str = "") -> list[ModelInfo]:
-    """GET /backend-api/models → the models to offer. Plans with work mode (Plus, Pro, Team…) get the
-    named work-mode family (``chatgpt_chat_model``). Plans without it (Free, Go) list no ``-wm`` entries.
+    """GET /backend-api/models → the models to offer: exactly what ChatGPT's own picker offers.
 
-    On those plans ChatGPT answers ANY slug, even a made-up one, and echoes it back in the reply's
-    metadata, so a listed slug proves nothing: what it won't honour silently goes to GPT-6. Its hidden
-    instructions also tell every model to call itself GPT-6. Tested on a Go account (2026-11-29): the
-    extra listed slugs (gpt-5-6-mini "Luna", gpt-6-mini…), gpt-6-astra(-wm) and gpt-6-1-sol(-wm) behaved
-    exactly like a made-up slug. So these plans get only what can be told apart: their own picker
-    (one model per category: "GPT-6 Instant", "GPT-6 Thinking mini"), plus the alpha models the
-    account is let into. Those take another route (they come back with a ``resolved_model_slug``),
-    answer as GPT-5.6 Sol, and are the only ones on these plans with Standard / Extended thinking."""
+    Plus and up (2026-12-02) send ``versions``: GPT-6.2, GPT-6 and GPT-5.6 Sol, each with Instant / Medium /
+    High. That is the list (``_picker_models``), plus the alpha gates the account is let into. The work-mode
+    slugs (``…-astra-wm``, ``…-sol-wm``, ``…-terra-wm``, ``…-luna-wm``) are NOT offered: tested live on Plus,
+    every one of them, any version, answered as the same "GPT-6", with the same timing and the same window,
+    so the names were labels on one model (the real Astra/Sol/Terra/Luna are Codex models, which this sign-in
+    can't reach: /backend-api/codex answers 401 to it). A made-up ``-wm`` slug falls back to GPT-6.2.
+
+    Plans without ``versions`` (Go on 2026-11-29): ChatGPT answers ANY slug there, even a made-up one, and
+    echoes it back in the reply's metadata, so a listed slug proves nothing. Those plans get their picker's
+    categories (one model per category: "GPT-6 Instant", "GPT-6 Thinking mini") plus the alpha models, which
+    answer as GPT-5.6 Sol and are the only ones there with Standard / Extended thinking."""
     items = [i for i in (data.get("models") or []) if isinstance(i, dict) and i.get("slug")]
-    out = [m for m in (chatgpt_chat_model(i, plan) for i in items) if m]
-    if out:
-        return out
     by_slug = {str(i["slug"]): i for i in items}
-    seen: set[str] = set()
-    for cat in data.get("categories") or []:
-        if not isinstance(cat, dict):
-            continue
-        slug = str(cat.get("default_model") or "")
-        item = by_slug.get(slug)
-        if not item or slug in seen or "hidden" in (item.get("tags") or []):
-            continue
-        seen.add(slug)
-        title = str(item.get("title") or catalog.pretty_name(slug))
-        lane = str(cat.get("human_category_name") or "").strip()
-        name = title if not lane or lane.lower() in title.lower() else f"{title} {lane}"
-        out.append(_plain_model(item, name, plan))
+    out = _picker_models(data, by_slug, plan)
+    seen: set[str] = {s for m in out for s in _slugs_of(m)}
+    if not out:
+        for cat in data.get("categories") or []:
+            if not isinstance(cat, dict):
+                continue
+            slug = str(cat.get("default_model") or "")
+            item = by_slug.get(slug)
+            if not item or slug in seen or "hidden" in (item.get("tags") or []):
+                continue
+            seen.add(slug)
+            title = str(item.get("title") or catalog.pretty_name(slug))
+            lane = str(cat.get("human_category_name") or "").strip()
+            name = title if not lane or lane.lower() in title.lower() else f"{title} {lane}"
+            out.append(_plain_model(item, name, plan))
     alpha = {s for g in data.get("internal_groups") or [] if isinstance(g, dict) for s in g.get("model_ids") or []}
     for item in sorted(items, key=lambda i: str(i["slug"]), reverse=True):  # the newest gate first
         slug = str(item["slug"])
@@ -530,7 +553,48 @@ def chatgpt_chat_models(data: dict, plan: str = "") -> list[ModelInfo]:
         n = slug.rsplit("_", 1)[-1]
         out.append(_plain_model(item, f"GPT-5.6 Sol (alpha {n})" if n.isdigit() else "GPT-5.6 Sol (alpha)", plan))
     first = str(data.get("default_model_slug") or "")
-    return sorted(out, key=lambda m: m.id != first)  # the account's default first
+    return sorted(out, key=lambda m: first not in _slugs_of(m))  # the account's default first
+
+
+def _slugs_of(m: ModelInfo) -> set[str]:
+    return {resolve(m.id, v)[0] for v in (m.variants or [])} | {m.id}
+
+
+def _picker_models(data: dict, by_slug: dict, plan: str) -> list[ModelInfo]:
+    """One model per version of ChatGPT's picker, its presets as the effort levels (see ``resolve``)."""
+    out: list[ModelInfo] = []
+    for ver in data.get("versions") or []:
+        if not isinstance(ver, dict) or ver.get("enabled") is False:
+            continue
+        presets = [p for p in ver.get("intelligence_presets") or [] if isinstance(p, dict)
+                   and p.get("preset_type", "available") == "available" and str(p.get("model_slug") or "") in by_slug]
+        if not presets:
+            continue
+        name = str(ver.get("display_text_for_intelligence") or ver.get("display_text") or "").strip()
+        thinking = next((str(p["model_slug"]) for p in presets if p.get("thinking_effort")), "")
+        base = thinking or str(presets[0]["model_slug"])
+        variants: list[str] | None = []
+        for p in presets:
+            v = INSTANT if not p.get("thinking_effort") else str(p.get("title") or "").strip().lower()
+            if v not in (INSTANT, *PRESET_EFFORTS):
+                v = str(p["thinking_effort"])  # a level AFH has no name for: sent as ChatGPT lists it
+            if resolve(base, v) != (str(p["model_slug"]), p.get("thinking_effort") or None) or v in variants:
+                variants = None  # this version doesn't follow the usual shape: one model per slug instead
+                break
+            variants.append(v)
+        if variants is None:
+            for slug in dict.fromkeys(str(p["model_slug"]) for p in presets):
+                if slug not in {m.id for m in out}:
+                    item = by_slug[slug]
+                    lane = "Thinking" if "thinking" in slug or item.get("thinking_efforts") else "Instant"
+                    out.append(_plain_model(item, f"{name or item.get('title') or slug} {lane}".strip(), plan))
+            continue
+        item = by_slug[base]
+        windows = [window_for(resolve(base, v)[0], (by_slug.get(resolve(base, v)[0]) or {}).get("max_tokens"), plan) for v in variants]
+        out.append(ModelInfo(id=base, name=name or str(item.get("title") or catalog.pretty_name(base)), context=min(windows),
+                             output=16_000, tools=True, reasoning=bool(thinking), variants=variants if len(variants) > 1 else [],
+                             input=["text", "image"]))
+    return out
 
 
 def _plain_model(item: dict, name: str, plan: str = "") -> ModelInfo:
@@ -542,26 +606,14 @@ def _plain_model(item: dict, name: str, plan: str = "") -> ModelInfo:
                      variants=efforts, input=["text", "image"])
 
 
-def chatgpt_chat_model(item: dict, plan: str = "") -> ModelInfo | None:
-    """One entry of GET /backend-api/models → an AFH model, or None to hide it.
-
-    The account's list is noisy: the real named family (GPT-6 Astra, GPT-6.1 Sol, GPT-5.6 Terra…)
-    only appears as work-mode entries, while the non-work slugs are generic duplicates (gpt-6,
-    gpt-6-instant, …-mini, …-thinking, research, hidden alpha gates). We surface exactly the named
-    family. These real models are only reachable through the work-mode conversation (the ``-wm`` slug
-    with ``conversation_origin: "tpp"``); the bare slug silently falls back to a generic gpt-6/gpt-5-6
-    (the "echo trap"). So we keep the ``-wm`` slug and the provider sends tpp — the reply is the actual
-    model, drawn from the plan's ChatGPT allowance (not Codex credits)."""
-    if not isinstance(item, dict) or not item.get("slug"):
+def regrouped(model: str, listed: list[str]) -> tuple[str, str] | None:
+    """(model, effort) for an id an older AFH listed, so a thread that used it carries on: a work-mode
+    slug (it answered as GPT-6 whatever its name) → the account's default model at Medium; a version's
+    own instant slug → that version at Instant."""
+    if not listed:
         return None
-    slug = str(item["slug"])
-    tags = item.get("tags") or []
-    if "hidden" in tags:
-        return None
-    if not (bool(item.get("is_work_mode_model")) or slug.endswith("-wm")):
-        return None  # the non-work slugs are duplicate generic gpt-6/gpt-5-6 rows — skip the clutter
-    efforts = [str((e or {}).get("thinking_effort", e)) for e in (item.get("thinking_efforts") or []) if e]
-    efforts = [e for e in efforts if e and e != "None"]
-    title = item.get("title") or catalog.pretty_name(slug)
-    return ModelInfo(id=slug, name=title, context=window_for(slug, item.get("max_tokens") or 200_000, plan), output=32_000,
-                     tools=True, reasoning=bool(efforts), variants=efforts, input=["text", "image"])
+    if model.endswith("-instant") and model[: -len("-instant")] + "-thinking" in listed:
+        return model[: -len("-instant")] + "-thinking", INSTANT
+    if model.endswith("-wm"):
+        return listed[0], "medium"
+    return None
