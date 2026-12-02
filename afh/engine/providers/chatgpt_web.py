@@ -65,7 +65,7 @@ def resolve(model: str, variant: str | None) -> tuple[str, str | None]:
         return model, None
     if v == INSTANT:
         return (model[: -len("-thinking")] + "-instant" if model.endswith("-thinking") else model), None
-    if v in ("standard", "extended"):  # the model's own levels, as GET /models lists them
+    if v in ("min", "standard", "extended"):  # the model's own levels, as GET /models and /tpp/models list them
         return model, v
     if v in PRESET_EFFORTS:
         return model, PRESET_EFFORTS[v]
@@ -465,7 +465,15 @@ class ChatGPTWebProvider:
                 raise ProviderError(network_error(exc, url)["message"]) from exc
         if resp.status_code >= 300:
             raise ProviderError(error_message(decode_body(resp.content), resp.status_code), resp.status_code, decode_body(resp.content)[:2000])
-        out = chatgpt_chat_models(resp.json() or {}, str((self.config.auth or {}).get("plan") or ""))
+        work: dict = {}
+        try:  # the work picker's own catalog: each work-mode model with its real effort levels
+            async with make_client(signed | {"accept": "*/*", "referer": f"{base}/work"}, self._transport) as client:
+                r = await client.get(join_url(base, "/backend-api/tpp/models/?supports_model_picker_upgrade_presets=true"))
+            if r.status_code < 300:
+                work = r.json() or {}
+        except Exception:
+            work = {}
+        out = chatgpt_chat_models(resp.json() or {}, str((self.config.auth or {}).get("plan") or ""), work)
         if not out:
             raise ProviderError("ChatGPT listed no models for this account")
         learned = (self.config.extra or {}).get("windows") or {}  # sizes ChatGPT refused before: they stay smaller
@@ -513,25 +521,33 @@ def _sent(req: ChatRequest) -> int:
         return 0
 
 
-def chatgpt_chat_models(data: dict, plan: str = "") -> list[ModelInfo]:
-    """GET /backend-api/models → the models to offer: exactly what ChatGPT's own picker offers.
+def chatgpt_chat_models(data: dict, plan: str = "", work: dict | None = None) -> list[ModelInfo]:
+    """GET /backend-api/models (and the work picker's /backend-api/tpp/models) → the models to offer.
 
-    Plus and up (2026-12-02) send ``versions``: GPT-6.2, GPT-6 and GPT-5.6 Sol, each with Instant / Medium /
-    High. That is the list (``_picker_models``), plus the alpha gates the account is let into. The work-mode
-    slugs (``…-astra-wm``, ``…-sol-wm``, ``…-terra-wm``, ``…-luna-wm``) are NOT offered: tested live on Plus,
-    every one of them, any version, answered as the same "GPT-6", with the same timing and the same window,
-    so the names were labels on one model (the real Astra/Sol/Terra/Luna are Codex models, which this sign-in
-    can't reach: /backend-api/codex answers 401 to it). A made-up ``-wm`` slug falls back to GPT-6.2.
+    1. The work-mode family (Plus and up): GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna… These are
+       the real models, sent as their ``-wm`` slug with ``conversation_origin: "tpp"`` in a temporary chat,
+       which does not count toward the plan's 5-hour or weekly usage (/wham/usage stayed at 0% through ~70
+       Plus requests, 2026-12-02; shadowgate measured the same in October). Each one says "GPT-6" when
+       asked: the work harness calls the whole family that; a made-up ``-wm`` slug says GPT-6.2 instead.
+       Efforts come from the work catalog: Light (min), Standard, Extended. Extra High and Heavy are handed
+       off to a background run that never answers in a temporary chat (tested live), so they are left out.
+    2. ChatGPT's own chat picker (``versions``): GPT-6.2, GPT-6 and GPT-5.6 Sol with Instant / Medium / High.
+    3. The alpha gates the account is let into (GPT-5.6 Sol).
 
-    Plans without ``versions`` (Go on 2026-11-29): ChatGPT answers ANY slug there, even a made-up one, and
-    echoes it back in the reply's metadata, so a listed slug proves nothing. Those plans get their picker's
-    categories (one model per category: "GPT-6 Instant", "GPT-6 Thinking mini") plus the alpha models, which
-    answer as GPT-5.6 Sol and are the only ones there with Standard / Extended thinking."""
+    Plans without the work family or ``versions`` (Go on 2026-11-29): ChatGPT answers ANY slug there, even a
+    made-up one, and echoes it in the reply's metadata, so a listed slug proves nothing. Those plans get
+    their picker's categories (one model per category: "GPT-6 Instant", "GPT-6 Thinking mini") plus the
+    alpha models, which answer as GPT-5.6 Sol and are the only ones there with Standard / Extended."""
+    out = _work_models(data, work or {}, plan)
     items = [i for i in (data.get("models") or []) if isinstance(i, dict) and i.get("slug")]
     by_slug = {str(i["slug"]): i for i in items}
-    out = _picker_models(data, by_slug, plan)
+    chat = _picker_models(data, by_slug, plan)
+    if out:  # beside the work family, the chat lane is labelled as such
+        for m in chat:
+            m.name = f"{m.name} (chat)"
+    out += chat
     seen: set[str] = {s for m in out for s in _slugs_of(m)}
-    if not out:
+    if not chat:
         for cat in data.get("categories") or []:
             if not isinstance(cat, dict):
                 continue
@@ -553,7 +569,36 @@ def chatgpt_chat_models(data: dict, plan: str = "") -> list[ModelInfo]:
         n = slug.rsplit("_", 1)[-1]
         out.append(_plain_model(item, f"GPT-5.6 Sol (alpha {n})" if n.isdigit() else "GPT-5.6 Sol (alpha)", plan))
     first = str(data.get("default_model_slug") or "")
-    return sorted(out, key=lambda m: first not in _slugs_of(m))  # the account's default first
+    work_n = sum(1 for m in out if m.id.endswith("-wm"))
+    return out[:work_n] + sorted(out[work_n:], key=lambda m: first not in _slugs_of(m))  # the account's default first
+
+
+WORK_EFFORTS = ("min", "standard", "extended")  # xhigh / max never answer in a temporary chat
+
+
+def _work_models(data: dict, work: dict, plan: str) -> list[ModelInfo]:
+    """The work-mode family, newest first, from the work catalog (else the -wm rows of /models)."""
+    rows = [i for i in (work.get("models") or []) if isinstance(i, dict) and str(i.get("slug") or "").endswith("-wm")]
+    if not rows:
+        rows = [i for i in (data.get("models") or []) if isinstance(i, dict) and i.get("slug")
+                and (i.get("is_work_mode_model") or str(i["slug"]).endswith("-wm"))]
+    out: list[ModelInfo] = []
+    for item in rows:
+        slug = str(item["slug"])
+        if "hidden" in (item.get("tags") or []) or slug in {m.id for m in out}:
+            continue
+        listed = [str((e or {}).get("thinking_effort", e)) for e in (item.get("thinking_efforts") or []) if e]
+        efforts = [e for e in WORK_EFFORTS if e in listed] or [e for e in listed if e in WORK_EFFORTS]
+        out.append(ModelInfo(id=slug, name=str(item.get("title") or catalog.pretty_name(slug)),
+                             context=window_for(slug, item.get("max_tokens") or 200_000, plan), output=32_000, tools=True,
+                             reasoning=True, variants=efforts if len(efforts) > 1 else [], input=["text", "image"]))
+    family = ("astra", "sol", "terra", "luna")
+
+    def rank(m: ModelInfo):
+        ver = re.match(r"gpt-(\d+)(?:\.(\d+))?", m.id)
+        name = next((i for i, f in enumerate(family) if f in m.id), len(family))
+        return (-(int(ver.group(1)) * 100 + int(ver.group(2) or 0)) if ver else 0, name)
+    return sorted(out, key=rank)
 
 
 def _slugs_of(m: ModelInfo) -> set[str]:
@@ -607,13 +652,13 @@ def _plain_model(item: dict, name: str, plan: str = "") -> ModelInfo:
 
 
 def regrouped(model: str, listed: list[str]) -> tuple[str, str] | None:
-    """(model, effort) for an id an older AFH listed, so a thread that used it carries on: a work-mode
-    slug (it answered as GPT-6 whatever its name) → the account's default model at Medium; a version's
-    own instant slug → that version at Instant."""
+    """(model, effort) for an id no longer listed, so a thread that used it carries on: a version's own
+    instant slug → that version at Instant; a work-mode slug the account lost → its newest work model."""
     if not listed:
         return None
     if model.endswith("-instant") and model[: -len("-instant")] + "-thinking" in listed:
         return model[: -len("-instant")] + "-thinking", INSTANT
-    if model.endswith("-wm"):
-        return listed[0], "medium"
+    if model.endswith("-wm"):  # a work-mode model this account no longer has: the newest one at Standard
+        wm = [m for m in listed if m.endswith("-wm")]
+        return (wm[0], "standard") if wm else (listed[0], "medium")
     return None

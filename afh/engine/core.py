@@ -383,10 +383,10 @@ class Engine:
                 log.warning("models of %s not regrouped: %s", pid, err)
 
     def _refresh_old_chatgpt_lists(self) -> None:
-        """A ChatGPT (chat) list saved by an older AFH (work-mode names such as GPT-6.2 Astra, which all
-        answered as GPT-6) is fetched again in the background, so the picker shows the real models."""
+        """ChatGPT (chat) lists are fetched again in the background at every start: what a plan offers changes
+        (a Go account replaced by Plus, models added or retired), and a list saved by an older AFH is replaced."""
         for pid, p in self.providers.items():
-            if getattr(p.config, "kind", "") == "chatgpt-web" and any(m.id.endswith("-wm") for m in self.models.get(pid, [])):
+            if getattr(p.config, "kind", "") == "chatgpt-web" and p.config.fetch_models:
                 async def again(pid=pid):
                     try:
                         await self.refresh_models(pid)

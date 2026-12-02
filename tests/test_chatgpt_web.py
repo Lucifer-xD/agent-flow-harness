@@ -533,33 +533,55 @@ PLUS_ACCOUNT = {  # the shape a ChatGPT Plus account answered with on 2026-12-02
 }
 
 
-def test_plus_lists_chatgpts_own_picker_and_no_work_mode_names():
+WORK_CATALOG = {  # /backend-api/tpp/models on the same Plus account: the work picker's own efforts
+    "default_model_slug": "gpt-6.2-sol-wm",
+    "models": [_m(slug, title, max_tokens=262_144, thinking_efforts=[{"thinking_effort": e} for e in ("min", "standard", "extended", "xhigh", "max")])
+               for slug, title in (("gpt-5.6-luna-wm", "GPT-5.6 Luna"), ("gpt-6-sol-wm", "GPT-6 Sol"), ("gpt-6.2-astra-wm", "GPT-6.2 Astra"))],
+}
+
+
+def test_plus_lists_the_work_family_then_chatgpts_own_picker():
     from afh.engine.providers.chatgpt_web import resolve
 
-    got = chatgpt_chat_models(PLUS_ACCOUNT, "plus")
-    # GPT-6.2 Astra, GPT-6 Sol… all answered as the same "GPT-6" on Plus: they are not offered.
-    assert [(m.id, m.name) for m in got] == [("gpt-6-2-thinking", "GPT-6.2"), ("gpt-6-thinking", "GPT-6"), ("gpt-5-6-thinking", "GPT-5.6 Sol"),
-                                             ("chatgpt_alpha_model_external_access_reserved_gate_13", "GPT-5.6 Sol (alpha 13)")]
-    assert got[0].variants == ["instant", "medium", "high"] and got[-1].variants == ["standard", "extended"]
-    # each effort is the slug and thinking level ChatGPT's own picker sends
-    assert [resolve("gpt-6-2-thinking", v) for v in got[0].variants] == [("gpt-6-2-instant", None), ("gpt-6-2-thinking", "standard"), ("gpt-6-2-thinking", "extended")]
+    got = chatgpt_chat_models(PLUS_ACCOUNT, "plus", WORK_CATALOG)
+    # the real work-mode models first (newest first), then the chat lane, then the alpha gate
+    assert [(m.id, m.name) for m in got] == [
+        ("gpt-6.2-astra-wm", "GPT-6.2 Astra"), ("gpt-6-sol-wm", "GPT-6 Sol"), ("gpt-5.6-luna-wm", "GPT-5.6 Luna"),
+        ("gpt-6-2-thinking", "GPT-6.2 (chat)"), ("gpt-6-thinking", "GPT-6 (chat)"), ("gpt-5-6-thinking", "GPT-5.6 Sol (chat)"),
+        ("chatgpt_alpha_model_external_access_reserved_gate_13", "GPT-5.6 Sol (alpha 13)")]
+    # Extra High and Heavy never answer in a temporary chat: only Light / Standard / Extended
+    assert got[0].variants == ["min", "standard", "extended"]
+    assert [resolve("gpt-6.2-astra-wm", v) for v in ("min", "standard", "extended", "xhigh")] == [
+        ("gpt-6.2-astra-wm", "min"), ("gpt-6.2-astra-wm", "standard"), ("gpt-6.2-astra-wm", "extended"), ("gpt-6.2-astra-wm", "extended")]
+    chat = got[3]
+    assert chat.variants == ["instant", "medium", "high"]
+    assert [resolve(chat.id, v) for v in chat.variants] == [("gpt-6-2-instant", None), ("gpt-6-2-thinking", "standard"), ("gpt-6-2-thinking", "extended")]
     assert resolve("gpt-6-2-thinking", None) == ("gpt-6-2-thinking", None)
-    # the windows measured on Plus: ~44k for the picker's models, ~128k for the alpha gate
-    assert got[0].context == 40_000 and got[-1].context == 115_000
+    # the windows measured on Plus: ~44k for these models, ~128k for the alpha gate
+    assert got[0].context == 40_000 and got[3].context == 40_000 and got[-1].context == 115_000
+    # without the work catalog the -wm rows of /models are used, at their listed efforts
+    assert [m.variants for m in chatgpt_chat_models(PLUS_ACCOUNT, "plus")][:2] == [["standard", "extended"]] * 2
+
+
+def test_the_work_lane_is_sent_as_a_work_conversation():
+    p, _ = _provider_for([])
+    body = p.build_body([{"role": "user", "text": "hi", "images": []}], "gpt-6.2-astra-wm", "min", True)
+    assert body["conversation_origin"] == "tpp" and body["thinking_effort"] == "min" and body["history_and_training_disabled"] is True
 
 
 def test_a_version_of_another_shape_is_listed_slug_by_slug():
     odd = {**PLUS_ACCOUNT, "versions": [{"id": "x", "display_text_for_intelligence": "GPT-7", "intelligence_presets": [
         _preset(0, "Fast", "gpt-6-2"), _preset(1, "Deep", "gpt-6-thinking", "extended")]}]}
-    got = [(m.id, m.name) for m in chatgpt_chat_models(odd, "plus")]
-    assert got[:2] == [("gpt-6-2", "GPT-7 Instant"), ("gpt-6-thinking", "GPT-7 Thinking")]
+    got = [(m.id, m.name) for m in chatgpt_chat_models(odd, "plus") if not m.id.endswith("-wm")]
+    assert got[:2] == [("gpt-6-2", "GPT-7 Instant (chat)"), ("gpt-6-thinking", "GPT-7 Thinking (chat)")]
 
 
 def test_threads_on_an_old_model_id_move_to_the_new_list():
     from afh.engine.providers.chatgpt_web import regrouped
 
-    listed = ["gpt-6-2-thinking", "gpt-6-thinking"]
-    assert regrouped("gpt-6.2-astra-wm", listed) == ("gpt-6-2-thinking", "medium")
+    listed = ["gpt-6.2-sol-wm", "gpt-6-2-thinking", "gpt-6-thinking"]
+    assert regrouped("gpt-6.3-astra-wm", listed) == ("gpt-6.2-sol-wm", "standard")  # a work model the plan lost
+    assert regrouped("gpt-6.3-astra-wm", listed[1:]) == ("gpt-6-2-thinking", "medium")  # no work family (Go)
     assert regrouped("gpt-6-instant", listed) == ("gpt-6-thinking", "instant")
     assert regrouped("gpt-6-2-thinking", listed) is None and regrouped("gpt-6.2-astra-wm", []) is None
 

@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.2 (2026-12-02)
+
+**The real Astra, Sol, Terra and Luna in ChatGPT (chat)**
+
+- **The work-mode models are back, for real:** on Plus, ChatGPT (chat) lists GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol and Terra, GPT-6 Astra, Sol and Luna, and GPT-5.6 Sol, Terra and Luna. Each runs as itself through ChatGPT's work lane, in a temporary chat, so it does not count toward your 5-hour or weekly usage (checked live: both stayed at 0%). 1.42.1 left them out by mistake.
+- **Their real effort levels:** Light, Standard and Extended, read from ChatGPT's own work picker. Extra High and Heavy are not offered: in a temporary chat ChatGPT never answers at those levels.
+- **The chat lane beside them:** GPT-6.2, GPT-6 and GPT-5.6 Sol (chat), with Instant, Medium and High, as in ChatGPT's own picker, plus the alpha GPT-5.6 Sol.
+- **Always the current list:** the ChatGPT (chat) list is fetched again at every start, so a plan change (Go to Plus) or a new model shows up by itself.
+
 ## 1.42.1 (2026-12-02)
 
 **ChatGPT Plus, the real models**

@@ -42,6 +42,7 @@ const EFFORT = {
   default: ["Auto", "The provider's default"],
   none: ["None", "Answers straight away"],
   instant: ["Instant", "Answers straight away, no thinking"],
+  min: ["Light", "A little thinking, fast"],
   standard: ["Standard", "Balanced thinking and speed"],
   extended: ["Extended", "Thinks longer on hard tasks"],
   minimal: ["Minimal", "Barely thinks, fastest"],
