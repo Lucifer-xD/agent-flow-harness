@@ -16,6 +16,7 @@ import { effortLabel, modelPicker, modelsChanged, providerMark } from "./model-p
 import { modelLogo } from "./provider-logos.js";
 import { fileIcon } from "./fileicons.js";
 import { openAccount, refreshAccountButton } from "./settings-remote.js";
+import { onAgentEvent, openAgent, refreshAgentButton } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { initUpdates } from "./updates.js";
 import { initUsage, refreshUsage, renderUsage } from "./usage.js";
@@ -157,6 +158,7 @@ async function boot() {
   if (BASE) { // opened through the AFH account (phone app): a way back to the list of computers
     document.body.classList.add("via-relay");
     $("btn-account").replaceWith(el("a.sb-foot-btn", { href: "/account", title: "Your computers" }, ico("cpu"), "Your computers"));
+    $("btn-agent")?.remove(); // the phone is looking at one computer through the account; its agent page is for that computer's own screen
   }
   initUpdates();
   initUsage({ names: () => S.providerNames });
@@ -2118,6 +2120,7 @@ function onEvent(ev) {
   if (type === "computer.apps.changed") { ctx.onComputerAppsChanged?.(); return; }
   if (type === "chrome.sites.changed") { ctx.onChromeSitesChanged?.(); return; }
   if (type === "project.memory.updated") return onMemoryEvent(ev.data);
+  if (type === "agent.task") return onAgentEvent(ev, notify);
   if (type === "schedule.ran") {
     const job = ev.data?.job || {};
     toast(`Scheduled job "${job.name}" started`, "ok", 5000);
@@ -2346,6 +2349,12 @@ function wire() {
     $("btn-account").addEventListener("click", () => openAccount());
     refreshAccountButton();
     setInterval(() => !document.hidden && refreshAccountButton(), 15000);
+  }
+  if ($("btn-agent")) {
+    $("btn-agent").addEventListener("click", () => { closeSidebarOverlay(); openAgent(ctx); });
+    refreshAgentButton(true);
+    setInterval(() => !document.hidden && refreshAgentButton(), 60000); // is the agent awake: asked through the AFH server, so not often
+    window.addEventListener("focus", () => refreshAgentButton());
   }
   $("btn-memory").addEventListener("click", openMemory);
   $("btn-theme").addEventListener("click", toggleTheme);

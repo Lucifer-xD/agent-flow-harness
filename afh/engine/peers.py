@@ -224,8 +224,9 @@ def _pick(rows: list[dict], to: str) -> dict:
         names = ", ".join(f'"{c["name"]}"' for c in rows) or "none"
         raise PeerError(f"No single computer matches \"{to}\". The account's other computers: {names}.")
     ready = [c for c in rows if c.get("online") and (c.get("info") or {}).get("accept")]
-    if len(ready) == 1:
-        return ready[0]
+    agent = str((cloud.load().get("tasks") or {}).get("agent") or "")  # the computer the user calls their agent
+    if len(ready) == 1 or any(c["id"] == agent for c in ready):
+        return next((c for c in ready if c["id"] == agent), ready[0])
     if not rows:
         raise PeerError("This account has no other computer. The user adds one by installing AFH there and signing in to the same account.")
     if ready:
@@ -237,17 +238,72 @@ def _pick(rows: list[dict], to: str) -> dict:
                     "the account button at the bottom of the sidebar → Take tasks from my other computers.")
 
 
-# ---- what a thread has sent, and the watcher that brings each result back ---------------------------
+# ---- every task this computer has sent, and the watcher that brings each result back -----------------
+#
+# One list, in ~/.afh/agent-tasks.json: the tasks a thread sent with the `agent` tool (they carry the thread's
+# id) and the ones the user sent from the Agent page (no thread). The page shows them all.
+
+KEEP = 200
+
+
+def _registry():
+    return store.AFH_DIR / "agent-tasks.json"
+
+
+def tasks() -> list[dict]:
+    """Every sent task that is still remembered, oldest first."""
+    try:
+        rows = json.loads(_registry().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [t for t in rows if isinstance(t, dict) and t.get("id")] if isinstance(rows, list) else []
+
+
+def find(tid: str) -> dict | None:
+    return next((t for t in tasks() if t["id"] == tid), None)
+
+
+def record(task: dict) -> dict:
+    """Add a sent task, or update the one with this id."""
+    rows = tasks()
+    row = {**(next((t for t in rows if t["id"] == task["id"]), {})), **task, "updated": now_ms()}
+    rows = [t for t in rows if t["id"] != task["id"]] + [row]
+    _registry().parent.mkdir(parents=True, exist_ok=True)
+    _registry().write_text(json.dumps(rows[-KEEP:], ensure_ascii=False), encoding="utf-8")
+    return row
+
+
+def forget(tid: str) -> None:
+    rows = [t for t in tasks() if t["id"] != tid]
+    _registry().write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
 
 
 def sent(engine: "Engine", sid: str) -> list[dict]:
-    s = engine.store.get_session(sid) or {}
-    return list(((s.get("metadata") or {}).get("afh") or {}).get("peerTasks") or [])
+    """The tasks one thread has sent."""
+    return [t for t in tasks() if t.get("thread") == sid]
 
 
 def _remember(engine: "Engine", sid: str, task: dict) -> None:
-    tasks = [t for t in sent(engine, sid) if t.get("id") != task["id"]] + [task]
-    engine._patch_afh(sid, peerTasks=tasks[-40:])
+    record({**task, "thread": sid})
+
+
+def public(t: dict) -> dict:
+    keys = ("id", "computer", "name", "title", "task", "sent", "updated", "ended", "state", "steps", "doing", "waiting", "answer", "answerCut", "error", "thread")
+    return {k: t.get(k) for k in keys if t.get(k) is not None}
+
+
+def absorb(engine: "Engine", task: dict, v: dict, delivered: bool | None = None) -> dict:
+    """Keep what the other computer just said about a task, and tell the app when its state changed."""
+    before = find(task["id"]) or {}
+    fields: dict[str, Any] = {"id": task["id"], "state": v.get("state"), "steps": v.get("steps") or 0, "doing": v.get("doing") or "", "waiting": v.get("waiting") or []}
+    if v.get("state") in ENDED:
+        fields.update(answer=v.get("answer") or "", error=v.get("error") or "", answerCut=bool(v.get("answerCut")), ended=before.get("ended") or now_ms())
+    if delivered is not None:
+        fields["delivered"] = delivered
+    row = record(fields)
+    if before.get("state") != row.get("state"):
+        engine.publish(event("agent.task", None, task=public(row)))
+    return row
 
 
 def describe(v: dict, name: str) -> str:
@@ -267,31 +323,37 @@ def describe(v: dict, name: str) -> str:
     return f"Still working on \"{name}\" ({v.get('steps', 0)} steps so far" + (f", now: {v['doing']}" if v.get("doing") else "") + ")."
 
 
-async def _watch(engine: "Engine", sid: str, task: dict) -> None:
-    """Follow one sent task and, when it ends, put its result in the thread that sent it."""
+async def _watch(engine: "Engine", tid: str) -> None:
+    """Follow one sent task until it ends. A thread's task then goes into that thread; one from the Agent page is
+    kept with its report for the page to show."""
     end = time.time() + WATCH_HOURS * 3600
     delay, told_waiting = POLL, False
     try:
         while time.time() < end:
             await asyncio.sleep(delay)
             delay = min(delay * 1.3, 20)
-            if not engine.store.get_session(sid):
+            row = find(tid)
+            if not row or row.get("delivered"):
                 return
-            mine = next((t for t in sent(engine, sid) if t.get("id") == task["id"]), None)
-            if not mine or mine.get("delivered"):
-                return
+            thread = row.get("thread") or ""
+            if thread and not engine.store.get_session(thread):
+                thread = ""  # the thread was deleted: the task is still followed, for the page
             try:
-                v = await call("GET", f"/relay/api/peer/{task['computer']}/tasks/{task['id']}", timeout=25)
+                v = await call("GET", f"/relay/api/peer/{row['computer']}/tasks/{tid}", timeout=25)
             except PeerError:
                 continue  # offline for a while: keep looking
-            if v.get("state") == "waiting" and not told_waiting:
-                told_waiting = True
-                _note(engine, sid, f"{task['name']} is waiting for your approval: {task['title']}", "")
             if v.get("state") in ENDED:
-                deliver(engine, sid, task, v)
+                if thread:
+                    deliver(engine, thread, row, v)
+                else:
+                    absorb(engine, row, v, delivered=True)
                 return
+            absorb(engine, row, v)
+            if v.get("state") == "waiting" and not told_waiting and thread:
+                told_waiting = True
+                _note(engine, thread, f"{row['name']} is waiting for your approval: {row['title']}", "")
     finally:
-        engine.peer_watch.pop(task["id"], None)
+        engine.peer_watch.pop(tid, None)
 
 
 def _note(engine: "Engine", sid: str, label: str, text: str) -> None:
@@ -303,10 +365,10 @@ def _note(engine: "Engine", sid: str, label: str, text: str) -> None:
 def deliver(engine: "Engine", sid: str, task: dict, v: dict) -> None:
     """A sent task ended: the thread that sent it is told, and carries on if it was idle (a few times in a row at
     most without the user writing, so two computers cannot keep each other busy all night)."""
-    mine = next((t for t in sent(engine, sid) if t.get("id") == task["id"]), None)
+    mine = find(task["id"])
     if not mine or mine.get("delivered"):
         return
-    _remember(engine, sid, {**mine, "state": v.get("state"), "delivered": True})
+    absorb(engine, mine, v, delivered=True)
     word = {"done": "finished", "failed": "failed", "stopped": "was stopped"}.get(v.get("state"), "ended")
     text = f"[The task you sent to the user's computer \"{task['name']}\" (id {task['id']}, \"{task['title']}\") {word}.]\n\n{describe(v, task['name'])}"
     _note(engine, sid, f"{task['name']} {word}: {task['title']}", text)
@@ -320,9 +382,110 @@ def deliver(engine: "Engine", sid: str, task: dict, v: dict) -> None:
     engine.start_run(engine.store.get_session(sid))
 
 
-def watch(engine: "Engine", sid: str, task: dict) -> None:
+def watch(engine: "Engine", task: dict) -> None:
     if task["id"] not in engine.peer_watch:
-        engine.peer_watch[task["id"]] = asyncio.create_task(_watch(engine, sid, task))
+        engine.peer_watch[task["id"]] = asyncio.create_task(_watch(engine, task["id"]))
+
+
+def resume(engine: "Engine") -> None:
+    """After a restart: follow again the tasks that had not ended when AFH closed."""
+    cutoff = now_ms() - WATCH_HOURS * 3600 * 1000
+    for t in tasks():
+        if t.get("state") not in ENDED and not t.get("delivered") and (t.get("sent") or 0) > cutoff:
+            watch(engine, t)
+
+
+# ---- the Agent page: the user's own road to the same thing (afh/api.py /api/agent) ---------------------
+
+_seen: dict[str, Any] = {"at": 0.0, "rows": [], "error": ""}
+
+
+def incoming(engine: "Engine") -> list[dict]:
+    """The tasks this computer is doing, or did, for the account's other computers: threads in the agent folder."""
+    out = []
+    for s in engine.store.list_sessions(str(workspace()), limit=40):
+        afh = (s.get("metadata") or {}).get("afh") or {}
+        if afh.get("origin") != ORIGIN:
+            continue
+        running = engine.is_running(s["id"])
+        out.append({"id": s["id"], "title": s.get("title") or "", "from": (afh.get("peer") or {}).get("name") or "", "running": running,
+                    "waiting": running and any(r.session_id == s["id"] for r in engine.pending.values()), "updated": (s.get("time") or {}).get("updated")})
+    return out
+
+
+async def overview(engine: "Engine", fresh: bool = False) -> dict:
+    cfg = cloud.load()
+    comp = cfg.get("computer") or {}
+    signed = bool(comp.get("token"))
+    if signed and (fresh or time.time() - _seen["at"] > 8):
+        try:
+            _seen.update(at=time.time(), rows=await computers(), error="")
+        except PeerError as exc:
+            _seen.update(at=time.time(), rows=[], error=str(exc))
+    rows = _seen["rows"] if signed else []
+    resume(engine)
+    agent = str((cfg.get("tasks") or {}).get("agent") or "")
+    return {"signedIn": signed, "me": {"id": comp.get("id"), "name": comp.get("name")} if signed else None, "computers": rows,
+            "error": _seen["error"] if signed else "", "tasks": config(), "agent": agent if any(c["id"] == agent for c in rows) else "",
+            "sent": [public(t) for t in reversed(tasks()[-80:])], "incoming": incoming(engine), "workspace": str(workspace())}
+
+
+def set_agent(cid: str) -> None:
+    """Which of the account's computers the user calls their agent: where a task goes when none is named."""
+    cfg = cloud.load()
+    cfg["tasks"] = {**(cfg.get("tasks") or {}), "agent": str(cid or "")}
+    cloud.save(cfg)
+
+
+async def send_direct(engine: "Engine", to: str, task: str, title: str = "") -> dict:
+    task = str(task or "").strip()
+    if not task:
+        raise PeerError("Write what it should do.")
+    target = _pick(await computers(), str(to or ""))
+    if not target.get("online"):
+        raise PeerError(f"\"{target['name']}\" is offline. A task can only be sent while AFH is running there.")
+    title = " ".join(str(title or task.splitlines()[0]).split())[:80]
+    v = await call("POST", f"/relay/api/peer/{target['id']}/tasks", {"task": task, "title": title, "thread": ""})
+    row = record({"id": v["id"], "computer": target["id"], "name": target["name"], "title": title, "task": task[:4000], "sent": now_ms(),
+                  "state": v.get("state"), "thread": "", "delivered": False})
+    engine.publish(event("agent.task", None, task=public(row)))
+    watch(engine, row)
+    return public(row)
+
+
+def _mine(tid: str) -> dict:
+    row = find(tid)
+    if not row:
+        raise KeyError(tid)
+    return row
+
+
+async def refresh(engine: "Engine", tid: str) -> dict:
+    row = _mine(tid)
+    if row.get("state") in ENDED and row.get("delivered"):
+        return public(row)
+    v = await call("GET", f"/relay/api/peer/{row['computer']}/tasks/{tid}", timeout=25)
+    if v.get("state") in ENDED and row.get("thread") and engine.store.get_session(row["thread"]):
+        deliver(engine, row["thread"], row, v)
+        return public(find(tid) or row)
+    return public(absorb(engine, row, v, delivered=True if v.get("state") in ENDED else None))
+
+
+async def reply_direct(engine: "Engine", tid: str, text: str) -> dict:
+    row = _mine(tid)
+    if not str(text or "").strip():
+        raise PeerError("Write what to tell it.")
+    v = await call("POST", f"/relay/api/peer/{row['computer']}/tasks/{tid}/message", {"text": text})
+    row = record({"id": tid, "state": v.get("state"), "delivered": False, "answer": "", "error": "", "ended": None})
+    engine.publish(event("agent.task", None, task=public(row)))
+    watch(engine, row)
+    return public(row)
+
+
+async def stop_direct(engine: "Engine", tid: str) -> dict:
+    row = _mine(tid)
+    v = await call("POST", f"/relay/api/peer/{row['computer']}/tasks/{tid}/stop", {})
+    return public(absorb(engine, row, v))
 
 
 async def _allowed(ctx: ToolContext, computer: str, meta: dict) -> None:
@@ -435,10 +598,11 @@ class AgentTool:
         title = " ".join(str(input.get("title") or task.splitlines()[0]).split())[:80]
         await _allowed(ctx, target["id"], {"computer": target["name"], "title": title, "task": task[:2000]})
         v = await call("POST", f"/relay/api/peer/{target['id']}/tasks", {"task": task, "title": title, "thread": ctx.session_id})
-        record = {"id": v["id"], "computer": target["id"], "name": target["name"], "title": title, "sent": now_ms(), "state": v.get("state")}
+        record = {"id": v["id"], "computer": target["id"], "name": target["name"], "title": title, "task": task[:4000], "sent": now_ms(),
+                  "state": v.get("state"), "delivered": False}
         _remember(self.engine, ctx.session_id, record)
         self.engine._patch_afh(ctx.session_id, peerWakes=0)
-        watch(self.engine, ctx.session_id, record)
+        watch(self.engine, record)
         v = await self._wait(ctx, record, v, input.get("wait"))
         head = f"Task sent to \"{target['name']}\". Its id: {v['id']}\n"
         if v.get("state") not in ENDED:
@@ -458,8 +622,7 @@ class AgentTool:
                 v = await call("GET", f"/relay/api/peer/{record['computer']}/tasks/{record['id']}", timeout=25)
             except PeerError:
                 continue
-        mine = next((t for t in sent(self.engine, ctx.session_id) if t.get("id") == record["id"]), record)
-        _remember(self.engine, ctx.session_id, {**mine, "state": v.get("state"), **({"delivered": True} if v.get("state") in ENDED else {})})
+        absorb(self.engine, record, v, delivered=True if v.get("state") in ENDED else None)
         return v
 
     async def _task(self, ctx: ToolContext, action: str, input: dict) -> ToolResult:
@@ -475,9 +638,9 @@ class AgentTool:
                 return ToolResult("Write what to tell the task in `text`.", is_error=True)
             await _allowed(ctx, record["computer"], {"computer": record["name"], "title": record["title"], "task": text[:2000]})
             v = await call("POST", base + "/message", {"text": text})
-            _remember(self.engine, ctx.session_id, {**record, "state": v.get("state"), "delivered": False})
+            _remember(self.engine, ctx.session_id, {**record, "state": v.get("state"), "delivered": False, "answer": "", "error": "", "ended": None})
             self.engine._patch_afh(ctx.session_id, peerWakes=0)
-            watch(self.engine, ctx.session_id, record)
+            watch(self.engine, record)
         elif action == "stop":
             v = await call("POST", base + "/stop", {})
         else:

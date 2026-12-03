@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.7 (2026-12-03)
+
+**Your agent has a place in the app**
+
+- **An Agent button in the sidebar:** under New thread: it shows which of your computers is your agent and whether it is awake, asleep, busy or not taking tasks.
+- **The Agent page:** your computers on the AFH account as cards (click one to make it your agent), a box to give your agent a task in your own words with no thread and no model on this side, and every task sent to it with its state: working with its last step, waiting for you, done, failed or stopped. Open a task to read its report, ask a follow-up, tell it something while it works, or stop it.
+- **One list for everything sent:** tasks a model sent with the `agent` tool and tasks you sent from the page are in the same list, kept across restarts; a task still running when AFH closed is followed again when it opens. A second tab shows the tasks this computer did for your other computers.
+- **It tells you when it is done:** a task you sent from the page shows a notice, and a desktop notification when AFH is in the background, the moment it ends.
+- **Set up from the page:** with no account, or no second computer yet, the page says what your agent is and the three steps to get one.
+
 ## 1.42.6 (2026-12-03)
 
 **Your computers work as a team: a thread hands a task to another AFH of yours**

@@ -55,8 +55,20 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.42.6" data-reveal>
-          <div class="rel-head"><h2>1.42.6</h2><time datetime="2026-12-03">Dec 3, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.42.7" data-reveal>
+          <div class="rel-head"><h2>1.42.7</h2><time datetime="2026-12-03">Dec 3, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Your agent has a place in the app</p>
+          <ul>
+            <li><b>An Agent button in the sidebar:</b> under New thread: it shows which of your computers is your agent and whether it is awake, asleep, busy or not taking tasks.</li>
+            <li><b>The Agent page:</b> your computers on the AFH account as cards (click one to make it your agent), a box to give your agent a task in your own words with no thread and no model on this side, and every task sent to it with its state: working with its last step, waiting for you, done, failed or stopped. Open a task to read its report, ask a follow-up, tell it something while it works, or stop it.</li>
+            <li><b>One list for everything sent:</b> tasks a model sent with the <code>agent</code> tool and tasks you sent from the page are in the same list, kept across restarts; a task still running when AFH closed is followed again when it opens. A second tab shows the tasks this computer did for your other computers.</li>
+            <li><b>It tells you when it is done:</b> a task you sent from the page shows a notice, and a desktop notification when AFH is in the background, the moment it ends.</li>
+            <li><b>Set up from the page:</b> with no account, or no second computer yet, the page says what your agent is and the three steps to get one.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="v1.42.6" data-reveal>
+          <div class="rel-head"><h2>1.42.6</h2><time datetime="2026-12-03">Dec 3, 2026</time></div>
           <p class="title">Your computers work as a team: a thread hands a task to another AFH of yours</p>
           <ul>
             <li><b>Hand work to another computer:</b> every AFH signed in to your AFH account is a computer on it, and a thread on one can now give a task to another: &quot;have my server check that the site loads from outside&quot;, &quot;let the server wait for the deploy and tell me how it went&quot;. The model gets a new tool, <code>agent</code>, for it: list your computers, send a task, check on it, write to it, stop it. This is the first step toward an always-on AFH agent on a server of your own.</li>

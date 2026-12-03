@@ -2066,6 +2066,77 @@ async def computers_list():
         return {"computers": [], "tasks": peers.config(), "error": str(exc)}
 
 
+# ---- the Agent page: the account's computers, the tasks sent to them and the ones done here ----------
+
+
+def _peer_error(exc: Exception) -> JSONResponse:
+    return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.get("/api/agent")
+async def agent_overview(fresh: bool = False):
+    from .engine import peers
+
+    return await peers.overview(engine, fresh)
+
+
+@app.put("/api/agent")
+async def agent_update(body: dict = Body(...)):
+    from .engine import peers
+
+    if "agent" in body:
+        peers.set_agent(str(body.get("agent") or ""))
+    return await peers.overview(engine)
+
+
+@app.post("/api/agent/tasks")
+async def agent_send(body: dict = Body(...)):
+    from .engine import peers
+
+    try:
+        return await peers.send_direct(engine, str(body.get("to") or ""), str(body.get("task") or ""), str(body.get("title") or ""))
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
+@app.get("/api/agent/tasks/{tid}")
+async def agent_task(tid: str):
+    from .engine import peers
+
+    try:
+        return await peers.refresh(engine, tid)
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
+@app.post("/api/agent/tasks/{tid}/reply")
+async def agent_task_reply(tid: str, body: dict = Body(...)):
+    from .engine import peers
+
+    try:
+        return await peers.reply_direct(engine, tid, str(body.get("text") or ""))
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
+@app.post("/api/agent/tasks/{tid}/stop")
+async def agent_task_stop(tid: str):
+    from .engine import peers
+
+    try:
+        return await peers.stop_direct(engine, tid)
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
+@app.delete("/api/agent/tasks/{tid}")
+def agent_task_forget(tid: str):
+    from .engine import peers
+
+    peers.forget(tid)
+    return {"ok": True}
+
+
 # ---- what another computer of the same account may ask of this one (engine/peers.py) ----------------
 #
 # Reached only through the relay's /relay/api/peer/ path: afh/cloud.py adds x-afh-peer to a request the relay

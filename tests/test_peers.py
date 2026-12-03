@@ -100,7 +100,8 @@ def test_a_task_runs_on_the_other_computer_and_its_report_comes_back_in_the_same
     first = server.providers["fake"].requests[0].messages[0].text
     assert first.startswith('[This task was sent by the AFH on the user\'s computer "Laptop"') and first.endswith("report the HTTP status.")
     # the report was handed over by the call itself, so it is not added to the thread a second time
-    assert laptop.store.get_session(sid)["metadata"]["afh"]["peerTasks"][0]["delivered"] is True
+    mine = peers.sent(laptop, sid)
+    assert len(mine) == 1 and mine[0]["delivered"] is True and mine[0]["state"] == "done" and mine[0]["answer"] == "The site answered 200 OK from this machine."
     assert not [n for n in notices(laptop, sid) if (n.get("metadata") or {}).get("notice") == "agent"]
 
 
@@ -254,3 +255,59 @@ def test_the_switch_is_kept_on_this_computer(account):
     ok = ["/api/peer/info", "/api/peer/tasks", "/api/peer/tasks/ses_01ab", "/api/peer/tasks/ses_01ab/message", "/api/peer/tasks/ses_01ab/stop"]
     bad = ["/api/sessions", "/api/peer/../sessions", "/api/peer/tasks/x/../../settings", "/api/peer/tasks/a/b/c", "/api/cloud", "/api/peer/info/"]
     assert all(cloud.PEER_PATH.fullmatch(p) for p in ok) and not any(cloud.PEER_PATH.fullmatch(p) for p in bad)
+
+
+def test_the_agent_page_sends_a_task_with_no_thread_and_keeps_its_report(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], ["Disk is at 41%.", "Memory is at 2.1 GB of 4."])
+
+    async def go():
+        laptop.loop = asyncio.get_running_loop()
+        before = await peers.overview(laptop, fresh=True)
+        row = await peers.send_direct(laptop, "", "How full is the disk?", "")
+        await settle(laptop, server)
+        done = await peers.refresh(laptop, row["id"])
+        again = await peers.reply_direct(laptop, row["id"], "and the memory?")
+        await settle(laptop, server)
+        after = await peers.overview(laptop, fresh=True)
+        return before, row, done, again, after
+
+    before, row, done, again, after = asyncio.run(go())
+    assert before["signedIn"] and before["me"] == {"id": "c_laptop", "name": "Laptop"} and before["sent"] == []
+    assert [(c["name"], c["online"], c["info"]["accept"]) for c in before["computers"]] == [("Server", True, True)]
+    assert row["title"] == "How full is the disk?" and row["name"] == "Server" and row["thread"] == ""
+    assert done["state"] == "done" and done["answer"] == "Disk is at 41%."  # kept here: the page shows it without asking the server again
+    assert again["state"] in ("working", "done") and "answer" not in {k: v for k, v in again.items() if v}  # a new turn: the old report is cleared
+    assert [(t["state"], t["answer"]) for t in after["sent"]] == [("done", "Memory is at 2.1 GB of 4.")]
+    assert laptop.providers["fake"].requests == []  # no model on this side: the user spoke to the agent directly
+    # what the server shows on its own page: the task it did, and who for
+    assert [(t["title"], t["from"], t["running"]) for t in peers.incoming(server)] == [("How full is the disk?", "Laptop", False)]
+    peers.forget(row["id"])
+    assert peers.tasks() == []
+
+
+def test_a_task_with_no_computer_named_goes_to_the_one_the_user_calls_their_agent(account, monkeypatch):
+    rows = [{"id": "c_a", "name": "Office", "online": True, "info": {"accept": True}}, {"id": "c_b", "name": "Server", "online": True, "info": {"accept": True}},
+            {"id": "c_c", "name": "Old", "online": False}]
+    with pytest.raises(peers.PeerError, match="More than one computer can take it"):
+        peers._pick(rows, "")
+    peers.set_agent("c_b")
+    assert peers._pick(rows, "")["name"] == "Server" and peers._pick(rows, "office")["name"] == "Office"
+    assert peers.config() == {"accept": False, "mode": "ask"}  # naming an agent does not touch this computer's own switch
+
+
+def test_tasks_still_running_when_afh_closed_are_followed_again(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], ["Finished while you were away."])
+
+    async def go():
+        server.loop = asyncio.get_running_loop()
+        v = await peers.start_task(server, LAPTOP, {"task": "long job"})
+        peers.record({"id": v["id"], "computer": "c_server", "name": "Server", "title": "long job", "sent": peers.now_ms(), "state": "working", "thread": ""})
+        laptop.loop = asyncio.get_running_loop()
+        assert laptop.peer_watch == {}  # a fresh start: nobody is following it
+        await peers.overview(laptop)
+        assert list(laptop.peer_watch) == [v["id"]]
+        await settle(laptop, server)
+        return v["id"]
+
+    tid = asyncio.run(go())
+    assert peers.find(tid)["state"] == "done" and peers.find(tid)["answer"] == "Finished while you were away."

@@ -63,6 +63,7 @@
   & .sb-search { border-radius: 999px; background: transparent; border-color: transparent; }
   & .sb-search:focus-within { background: var(--pb-hover); }
   & .project-picker { border-radius: 999px; }
+  & .agent-btn { border-radius: 18px; }
   & .th-item { border-radius: 999px; }
   & .th-item.active { background: var(--pb-sel); box-shadow: none; }
   & .th-item.active::before { display: none; }
