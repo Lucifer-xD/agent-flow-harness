@@ -39,35 +39,66 @@ def big(tag: str, tokens: int) -> str:
 
 
 def test_windows_are_the_measured_ones_not_the_listed_ones():
-    # the window is the model's character limit stated in tokens: 480k characters on the alpha gates, 180k on the rest
-    assert chatctx.window_for(SOL, 262_144) == 120_000 and chatctx.char_limit(120_000) == 480_000
+    # the window is what the model takes stated in tokens: its characters (480k on the alpha gates, 180k on the
+    # rest) and the 15k tokens ChatGPT reads from an attached file
+    assert chatctx.window_for(SOL, 262_144) == 135_000 and chatctx.char_limit(135_000) == 480_000
     assert chatctx.window_for("gpt-6", 52_815) == 38_000
     assert chatctx.window_for("gpt-6-t-mini", 262_144) == 40_000
-    assert chatctx.window_for("gpt-6.2-astra-wm", 262_144) == 45_000 and chatctx.char_limit(45_000) == 180_000
+    assert chatctx.window_for("gpt-6.2-astra-wm", 262_144) == 60_000 and chatctx.char_limit(60_000) == 180_000
     assert chatctx.window_for("small", 30_000) == 30_000
     # measured on Go (2026-11-29) and Plus (2026-12-03): the limits go with the model, not with the plan
-    assert chatctx.window_for(SOL, 262_144, "go") == chatctx.window_for(SOL, 262_144, "plus") == 120_000
-    assert chatctx.window_for("gpt-6-2-thinking", 262_144, "plus") == 45_000
-    assert chatctx.window_for("gpt-6-2-instant", 52_815, "plus") == 45_000
+    assert chatctx.window_for(SOL, 262_144, "go") == chatctx.window_for(SOL, 262_144, "plus") == 135_000
+    assert chatctx.window_for("gpt-6-2-thinking", 262_144, "plus") == 60_000
+    assert chatctx.window_for("gpt-6-2-instant", 52_815, "plus") == 60_000  # it lists 52,815 and read back 150k tokens
     # not measured (Pro, business): the same, since too small is only an early summary
-    assert chatctx.window_for("gpt-6-1-sol-wm", 400_000, "pro") == 45_000
+    assert chatctx.window_for("gpt-6-1-sol-wm", 400_000, "pro") == 60_000
     assert chatctx.window_for("gpt-6", 52_815, "team") == 38_000
     got = {m.id: m.context for m in chatgpt_chat_models(GO_ACCOUNT)}
-    assert got["gpt-6"] == 38_000 and got[SOL.replace("13", "13")] <= 120_000
+    assert got["gpt-6"] == 38_000 and got[SOL.replace("13", "13")] <= 135_000
 
 
-def test_characters_are_the_limit_and_dense_text_may_hold_more_tokens():
-    # English and code: ~4 characters a token, so the characters fill up first
-    assert chatctx.fits(40_000, 160_000, 45_000, chatctx.FIT_SHARE) and not chatctx.fits(40_000, 170_000, 45_000, chatctx.FIT_SHARE)
-    # Arabic or Chinese: few characters a token; read back whole up to 178k tokens (live, Plus 2026-12-03)
-    assert chatctx.token_ceiling(45_000) == 135_000 and chatctx.token_ceiling(120_000) == 200_000
-    assert chatctx.fits(100_000, 120_000, 45_000, chatctx.FIT_SHARE) and not chatctx.fits(130_000, 140_000, 45_000, chatctx.FIT_SHARE)
-    assert chatctx.token_ceiling(38_000) == 49_400  # Go's chat models: only measured up to their own windows
+def test_characters_are_the_limit_and_a_file_and_dense_text_hold_more():
+    # English and code, ~4 characters a token: 180k characters in the messages and 60k more in the file
+    assert chatctx.capacity(50_000, 200_000, 60_000) == 240_000
+    assert chatctx.fits(40_000, 160_000, 60_000, chatctx.FIT_SHARE) and chatctx.fits(55_000, 220_000, 60_000, chatctx.FIT_SHARE)
+    assert not chatctx.fits(56_000, 225_000, 60_000, chatctx.FIT_SHARE)
+    # the file is counted in tokens, so text with few characters a token gains fewer characters from it
+    assert chatctx.capacity(100_000, 120_000, 60_000) == 198_000
+    # Arabic or Chinese: read back whole up to 178k tokens (live, Plus 2026-12-03)
+    assert chatctx.token_ceiling(60_000) == 135_000 and chatctx.token_ceiling(135_000) == 200_000
+    assert chatctx.fits(100_000, 120_000, 60_000, chatctx.FIT_SHARE) and not chatctx.fits(130_000, 140_000, 60_000, chatctx.FIT_SHARE)
+    # Go's chat models: only measured up to their own windows, and no file was tried there
+    assert chatctx.token_ceiling(38_000) == 49_400 and chatctx.attach_room(38_000) == 0 and chatctx.capacity(1_000, 4_000, 38_000) == 152_000
     # how full a request is, in the window's own units: what the context meter shows
-    assert chatctx.load(30_000, 180_000, 45_000) == 45_000 and chatctx.load(135_000, 140_000, 45_000) == 45_000
-    msgs = [ChatMessage("user", "x" * 100_000)]
-    assert not chatctx.needs_compaction(msgs, 5_000, 45_000, 0.8)  # 100k + 18k of system prompt and tool guide
-    assert chatctx.needs_compaction(msgs, 13_000, 45_000, 0.8)  # 100k + 47k is over 80% of 180k
+    assert chatctx.load(60_000, 240_000, 60_000) == 60_000 and chatctx.load(135_000, 140_000, 60_000) == 60_000
+    msgs = [ChatMessage("user", "x" * 150_000)]
+    assert not chatctx.needs_compaction(msgs, 5_000, 60_000, 0.8)  # 150k + 18k of system prompt and tool guide
+    assert chatctx.needs_compaction(msgs, 13_000, 60_000, 0.8)  # 150k + 47k is over 80% of 240k
+
+
+def test_the_file_takes_whole_messages_and_ends_inside_one_only_when_it_must():
+    def turn(role, text):
+        return {"role": role, "text": text, "images": []}
+    turns = [turn("user", "The launch code is ZEBRA-417."), turn("assistant", "Reading."), turn("user", big("a", 6_000)),
+             turn("assistant", "Next."), turn("user", big("b", 6_000)), turn("assistant", "And the last."), turn("user", big("c", 6_000))]
+    whole = chatctx.transcript(turns)
+    # live 2026-12-03: with a file that stopped halfway through a tool result, Astra said the value in it was "not available"
+    first, rest = chatctx.spill(turns, 20_000)
+    assert first + "\n\n" + rest == whole and first.endswith("[assistant]\nAnd the last.") and rest.startswith("[user]\n")
+    assert chatctx.count_text(first) <= chatctx.ATTACH_TOKENS
+    more = [*turns, turn("assistant", "One more."), turn("user", big("d", 6_000))]
+    assert chatctx.spill(more, 20_000)[0] == first  # the thread grew at its end: the same file serves the next request
+    # whole messages would not free enough: the file takes all it can and says where it goes on
+    first, rest = chatctx.spill(turns, 60_000)
+    assert first.endswith("\n" + chatctx.SPILL_ENDS) and rest.startswith(chatctx.SPILL_GOES_ON + "\n")
+    assert chatctx.ATTACH_TOKENS * 0.85 < chatctx.count_text(first) <= chatctx.ATTACH_TOKENS + 30
+    cut_a, cut_b = first[: -len(chatctx.SPILL_ENDS)], rest[len(chatctx.SPILL_GOES_ON) + 1:]
+    assert whole.startswith(cut_a) and whole.endswith(cut_b) and len(cut_a) + len(cut_b) >= len(whole) - 2  # nothing is lost
+    assert chatctx.spill(more, 60_000)[0] == first
+    # one message bigger than the file on its own, and a thread that fits it whole
+    first, rest = chatctx.spill([turn("user", big("x", 40_000))], 10)
+    assert first.endswith(chatctx.SPILL_ENDS) and rest.startswith(chatctx.SPILL_GOES_ON)
+    assert chatctx.spill(turns[:2], 10) == ("[user]\nThe launch code is ZEBRA-417.\n\n[assistant]\nReading.", "")
 
 
 def _turn(role, text):

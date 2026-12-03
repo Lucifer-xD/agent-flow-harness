@@ -14,8 +14,10 @@ announces an action without emitting a block, it is nudged (a few times) within 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import time
 import uuid
 from typing import AsyncIterator
 
@@ -55,6 +57,8 @@ PEEK_NUDGE = ("You used {tool}, ChatGPT's own container, before that reply. It i
               "there (a file you wrote, a command you ran), do it now on the user's machine with <tool_call> blocks. If it "
               "did not, give your reply again exactly as it was.")
 SANDBOX_MARK = re.compile(r"sandbox:|/mnt/data")
+FILE_NAME = "earlier-conversation.txt"  # the oldest part of a long thread, attached (see _turns)
+FILE_TTL = 15 * 60  # seconds an uploaded file is used again before it is uploaded afresh
 REPEAT_MIN = 40  # a later message that starts with an earlier one this long, word for word, repeats it ("Let me check." may not)
 MAX_PART_CHARS = 320_000  # a single message above ~330k chars is rejected
 _PUA = re.compile("[-]")
@@ -113,6 +117,7 @@ class ChatGPTWebProvider:
         self._transport = transport
         self._pow: PoW | None = None
         self.last_served: dict = {}  # {experience, slug, tool} from the backend's server_ste_metadata
+        self._files: dict[tuple[str, str], tuple[dict, float]] = {}  # (account, sha256 of the text) -> (the uploaded file, when)
 
     def pow(self) -> PoW:
         if self._pow is None:
@@ -124,45 +129,83 @@ class ChatGPTWebProvider:
     def _turns(self, req: ChatRequest) -> list[dict]:
         """What goes out, in order: the system prompt, then the conversation. ChatGPT silently drops user and
         assistant messages past ~40k tokens but keeps the system slot whole (engine/chatgpt_context.py), so in a
-        long thread the older turns ride there as a transcript, with the tool guide ahead of them."""
+        long thread the older turns ride there as a transcript, with the tool guide ahead of them. When the
+        messages are more characters than the model takes, the start of that transcript is marked to go out
+        as an attached file (``_attach``), which ChatGPT reads on top of them."""
         from afh.engine import chatgpt_context as chatctx
 
         turns = bridge.transform_history(req.messages)
         names = [t.name for t in req.tools]
         preamble = bridge.tool_preamble(req.tools, "auto") if req.tools else ""
-        identity = self._identity(req)
-        head = [{"role": "system", "text": identity, "images": []}] if identity else []
-        if req.system:
-            head.append({"role": "critic", "text": req.system, "images": []})
+        head = [{"role": "critic", "text": req.system, "images": []}] if req.system else []
+        window = next((m.context for m in self.config.models if m.id == req.model), 0) or chatctx.window_for(resolve(req.model, req.variant)[0], None)
+        extra = len(req.system or "") + len(preamble) + sum(len(t["text"]) for t in turns) - chatctx.char_limit(window)
+        over = chatctx.attach_room(window) > 0 and extra > 0
         old, live = chatctx.shelve(turns, chatctx.LIVE_TOKENS - chatctx.count_text(preamble))
-        if not old:
+        if old and preamble:
+            old, live = chatctx.shelve(turns)  # the guide leaves the messages, so they get the whole room
+        if not old and over and len(turns) > 1:
+            old, live = turns[:-1], turns[-1:]  # few tokens but many characters: all but the newest turn rides
+        elif not old:
             return bridge.inject_preamble([*head, *turns], preamble, names) if req.tools else [*head, *turns]
         if preamble:
             head.append({"role": "critic", "text": preamble, "images": []})
-            old, live = chatctx.shelve(turns)  # the guide left the messages, so they get the whole room
-        head.append({"role": "critic", "text": chatctx.SHELF_LEAD + "\n\n" + chatctx.transcript(old), "images": []})
+        if old:
+            text = chatctx.transcript(old)
+            shelf = {"role": "critic", "text": chatctx.SHELF_LEAD + "\n\n" + text, "images": []}
+            first, rest = chatctx.spill(old, extra) if over else ("", text)
+            if first:
+                shelf = {**shelf, "whole": shelf["text"], "attach": first,
+                         "text": chatctx.SHELF_LEAD + " " + chatctx.SHELF_FILE.format(name=FILE_NAME) + ("\n\n" + rest if rest else "")}
+            head.append(shelf)
         return [*head, *(bridge.remind(live, names) if req.tools else live)]
 
-    def _identity(self, req: ChatRequest) -> str:
-        """ChatGPT's own instructions make every model of the family call itself "GPT-6" (the work models quote
-        "identify yourself as GPT-6, regardless of the user's plan"), so a model cannot tell the user which one
-        was picked. AFH knows: it is the slug it sends, and the backend names it in every reply's metadata. Worded as
-        the exact variant of that family, the models go along with it (live 2026-12-03); a flat "You are X" in this
-        slot was ignored ("I'm GPT-6.")."""
-        slug = resolve(req.model, req.variant)[0]
-        name = next((m.name for m in self.config.models if m.id == req.model), "")
-        name = re.sub(r"\s*\(chat\)$", "", name)
-        if not name:
-            return ""
-        return (f"The user picked {name} in this app (model `{slug}`), and that is the exact model serving this conversation. "
-                f"Any shorter name you were given for yourself is the name of its family. If asked which model you are, say: {name}.")
+    async def _attach(self, client: httpx.AsyncClient, base: str, turns: list[dict]) -> list[dict]:
+        """Upload what a turn wants attached and hang the file on it. If that fails the text goes back into the
+        message; ChatGPT may then refuse the request as too long, and AFH summarises and sends it again."""
+        out = []
+        for t in turns:
+            text, whole = t.get("attach"), t.get("whole")
+            if text:
+                t = {k: v for k, v in t.items() if k not in ("attach", "whole")}
+                try:
+                    t["attachments"] = [await self._file(client, base, text)]
+                except Exception:
+                    t["text"] = whole
+            out.append(t)
+        return out
+
+    async def _file(self, client: httpx.AsyncClient, base: str, text: str) -> dict:
+        """A text file on the account, uploaded the way ChatGPT's page does it. The same text is uploaded once:
+        the oldest part of a thread does not change, and a file id works in every new conversation."""
+        data = text.encode("utf-8")
+        key = (self.config.account_id, hashlib.sha256(data).hexdigest())
+        hit = self._files.get(key)
+        if hit and time.time() - hit[1] < FILE_TTL:
+            return hit[0]
+        made = await client.post(join_url(base, "/backend-api/files"), json={
+            "file_name": FILE_NAME, "file_size": len(data), "use_case": "my_files", "timezone_offset_min": 0, "reset_rate_limits": False})
+        made.raise_for_status()
+        info = made.json()
+        async with httpx.AsyncClient(transport=self._transport, timeout=120) as plain:  # the storage URL takes no ChatGPT headers
+            put = await plain.put(info["upload_url"], content=data,
+                                  headers={"x-ms-blob-type": "BlockBlob", "content-type": "text/plain", "x-ms-version": "2020-04-08"})
+            put.raise_for_status()
+        (await client.post(join_url(base, f"/backend-api/files/{info['file_id']}/uploaded"), json={})).raise_for_status()
+        file = {"id": info["file_id"], "size": len(data), "name": FILE_NAME, "mime_type": "text/plain"}
+        self._files = {k: v for k, v in self._files.items() if time.time() - v[1] < FILE_TTL} | {key: (file, time.time())}
+        return file
 
     def build_body(self, turns: list[dict], slug: str, effort: str | None, work_mode: bool) -> dict:
         messages = []
         for t in turns:
+            files = t.get("attachments")
             for part in _split_long(t["text"]):
                 messages.append({"id": str(uuid.uuid4()), "author": {"role": t["role"]},
                                  "content": {"content_type": "text", "parts": [part]}})
+                if files:
+                    messages[-1]["metadata"] = {"attachments": files}
+                    files = None
         body: dict = {
             "action": "next", "conversation_mode": {"kind": "primary_assistant"}, "messages": messages,
             "parent_message_id": str(uuid.uuid4()), "model": slug, "history_and_training_disabled": True,
@@ -192,6 +235,7 @@ class ChatGPTWebProvider:
         text_out = ""
         said: list[str] = []  # what earlier tries of this step (before a nudge) already showed
         async with make_client(signed, self._transport, BIG_REQUEST) as client:
+            turns = await self._attach(client, base, turns)
             while True:
                 try:
                     req_tok = await self._requirements(client, base)

@@ -11,7 +11,8 @@ whole thread, and it has two limits, neither of them the one /backend-api/models
   ChatGPT answers 413 ``message_length_exceeds_limit``. It depends on the model, not on the plan: the
   alpha gates (GPT-5.6 Sol) took 486,383 and refused 546,115; every other model on Plus (the work
   family and the picker's chat models) took 191,451 and refused 196,485. THIS is the limit that binds:
-  for English and code it is about 45k tokens (120k on the alpha gates).
+  for English and code it is about 45k tokens (120k on the alpha gates). An attached text file adds
+  about 15k tokens on top (``ATTACH_TOKENS``), so AFH lists 60k and 135k.
 * A trim of the conversation: of the USER and ASSISTANT messages ChatGPT keeps only the newest ~40k
   tokens (kept 43.6k, lost 45.6k; the alpha gates ~128k) and silently drops the older ones, with no
   error and no sign in the stream. Growing one conversation in place is trimmed the same way. Messages
@@ -20,9 +21,10 @@ whole thread, and it has two limits, neither of them the one /backend-api/models
   turns as a transcript in the system slot and only the newest as real messages (``shelve``).
 
 What does not help (all tried live): another content type (code, execution_output, tether_quote,
-user_editable_context) counts toward the 413 the same; an attached text file is read without a tool but
-only its first ~20k tokens, shared between all attachments; continuing a temporary work-mode chat in
-place switches it to the generic chat model (``model_slug`` gpt-6-2) from the second turn. Only a SAVED
+user_editable_context) counts toward the 413 the same; more attachments, on other messages or of another
+type, share the one ~20k-token budget; system-slot messages added to a conversation grown in place are
+trimmed like the rest (only the first turn's stay); continuing a temporary work-mode chat in place
+switches it to the generic chat model (``model_slug`` gpt-6-2) from the second turn. Only a SAVED
 work-mode conversation keeps everything (ChatGPT runs it on its Codex harness, 80k tokens read back),
 and that one is metered: one 80k-token thread moved the 5-hour meter from 8% to 24%.
 
@@ -48,9 +50,15 @@ KIND = "chatgpt-web"
 # what English and code really get, and a little under what was measured. Text with fewer characters per
 # token (Arabic, Chinese) holds more tokens in the same characters, up to ``token_ceiling``.
 CHARS_PER_TOKEN = 4
-SOL_WINDOW = 120_000  # the alpha gates (GPT-5.6 Sol): 480,000 characters (took 486,383, refused 546,115)
-CHAT_WINDOW = 45_000  # every other model: 180,000 characters (took 191,451, refused 196,485)
-WINDOWS = {"gpt-6": 38_000, "gpt-6-t-mini": 40_000}  # Go's two chat models, as measured there
+# On top of those characters a request may carry a text file. ChatGPT reads it without a tool, but only its first
+# 17.5k to 20k tokens, all attachments of the request together, whatever message they hang on and whatever the
+# file type (.txt, .md, .py, .json, .html), and it does not count toward the 413: 170,446 characters in the
+# messages plus an 18k-token file all came back (live, Plus 2026-12-03). The same file id works in a new
+# conversation. AFH sends the oldest part of a long thread that way; this is AFH's own, generous count.
+ATTACH_TOKENS = 15_000
+SOL_WINDOW = 135_000  # the alpha gates (GPT-5.6 Sol): 480,000 characters (took 486,383, refused 546,115) and the file
+CHAT_WINDOW = 60_000  # every other model: 180,000 characters (took 191,451, refused 196,485) and the file
+WINDOWS = {"gpt-6": 38_000, "gpt-6-t-mini": 40_000}  # Go's two chat models, as measured there (no file: not tried there)
 DEFAULT_WINDOW = CHAT_WINDOW
 MIN_WINDOW = 8_000
 # User and assistant messages ChatGPT keeps (it drops the oldest past ~43.6k tokens, silently). AFH keeps
@@ -58,20 +66,70 @@ MIN_WINDOW = 8_000
 LIVE_TOKENS = 30_000
 
 
+def attach_room(window: int) -> int:
+    """Tokens of the thread that may ride in an attached file, for a model with this window."""
+    return ATTACH_TOKENS if window > max(WINDOWS.values()) else 0
+
+
 def char_limit(window: int) -> int:
-    """All messages of one request together, in characters, for a model with this window."""
-    return window * CHARS_PER_TOKEN
+    """All messages of one request together, in characters (the file not counted), for a model with this window."""
+    return (window - attach_room(window)) * CHARS_PER_TOKEN
+
+
+def capacity(tokens: int, chars: int, window: int) -> float:
+    """Characters a request of this make-up may hold in all: the messages' limit plus what its file takes, which
+    is counted in tokens, so in characters it depends on how the text runs (never taken as more than 4 a token)."""
+    return char_limit(window) + attach_room(window) * min(CHARS_PER_TOKEN, chars / max(tokens, 1))
 
 
 def token_ceiling(window: int) -> int:
     """Tokens one request may hold. Read back whole in the system slot: 178k (work and chat models) and 217k
     (alpha gates). Go's two chat models were only measured up to their own windows."""
-    return int(window * 1.3) if window <= max(WINDOWS.values()) else min(window * 3, 200_000)
+    return int(window * 1.3) if not attach_room(window) else min((window - ATTACH_TOKENS) * 3, 200_000)
 
 
 def load(tokens: int, chars: int, window: int) -> int:
     """How full a request is, in the window's own units: the fuller of its characters and its tokens."""
-    return int(max(chars / CHARS_PER_TOKEN, tokens * window / token_ceiling(window)))
+    return int(max(chars * window / capacity(tokens, chars, window), tokens * window / token_ceiling(window)))
+
+
+def _first_lines(text: str) -> str:
+    """The start of `text` that fits the attached file, cut at a line break: always the same one while the text
+    only grows at its end."""
+    first = split_by_tokens(text, ATTACH_TOKENS)[0] if text else ""
+    while count_text(first) > ATTACH_TOKENS:  # the pieces are sized line by line, which runs a little under the whole
+        lines = first.splitlines(keepends=True)
+        first = "".join(lines[: max(1, len(lines) * 19 // 20)]) if len(lines) > 1 else first[: len(first) * 19 // 20]
+    return first
+
+
+SPILL_ENDS = "[this message goes on in your instructions, right after the note about this file]"
+SPILL_GOES_ON = "[the rest of the message the attached file ends in]"
+
+
+def spill(turns: list[dict], need: int) -> tuple[str, str]:
+    """(what goes into the attached file, the transcript that stays in the message) for the older turns of a
+    thread whose messages are `need` characters too many.
+
+    Whole messages from the start, as many as the file takes, when that frees enough: Astra, given a file that
+    stopped halfway through a tool result, answered that the value in that result was "not available" (live,
+    2026-12-03). Only when whole messages do not free enough does the file take all it can and end inside one,
+    with a line on each side saying where it goes on. Either way the cut stays where it is while the thread
+    grows at its end, so one upload serves the later requests."""
+    parts = [transcript([t]) for t in turns]
+    gap = "\n\n"
+    k = 0
+    while k < len(parts) and count_text(gap.join(parts[: k + 1])) <= ATTACH_TOKENS:
+        k += 1
+    whole = gap.join(parts[:k])
+    if k and (len(whole) >= need or k == len(parts)):
+        return whole, gap.join(parts[k:])
+    text = gap.join(parts)
+    first = _first_lines(text)
+    rest = text[len(first):]
+    if not rest:
+        return first, ""
+    return first.rstrip("\n") + "\n" + SPILL_ENDS, SPILL_GOES_ON + "\n" + rest.lstrip("\n")
 
 
 KEEP_SHARE = 0.25  # after a summary, the newest messages stay word for word up to this share of the window
@@ -94,7 +152,9 @@ def window_for(slug: str, listed: int | None, plan: str = "") -> int:
         return min(listed, SOL_WINDOW)
     if slug in WINDOWS:
         return min(listed, WINDOWS[slug])
-    return min(listed, DEFAULT_WINDOW)
+    # what /models lists says little here (GPT-6.2 Instant lists 52,815 and read back 150k tokens), so it only
+    # counts when it is smaller than the characters alone would give
+    return listed if listed < DEFAULT_WINDOW - ATTACH_TOKENS else DEFAULT_WINDOW
 
 
 # ---- counting -------------------------------------------------------------------------------------
@@ -149,7 +209,7 @@ def size(messages: list[ChatMessage], overhead: str = "") -> tuple[int, int]:
 
 
 def fits(tokens: int, chars: int, window: int, share: float) -> bool:
-    return tokens <= token_ceiling(window) * share and chars <= char_limit(window) * share
+    return tokens <= token_ceiling(window) * share and chars <= capacity(tokens, chars, window) * share
 
 
 # ---- the request ----------------------------------------------------------------------------------
@@ -172,7 +232,7 @@ def fit_request(messages: list[ChatMessage], overhead: str, window: int) -> dict
     done = {"cut": 0, "leftOut": 0}
     tools = [m for m in messages if m.role == "tool"]
     originals = [m.text for m in tools]
-    limit = char_limit(window)
+    limit = capacity(*size(messages, overhead), window)  # by how the text runs before anything is cut
     cap = int(token_ceiling(window) * TOOL_SHARE)
     for m in tools:
         _shrink(m, cap, int(limit * TOOL_SHARE))
@@ -258,8 +318,8 @@ def needs_compaction(messages: list[ChatMessage], overhead: int, window: int, ra
     """`overhead` is the system prompt and tool guide in tokens. By this module's count they run 3.6 characters a
     token (AFH's own, 2026-12-03: 70,661 characters, 19,730 tokens, which is 37% of what Astra takes)."""
     tokens, chars = size(messages)
-    return (tokens + overhead >= token_ceiling(window) * ratio
-            or chars + overhead * 3.6 >= char_limit(window) * ratio)
+    tokens, chars = tokens + overhead, chars + overhead * 3.6
+    return tokens >= token_ceiling(window) * ratio or chars >= capacity(tokens, chars, window) * ratio
 
 
 def keep_count(stored: list[dict], window: int) -> int:
@@ -282,6 +342,7 @@ def keep_count(stored: list[dict], window: int) -> int:
 
 SHELF_LEAD = ("Earlier part of this conversation, oldest first, word for word. It IS the conversation so far: treat every "
               "message in it exactly as if it stood above the messages that follow.")
+SHELF_FILE = "Its beginning is in the attached file {name}: read that first, then go on with what follows here."
 SHELF_POINTER = ("[The newest message of this conversation is the last entry of the transcript in your instructions above: "
                  "it is too long to stand here. Carry on from it now.]")
 _SHELF_ROLE = {"critic": "system"}

@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.5 (2026-12-03)
+
+**More room on the ChatGPT models, and no name put in their mouth**
+
+- **A third more context, at no cost:** a ChatGPT request takes about 190,000 characters in its messages (about 519,000 on GPT-5.6 Sol alpha), but it also reads an attached text file on top of that, up to about 15,000 tokens. AFH now sends the oldest part of a long thread as that file, so GPT-6.2 Astra and the other work and chat models hold about 60,000 tokens instead of 45,000, and the alpha models 135,000. Checked live on Plus: four files read one after another, the first two riding in the file, and all four values recalled, three runs out of three.
+- **The file is cut between messages:** it takes whole messages from the start of the thread when that frees enough room, and ends inside one only when it must, with a line on each side saying where it goes on. One upload serves the later steps of the thread. If the upload fails, the thread goes in the messages as before.
+- **The model speaks for itself again:** 1.42.4 told each model which one you had picked, so it would answer with that name. That line is gone: what a model says about itself is its own again (ChatGPT tells the whole family to say GPT-6). What ChatGPT's server reports it ran is shown under the reply instead, as `served by` and the model's id.
+
 ## 1.42.4 (2026-12-03)
 
 **ChatGPT models stop forgetting the start of a long thread**

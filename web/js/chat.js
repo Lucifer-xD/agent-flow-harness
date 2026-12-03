@@ -1346,7 +1346,7 @@ export class ChatView {
         m.model.variant && m.model.variant !== "default" ? el("span.eff-badge", effortLabel(m.model.variant)) : null)
         : el("span.model", this.opts.modelName(m.model) || m.model?.id || "Assistant"),
       m.served?.slug ? (m.served.slug === m.model?.id
-        ? el("span.served-tag.ok", { title: `Confirmed by ChatGPT: this reply came from the real model ${m.served.slug}${m.served.experience ? ` (${m.served.experience})` : ""}` }, ico("check"), "real model")
+        ? el("span.served-tag.ok", { title: `What ChatGPT's server reports it ran for this reply: ${m.served.slug}${m.served.experience ? ` (${m.served.experience})` : ""}. It is the server's own label, not what the model says about itself (ChatGPT tells these models to call themselves GPT-6).` }, ico("check"), `served by ${m.served.slug}`)
         : el("span.served-tag.warn", { title: `ChatGPT served ${m.served.slug} instead of ${m.model?.id} (a fallback)` }, `served as ${m.served.slug}`)) : null,
       m.agent ? [el("span.dot"), el("span", m.agent)] : null,
       tokens ? [el("span.dot"), el("span", { title: m.tokens.cache?.read ? `${fmtTokens(m.tokens.cache.read)} read from the prompt cache` : null }, tokens)] : null,

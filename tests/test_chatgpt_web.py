@@ -558,7 +558,7 @@ def test_plus_lists_the_work_family_then_chatgpts_own_picker():
     assert [resolve(chat.id, v) for v in chat.variants] == [("gpt-6-2-instant", None), ("gpt-6-2-thinking", "standard"), ("gpt-6-2-thinking", "extended")]
     assert resolve("gpt-6-2-thinking", None) == ("gpt-6-2-thinking", None)
     # the windows measured on Plus: ~44k for these models, ~128k for the alpha gate
-    assert got[0].context == 45_000 and got[3].context == 45_000 and got[-1].context == 120_000
+    assert got[0].context == 60_000 and got[3].context == 60_000 and got[-1].context == 135_000
     # without the work catalog the -wm rows of /models are used, at their listed efforts
     assert [m.variants for m in chatgpt_chat_models(PLUS_ACCOUNT, "plus")][:2] == [["standard", "extended"]] * 2
 
@@ -704,24 +704,28 @@ def test_the_same_reply_given_again_is_taken_and_plain_chat_is_left_alone():
     assert seen["n"] == 1 and "forty-two" in text  # plain chat: its own tools are its business
 
 
+def _long_request(lines):
+    filler = "\n".join(f"{i}: def handler_{i}(request): return render(request, 'page_{i}.html')" for i in range(lines))
+    msgs = [ChatMessage(role="user", text="The launch code is ZEBRA-417. Read the files.")]
+    for i in range(6):
+        msgs += [ChatMessage(role="assistant", text=f"Reading part {i}.", tool_calls=[ToolCall(f"c{i}", "read", {"path": f"p{i}.py"})]),
+                 ChatMessage(role="tool", text=filler, tool_call_id=f"c{i}", tool_name="read")]
+    return ChatRequest(model="gpt-6.2-astra-wm", system="You are helpful.", messages=msgs, tools=tools())
+
+
 def test_a_long_thread_sends_its_older_turns_in_the_system_slot():
     # live, Plus 2026-12-03: of user and assistant messages ChatGPT keeps the newest ~40k tokens and silently drops
     # the rest (AFH's tool guide, in the first one, went first); messages with author role "critic" all came back
     from afh.engine import chatgpt_context as chatctx
     from afh.engine.providers.chatgpt_web import MAX_PART_CHARS
     p, _ = _provider_for([])
-    filler = "\n".join(f"{i}: def handler_{i}(request): return render(request, 'page_{i}.html')" for i in range(700))
-    msgs = [ChatMessage(role="user", text="The launch code is ZEBRA-417. Read the files.")]
-    for i in range(6):
-        msgs += [ChatMessage(role="assistant", text=f"Reading part {i}.", tool_calls=[ToolCall(f"c{i}", "read", {"path": f"p{i}.py"})]),
-                 ChatMessage(role="tool", text=filler, tool_call_id=f"c{i}", tool_name="read")]
-    req = ChatRequest(model="gpt-6.2-astra-wm", system="You are helpful.", messages=msgs, tools=tools())
-    turns = p._turns(req)
+    turns = p._turns(_long_request(300))  # ~40k tokens, ~135k characters: inside what the model takes
     roles = [t["role"] for t in turns]
-    assert roles[:3] == ["critic", "critic", "critic"] and "critic" not in roles[3:] and roles[3] == "user"  # no name known: no name line
+    assert roles[:3] == ["critic", "critic", "critic"] and "critic" not in roles[3:] and roles[3] == "user"
     assert turns[0]["text"] == "You are helpful." and "<tool_call>" in turns[1]["text"]  # the tool guide is kept, ahead of the transcript
     shelf = turns[2]["text"]
     assert shelf.startswith(chatctx.SHELF_LEAD) and "[user]\nThe launch code is ZEBRA-417." in shelf and "[assistant]\nReading part 0." in shelf
+    assert not any("attach" in t for t in turns)
     live = turns[3:]
     assert sum(chatctx.count_text(t["text"]) for t in live) <= chatctx.LIVE_TOKENS
     assert live[-1]["text"].startswith("<tool_response") and "Harness reminder" in live[-1]["text"]
@@ -733,18 +737,64 @@ def test_a_long_thread_sends_its_older_turns_in_the_system_slot():
     assert [t["role"] for t in short] == ["critic", "user"] and "how many lines in a.txt?" in short[1]["text"]
 
 
-def test_the_model_is_told_which_model_was_picked():
-    # live 2026-12-02: Sol and Luna quoted ChatGPT's own instruction, "identify yourself as GPT-6, regardless of the
-    # user's plan", and every work model answered "GPT-6" when asked which model it was
-    p, _ = _provider_for([])
-    p.config.models = [ModelInfo("gpt-6.2-astra-wm", "GPT-6.2 Astra"), ModelInfo("gpt-6-2-thinking", "GPT-6.2 (chat)", variants=["instant", "medium"])]
-    req = ChatRequest(model="gpt-6.2-astra-wm", system="You are helpful.", messages=[ChatMessage(role="user", text="which model are you?")])
-    # live 2026-12-03: said in the "critic" slot, Sol went on answering "I'm GPT-6."; as a "system" message of its
-    # own, Astra and Sol both answered with the picked name, twice running
-    first, second = p._turns(req)[:2]
-    assert first["role"] == "system" and first["text"].startswith("The user picked GPT-6.2 Astra in this app (model `gpt-6.2-astra-wm`)")
-    assert first["text"].endswith("say: GPT-6.2 Astra.") and second == {"role": "critic", "text": "You are helpful.", "images": []}
-    req.model, req.variant = "gpt-6-2-thinking", "instant"
-    assert p._turns(req)[0]["text"].startswith("The user picked GPT-6.2 in this app (model `gpt-6-2-instant`)")
-    req.model, req.variant = "some-model-nobody-listed", None
-    assert p._turns(req)[0] == {"role": "critic", "text": "You are helpful.", "images": []}  # no name known: nothing is claimed
+def _provider_with_files(fail=False):
+    """A provider whose ChatGPT also takes file uploads: create the file, PUT it to storage, mark it uploaded."""
+    seen = {"uploads": [], "bodies": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/sentinel/chat-requirements"):
+            return httpx.Response(200, json={"token": "tkn", "proofofwork": {"required": True, "seed": "0.5", "difficulty": "0fffff"}})
+        if path == "/backend-api/files":
+            if fail:
+                return httpx.Response(500)
+            return httpx.Response(200, json={"file_id": f"file-{len(seen['uploads']) + 1}", "upload_url": "https://files.example/put/1"})
+        if request.url.host == "files.example":
+            seen["uploads"].append(request.content.decode())
+            return httpx.Response(201)
+        if path.endswith("/uploaded"):
+            return httpx.Response(200, json={"status": "success"})
+        if path.endswith("/backend-api/conversation"):
+            seen["bodies"].append(json.loads(request.content))
+            return httpx.Response(200, content=_sse(_msg("a1", ["Done."]), _status("finished_successfully")), headers={"content-type": "text/event-stream"})
+        return httpx.Response(404)
+
+    cfg = ProviderConfig(id="chatgpt-chat", name="ChatGPT chat", kind="chatgpt-web", base_url="https://chatgpt.com",
+                         auth={"type": "chatgpt-web", "access": "tok", "expires": time.time() + 9999, "ua": "UA/1", "device_id": "dev-1"})
+    return ChatGPTWebProvider(cfg, transport=httpx.MockTransport(handler)), seen
+
+
+def test_a_thread_longer_than_the_messages_take_sends_its_oldest_part_as_a_file():
+    # live, Plus 2026-12-03: 170,446 characters in the messages plus an 18k-token attached text file all came back
+    # from Astra, with no tool; a second file, or one on another message, shares that one budget
+    from afh.engine import chatgpt_context as chatctx
+    p, seen = _provider_with_files()
+    req = _long_request(700)  # ~315k characters: more than the 180k the messages may hold
+    _run(p, req)
+    assert len(seen["uploads"]) == 1 and seen["uploads"][0].startswith("[user]\nThe launch code is ZEBRA-417.")
+    assert chatctx.count_text(seen["uploads"][0]) <= chatctx.ATTACH_TOKENS + 30
+    sent = seen["bodies"][0]["messages"]
+    holder = [m for m in sent if (m.get("metadata") or {}).get("attachments")]
+    assert len(holder) == 1 and holder[0]["author"]["role"] == "critic"
+    assert holder[0]["metadata"]["attachments"] == [{"id": "file-1", "size": len(seen["uploads"][0].encode()), "name": "earlier-conversation.txt", "mime_type": "text/plain"}]
+    text = holder[0]["content"]["parts"][0]
+    assert text.startswith(chatctx.SHELF_LEAD + " Its beginning is in the attached file earlier-conversation.txt")
+    inline = "".join(m["content"]["parts"][0] for m in sent)
+    assert "ZEBRA-417" not in inline  # what is in the file is not sent a second time
+    # here whole messages would not free enough, so the file ends inside the first tool result and both sides say so
+    whole = chatctx.transcript(chatctx.shelve(br.transform_history(req.messages))[0])
+    rest = text.split("\n\n", 1)[1]
+    assert seen["uploads"][0].endswith(chatctx.SPILL_ENDS) and rest.startswith(chatctx.SPILL_GOES_ON)
+    cut_a, cut_b = seen["uploads"][0][: -len(chatctx.SPILL_ENDS)], rest[len(chatctx.SPILL_GOES_ON) + 1:]
+    assert whole.startswith(cut_a) and whole.endswith(cut_b) and len(cut_a) + len(cut_b) >= len(whole) - 2  # file and message together are the transcript
+    _run(p, req)
+    assert len(seen["uploads"]) == 1 and len(seen["bodies"]) == 2  # the next step of the thread uses the same file
+    assert [m for m in seen["bodies"][1]["messages"] if (m.get("metadata") or {}).get("attachments")]
+
+
+def test_when_the_upload_fails_the_whole_thread_goes_in_the_messages():
+    p, seen = _provider_with_files(fail=True)
+    _run(p, _long_request(700))
+    sent = seen["bodies"][0]["messages"]
+    assert not any((m.get("metadata") or {}).get("attachments") for m in sent) and not seen["uploads"]
+    assert "ZEBRA-417" in "".join(m["content"]["parts"][0] for m in sent) and "attached file" not in sent[2]["content"]["parts"][0]
