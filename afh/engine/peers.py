@@ -23,6 +23,7 @@ import datetime as dt
 import json
 import logging
 import platform
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -441,6 +442,49 @@ PERSONA = (
 )
 
 
+# How the agent looks on its page: the avatar and the page around it. Every key is the user's to change (Look, on the
+# Agent page); kept with the profile so it moves with the agent to a server and every computer shows the same face.
+LOOK = {
+    "body": "#8b7bff", "body2": "#ff8fc8",     # the avatar's two colours (a gradient)
+    "face": "plate",                            # plate (a light visor) | bare (eyes on the colour)
+    "eyes": "pill",                             # pill | round | dot | happy
+    "mouth": "smile",                           # smile | open | none
+    "extra": "spark",                           # spark (the AFH star) | antenna | halo | none
+    "shape": "pebble",                          # pebble | round | square
+    "accent": "",                               # the page's accent colour; "" = the avatar's colour
+    "tint": "soft",                             # the page's background: none | soft | strong
+    "bubbles": "round",                         # your messages: round | square
+    "replies": "plain",                         # its messages: plain (no bubble) | card
+    "text": "m",                                # text size: s | m | l
+    "hero": "big",                              # the head of the page: big | small
+    "window": "right",                          # its browser window: right | bottom
+    "motion": "full",                           # full | calm (no idle movement) | off
+    "met": False,                               # the first-time Meet card was done or skipped
+}
+LOOK_CHOICES = {"face": ("plate", "bare"), "eyes": ("pill", "round", "dot", "happy"), "mouth": ("smile", "open", "none"),
+                "extra": ("spark", "antenna", "halo", "none"), "shape": ("pebble", "round", "square"), "tint": ("none", "soft", "strong"),
+                "bubbles": ("round", "square"), "replies": ("plain", "card"), "text": ("s", "m", "l"), "hero": ("big", "small"),
+                "window": ("right", "bottom"), "motion": ("full", "calm", "off")}
+_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_look(raw: Any, base: dict | None = None) -> dict:
+    """The stored look with the known, valid keys of `raw` laid over it; anything else is dropped."""
+    out = {**LOOK, **(base or {})}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        if k in ("body", "body2") and isinstance(v, str) and _COLOUR.match(v):
+            out[k] = v.lower()
+        elif k == "accent" and isinstance(v, str) and (v == "" or _COLOUR.match(v)):
+            out[k] = v.lower()
+        elif k in LOOK_CHOICES and v in LOOK_CHOICES[k]:
+            out[k] = v
+        elif k == "met" and isinstance(v, bool):
+            out[k] = v
+    return out
+
+
 def _agent_file():
     return store.AFH_DIR / "agent.json"
 
@@ -453,11 +497,14 @@ def profile() -> dict:
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"name": " ".join(str(data.get("name") or DEFAULT_NAME).split())[:40] or DEFAULT_NAME, "instructions": str(data.get("instructions") or "")[:6000],
-            "thread": str(data.get("thread") or ""), "born": data.get("born")}
+            "thread": str(data.get("thread") or ""), "born": data.get("born"), "look": clean_look(data.get("look"))}
 
 
 def set_profile(**fields: Any) -> dict:
-    data = {**profile(), **{k: v for k, v in fields.items() if k in ("name", "instructions", "thread", "born") and v is not None}}
+    old = profile()
+    data = {**old, **{k: v for k, v in fields.items() if k in ("name", "instructions", "thread", "born") and v is not None}}
+    if fields.get("look") is not None:
+        data["look"] = clean_look(fields["look"], old["look"])
     store.AFH_DIR.mkdir(parents=True, exist_ok=True)
     _agent_file().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return profile()
@@ -492,6 +539,20 @@ CHECKIN = (CHECKIN_MARK + " Look at what you remember about the user and at this
            "write it in two or three short lines, in their language. If there is nothing worth their time, answer with exactly: " + QUIET)
 
 
+def _step_text(part: dict) -> str:
+    """A few words on one step for the page's steps trail: the page, search, command or file it was about."""
+    inp = (part.get("state") or {}).get("input")
+    if not isinstance(inp, dict):
+        return ""
+    # what it remembered reads as the fact; elsewhere typed text is left out (a browser step may type a password)
+    keys = ("text", "old") if part.get("name") == "memory" else ("url", "query", "command", "filePath", "file_path", "path", "pattern", "name", "title", "action")
+    for k in keys:
+        v = inp.get(k)
+        if isinstance(v, str) and v.strip():
+            return " ".join(v.split())[:90]
+    return ""
+
+
 def _bubble(m: dict) -> dict | None:
     kind = m.get("type")
     at = (m.get("time") or {}).get("created")
@@ -504,14 +565,16 @@ def _bubble(m: dict) -> dict | None:
         return {"id": m["id"], "role": "user", "text": text, "at": at}
     if kind == "assistant":
         text = "\n\n".join(p.get("text", "").strip() for p in m.get("content") or [] if p.get("type") == "text" and p.get("text", "").strip())
-        steps = [str(p.get("name") or "") for p in m.get("content") or [] if p.get("type") == "tool"]
+        tools = [p for p in m.get("content") or [] if p.get("type") == "tool"]
+        steps = [str(p.get("name") or "") for p in tools]
         err = m.get("error") if isinstance(m.get("error"), dict) else None
         failed = str(err.get("message") or "") if err and err.get("type") != "aborted" else ""
         if text.strip().rstrip(".") == QUIET:
             text = ""  # a check-in with nothing to say
         if not text and not steps and not failed:
             return None
-        return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "error": failed, "stopped": bool(err) and not failed, "at": at}
+        return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "did": [_step_text(p) for p in tools], "error": failed,
+                "stopped": bool(err) and not failed, "at": at}
     if kind == "synthetic" and (m.get("metadata") or {}).get("label"):
         return {"id": m["id"], "role": "note", "text": str(m["metadata"]["label"]), "at": at}
     return None
@@ -524,20 +587,35 @@ def _fold_steps(bubbles: list[dict]) -> list[dict]:
         prev = out[-1] if out else None
         if (b["role"] == "agent" and prev and prev["role"] == "agent" and not prev["text"] and not prev.get("error")
                 and not prev.get("stopped")):
-            b = {**b, "steps": [*prev["steps"], *b["steps"]]}
+            b = {**b, "steps": [*prev["steps"], *b["steps"]], "did": [*prev.get("did", []), *b.get("did", [])]}
             out[-1] = b
         else:
             out.append(b)
     return out
 
 
+def abilities() -> dict:
+    """What the agent's computer gives it beyond the built-in tools: its model and the apps (connectors) signed in there."""
+    apps: list[dict] = []
+    try:
+        from . import connectors
+
+        apps = [{"id": c["id"], "name": c.get("name") or c["id"], "state": c.get("state"), "logo": c.get("logo") or "", "description": c.get("description") or ""}
+                for c in connectors.public()["connectors"] if c.get("state") not in (None, "off")]
+    except Exception as exc:  # the catalog is optional here
+        log.debug("connectors for the agent: %s", exc)
+    dm = store.load_settings().get("defaultModel") or {}
+    return {"apps": apps, "model": {"provider": dm.get("providerID") or "", "id": dm.get("id") or ""}}
+
+
 def chat_view(engine: "Engine") -> dict:
     """The agent's conversation as the page shows it: who it is, what it is doing, the newest messages, and what it waits on."""
     p = profile()
     sid = main_thread(engine, create=False)
-    out: dict[str, Any] = {"profile": {"name": p["name"], "instructions": p["instructions"], "born": p["born"]}, "host": info(engine),
+    out: dict[str, Any] = {"profile": {"name": p["name"], "instructions": p["instructions"], "born": p["born"], "look": p["look"]}, "host": info(engine),
                            "state": "idle", "doing": "", "messages": [], "waiting": [], "thread": sid,
-                           "memory": memory_facts(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid)}
+                           "memory": memory_facts(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
+                           "abilities": abilities()}
     if not sid:
         return out
     bubbles = [b for b in (_bubble(m) for m in engine.store.recent_messages(sid, CHAT_KEEP * 6)) if b]
@@ -564,7 +642,7 @@ def pulse(engine: "Engine") -> dict:
     """A few words on the agent for the sidebar, often: its state and its newest message (to tell the user about a new one)."""
     p = profile()
     sid = main_thread(engine, create=False)
-    out: dict[str, Any] = {"name": p["name"], "state": "idle", "waiting": 0, "last": None}
+    out: dict[str, Any] = {"name": p["name"], "look": p["look"], "state": "idle", "waiting": 0, "last": None}
     if not sid:
         return out
     running = engine.is_running(sid)
@@ -631,7 +709,7 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
         if what == "pulse":
             return pulse(engine)
         if what == "profile":
-            set_profile(name=body.get("name"), instructions=body.get("instructions"))
+            set_profile(name=body.get("name"), instructions=body.get("instructions"), look=body.get("look"))
         return chat_view(engine)
     base = f"/relay/api/peer/{where}/"
     if what == "send":

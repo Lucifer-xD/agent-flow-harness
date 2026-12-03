@@ -548,7 +548,7 @@ def test_the_user_sees_and_fixes_what_the_agent_remembers(account, tmp_path):
 
 def test_the_pulse_tells_the_sidebar_about_a_new_message(account, tmp_path):
     e = make_engine(FakeProvider(["السيرفر شغال."]))
-    assert peers.pulse(e) == {"name": "Agent", "state": "idle", "waiting": 0, "last": None}
+    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Agent", "state": "idle", "waiting": 0, "last": None}
 
     async def go():
         e.loop = asyncio.get_running_loop()
@@ -593,3 +593,32 @@ def test_tool_only_steps_join_the_answer_bubble():
     out = peers._fold_steps(b)
     assert [x["id"] for x in out] == ["u", "a3", "a4"]
     assert out[1]["steps"] == ["browser", "browser", "read"] and out[1]["text"] == "Done."
+
+
+def test_the_agents_look_is_kept_checked_and_merged(home):
+    p = peers.profile()
+    assert p["look"]["eyes"] == "pill" and p["look"]["met"] is False
+    peers.set_profile(look={"body": "#22C08A", "eyes": "happy", "extra": "rocket", "accent": "red", "met": True, "evil": 1})
+    look = peers.profile()["look"]
+    assert look["body"] == "#22c08a" and look["eyes"] == "happy" and look["met"] is True
+    assert look["extra"] == "spark" and look["accent"] == "" and "evil" not in look  # unknown values and keys are dropped
+    peers.set_profile(look={"tint": "strong"})  # a later change keeps the rest
+    look = peers.profile()["look"]
+    assert look["tint"] == "strong" and look["eyes"] == "happy"
+    peers.set_profile(name="Nour")
+    assert peers.profile()["look"]["tint"] == "strong"
+
+
+def test_steps_say_what_they_touched_but_never_typed_text():
+    from afh.engine import peers
+
+    msg = {"id": "m1", "type": "assistant", "time": {"created": 1}, "content": [
+        {"type": "tool", "name": "webfetch", "state": {"input": {"url": "https://wttr.in/Cairo"}}},
+        {"type": "tool", "name": "memory", "state": {"input": {"action": "add", "text": "About: wakes at 7"}}},
+        {"type": "tool", "name": "browser", "state": {"input": {"action": "type", "text": "hunter2"}}},
+        {"type": "text", "text": "Done."}]}
+    b = peers._bubble(msg)
+    assert b["steps"] == ["webfetch", "memory", "browser"]
+    assert b["did"] == ["https://wttr.in/Cairo", "About: wakes at 7", "type"]
+    folded = peers._fold_steps([{**b, "text": "", "id": "a"}, {**b, "id": "b"}])
+    assert len(folded) == 1 and len(folded[0]["did"]) == 6

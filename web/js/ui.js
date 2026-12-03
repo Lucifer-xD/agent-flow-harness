@@ -194,8 +194,10 @@ renderer.code = (code, lang) => {
 renderer.link = (href, title, text) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"${title ? ` title="${escapeHtml(title)}"` : ""}>${text}</a>`;
 marked.setOptions({ renderer, gfm: true, breaks: false });
 
+// ChatGPT web search leaves its source markers in the answer: <Cite refs={["turn0search3"]}/> or U+E200 cite U+E202 ... U+E201
+const CITES = /<Cite\s+refs=\{[^}]*\}\s*\/?>|\ue200cite(?:\ue202[^\ue201]*)?\ue201/g;
 export function markdown(text) {
-  const html = DOMPurify.sanitize(marked.parse(text || ""), { ADD_ATTR: ["target", "data-copy"] });
+  const html = DOMPurify.sanitize(marked.parse((text || "").replace(CITES, "")), { ADD_ATTR: ["target", "data-copy"] });
   // Each block takes its direction from its own text: Arabic right to left, English left to right.
   return html.replace(/<(p|ul|ol|li|h[1-6]|blockquote|table)(?=[\s>])/g, '<$1 dir="auto"');
 }

@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.43.0 (2026-12-04)
+
+**Your agent gets a face: a companion page that is yours to shape**
+
+- **A face and a state:** your agent is a small character now: it looks up and thinks, works with its spark turning, tilts its head with a question mark when it needs you, and sleeps when its computer is off. The sidebar button wears the same face.
+- **A new page to talk to it:** a portrait head that turns into a slim bar as you scroll, a conversation without boxes, one line under its answer that says what it is doing right now, and the steps behind an answer in one quiet line that opens into a timeline with the page, command or file each step touched.
+- **Watch its browser:** while it uses its browser, a small window comes in beside the chat with the live screen; make it bigger, hide it, or have it come in at the bottom instead.
+- **What it can do:** one sheet shows its tools, the model it thinks with and your connected apps, each with something to try, beside its memory, routines, tasks, look and settings.
+- **Make it yours:** Look changes every part: eight colour pairs or any two colours, the shape, face, eyes, mouth and what sits on top, and the page around it: accent, background glow, your bubbles, its replies as text or cards, text size, a compact head, where its browser window goes and how much it moves (full, calm or off). The look is kept with the agent, so this computer, your server and your phone show the same face.
+- **Meet your agent:** the first time the page opens, a short welcome picks its colours, shape and name and where it lives.
+- **Fixes:** the source markers ChatGPT's web search leaves in an answer no longer show in replies, and your messages stay on your side in Arabic too.
+
 ## 1.42.9 (2026-12-03)
 
 **Your agent, all the way: put it on a server with one button, watch it work, routines and a memory you can see**

@@ -2328,7 +2328,7 @@ def peer_profile(request: Request, body: dict = Body(default={})):
         peers._may_chat(engine)
     except PermissionError as exc:
         return JSONResponse({"error": str(exc)}, status_code=403)
-    peers.set_profile(name=body.get("name"), instructions=body.get("instructions"))
+    peers.set_profile(name=body.get("name"), instructions=body.get("instructions"), look=body.get("look"))
     return peers.chat_view(engine)
 
 
