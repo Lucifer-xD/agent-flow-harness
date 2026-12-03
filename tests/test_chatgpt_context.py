@@ -39,21 +39,60 @@ def big(tag: str, tokens: int) -> str:
 
 
 def test_windows_are_the_measured_ones_not_the_listed_ones():
-    assert chatctx.window_for(SOL, 262_144) == 115_000
+    # the window is the model's character limit stated in tokens: 480k characters on the alpha gates, 180k on the rest
+    assert chatctx.window_for(SOL, 262_144) == 120_000 and chatctx.char_limit(120_000) == 480_000
     assert chatctx.window_for("gpt-6", 52_815) == 38_000
     assert chatctx.window_for("gpt-6-t-mini", 262_144) == 40_000
-    assert chatctx.window_for("gpt-6-1-sol-wm", 262_144) == 40_000  # measured: every work-mode slug kept ~44k
+    assert chatctx.window_for("gpt-6.2-astra-wm", 262_144) == 45_000 and chatctx.char_limit(45_000) == 180_000
     assert chatctx.window_for("small", 30_000) == 30_000
-    # measured on Go (2026-11-29) and Plus (2026-12-02): Plus lists 262k for Thinking and keeps ~44k
-    assert chatctx.window_for(SOL, 262_144, "go") == 115_000
-    assert chatctx.window_for(SOL, 262_144, "plus") == 115_000
-    assert chatctx.window_for("gpt-6-2-thinking", 262_144, "plus") == 40_000
-    assert chatctx.window_for("gpt-6-2-instant", 52_815, "plus") == 40_000
-    # not measured: what /models lists, less a margin, never more than the alpha window
-    assert chatctx.window_for("gpt-6-1-sol-wm", 400_000, "pro") == 115_000
-    assert chatctx.window_for("gpt-6", 52_815, "team") == 47_533
+    # measured on Go (2026-11-29) and Plus (2026-12-03): the limits go with the model, not with the plan
+    assert chatctx.window_for(SOL, 262_144, "go") == chatctx.window_for(SOL, 262_144, "plus") == 120_000
+    assert chatctx.window_for("gpt-6-2-thinking", 262_144, "plus") == 45_000
+    assert chatctx.window_for("gpt-6-2-instant", 52_815, "plus") == 45_000
+    # not measured (Pro, business): the same, since too small is only an early summary
+    assert chatctx.window_for("gpt-6-1-sol-wm", 400_000, "pro") == 45_000
+    assert chatctx.window_for("gpt-6", 52_815, "team") == 38_000
     got = {m.id: m.context for m in chatgpt_chat_models(GO_ACCOUNT)}
-    assert got["gpt-6"] == 38_000 and got[SOL.replace("13", "13")] <= 115_000
+    assert got["gpt-6"] == 38_000 and got[SOL.replace("13", "13")] <= 120_000
+
+
+def test_characters_are_the_limit_and_dense_text_may_hold_more_tokens():
+    # English and code: ~4 characters a token, so the characters fill up first
+    assert chatctx.fits(40_000, 160_000, 45_000, chatctx.FIT_SHARE) and not chatctx.fits(40_000, 170_000, 45_000, chatctx.FIT_SHARE)
+    # Arabic or Chinese: few characters a token; read back whole up to 178k tokens (live, Plus 2026-12-03)
+    assert chatctx.token_ceiling(45_000) == 135_000 and chatctx.token_ceiling(120_000) == 200_000
+    assert chatctx.fits(100_000, 120_000, 45_000, chatctx.FIT_SHARE) and not chatctx.fits(130_000, 140_000, 45_000, chatctx.FIT_SHARE)
+    assert chatctx.token_ceiling(38_000) == 49_400  # Go's chat models: only measured up to their own windows
+    # how full a request is, in the window's own units: what the context meter shows
+    assert chatctx.load(30_000, 180_000, 45_000) == 45_000 and chatctx.load(135_000, 140_000, 45_000) == 45_000
+    msgs = [ChatMessage("user", "x" * 100_000)]
+    assert not chatctx.needs_compaction(msgs, 5_000, 45_000, 0.8)  # 100k + 18k of system prompt and tool guide
+    assert chatctx.needs_compaction(msgs, 13_000, 45_000, 0.8)  # 100k + 47k is over 80% of 180k
+
+
+def _turn(role, text):
+    return {"role": role, "text": text, "images": []}
+
+
+def test_older_turns_ride_in_the_system_slot_and_the_newest_stay_messages():
+    # live, Plus 2026-12-03: ChatGPT kept only the newest ~40k tokens of user and assistant messages, in a new
+    # conversation and in one grown in place; the same blocks sent with author role "critic" all came back (178k)
+    short = [_turn("user", "hi"), _turn("assistant", "hello"), _turn("user", "and now?")]
+    assert chatctx.shelve(short) == ([], short)
+    turns = []
+    for i in range(12):
+        turns += [_turn("user", big(f"q{i}", 5_000)), _turn("assistant", f"answer {i}")]
+    turns.append(_turn("user", "what was q0?"))
+    old, live = chatctx.shelve(turns)
+    assert old and old + live == turns and live[0]["role"] == "user" and live[-1]["text"] == "what was q0?"
+    assert sum(chatctx.count_text(t["text"]) for t in live) <= chatctx.LIVE_TOKENS
+    assert sum(chatctx.count_text(t["text"]) for t in live) > chatctx.LIVE_TOKENS - 12_000  # as many as fit
+    text = chatctx.transcript(old)
+    assert text.startswith("[user]\n") and "# NOTE: q0" in text and "\n\n[assistant]\nanswer 0" in text
+    # a newest message bigger than ChatGPT keeps on its own: the whole thread rides, and a short message points at it
+    huge = [_turn("user", "read it"), _turn("assistant", "reading"), _turn("user", big("RESULT", 40_000))]
+    old, live = chatctx.shelve(huge)
+    assert old == huge and live == [_turn("user", chatctx.SHELF_POINTER)]
 
 
 def test_the_count_is_close_on_prose_code_and_arabic():
@@ -73,11 +112,12 @@ def test_a_huge_tool_output_is_cut_and_old_messages_left_out_only_when_needed():
             ChatMessage("tool", big("FACT", 60_000), tool_call_id="c1", tool_name="read")]
     done = chatctx.fit_request(msgs, "system", 10_000)
     assert done["cut"] == 1 and "were left out" in msgs[-1].text
-    assert chatctx.count_text(msgs[-1].text) <= 10_000 * chatctx.TOOL_SHARE * 1.05
+    assert chatctx.count_text(msgs[-1].text) <= chatctx.token_ceiling(10_000) * chatctx.TOOL_SHARE * 1.05
+    assert len(msgs[-1].text) <= chatctx.char_limit(10_000) * chatctx.TOOL_SHARE + 300
     many = [ChatMessage("user" if i % 2 == 0 else "assistant", big(f"m{i}", 2_000)) for i in range(20)]
     done = chatctx.fit_request(many, "system", 10_000)
     assert done["leftOut"] > 0 and "not shown" in many[0].text
-    assert chatctx.size(many, "system")[0] <= 10_000 * chatctx.FIT_SHARE
+    assert chatctx.fits(*chatctx.size(many, "system"), 10_000, chatctx.FIT_SHARE)
 
 
 def test_one_step_that_read_too_much_is_shared_out_and_the_summary_stays():
@@ -89,7 +129,7 @@ def test_one_step_that_read_too_much_is_shared_out_and_the_summary_stays():
     done = chatctx.fit_request(msgs, "system prompt and tool guide " * 800, 115_000)
     assert done["leftOut"] == 0 and done["cut"] == 8
     assert msgs[0].text.startswith("Summary of the conversation so far") and len([m for m in msgs if m.role == "tool"]) == 8
-    assert chatctx.size(msgs, "system prompt and tool guide " * 800)[0] <= 115_000 * chatctx.FIT_SHARE
+    assert chatctx.fits(*chatctx.size(msgs, "system prompt and tool guide " * 800), 115_000, chatctx.FIT_SHARE)
 
 
 def test_the_latest_request_follows_the_summary_word_for_word():
@@ -112,7 +152,7 @@ def _thread(e, project, outputs: int, tokens: int):
 
 def test_chatgpt_compaction_counts_the_overhead_and_reads_every_output_in_full(home, tmp_path):
     e = engine_with(WebProvider([]), 20_000)
-    sid = _thread(e, tmp_path, outputs=3, tokens=3_500)  # ~11k of messages: under 80% of 20k by itself
+    sid = _thread(e, tmp_path, outputs=3, tokens=3_500)  # ~11k tokens, ~38k characters of messages: under 80% by itself
     sent = []
 
     async def complete(ref, system, text, max_tokens=200):
@@ -123,7 +163,7 @@ def test_chatgpt_compaction_counts_the_overhead_and_reads_every_output_in_full(h
     session = e.store.get_session(sid)
     e.overhead[sid] = 1_000
     assert asyncio.run(e.maybe_compact(session, e.agent_for(session))) is False
-    e.overhead[sid] = 6_000  # the system prompt and tool guide push it over
+    e.overhead[sid] = 8_000  # the system prompt and tool guide push it over (80% of the window's 80k characters)
     assert asyncio.run(e.maybe_compact(session, e.agent_for(session))) is True
     text = "".join(t for _, t in sent)
     assert "value-0=48210" in text  # from the middle of an old output: read in full, not its first 600 characters

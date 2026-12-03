@@ -376,7 +376,7 @@ class Run:
                         # ChatGPT (chat) said too long anyway: its window is smaller than AFH thought. Remember
                         # that, summarise, and send the step again (each request is a new chat, so a shorter
                         # thread is all it takes).
-                        sent = chatctx.size(history, overhead)[0]
+                        sent = chatctx.load(*chatctx.size(history, overhead), model.context)
                         window = chatctx.learn_window(e, model_ref, model, sent)
                         self._notice("overflow", f"The conversation was too long for {model.name} (about {sent:,} tokens; "
                                                  f"it takes about {window:,}). Compacting and trying again")

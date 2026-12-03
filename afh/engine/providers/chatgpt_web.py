@@ -45,6 +45,16 @@ SANDBOX_NUDGE = ("You just used {tool}, ChatGPT's own container. It is NOT the u
                  "through the harness instead: reply now with the <tool_call> block(s) for the next action (write files "
                  "with the write tool, run commands with the bash tool, read with the read tool). Never use container, "
                  "exec, python, api_tool or any other built-in tool of your own here.")
+# Astra opens nearly every request with ONE look into that container and then writes its AFH call (live 2026-12-03:
+# stopping the look cost two extra requests per step, and no instruction talked it out of it, not even a "system"
+# message). So one look per request is let through and what it writes after is held back: calls are run, a second
+# container step is stopped as before, and a reply with no call is asked for once more, since nothing shows
+# whether it only looked or did the work there.
+PEEK_NUDGE = ("You used {tool}, ChatGPT's own container, before that reply. It is NOT the user's machine: nothing you did or "
+              "saw there exists for the user, and a sandbox: link opens nothing. If your reply relied on anything you did "
+              "there (a file you wrote, a command you ran), do it now on the user's machine with <tool_call> blocks. If it "
+              "did not, give your reply again exactly as it was.")
+SANDBOX_MARK = re.compile(r"sandbox:|/mnt/data")
 REPEAT_MIN = 40  # a later message that starts with an earlier one this long, word for word, repeats it ("Let me check." may not)
 MAX_PART_CHARS = 320_000  # a single message above ~330k chars is rejected
 _PUA = re.compile("[-]")
@@ -112,13 +122,40 @@ class ChatGPTWebProvider:
     # ---- building the request ----
 
     def _turns(self, req: ChatRequest) -> list[dict]:
+        """What goes out, in order: the system prompt, then the conversation. ChatGPT silently drops user and
+        assistant messages past ~40k tokens but keeps the system slot whole (engine/chatgpt_context.py), so in a
+        long thread the older turns ride there as a transcript, with the tool guide ahead of them."""
+        from afh.engine import chatgpt_context as chatctx
+
         turns = bridge.transform_history(req.messages)
+        names = [t.name for t in req.tools]
+        preamble = bridge.tool_preamble(req.tools, "auto") if req.tools else ""
+        identity = self._identity(req)
+        head = [{"role": "system", "text": identity, "images": []}] if identity else []
         if req.system:
-            turns = [{"role": "critic", "text": req.system, "images": []}, *turns]
-        if req.tools:
-            preamble = bridge.tool_preamble(req.tools, "auto")
-            turns = bridge.inject_preamble(turns, preamble, [t.name for t in req.tools])
-        return turns
+            head.append({"role": "critic", "text": req.system, "images": []})
+        old, live = chatctx.shelve(turns, chatctx.LIVE_TOKENS - chatctx.count_text(preamble))
+        if not old:
+            return bridge.inject_preamble([*head, *turns], preamble, names) if req.tools else [*head, *turns]
+        if preamble:
+            head.append({"role": "critic", "text": preamble, "images": []})
+            old, live = chatctx.shelve(turns)  # the guide left the messages, so they get the whole room
+        head.append({"role": "critic", "text": chatctx.SHELF_LEAD + "\n\n" + chatctx.transcript(old), "images": []})
+        return [*head, *(bridge.remind(live, names) if req.tools else live)]
+
+    def _identity(self, req: ChatRequest) -> str:
+        """ChatGPT's own instructions make every model of the family call itself "GPT-6" (the work models quote
+        "identify yourself as GPT-6, regardless of the user's plan"), so a model cannot tell the user which one
+        was picked. AFH knows: it is the slug it sends, and the backend names it in every reply's metadata. Worded as
+        the exact variant of that family, the models go along with it (live 2026-12-03); a flat "You are X" in this
+        slot was ignored ("I'm GPT-6.")."""
+        slug = resolve(req.model, req.variant)[0]
+        name = next((m.name for m in self.config.models if m.id == req.model), "")
+        name = re.sub(r"\s*\(chat\)$", "", name)
+        if not name:
+            return ""
+        return (f"The user picked {name} in this app (model `{slug}`), and that is the exact model serving this conversation. "
+                f"Any shorter name you were given for yourself is the name of its family. If asked which model you are, say: {name}.")
 
     def build_body(self, turns: list[dict], slug: str, effort: str | None, work_mode: bool) -> dict:
         messages = []
@@ -149,7 +186,8 @@ class ChatGPTWebProvider:
         work = slug.endswith("-wm")
         turns = self._turns(req)
         nudges = 0
-        stops = 0  # times its own sandbox was cut off this step
+        stops = 0  # times it was sent back from its own sandbox this step
+        asked_again = False  # a reply that followed a look into its sandbox was asked for once more
         refreshed = False
         text_out = ""
         said: list[str] = []  # what earlier tries of this step (before a nudge) already showed
@@ -182,6 +220,9 @@ class ChatGPTWebProvider:
                 stream_err: dict | None = None
                 reply: dict = {}
                 sandboxed = ""  # its own tool it reached for, when that ended this try
+                peek = ""  # its own tool it used once in this try (let through)
+                held = ""  # what it wrote after that look: not shown until it is clear what the reply is
+                shown = ""
                 try:
                     async with client.stream("POST", join_url(base, "/backend-api/conversation"), json=body, headers=headers) as resp:
                         if resp.status_code == 401 and not refreshed:
@@ -199,8 +240,11 @@ class ChatGPTWebProvider:
                         async for ev in self._translate(resp, input_ids, said, reply):
                             if "text" in ev:
                                 safe = splitter.push(ev["text"])
-                                if safe:
+                                if safe and peek:
+                                    held += safe
+                                elif safe:
                                     text_out += safe
+                                    shown += safe
                                     yield {"type": "text.delta", "text": safe}
                             elif "reasoning" in ev:
                                 yield {"type": "reasoning.delta", "text": ev["reasoning"]}
@@ -215,8 +259,10 @@ class ChatGPTWebProvider:
                                 if bridge.CLOSE in splitter.buf and bridge.extract_tool_calls(splitter.buf)[1]:
                                     break  # its AFH calls are written: run them now instead of waiting on the sandbox
                                 if stops < MAX_SANDBOX_STOPS:
-                                    sandboxed = ev["sandbox"]
-                                    break
+                                    if peek:  # a second step there: it is working in its container, not looking around
+                                        sandboxed = ev["sandbox"]
+                                        break
+                                    peek = ev["sandbox"]
                 except NETWORK_ERRORS as exc:
                     if not text_out:
                         yield network_error(exc, base)
@@ -236,6 +282,9 @@ class ChatGPTWebProvider:
                            "kind": "http" if capped else "upstream", "response": raw[:2000]}
                     return
                 if calls:
+                    if held:
+                        text_out += held
+                        yield {"type": "text.delta", "text": held}
                     if unsent:
                         yield {"type": "text.delta", "text": unsent}
                     for c in calls:
@@ -247,12 +296,18 @@ class ChatGPTWebProvider:
                     # Words in its final message next to the calls are its answer (the engine may end the turn there).
                     yield {"type": "finish", "reason": "tool_calls", **({"answer": True} if reply.get("channels") and full.strip() else {})}
                     return
-                if sandboxed:  # cut off in its own sandbox before any AFH call: send it back to the harness
+                again = (not sandboxed and peek and not stream_err and stops < MAX_SANDBOX_STOPS
+                         and (not asked_again or bool(SANDBOX_MARK.search(full))))
+                if sandboxed or again:  # in its own sandbox with no AFH call: send it back to the harness
                     stops += 1
-                    said.append(full)
+                    asked_again = asked_again or bool(again)
+                    said.append(shown)  # what was held back was never shown, so saying it again is not a repeat
                     turns = [*turns, {"role": "assistant", "text": full, "images": []},
-                             {"role": "user", "text": SANDBOX_NUDGE.format(tool=sandboxed), "images": []}]
+                             {"role": "user", "text": (PEEK_NUDGE if again else SANDBOX_NUDGE).format(tool=sandboxed or peek), "images": []}]
                     continue
+                if held:  # a reply after a look, accepted: show it now
+                    text_out += held
+                    yield {"type": "text.delta", "text": held}
                 # no tool call this sub-turn: nudge if the model stalled, else finish
                 if req.tools and nudges < MAX_NUDGES and (not full.strip() or bridge.looks_like_unfulfilled_intent(full)):
                     nudges += 1
@@ -542,7 +597,7 @@ def _sent(req: ChatRequest) -> int:
     from afh.engine import chatgpt_context as chatctx
 
     try:
-        return chatctx.size(req.messages, req.system)[0]
+        return chatctx.load(*chatctx.size(req.messages, chatctx.overhead_text(req.system, req.tools)), chatctx.CHAT_WINDOW)
     except Exception:
         return 0
 

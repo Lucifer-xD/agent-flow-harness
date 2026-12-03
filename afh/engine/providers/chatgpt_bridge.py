@@ -123,8 +123,13 @@ def inject_preamble(turns: list[dict], preamble: str, tool_names: list[str]) -> 
         first = 0
     else:
         turns[first] = {**turns[first], "text": f"{preamble}\n\n---\n\n{turns[first]['text']}"}
+    return remind(turns, tool_names) if len(turns) - 1 > first else turns
+
+
+def remind(turns: list[dict], tool_names: list[str]) -> list[dict]:
+    """A short reminder of the protocol on the last turn, when it is the user's side."""
     last = len(turns) - 1
-    if last > first and turns[last]["role"] == "user":
+    if last >= 0 and turns[last]["role"] == "user":
         body = turns[last]["text"]
         names = ", ".join(tool_names)
         hint = cappedHint(body) if body.startswith("<tool_response") else None

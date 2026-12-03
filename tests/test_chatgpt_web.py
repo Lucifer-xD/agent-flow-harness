@@ -153,7 +153,7 @@ import time
 import httpx
 
 from afh.engine.providers.chatgpt_web import ChatGPTWebProvider
-from afh.engine.types import ChatRequest, ProviderConfig
+from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig
 
 
 def _sse(*frames: dict) -> bytes:
@@ -558,7 +558,7 @@ def test_plus_lists_the_work_family_then_chatgpts_own_picker():
     assert [resolve(chat.id, v) for v in chat.variants] == [("gpt-6-2-instant", None), ("gpt-6-2-thinking", "standard"), ("gpt-6-2-thinking", "extended")]
     assert resolve("gpt-6-2-thinking", None) == ("gpt-6-2-thinking", None)
     # the windows measured on Plus: ~44k for these models, ~128k for the alpha gate
-    assert got[0].context == 40_000 and got[3].context == 40_000 and got[-1].context == 115_000
+    assert got[0].context == 45_000 and got[3].context == 45_000 and got[-1].context == 120_000
     # without the work catalog the -wm rows of /models are used, at their listed efforts
     assert [m.variants for m in chatgpt_chat_models(PLUS_ACCOUNT, "plus")][:2] == [["standard", "extended"]] * 2
 
@@ -647,10 +647,21 @@ def test_written_calls_run_as_soon_as_it_turns_to_its_own_sandbox():
     assert evs[-1]["reason"] == "tool_calls"
 
 
-def test_its_own_sandbox_before_any_call_is_stopped_and_it_is_told_to_use_the_harness():
+def test_one_look_into_its_sandbox_is_let_through_and_its_call_runs_in_the_same_request():
+    # live 2026-12-03: Astra opened nearly every request with one functions.exec and then wrote its AFH call;
+    # stopping that look cost two extra requests on every step
+    p, seen = _provider_for([_sse(_sandbox("x1"), _final("f1", "Reading it.\n\n" + POS))])
+    evs = _run(p, _req())
+    assert seen["n"] == 1
+    assert [e["name"] for e in evs if e["type"] == "tool.start"] == ["read"] and evs[-1]["reason"] == "tool_calls"
+    assert "Reading it." in "".join(e["text"] for e in evs if e["type"] == "text.delta")  # held back until the call came
+
+
+def test_a_second_step_in_its_sandbox_is_stopped_and_it_is_told_to_use_the_harness():
     from afh.engine.providers.chatgpt_web import SANDBOX_NUDGE
     sent = []
-    bodies = [_sse(_final("f1", "I'll look around."), _sandbox("x1", "container.exec"), _final("f2", "Done: sandbox:/mnt/data/a.txt")),
+    bodies = [_sse(_final("f1", "I'll build it."), _sandbox("x1", "functions.exec"), _sandbox("x2", "container.exec"),
+                   _final("f2", "Done: sandbox:/mnt/data/a.txt")),
               _sse(_final("f3", POS))]
     p, seen = _provider_for(bodies)
     real = p.build_body
@@ -662,11 +673,78 @@ def test_its_own_sandbox_before_any_call_is_stopped_and_it_is_told_to_use_the_ha
     assert "sandbox:" not in "".join(e["text"] for e in evs if e["type"] == "text.delta")
 
 
-def test_the_sandbox_is_stopped_at_most_twice_and_left_alone_without_tools():
-    body = _sse(_final("f1", "Working."), _sandbox("x1"), _final("f2", "All done."))
+def test_a_reply_after_a_look_with_no_call_is_asked_for_once_more_and_never_shown_first():
+    # nothing shows whether it only looked or did the work there ("Done", and the file is on OpenAI's machine)
+    from afh.engine.providers.chatgpt_web import PEEK_NUDGE
+    sent = []
+    bodies = [_sse(_final("f1", "I'll look around."), _sandbox("x1", "container.exec"), _final("f2", "Done: sandbox:/mnt/data/a.txt")),
+              _sse(_final("f3", POS))]
+    p, seen = _provider_for(bodies)
+    real = p.build_body
+    p.build_body = lambda turns, *a: (sent.append(turns), real(turns, *a))[1]
+    evs = _run(p, _req())
+    assert seen["n"] == 2
+    assert sent[1][-1]["text"] == PEEK_NUDGE.format(tool="container.exec")
+    assert [e["name"] for e in evs if e["type"] == "tool.start"] == ["read"]
+    assert "sandbox:" not in "".join(e["text"] for e in evs if e["type"] == "text.delta")
+
+
+def test_the_same_reply_given_again_is_taken_and_plain_chat_is_left_alone():
+    body = _sse(_final("f1", "Working."), _sandbox("x1"), _final("f2", "The answer is forty-two, as the file says."))
     p, seen = _provider_for([body])
+    text = "".join(e["text"] for e in _run(p, _req()) if e["type"] == "text.delta")
+    assert seen["n"] == 2 and text.count("The answer is forty-two") == 1  # asked once more, then shown once
+    # a reply that still points into its sandbox is sent back again, up to the limit
+    linked = _sse(_sandbox("x1"), _final("f2", "Here it is: sandbox:/mnt/data/out.csv"))
+    p, seen = _provider_for([linked])
     _run(p, _req())
-    assert seen["n"] == 3  # stopped twice, then left to finish (a further nudge may follow)
+    assert seen["n"] == 3
     p, seen = _provider_for([body])
     text = "".join(e["text"] for e in _run(p, _req(tools_on=False)) if e["type"] == "text.delta")
-    assert seen["n"] == 1 and "All done." in text  # plain chat: its own tools are its business
+    assert seen["n"] == 1 and "forty-two" in text  # plain chat: its own tools are its business
+
+
+def test_a_long_thread_sends_its_older_turns_in_the_system_slot():
+    # live, Plus 2026-12-03: of user and assistant messages ChatGPT keeps the newest ~40k tokens and silently drops
+    # the rest (AFH's tool guide, in the first one, went first); messages with author role "critic" all came back
+    from afh.engine import chatgpt_context as chatctx
+    from afh.engine.providers.chatgpt_web import MAX_PART_CHARS
+    p, _ = _provider_for([])
+    filler = "\n".join(f"{i}: def handler_{i}(request): return render(request, 'page_{i}.html')" for i in range(700))
+    msgs = [ChatMessage(role="user", text="The launch code is ZEBRA-417. Read the files.")]
+    for i in range(6):
+        msgs += [ChatMessage(role="assistant", text=f"Reading part {i}.", tool_calls=[ToolCall(f"c{i}", "read", {"path": f"p{i}.py"})]),
+                 ChatMessage(role="tool", text=filler, tool_call_id=f"c{i}", tool_name="read")]
+    req = ChatRequest(model="gpt-6.2-astra-wm", system="You are helpful.", messages=msgs, tools=tools())
+    turns = p._turns(req)
+    roles = [t["role"] for t in turns]
+    assert roles[:3] == ["critic", "critic", "critic"] and "critic" not in roles[3:] and roles[3] == "user"  # no name known: no name line
+    assert turns[0]["text"] == "You are helpful." and "<tool_call>" in turns[1]["text"]  # the tool guide is kept, ahead of the transcript
+    shelf = turns[2]["text"]
+    assert shelf.startswith(chatctx.SHELF_LEAD) and "[user]\nThe launch code is ZEBRA-417." in shelf and "[assistant]\nReading part 0." in shelf
+    live = turns[3:]
+    assert sum(chatctx.count_text(t["text"]) for t in live) <= chatctx.LIVE_TOKENS
+    assert live[-1]["text"].startswith("<tool_response") and "Harness reminder" in live[-1]["text"]
+    assert not any("ZEBRA-417" in t["text"] for t in live)  # nothing is sent twice
+    sent = p.build_body(turns, "gpt-6.2-astra-wm", "min", True)["messages"]
+    assert [m["author"]["role"] for m in sent] == roles and all(len(m["content"]["parts"][0]) <= MAX_PART_CHARS for m in sent)
+    # a short thread goes out as it always did: the guide folded into the first user message, no transcript
+    short = p._turns(_req())
+    assert [t["role"] for t in short] == ["critic", "user"] and "how many lines in a.txt?" in short[1]["text"]
+
+
+def test_the_model_is_told_which_model_was_picked():
+    # live 2026-12-02: Sol and Luna quoted ChatGPT's own instruction, "identify yourself as GPT-6, regardless of the
+    # user's plan", and every work model answered "GPT-6" when asked which model it was
+    p, _ = _provider_for([])
+    p.config.models = [ModelInfo("gpt-6.2-astra-wm", "GPT-6.2 Astra"), ModelInfo("gpt-6-2-thinking", "GPT-6.2 (chat)", variants=["instant", "medium"])]
+    req = ChatRequest(model="gpt-6.2-astra-wm", system="You are helpful.", messages=[ChatMessage(role="user", text="which model are you?")])
+    # live 2026-12-03: said in the "critic" slot, Sol went on answering "I'm GPT-6."; as a "system" message of its
+    # own, Astra and Sol both answered with the picked name, twice running
+    first, second = p._turns(req)[:2]
+    assert first["role"] == "system" and first["text"].startswith("The user picked GPT-6.2 Astra in this app (model `gpt-6.2-astra-wm`)")
+    assert first["text"].endswith("say: GPT-6.2 Astra.") and second == {"role": "critic", "text": "You are helpful.", "images": []}
+    req.model, req.variant = "gpt-6-2-thinking", "instant"
+    assert p._turns(req)[0]["text"].startswith("The user picked GPT-6.2 in this app (model `gpt-6-2-instant`)")
+    req.model, req.variant = "some-model-nobody-listed", None
+    assert p._turns(req)[0] == {"role": "critic", "text": "You are helpful.", "images": []}  # no name known: nothing is claimed

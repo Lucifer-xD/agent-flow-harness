@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.4 (2026-12-03)
+
+**ChatGPT models stop forgetting the start of a long thread**
+
+- **Nothing is silently forgotten:** ChatGPT keeps only the newest 40,000 tokens or so of a conversation's messages and drops the rest without a word, AFH's tool guide first. Measured again on Plus: what is sent in the system slot is kept whole (Astra read back 178,000 tokens there). AFH now sends the older turns of a long thread there, so the model sees all of it. Checked live: four big files read one after another, and all four values recalled.
+- **Limits as they really are:** the size ChatGPT takes in one request goes with the model, not the plan: about 190,000 characters for the work family and the chat models, about 519,000 for GPT-5.6 Sol (alpha). AFH used 180,000 for every model; the alpha models now get their 480,000, and the context meter shows how full the request really is.
+- **Each model says which one it is:** ChatGPT tells every model of the family to call itself GPT-6. AFH now tells it the model you picked, so GPT-6.2 Astra answers GPT-6.2 Astra and Sol answers GPT-6.2 Sol.
+- **Faster steps on the work models:** Astra often opens a step with one look into ChatGPT's own container before it writes its call. That look no longer costs two stopped requests: its call runs in the same request. Working in the container is still stopped, and a reply that comes after a look is asked for once more before it is shown.
+
 ## 1.42.3 (2026-12-02)
 
 **Astra and the work models build on your computer, not in ChatGPT's sandbox**
