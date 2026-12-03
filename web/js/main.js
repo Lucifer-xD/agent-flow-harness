@@ -16,7 +16,7 @@ import { effortLabel, modelPicker, modelsChanged, providerMark } from "./model-p
 import { modelLogo } from "./provider-logos.js";
 import { fileIcon } from "./fileicons.js";
 import { openAccount, refreshAccountButton } from "./settings-remote.js";
-import { onAgentEvent, openAgent, refreshAgentButton } from "./agent.js";
+import { onAgentEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { initUpdates } from "./updates.js";
 import { initUsage, refreshUsage, renderUsage } from "./usage.js";
@@ -2120,7 +2120,7 @@ function onEvent(ev) {
   if (type === "computer.apps.changed") { ctx.onComputerAppsChanged?.(); return; }
   if (type === "chrome.sites.changed") { ctx.onChromeSitesChanged?.(); return; }
   if (type === "project.memory.updated") return onMemoryEvent(ev.data);
-  if (type === "agent.task") return onAgentEvent(ev, notify);
+  if (type === "agent.task" || type === "agent.routine" || type === "agent.installed") return onAgentEvent(ev, notify);
   if (type === "schedule.ran") {
     const job = ev.data?.job || {};
     toast(`Scheduled job "${job.name}" started`, "ok", 5000);
@@ -2353,6 +2353,7 @@ function wire() {
   if ($("btn-agent")) {
     $("btn-agent").addEventListener("click", () => { closeSidebarOverlay(); openAgent(ctx); });
     refreshAgentButton(true);
+    startAgentPulse(notify); // a new message from the agent while its page is closed: the button lights up, a notification comes
     setInterval(() => !document.hidden && refreshAgentButton(), 60000); // is the agent awake: asked through the AFH server, so not often
     window.addEventListener("focus", () => refreshAgentButton());
   }

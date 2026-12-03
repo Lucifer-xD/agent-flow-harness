@@ -249,6 +249,8 @@ class BrowserManager:
                 "--disable-features=Translate", f"--window-size={VIEWPORT[0]},{VIEWPORT[1]}", "about:blank"]
         if not visible:
             args.insert(1, "--headless=new")
+        if os.environ.get("AFH_BROWSER_NO_SANDBOX"):  # a server's agent service (agent_install.py): systemd is its sandbox
+            args[1:1] = ["--no-sandbox", "--disable-dev-shm-usage"]
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
         self.visible = visible

@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.9 (2026-12-03)
+
+**Your agent, all the way: put it on a server with one button, watch it work, routines and a memory you can see**
+
+- **Put it on a server with one button:** Agent → Put it on a server: give the server's address, pick which of your models it may use, and AFH logs in with this computer's SSH key, installs itself there as a service (with a browser), links it to your account and makes it your agent. The same window updates or forgets a server you set up before. Your keys never pass through the relay.
+- **Or keep it awake here:** the Stay awake switch starts AFH with Windows in the tray and keeps it running when you close the window, so your agent on this computer keeps working and its routines come due.
+- **Watch it work:** its reply grows on the page while it writes, and Its screen shows the browser it is using, live, on this computer or on your server. Click it for a bigger view.
+- **Routines and a daily check-in:** ask it to remind you or to check something every day, week or hour ("in 10 minutes" works too) and it makes a routine; the page lists them with run now and remove. Turn on a daily check-in and it writes to you only when it has something worth saying.
+- **A memory you can see:** what it remembers about you, your preferences, the people you mention, your routines and its lessons is listed on the page, grouped; add a fact or forget one with a click.
+- **It tells you when it writes:** when it answers while the page is closed, the Agent button shows a dot, and AFH shows a note and a desktop notification.
+
 ## 1.42.8 (2026-12-03)
 
 **Talk to your agent: one conversation with a character, on this computer or on your server**

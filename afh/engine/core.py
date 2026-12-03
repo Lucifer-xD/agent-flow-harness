@@ -195,7 +195,12 @@ class Engine:
         self.github.start()
 
     async def _start_scheduled(self, job: dict) -> str:
-        """One run of a scheduled job: a new thread in the job's folder, with the job's prompt."""
+        """One run of a scheduled job: a new thread in the job's folder, with the job's prompt. A routine of the personal
+        agent goes into the agent's own conversation instead (peers.py)."""
+        if job.get("target") == "agent":
+            from . import peers
+
+            return await peers.run_routine(self, job)
         ref = job.get("model")
         if isinstance(ref, str) and "/" in ref:
             pid, _, mid = ref.partition("/")
@@ -581,6 +586,10 @@ class Engine:
                 from .peers import AgentTool
 
                 tools.append(AgentTool(self))
+            if origin == "agent":  # the personal agent keeps its own timetable (reminders, jobs that come back)
+                from .peers import RoutineTool
+
+                tools.append(RoutineTool(self))
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())

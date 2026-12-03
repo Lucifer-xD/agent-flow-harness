@@ -37,6 +37,8 @@ let quitting = false; // set in before-quit: backend exit is expected from then 
 let killRequested = false;
 let fatalShown = false;
 const stderrTail = [];
+// Started by Windows at sign-in because the user keeps their agent awake on this computer: no window until they ask.
+let startHidden = process.argv.includes("--background");
 
 const log = (...args) => console.log("[afh]", ...args);
 const logErr = (...args) => console.error("[afh]", ...args);
@@ -352,6 +354,10 @@ function createWindow() {
 
   mainWindow.once("ready-to-show", () => {
     log("window ready-to-show");
+    if (startHidden) {
+      startHidden = false; // in the tray: the agent works, the window waits to be opened
+      return;
+    }
     mainWindow.show();
   });
   mainWindow.on("resize", scheduleSaveWindowState);
@@ -364,9 +370,20 @@ function createWindow() {
     scheduleSaveWindowState();
     sendEvent({ type: "maximized", value: false });
   });
-  mainWindow.on("close", () => {
+  mainWindow.on("close", (event) => {
     clearTimeout(saveTimer);
     saveWindowState();
+    if (!quitting && agentAwake()) {
+      // The user keeps their agent awake on this computer: closing the window leaves AFH running in the tray.
+      event.preventDefault();
+      mainWindow.hide();
+      if (!agentAwakeTold && tray && IS_WIN) {
+        agentAwakeTold = true;
+        try {
+          tray.displayBalloon({ title: "Your agent is still awake", content: "AFH keeps running here so your agent can work. Quit from this icon.", iconType: "info" });
+        } catch {}
+      }
+    }
   });
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -597,6 +614,41 @@ ipcMain.handle("afh:update:install", () => {
   return true;
 });
 
+// ---- keeping the agent awake on this computer ----------------------------------------------------
+// The Agent page's "Stay awake" switch: AFH starts with Windows (in the tray, no window) and closing the window
+// leaves it running, so the user's agent here keeps working and its routines come due. Quit from the tray.
+
+let agentAwakeTold = false;
+const awakeFile = () => path.join(app.getPath("userData"), "agent-awake.json");
+
+function agentAwake() {
+  try {
+    return JSON.parse(fs.readFileSync(awakeFile(), "utf8")).on === true;
+  } catch {
+    return false;
+  }
+}
+
+function setAgentAwake(on) {
+  try {
+    fs.writeFileSync(awakeFile(), JSON.stringify({ on: !!on }));
+  } catch (err) {
+    logErr("could not save agent-awake", err);
+  }
+  if (app.isPackaged && (IS_WIN || IS_MAC)) {
+    try {
+      app.setLoginItemSettings({ openAtLogin: !!on, path: process.execPath, args: on ? ["--background"] : [] });
+    } catch (err) {
+      logErr("could not change start at sign-in", err);
+    }
+  }
+  if (tray) tray.setToolTip(on ? "Agent Flow Harness · your agent is awake" : "Agent Flow Harness");
+  return agentAwake();
+}
+
+ipcMain.handle("afh:agent-awake:get", () => agentAwake());
+ipcMain.handle("afh:agent-awake:set", (_event, on) => setAgentAwake(!!on));
+
 // ---- tray ------------------------------------------------------------------------------------
 
 function createTray() {
@@ -604,7 +656,7 @@ function createTray() {
   if (!base) return;
   const icon = IS_MAC ? base.resize({ width: 18, height: 18 }) : base.resize({ width: 16, height: 16 });
   tray = new Tray(icon);
-  tray.setToolTip("Agent Flow Harness");
+  tray.setToolTip(agentAwake() ? "Agent Flow Harness · your agent is awake" : "Agent Flow Harness");
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open", click: () => showWindow() },

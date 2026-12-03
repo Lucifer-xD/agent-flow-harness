@@ -384,3 +384,21 @@ def test_the_mcp_server_and_the_site_search(relay, tmp_path, monkeypatch):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown") and "Accept-Query" in r.headers
     assert r.text.startswith("# Search results for: local API") and "https://agentflowharness.com/api" in r.text
     assert app.get("/.well-known/search").status_code == 400
+
+
+def test_a_computer_of_the_account_approves_the_link_of_the_server_it_installed_the_agent_on(relay):
+    with TestClient(relay.app) as c:
+        c.post("/relay/api/signup", json={"email": "a@example.com", "password": "correct horse"})
+        session = c.post("/relay/api/signin", json={"email": "a@example.com", "password": "correct horse", "kind": "desktop"}).json()["token"]
+        laptop = c.post("/relay/api/computers", json={"name": "Laptop"}, headers={"authorization": f"Bearer {session}"}).json()
+        start = c.post("/relay/api/link/start", json={"name": "Server agent"}).json()
+        assert c.post(f"/relay/api/link/{start['code']}/approve", headers={"authorization": "Bearer afhc_nope"}).status_code == 401
+        r = c.post(f"/relay/api/link/{start['code']}/approve", headers={"authorization": f"Bearer {laptop['token']}"})
+        assert r.status_code == 200 and r.json()["computer"]["name"] == "Server agent"
+        got = c.get("/relay/api/link/poll", params={"poll": start["poll"]}).json()
+        assert got["email"] == "a@example.com" and got["computer"]["token"].startswith("afhc_")
+        listed = c.get("/relay/api/peers", headers={"authorization": f"Bearer {laptop['token']}"}).json()["computers"]
+        assert [x["name"] for x in listed] == ["Server agent"]  # on the same account as the computer that approved it
+        for path in ("screen", "pulse", "chat/memory", "chat/routine"):
+            assert c.get(f"/relay/api/peer/{listed[0]['id']}/{path}", headers={"authorization": f"Bearer {laptop['token']}"}).status_code == 503, path  # allowed, offline
+        assert c.get(f"/relay/api/peer/{listed[0]['id']}/memory", headers={"authorization": f"Bearer {laptop['token']}"}).status_code == 404

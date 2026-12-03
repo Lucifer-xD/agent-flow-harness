@@ -2104,12 +2104,59 @@ async def agent_chat():
 async def agent_chat_do(what: str, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile"):
+    if what not in ("send", "stop", "profile", "memory", "routine"):
         raise KeyError(what)
     try:
         return {**(await peers.agent_call(engine, what, body)), "home": peers.home()}
     except peers.PeerError as exc:
         return _peer_error(exc)
+
+
+@app.get("/api/agent/screen")
+async def agent_screen():
+    """What the agent's browser shows right now (a small JPEG), wherever the agent lives."""
+    from .engine import peers
+
+    try:
+        return await peers.agent_call(engine, "screen")
+    except peers.PeerError as exc:
+        return {"open": False, "error": str(exc)}
+
+
+@app.get("/api/agent/pulse")
+async def agent_pulse():
+    """The agent's state and newest message, for the sidebar to tell the user about a new one while the page is closed."""
+    from .engine import peers
+
+    try:
+        return {**(await peers.agent_call(engine, "pulse")), "home": peers.home()}
+    except peers.PeerError as exc:
+        return {"error": str(exc), "home": peers.home(), "state": "off", "last": None}
+
+
+@app.get("/api/agent/install")
+def agent_install_state():
+    """Putting the agent on a server over SSH, or keeping it awake on this computer (engine/agent_install.py)."""
+    from .engine import agent_install
+
+    return agent_install.state()
+
+
+@app.post("/api/agent/install/{what}")
+async def agent_install_do(what: str, request: Request, body: dict = Body(default={})):
+    from .engine import agent_install
+
+    if _through_remote(request):
+        return JSONResponse({"error": "The agent is installed from the computer AFH runs on"}, status_code=403)
+    if what == "key":
+        return agent_install.make_key()
+    if what == "check":
+        return await agent_install.check(str(body.get("host") or ""), int(body.get("port") or 22))
+    if what == "start":
+        return agent_install.start(engine, body)
+    if what == "forget":
+        return agent_install.forget(str(body.get("host") or ""))
+    raise KeyError(what)
 
 
 @app.post("/api/agent/chat/answer/{rid}")
@@ -2229,7 +2276,35 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return await peers.chat_send(engine, str(body.get("text") or ""))
     if what == "stop":
         return peers.chat_stop(engine)
+    if what == "memory":
+        return peers.memory_change(engine, body)
+    if what == "routine":
+        return await peers.routine_change(engine, body)
     raise KeyError(what)
+
+
+@app.get("/api/peer/screen")
+async def peer_screen(request: Request):
+    from .engine import peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return await peers.screen(engine)
+
+
+@app.get("/api/peer/pulse")
+def peer_pulse(request: Request):
+    from .engine import peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return peers.pulse(engine)
 
 
 @app.post("/api/peer/chat/answer/{rid}")

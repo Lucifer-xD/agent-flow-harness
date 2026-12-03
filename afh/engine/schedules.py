@@ -4,6 +4,10 @@ on weekdays or weekly) — e.g. "every morning, update dependencies and run the 
 Each run is a new thread in the job's folder, so you can read what happened. Jobs live in
 ``~/.afh/schedules.json``. They run while AFH is open; a run that was due while it was closed
 happens once, soon after AFH starts.
+
+A job with ``target: "agent"`` is one of the personal agent's routines (engine/peers.py): it is written into
+the agent's one conversation instead of a new thread, and ``every: "once"`` runs it a single time at ``at``
+(a reminder).
 """
 from __future__ import annotations
 
@@ -18,7 +22,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 log = logging.getLogger("afh.schedules")
-EVERY = ("interval", "hourly", "daily", "weekdays", "weekly")
+EVERY = ("interval", "hourly", "daily", "weekdays", "weekly", "once")
+TARGETS = ("thread", "agent")
 CHECK_SECONDS = 30
 _lock = threading.Lock()
 
@@ -61,6 +66,11 @@ def clean(job: dict, old: dict | None = None) -> dict:
     """Validate a job from the UI/API, keeping its run history."""
     old = old or {}
     every = job.get("every") if job.get("every") in EVERY else "daily"
+    target = job.get("target") if job.get("target") in TARGETS else "thread"
+    try:
+        at = int(job.get("at") or 0)
+    except (TypeError, ValueError):
+        at = 0
     out = {
         "id": old.get("id") or job.get("id") or secrets.token_hex(5),
         "name": str(job.get("name") or "").strip()[:80] or "Scheduled job",
@@ -74,6 +84,8 @@ def clean(job: dict, old: dict | None = None) -> dict:
         "agent": job.get("agent") or None,
         "mode": job.get("mode") if job.get("mode") in ("full", "build", "plan", "readonly", "ask") else "full",
         "enabled": job.get("enabled", True) is not False,
+        "target": target,
+        "at": at or None,
         "created": old.get("created") or _now_ms(),
         "lastRun": old.get("lastRun"),
         "lastSession": old.get("lastSession"),
@@ -81,7 +93,14 @@ def clean(job: dict, old: dict | None = None) -> dict:
     }
     if not out["prompt"]:
         raise ValueError("The job needs a prompt")
-    if not out["directory"] or not Path(out["directory"]).is_dir():
+    if every == "once" and not at:
+        raise ValueError("A one-time job needs the time it runs at")
+    if target == "agent":
+        from . import peers
+
+        out["directory"] = str(peers.workspace())
+        peers.workspace().mkdir(parents=True, exist_ok=True)
+    elif not out["directory"] or not Path(out["directory"]).is_dir():
         raise ValueError("The job needs an existing project folder")
     return out
 
@@ -89,6 +108,9 @@ def clean(job: dict, old: dict | None = None) -> dict:
 def next_after(job: dict, after: dt.datetime) -> dt.datetime:
     """The first time this job is due strictly after `after` (local time)."""
     every = job.get("every", "daily")
+    if every == "once":
+        at = dt.datetime.fromtimestamp(int(job.get("at") or 0) / 1000)
+        return at if at > after else dt.datetime.max
     if every == "interval":
         return after + dt.timedelta(minutes=int(job.get("minutes") or 60))
     h, m = _hm(job.get("time"))
@@ -110,11 +132,15 @@ def next_after(job: dict, after: dt.datetime) -> dt.datetime:
 def due(job: dict, now: dt.datetime) -> bool:
     if not job.get("enabled", True):
         return False
+    if job.get("every") == "once":
+        return not job.get("lastRun") and dt.datetime.fromtimestamp(int(job.get("at") or 0) / 1000) <= now
     since = dt.datetime.fromtimestamp((job.get("lastRun") or job.get("created") or _now_ms()) / 1000)
     return next_after(job, since) <= now
 
 
 def with_next(job: dict) -> dict:
+    if job.get("every") == "once":
+        return {**job, "nextRun": job.get("at") if job.get("enabled", True) and not job.get("lastRun") else None}
     since = dt.datetime.fromtimestamp((job.get("lastRun") or job.get("created") or _now_ms()) / 1000)
     nxt = next_after(job, since)
     now = dt.datetime.now()
@@ -126,8 +152,9 @@ def with_next(job: dict) -> dict:
 # ---- CRUD ----
 
 
-def list_jobs() -> list[dict]:
-    return [with_next(j) for j in load()]
+def list_jobs(target: str = "thread") -> list[dict]:
+    """The jobs of the Schedules page (`thread`), or the personal agent's routines (`agent`)."""
+    return [with_next(j) for j in load() if (j.get("target") or "thread") == target]
 
 
 def upsert(job: dict) -> dict:
@@ -200,7 +227,7 @@ class Scheduler:
         _mark(job["id"], lastRun=_now_ms(), lastStatus="running")
         try:
             sid = await self.start_run(job)
-            _mark(job["id"], lastSession=sid, lastStatus="started")
+            _mark(job["id"], lastSession=sid, lastStatus="started", **({"enabled": False} if job.get("every") == "once" else {}))
             self.publish({"type": "schedule.ran", "data": {"job": with_next({**job, "lastSession": sid}), "sessionID": sid}})
             return sid
         except Exception as err:

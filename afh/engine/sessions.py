@@ -210,6 +210,11 @@ class Store:
     def list_messages(self, sid: str) -> list[dict]:
         return [json.loads(r["data"]) for r in self.db.execute("SELECT data FROM message WHERE session_id=? ORDER BY seq", (sid,))]
 
+    def recent_messages(self, sid: str, n: int) -> list[dict]:
+        """The newest `n` messages of a thread, oldest first, without reading the rest."""
+        rows = self.db.execute("SELECT data FROM message WHERE session_id=? ORDER BY seq DESC LIMIT ?", (sid, int(n))).fetchall()
+        return [json.loads(r["data"]) for r in reversed(rows)]
+
     def message_seq(self, sid: str, mid: str) -> int | None:
         row = self.db.execute("SELECT seq FROM message WHERE session_id=? AND id=?", (sid, mid)).fetchone()
         return row["seq"] if row else None

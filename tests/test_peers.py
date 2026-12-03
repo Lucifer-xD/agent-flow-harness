@@ -426,3 +426,159 @@ def test_a_computer_with_its_switch_off_does_not_open_its_agent_to_the_others(ac
     ok = ["/api/peer/chat", "/api/peer/chat/message", "/api/peer/chat/stop", "/api/peer/chat/answer/per_01ab", "/api/peer/profile"]
     bad = ["/api/peer/chat/../sessions", "/api/peer/chat/answer/a/b", "/api/peer/chat/anything", "/api/peer/profile/x"]
     assert all(cloud.PEER_PATH.fullmatch(p) for p in ok) and not any(cloud.PEER_PATH.fullmatch(p) for p in bad)
+
+
+# ---- 1.42.9: its reply as it is written, its routines, its memory, its screen ----------------------
+
+
+def test_the_reply_shows_while_it_is_being_written(account, tmp_path):
+    e = make_engine(FakeProvider([]))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = peers.main_thread(e)
+        live = {"id": "msg_live", "type": "assistant", "content": [{"type": "text", "text": "بشوف المساحة"}], "time": {"created": 1}}
+        e.store.add_message(sid, {**live, "content": []})  # stored empty at the start of the step, as runner.py does
+
+        class Run:
+            msg = live
+
+        e.runs[sid] = Run()
+        e.is_running = lambda s: s == sid
+        v = peers.chat_view(e)
+        e.runs.pop(sid)
+        return v
+
+    v = asyncio.run(go())
+    assert v["state"] == "working" and v["messages"][-1] == {**v["messages"][-1], "role": "agent", "text": "بشوف المساحة", "live": True}
+
+
+def test_a_routine_comes_into_the_conversation_and_a_reminder_runs_once(account, tmp_path):
+    import datetime as dt
+
+    from afh.engine import schedules
+
+    e = make_engine(FakeProvider(["Done: the site is up.", "Call Sara now!"]))
+    every = peers.add_routine("Check the site", "Open the site and say if it is up.", "daily", "08:30")
+    soon = int((dt.datetime.now() - dt.timedelta(minutes=1)).timestamp() * 1000)
+    once = schedules.upsert({"name": "Call Sara", "prompt": "Remind the user to call Sara.", "every": "once", "at": soon, "target": "agent"})
+    assert every["when"] == "every day at 08:30" and every["directory"] == str(peers.workspace())
+    # the Schedules page does not list them; the agent's page does
+    assert schedules.list_jobs() == [] and [r["name"] for r in peers.routines()] == ["Check the site", "Call Sara"]
+    assert schedules.due(once, dt.datetime.now()) and not schedules.due(every, dt.datetime.now().replace(hour=7, minute=0))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        e.scheduler = schedules.Scheduler(e._start_scheduled, lambda ev: None)
+        await e.scheduler.run(next(j for j in schedules.load() if j["id"] == once["id"]))
+        await settle(e)
+
+    asyncio.run(go())
+    v = peers.chat_view(e)
+    assert [(m["role"], m["text"]) for m in v["messages"]] == [("note", "Routine · Call Sara"), ("agent", "Done: the site is up.")]
+    after = next(j for j in schedules.load() if j["id"] == once["id"])
+    assert after["enabled"] is False and not schedules.due(after, dt.datetime.now())  # a reminder runs once
+    assert peers.when(after).startswith("once, ")
+
+
+def test_a_quiet_check_in_leaves_nothing_in_the_conversation(account, tmp_path):
+    from afh.engine import schedules
+
+    e = make_engine(FakeProvider(["NOTHING", "Your domain renews tomorrow: shall I check the card?"]))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        e.scheduler = schedules.Scheduler(e._start_scheduled, lambda ev: None)
+        await peers.routine_change(e, {"action": "checkin", "time": "09:15"})
+        assert peers.checkin_time() == "09:15" and peers.routines() == []  # the check-in is a switch, not a routine in the list
+        job = next(j for j in schedules.load() if j["id"] == peers.CHECKIN_ID)
+        await e.scheduler.run(job)
+        await settle(e)
+        quiet = peers.chat_view(e)["messages"]
+        await e.scheduler.run(job)
+        await settle(e)
+        return quiet
+
+    quiet = asyncio.run(go())
+    assert quiet == []
+    v = peers.chat_view(e)
+    assert [(m["role"], m["text"]) for m in v["messages"]] == [("note", "Daily check-in"), ("agent", "Your domain renews tomorrow: shall I check the card?")]
+    asyncio.run(peers.routine_change(e, {"action": "checkin", "time": ""}))
+    assert peers.checkin_time() == ""
+
+
+def test_the_agent_keeps_its_own_routines_with_a_tool(account, tmp_path):
+    import datetime as dt
+
+    e = make_engine(FakeProvider([]))
+    tool = peers.RoutineTool(e)
+    ctx = ToolContext(session_id="s", message_id="m", directory=str(tmp_path), settings={}, permissions=None, snapshots=None, emit=lambda *a, **k: None)
+    later = (dt.datetime.now() + dt.timedelta(hours=2)).strftime("%Y-%m-%d %H:%M")
+    r = asyncio.run(tool.run(ctx, {"action": "add", "name": "Call Sara", "prompt": "Remind the user to call Sara.", "every": "once", "at": later}))
+    assert not r.is_error and "Saved routine" in r.text and "Call Sara" in r.text
+    assert asyncio.run(tool.run(ctx, {"action": "add", "name": "x", "prompt": "y", "every": "once", "at": "2001-01-01 10:00"})).is_error
+    assert asyncio.run(tool.run(ctx, {"action": "add", "name": "x", "prompt": "y", "every": "once", "at": "tomorrow"})).is_error
+    asyncio.run(tool.run(ctx, {"action": "add", "name": "Weather", "prompt": "Tell the weather in Cairo.", "every": "weekly", "weekday": 4, "time": "08:00"}))
+    listed = asyncio.run(tool.run(ctx, {"action": "list"})).text
+    assert "Local time now:" in listed and "Call Sara" in listed and "every Friday at 08:00" in listed
+    rid = r.metadata["routine"]
+    assert not asyncio.run(tool.run(ctx, {"action": "remove", "id": rid})).is_error
+    assert [x["name"] for x in peers.routines()] == ["Weather"]
+    assert asyncio.run(tool.run(ctx, {"action": "remove", "id": peers.CHECKIN_ID})).is_error
+    s = e.store.get_session(peers.main_thread(e))
+    assert "routine" in {t.spec.name for t in e.tools_for(s, e.agent_for(s))}
+    other = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")
+    assert "routine" not in {t.spec.name for t in e.tools_for(other, e.agent_for(other))}  # only the personal agent has a timetable
+
+
+def test_the_user_sees_and_fixes_what_the_agent_remembers(account, tmp_path):
+    e = make_engine(FakeProvider([]))
+    v = peers.memory_change(e, {"action": "add", "text": "About: lives in Cairo"})
+    v = peers.memory_change(e, {"action": "add", "text": "Preference: short answers in Egyptian Arabic"})
+    assert v["memory"] == ["About: lives in Cairo", "Preference: short answers in Egyptian Arabic"]
+    v = peers.memory_change(e, {"action": "replace", "old": "About: lives in Cairo", "text": "About: lives in Giza"})
+    v = peers.memory_change(e, {"action": "remove", "old": "Preference: short answers in Egyptian Arabic"})
+    assert v["memory"] == ["About: lives in Giza"]
+    with pytest.raises(ValueError):
+        peers.memory_change(e, {"action": "add", "text": ""})
+    # it is the memory of the agent's own folder: the agent reads it in its prompt
+    s = e.store.get_session(peers.main_thread(e))
+    assert "About: lives in Giza" in e.system_prompt_for(s, e.agent_for(s)) and '"About:"' in e.system_prompt_for(s, e.agent_for(s))
+
+
+def test_the_pulse_tells_the_sidebar_about_a_new_message(account, tmp_path):
+    e = make_engine(FakeProvider(["السيرفر شغال."]))
+    assert peers.pulse(e) == {"name": "Agent", "state": "idle", "waiting": 0, "last": None}
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        await peers.chat_send(e, "السيرفر شغال؟")
+        await settle(e)
+
+    asyncio.run(go())
+    p = peers.pulse(e)
+    assert p["state"] == "idle" and p["last"]["text"] == "السيرفر شغال." and p["last"]["id"].startswith("msg")
+
+
+def test_no_screen_until_the_agent_opens_its_browser(account, tmp_path):
+    e = make_engine(FakeProvider([]))
+    assert asyncio.run(peers.screen(e)) == {"open": False}
+    assert peers.chat_view(e)["browser"] is False
+
+
+def test_the_new_requests_reach_another_computer_and_nothing_else(account):
+    ok = ["/api/peer/screen", "/api/peer/pulse", "/api/peer/chat/memory", "/api/peer/chat/routine"]
+    bad = ["/api/peer/screen/x", "/api/peer/chat/memory/x", "/api/peer/pulse/../sessions", "/api/peer/routine", "/api/peer/memory"]
+    assert all(cloud.PEER_PATH.fullmatch(p) for p in ok) and not any(cloud.PEER_PATH.fullmatch(p) for p in bad)
+
+
+def test_a_reminder_in_some_minutes_needs_no_clock(account, tmp_path):
+    import time as _t
+
+    e = make_engine(FakeProvider([]))
+    ctx = ToolContext(session_id="s", message_id="m", directory=str(tmp_path), settings={}, permissions=None, snapshots=None, emit=lambda *a, **k: None)
+    r = asyncio.run(peers.RoutineTool(e).run(ctx, {"action": "add", "name": "Water", "prompt": "Remind the user to drink water.", "every": "once", "in_minutes": 10}))
+    assert not r.is_error
+    at = peers.routines()[0]["at"]
+    assert abs(at / 1000 - (_t.time() + 600)) < 90
+    assert "Local time on this computer when this message was written:" in peers.persona(e)

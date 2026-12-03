@@ -1,4 +1,5 @@
 # Put this checkout's AFH on the server as the owner's always-on agent, or update the one that is there.
+# (The app does the same from Agent → Put it on a server, with the released code: afh/engine/agent_install.py.)
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/deploy-agent.ps1
 #
@@ -59,10 +60,11 @@ WorkingDirectory=/var/lib/afh-agent
 Environment=AFH_HOME=/var/lib/afh-agent/.afh
 Environment=HOME=/var/lib/afh-agent
 Environment=PYTHONUNBUFFERED=1
+Environment=AFH_BROWSER_NO_SANDBOX=1
 ExecStart=/opt/afh-agent/venv/bin/python /opt/afh-agent/run.py --headless --port 8850
 Restart=always
 RestartSec=5
-MemoryMax=900M
+MemoryMax=1200M
 CPUQuota=150%
 NoNewPrivileges=true
 ProtectSystem=strict

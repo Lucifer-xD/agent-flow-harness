@@ -34,6 +34,12 @@ contextBridge.exposeInMainWorld("afh", {
   /** Opens an http(s) URL in the user's default browser. Other schemes are rejected. */
   openExternal: (url) => ipcRenderer.invoke("afh:open-external", String(url)),
 
+  /** The Agent page's "Stay awake" switch: start with the computer, in the tray, and keep running when the window closes. */
+  agentAwake: {
+    get: () => ipcRenderer.invoke("afh:agent-awake:get"),
+    set: (on) => ipcRenderer.invoke("afh:agent-awake:set", !!on),
+  },
+
   /** App updates (see main.js): state(), check(), download(), install() → restarts into the new version. */
   updates: {
     state: () => ipcRenderer.invoke("afh:update:state"),
