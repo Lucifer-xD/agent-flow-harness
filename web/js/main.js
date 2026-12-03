@@ -2120,7 +2120,7 @@ function onEvent(ev) {
   if (type === "computer.apps.changed") { ctx.onComputerAppsChanged?.(); return; }
   if (type === "chrome.sites.changed") { ctx.onChromeSitesChanged?.(); return; }
   if (type === "project.memory.updated") return onMemoryEvent(ev.data);
-  if (type === "agent.task" || type === "agent.routine" || type === "agent.installed") return onAgentEvent(ev, notify);
+  if (type === "agent.task" || type === "agent.routine" || type === "agent.installed" || type === "agent.identity") return onAgentEvent(ev, notify);
   if (type === "schedule.ran") {
     const job = ev.data?.job || {};
     toast(`Scheduled job "${job.name}" started`, "ok", 5000);

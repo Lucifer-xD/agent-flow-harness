@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.44.0 (2026-12-04)
+
+**Meet Rafiq: your agent gets its own app, and can become anyone**
+
+- **Rafiq:** your agent has a name now: Rafiq, Arabic for a companion. Call it anything you like in Settings, or just tell it “call yourself Nova”.
+- **Its own app:** the agent is no longer a dialog: it opens as an app of its own that takes over the window. A circle in its colours grows out of the sidebar button, its face flies to its place, and AFH sinks back behind it; going back runs the same way. A rail holds its face and its pages (Chat, What it can do, Memory, Routines, Tasks, Look, Settings), and the pages slide in place.
+- **Become anyone:** tell it “become a sleepy orange cat” or pick an idea under Look, and it draws itself a new face, takes the name you gave it and changes its colours to suit. The face is its own drawing, never a copy of a famous character; only shapes are kept, nothing that could run.
+- **A living face:** its eyes follow your pointer, it leans in while you type, its mouth moves while a reply comes in, sparks circle it while it works, it hops when it finishes, it squashes when you poke it (poke it five times), and when it becomes someone new the old face spins away in a burst and a ribbon says who it is now.
+- **Still calm:** nothing moves while it is idle: the aura drifts and the sparks circle only while it works, and Motion: Off or your system's reduced motion turns it all off.
+
 ## 1.43.0 (2026-12-04)
 
 **Your agent gets a face: a companion page that is yours to shape**

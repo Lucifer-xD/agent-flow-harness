@@ -320,7 +320,7 @@ def test_the_agent_is_one_conversation_with_a_name_and_a_persona(account, tmp_pa
     # seen in the user's own Dot (ChatGPT, 2026-12-03): one chat that goes on, a named character, a short line first
     # ("I'll open only the public page") and then the result; not a list of tasks
     e = make_engine(FakeProvider(["هفتح الصفحة العامة بس.", "تمام، خلصت."]))
-    assert peers.profile()["name"] == "Agent" and peers.chat_view(e)["messages"] == []  # nothing is created by looking
+    assert peers.profile()["name"] == "Rafiq" and peers.chat_view(e)["messages"] == []  # nothing is created by looking
 
     async def go():
         e.loop = asyncio.get_running_loop()
@@ -548,7 +548,7 @@ def test_the_user_sees_and_fixes_what_the_agent_remembers(account, tmp_path):
 
 def test_the_pulse_tells_the_sidebar_about_a_new_message(account, tmp_path):
     e = make_engine(FakeProvider(["السيرفر شغال."]))
-    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Agent", "state": "idle", "waiting": 0, "last": None}
+    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Rafiq", "state": "idle", "waiting": 0, "last": None}
 
     async def go():
         e.loop = asyncio.get_running_loop()
@@ -622,3 +622,53 @@ def test_steps_say_what_they_touched_but_never_typed_text():
     assert b["did"] == ["https://wttr.in/Cairo", "About: wakes at 7", "type"]
     folded = peers._fold_steps([{**b, "text": "", "id": "a"}, {**b, "id": "b"}])
     assert len(folded) == 1 and len(folded[0]["did"]) == 6
+
+
+def test_the_agent_is_called_rafiq_until_the_user_names_it(home):
+    assert peers.profile()["name"] == "Rafiq"
+    peers.set_profile(name="Agent")  # the default before 1.44 becomes the new default
+    assert peers.profile()["name"] == "Rafiq"
+    peers.set_profile(name="Nour")
+    assert peers.profile()["name"] == "Nour"
+
+
+def test_a_face_the_agent_draws_keeps_only_drawing():
+    svg = ('<svg viewBox="0 0 120 120" onload="x()"><script>alert(1)</script><style>*{}</style>'
+           '<defs><radialGradient id="g"><stop offset="0" stop-color="#f90"/></radialGradient></defs>'
+           '<g class="body modal" style="color:red"><circle cx="60" cy="60" r="50" fill="url(#g)"/>'
+           '<g class="eyes"><circle class="eye" cx="45" cy="55" r="5"/></g><image href="https://x/y.png"/>'
+           '<foreignObject><div>hi</div></foreignObject><a href="javascript:x"><rect width="5" height="5"/></a>'
+           '<path class="mouth" d="M50 75 Q60 82 70 75" fill="url(https://evil/#x)"/></g></svg>')
+    out = peers.clean_svg(svg)
+    for bad in ("script", "style", "onload", "image", "foreignObject", "href", "javascript", "evil", "modal", "<a"):
+        assert bad not in out, bad
+    assert 'fill="url(#g)"' in out and 'class="eye"' in out and 'class="mouth"' in out and "radialGradient" in out
+    assert peers.clean_svg('<!DOCTYPE x [<!ENTITY a "b">]><svg><rect width="1" height="1"/></svg>') == ""
+    assert peers.clean_svg("<svg><g/></svg>") == "" and peers.clean_svg("not svg") == "" and peers.clean_svg("<div/>") == ""
+    assert peers.clean_svg("x" * 50000) == ""
+    assert peers.clean_svg('```svg\n<svg><circle r="3"/></svg>\n```').startswith('<svg viewBox="0 0 120 120">')
+
+
+def test_the_agent_changes_its_own_face_and_name_when_asked(account, tmp_path):
+    e = make_engine(FakeProvider([]))
+    tool = peers.IdentityTool(e)
+    ctx = ToolContext(session_id="s", message_id="m", directory=str(tmp_path), settings={}, permissions=None, snapshots=None, emit=lambda *a, **k: None)
+    cat = ('<svg viewBox="0 0 120 120"><g class="body"><ellipse cx="60" cy="68" rx="44" ry="40" fill="#ff9a3d"/>'
+           '<g class="eyes"><ellipse class="eye" cx="45" cy="62" rx="5" ry="7"/><ellipse class="eye" cx="75" cy="62" rx="5" ry="7"/></g>'
+           '<path class="mouth" d="M54 80 Q60 86 66 80" stroke="#552" fill="none"/></g></svg>')
+    r = asyncio.run(tool.run(ctx, {"action": "change", "name": "Mishmish", "character": "a sleepy orange cat", "avatar": cat,
+                                   "look": {"body": "#ff9a3d", "body2": "#ffd36e", "eyes": "laser", "met": False, "bogus": 1}}))
+    assert not r.is_error and "Mishmish" in r.text and "Not kept: met, bogus, eyes" in r.text
+    p = peers.profile()
+    assert p["name"] == "Mishmish" and p["look"]["character"] == "a sleepy orange cat" and p["look"]["body"] == "#ff9a3d"
+    assert p["look"]["avatar"].startswith("<svg") and 'class="eye"' in p["look"]["avatar"]
+    assert "Mishmish" in asyncio.run(tool.run(ctx, {"action": "show"})).text
+    assert asyncio.run(tool.run(ctx, {"action": "change", "avatar": "<svg><script/></svg>"})).is_error
+    assert asyncio.run(tool.run(ctx, {"action": "change"})).is_error
+    assert not asyncio.run(tool.run(ctx, {"action": "reset"})).is_error
+    p = peers.profile()
+    assert p["name"] == "Mishmish" and p["look"]["avatar"] == "" and p["look"]["body"] == peers.LOOK["body"] and p["look"]["met"] is True
+    s = e.store.get_session(peers.main_thread(e))
+    assert "identity" in {t.spec.name for t in e.tools_for(s, e.agent_for(s))}
+    other = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")
+    assert "identity" not in {t.spec.name for t in e.tools_for(other, e.agent_for(other))}

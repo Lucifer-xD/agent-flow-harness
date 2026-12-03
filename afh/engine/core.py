@@ -586,10 +586,11 @@ class Engine:
                 from .peers import AgentTool
 
                 tools.append(AgentTool(self))
-            if origin == "agent":  # the personal agent keeps its own timetable (reminders, jobs that come back)
-                from .peers import RoutineTool
+            if origin == "agent":  # the personal agent keeps its own timetable (reminders, jobs that come back) and its own face
+                from .peers import IdentityTool, RoutineTool
 
                 tools.append(RoutineTool(self))
+                tools.append(IdentityTool(self))
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())
