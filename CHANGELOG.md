@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.8 (2026-12-03)
+
+**Talk to your agent: one conversation with a character, on this computer or on your server**
+
+- **The agent is someone you talk to:** the Agent page is now a chat. You write in your own words; it says in one short line what it is about to do, does it on its own computer, and tells you what came of it in a few lines, in your language. It is one conversation that goes on, not a list of tasks.
+- **On this computer or on your server:** choose where it lives under Lives on: this computer (it works while AFH is open), or another computer of your AFH account such as a server, where it stays on day and night. The page is the same either way; each place keeps its own conversation.
+- **A name, standing instructions, a memory:** rename it, and give it standing instructions it reads at the start of every turn. It keeps what you tell it about yourself and how you like things done, with AFH's memory, and only from what you say to it, never from pages, mails or tool output.
+- **See what it is doing:** the head shows whether it is awake, thinking, working (and on what) or waiting for you, with a Stop button; each reply says how many steps it took and of what kind; Recent activity lists what it did lately.
+- **It asks with choices:** when it needs a decision it shows a card with options, and you answer with a click or by writing.
+- **Tasks sent by threads:** the tasks a model handed to another computer with the `agent` tool are on the page's Tasks tab.
+
 ## 1.42.7 (2026-12-03)
 
 **Your agent has a place in the app**

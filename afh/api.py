@@ -2089,6 +2089,39 @@ async def agent_update(body: dict = Body(...)):
     return await peers.overview(engine)
 
 
+@app.get("/api/agent/chat")
+async def agent_chat():
+    """The agent's conversation, wherever the agent lives (this computer, or another one through the AFH server)."""
+    from .engine import peers
+
+    try:
+        return {**(await peers.agent_call(engine, "view")), "home": peers.home()}
+    except peers.PeerError as exc:
+        return {"error": str(exc), "home": peers.home(), "messages": [], "waiting": [], "state": "idle", "profile": {"name": peers.DEFAULT_NAME}}
+
+
+@app.post("/api/agent/chat/{what}")
+async def agent_chat_do(what: str, body: dict = Body(default={})):
+    from .engine import peers
+
+    if what not in ("send", "stop", "profile"):
+        raise KeyError(what)
+    try:
+        return {**(await peers.agent_call(engine, what, body)), "home": peers.home()}
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
+@app.post("/api/agent/chat/answer/{rid}")
+async def agent_chat_answer(rid: str, body: dict = Body(default={})):
+    from .engine import peers
+
+    try:
+        return {**(await peers.agent_call(engine, "answer", body, rid)), "home": peers.home()}
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
 @app.post("/api/agent/tasks")
 async def agent_send(body: dict = Body(...)):
     from .engine import peers
@@ -2169,6 +2202,59 @@ async def peer_task_start(request: Request, body: dict = Body(...)):
         return await peers.start_task(engine, peer, body)
     except PermissionError as exc:
         return JSONResponse({"error": str(exc)}, status_code=403)
+
+
+@app.get("/api/peer/chat")
+def peer_chat(request: Request):
+    from .engine import peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return peers.chat_view(engine)
+
+
+@app.post("/api/peer/chat/{what}")
+async def peer_chat_do(what: str, request: Request, body: dict = Body(default={})):
+    from .engine import peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    if what == "message":
+        return await peers.chat_send(engine, str(body.get("text") or ""))
+    if what == "stop":
+        return peers.chat_stop(engine)
+    raise KeyError(what)
+
+
+@app.post("/api/peer/chat/answer/{rid}")
+def peer_chat_answer(rid: str, request: Request, body: dict = Body(default={})):
+    from .engine import peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return peers.chat_answer(engine, rid, body)
+
+
+@app.post("/api/peer/profile")
+def peer_profile(request: Request, body: dict = Body(default={})):
+    from .engine import peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    peers.set_profile(name=body.get("name"), instructions=body.get("instructions"))
+    return peers.chat_view(engine)
 
 
 @app.get("/api/peer/tasks/{sid}")

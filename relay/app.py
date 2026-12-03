@@ -589,7 +589,7 @@ async def pipe(comp: sqlite3.Row, request: Request, path: str, peer: dict | None
 # whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
 
 
-PEER_PATH = re.compile(r"info|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
+PEER_PATH = re.compile(r"info|profile|chat(/(message|stop|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
 
 
 def current_computer(request: Request) -> sqlite3.Row | None:

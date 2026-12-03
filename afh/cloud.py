@@ -28,7 +28,7 @@ ONE_FRAME = 512 * 1024  # answers smaller than this go back in a single frame
 # what a phone may not change from afar: who can reach this computer
 LOCAL_ONLY = ("/api/cloud", "/api/remote")
 # all that another computer of the account may ask of this one (engine/peers.py), whatever the relay sends
-PEER_PATH = re.compile(r"/api/peer/(info|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?)")
+PEER_PATH = re.compile(r"/api/peer/(info|profile|chat(/(message|stop|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?)")
 PASS_HEADERS = {"content-type", "accept", "last-event-id", "accept-language", "range", "x-filename"}
 
 state: dict = {"task": None, "status": "off", "error": None, "since": None}

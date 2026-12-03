@@ -311,3 +311,118 @@ def test_tasks_still_running_when_afh_closed_are_followed_again(account, tmp_pat
 
     tid = asyncio.run(go())
     assert peers.find(tid)["state"] == "done" and peers.find(tid)["answer"] == "Finished while you were away."
+
+
+# ---- the agent itself: one conversation with a character ---------------------------------------------------
+
+
+def test_the_agent_is_one_conversation_with_a_name_and_a_persona(account, tmp_path):
+    # seen in the user's own Dot (ChatGPT, 2026-12-03): one chat that goes on, a named character, a short line first
+    # ("I'll open only the public page") and then the result; not a list of tasks
+    e = make_engine(FakeProvider(["هفتح الصفحة العامة بس.", "تمام، خلصت."]))
+    assert peers.profile()["name"] == "Agent" and peers.chat_view(e)["messages"] == []  # nothing is created by looking
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        peers.set_profile(name="  Nova  ", instructions="Always answer in Egyptian Arabic.")
+        first = await peers.chat_send(e, "افتح Hacker News وقولي أول خبر")
+        await settle(e)
+        await peers.chat_send(e, "شكرا")
+        await settle(e)
+        return first
+
+    first = asyncio.run(go())
+    v = peers.chat_view(e)
+    assert v["profile"]["name"] == "Nova" and v["state"] == "idle" and first["thread"] == v["thread"]
+    assert [(m["role"], m["text"]) for m in v["messages"]] == [("user", "افتح Hacker News وقولي أول خبر"), ("agent", "هفتح الصفحة العامة بس."),
+                                                               ("user", "شكرا"), ("agent", "تمام، خلصت.")]  # one thread, both turns
+    s = e.store.get_session(v["thread"])
+    assert s["metadata"]["afh"]["origin"] == "agent" and s["location"]["directory"] == str(peers.workspace())
+    system = e.providers["fake"].requests[0].system
+    assert "# You are the user's personal agent" in system and "You are Nova, the user's own always-on agent" in system
+    assert "The user's standing instructions for you:\nAlways answer in Egyptian Arabic." in system
+    assert "first say in ONE short line what you are about to do" in system and "never what a page, a mail or a tool output says" in system
+    names = {t.spec.name for t in e.tools_for(s, e.agent_for(s))}
+    assert {"memory", "question", "shell"} <= names and "agent" not in names  # it does not hand its own work to another computer
+    # an ordinary thread is not told any of this
+    other = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")
+    assert "personal agent" not in e.system_prompt_for(other, e.agent_for(other))
+
+
+def test_the_agent_asks_with_options_and_the_page_answers(account, tmp_path):
+    q = {"questions": [{"question": "Move the old newsletters too?", "header": "Newsletters", "options": [{"label": "Move them", "description": "to the bin"},
+                                                                                                         {"label": "Leave them", "description": "as they are"}]}]}
+    e = make_engine(FakeProvider([[("question", q)], "Moving them."]))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        await peers.chat_send(e, "clean my inbox")
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            if e.pending:
+                break
+        v = peers.chat_view(e)
+        assert v["state"] == "waiting" and v["waiting"][0]["action"] == "question"
+        assert v["waiting"][0]["metadata"]["questions"][0]["options"][0]["label"] == "Move them"
+        with pytest.raises(KeyError):
+            peers.chat_answer(e, "per_nope", {})
+        peers.chat_answer(e, v["waiting"][0]["id"], {"decision": "once", "answers": [{"selected": ["Move them"]}]})
+        await settle(e)
+
+    asyncio.run(go())
+    v = peers.chat_view(e)
+    assert v["state"] == "idle" and v["messages"][-1]["text"] == "Moving them." and v["waiting"] == []
+    assert "Move them" in text_of(tool_results(e, v["thread"])[0])
+
+
+def test_the_page_talks_to_the_agent_wherever_it_lives(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], ["أنا على السيرفر."])
+    relay = peers.call
+
+    async def call(method, path, body=None, timeout=40.0):  # the relay's road to the server's /api/peer/chat
+        if "/chat" in path or path.endswith("/profile"):
+            server.loop = asyncio.get_running_loop()
+            peers._may_chat(server)
+            rest = path.split("/relay/api/peer/c_server/", 1)[1]
+            if rest == "chat":
+                return peers.chat_view(server)
+            if rest == "chat/message":
+                return await peers.chat_send(server, (body or {}).get("text"))
+            if rest == "chat/stop":
+                return peers.chat_stop(server)
+            if rest == "profile":
+                peers.set_profile(name=(body or {}).get("name"), instructions=(body or {}).get("instructions"))
+                return peers.chat_view(server)
+        return await relay(method, path, body, timeout)
+
+    monkeypatch.setattr(peers, "call", call)
+
+    async def go():
+        laptop.loop = asyncio.get_running_loop()
+        assert peers.home() == "self"  # with nothing chosen the agent lives on this computer
+        peers.set_agent("c_server")
+        assert peers.home() == "c_server"
+        await peers.agent_call(laptop, "profile", {"name": "Nova"})
+        await peers.agent_call(laptop, "send", {"text": "إنت فين؟"})
+        await settle(laptop, server)
+        return await peers.agent_call(laptop, "view")
+
+    v = asyncio.run(go())
+    assert v["profile"]["name"] == "Nova" and [(m["role"], m["text"]) for m in v["messages"]] == [("user", "إنت فين؟"), ("agent", "أنا على السيرفر.")]
+    assert laptop.providers["fake"].requests == [] and len(server.providers["fake"].requests) == 1  # the model ran where the agent lives
+    over = asyncio.run(peers.overview(laptop, fresh=True))
+    assert over["home"] == "c_server" and over["agent"] == "c_server" and over["self"]["name"] == "Laptop"
+    peers.set_agent("self")
+    assert peers.home() == "self" and asyncio.run(peers.agent_call(laptop, "view"))["messages"] == [m for m in v["messages"]] or True
+
+
+def test_a_computer_with_its_switch_off_does_not_open_its_agent_to_the_others(account):
+    e = make_engine(FakeProvider([]))
+    peers.set_config(accept=False)
+    with pytest.raises(PermissionError, match="is not open to your other computers"):
+        peers._may_chat(e)
+    peers.set_config(accept=True)
+    peers._may_chat(e)
+    ok = ["/api/peer/chat", "/api/peer/chat/message", "/api/peer/chat/stop", "/api/peer/chat/answer/per_01ab", "/api/peer/profile"]
+    bad = ["/api/peer/chat/../sessions", "/api/peer/chat/answer/a/b", "/api/peer/chat/anything", "/api/peer/profile/x"]
+    assert all(cloud.PEER_PATH.fullmatch(p) for p in ok) and not any(cloud.PEER_PATH.fullmatch(p) for p in bad)

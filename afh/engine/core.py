@@ -530,6 +530,10 @@ class Engine:
             extra += "\n\n" + goal_text
         mem_project = session.get("project") or directory
         extra += "\n\n" + memmod.prompt_section(mem_project, self.read_memory(mem_project))
+        if self._afh(session["id"]).get("origin") == "agent":  # the user's personal agent: one conversation, a character (peers.py)
+            from . import peers
+
+            extra += "\n\n" + peers.persona(self)
         design_text = design_prompt(mem_project)
         if design_text:
             extra += "\n\n" + design_text
@@ -570,7 +574,7 @@ class Engine:
                 from .threads import ThreadsTool
 
                 tools.append(ThreadsTool(self))
-            if origin != "peer" and (cloud.load().get("computer") or {}).get("token"):
+            if origin not in ("peer", "agent") and (cloud.load().get("computer") or {}).get("token"):
                 # The user's other computers, their always-on agent among them. Only for a computer that is on an AFH
                 # account, so no model is offered a tool that can only fail; a task that came from a computer does
                 # not send tasks on, so two of them cannot hand one back and forth.
