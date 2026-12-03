@@ -1,0 +1,256 @@
+"""The user's other computers (afh/engine/peers.py): a thread hands a task to another AFH of the same account,
+which runs it as a thread of its own, and the report comes back into the thread that asked."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from afh import cloud
+from afh.engine import peers
+from afh.engine.types import ToolContext
+
+from test_engine_features import FakeProvider, home, make_engine, notices, text_of, tool_results  # noqa: F401 - `home` is a fixture
+
+LAPTOP = {"id": "c_laptop", "name": "Laptop"}
+SERVER = {"id": "c_server", "name": "Server", "online": True, "lastSeen": 0, "version": "1"}
+
+
+@pytest.fixture
+def account(home, monkeypatch):  # noqa: F811
+    """This computer is on an AFH account, and the relay is a function call away."""
+    monkeypatch.setattr(cloud, "CONFIG", home / "cloud.json")
+    cloud.save({"computer": {"id": "c_laptop", "name": "Laptop", "token": "afhc_test"}, "enabled": True})
+    monkeypatch.setattr(peers, "POLL", 0.02)
+    return home
+
+
+def two_computers(monkeypatch, laptop_replies, server_replies, mode="full", accept=True):
+    """A laptop and a server on one account. Each is an engine of its own; `call` stands in for the relay
+    and hands the laptop's requests to the server's side of peers.py, as /api/peer/ does."""
+    laptop, server = make_engine(FakeProvider(laptop_replies)), make_engine(FakeProvider(server_replies))
+    server.default_model = lambda: {"providerID": "fake", "id": "m"}
+    peers.set_config(accept=accept, mode=mode)
+    calls = []
+
+    async def call(method, path, body=None, timeout=40.0):
+        calls.append((method, path))
+        if path == "/relay/api/peers":
+            return {"me": LAPTOP, "computers": [dict(SERVER)]}
+        assert path.startswith("/relay/api/peer/c_server/"), path
+        rest = path.split("/relay/api/peer/c_server/", 1)[1]
+        server.loop = asyncio.get_running_loop()
+        try:
+            if rest == "info":
+                return peers.info(server)
+            if rest == "tasks":
+                return await peers.start_task(server, LAPTOP, body or {})
+            sid, _, verb = rest.split("/", 1)[1].partition("/")
+            if verb == "message":
+                return await peers.task_message(server, LAPTOP, sid, (body or {}).get("text"))
+            if verb == "stop":
+                return peers.task_stop(server, LAPTOP, sid)
+            return peers.view(server, LAPTOP, sid)
+        except PermissionError as exc:
+            raise peers.PeerError(str(exc)) from None
+
+    monkeypatch.setattr(peers, "call", call)
+    return laptop, server, calls
+
+
+async def ask(e, project, text, mode="full", sid=None):
+    e.loop = asyncio.get_running_loop()
+    sid = sid or e.create_session(str(project), model={"providerID": "fake", "id": "m"}, mode=mode)["id"]
+    await e.prompt(sid, text)
+    await e.runs[sid].task
+    return sid
+
+
+async def settle(*engines, seconds=3.0):
+    """Until nothing is running and no sent task is still being followed."""
+    end = asyncio.get_running_loop().time() + seconds
+    while asyncio.get_running_loop().time() < end:
+        await asyncio.sleep(0.03)
+        if not any(e.runs or e.peer_watch for e in engines):
+            return
+    raise AssertionError("still busy")
+
+
+def test_a_task_runs_on_the_other_computer_and_its_report_comes_back_in_the_same_call(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(
+        monkeypatch,
+        [[("agent", {"action": "send", "to": "server", "title": "Check the site", "task": "Open https://example.com and report the HTTP status.", "wait": 5})],
+         "Your server says the site answers 200."],
+        ["The site answered 200 OK from this machine."])
+
+    async def go():
+        sid = await ask(laptop, tmp_path, "have my server check that the site loads")
+        await settle(laptop, server)
+        return sid
+
+    sid = asyncio.run(go())
+    result = tool_results(laptop, sid)[0]
+    assert result["state"]["status"] == "completed"
+    assert 'Finished on "Server"' in text_of(result) and "The site answered 200 OK from this machine." in text_of(result)
+    # on the server it is a thread like any other, in the agent folder, marked with who sent it
+    task = server.store.list_sessions(str(peers.workspace()))[0]
+    afh = task["metadata"]["afh"]
+    assert task["title"] == "Check the site" and afh["origin"] == "peer" and afh["peer"] == {"id": "c_laptop", "name": "Laptop", "thread": sid}
+    first = server.providers["fake"].requests[0].messages[0].text
+    assert first.startswith('[This task was sent by the AFH on the user\'s computer "Laptop"') and first.endswith("report the HTTP status.")
+    # the report was handed over by the call itself, so it is not added to the thread a second time
+    assert laptop.store.get_session(sid)["metadata"]["afh"]["peerTasks"][0]["delivered"] is True
+    assert not [n for n in notices(laptop, sid) if (n.get("metadata") or {}).get("notice") == "agent"]
+
+
+def test_a_task_nobody_waits_for_reports_back_and_wakes_the_thread_that_sent_it(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(
+        monkeypatch,
+        [[("agent", {"action": "send", "task": "Wait for the deploy and say how it went."})], "Sent to your server; I'll tell you when it's back.",
+         "The deploy went through: 14 files, no errors."],
+        [[("list", {"path": "."})], "Deploy finished: 14 files, no errors."])
+
+    async def go():
+        sid = await ask(laptop, tmp_path, "let the server watch the deploy")
+        assert "It keeps running there" in text_of(tool_results(laptop, sid)[0])
+        await settle(laptop, server)
+        return sid
+
+    sid = asyncio.run(go())
+    note = [n for n in notices(laptop, sid) if (n.get("metadata") or {}).get("notice") == "agent"]
+    assert len(note) == 1 and note[0]["metadata"]["label"] == "Server finished: Wait for the deploy and say how it went."
+    assert "Deploy finished: 14 files, no errors." in note[0]["text"] and note[0]["text"].startswith('[The task you sent to the user\'s computer "Server"')
+    # the thread was idle when the report came: it carried on by itself, with the report in front of the model
+    replies = [m for m in laptop.store.list_messages(sid) if m.get("type") == "assistant"]
+    assert "".join(p.get("text", "") for p in replies[-1]["content"]) == "The deploy went through: 14 files, no errors."
+    assert any("Deploy finished: 14 files" in m.text for m in laptop.providers["fake"].requests[-1].messages)
+    assert laptop.store.get_session(sid)["metadata"]["afh"]["peerWakes"] == 1
+
+
+def test_a_finished_task_wakes_an_idle_thread_only_a_few_times_in_a_row(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], [])
+
+    async def go():
+        laptop.loop = asyncio.get_running_loop()
+        sid = laptop.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+        for n in range(peers.WAKES + 2):
+            task = {"id": f"ses_{n}", "computer": "c_server", "name": "Server", "title": f"job {n}"}
+            peers._remember(laptop, sid, task)
+            peers.deliver(laptop, sid, task, {"state": "done", "steps": 1, "answer": f"result {n}"})
+            await settle(laptop)
+        return sid
+
+    sid = asyncio.run(go())
+    assert len(notices(laptop, sid)) == peers.WAKES + 2  # every report is in the thread
+    assert len(laptop.providers["fake"].requests) == peers.WAKES  # but two computers cannot keep each other busy all night
+
+
+def test_a_computer_takes_no_tasks_until_its_own_switch_is_on(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [[("agent", {"action": "send", "task": "delete everything"})],
+                                                    [("agent", {"action": "send", "to": "Server", "task": "delete everything"})], "It refused."], [], accept=False)
+    sid = asyncio.run(ask(laptop, tmp_path, "try it"))
+    unnamed, named = tool_results(laptop, sid)
+    assert unnamed["state"]["status"] == "error" and '"Server" is online but does not take tasks from other computers' in text_of(unnamed)
+    # named outright, the server itself says no: the switch is checked there, not on the asking side
+    assert named["state"]["status"] == "error" and "does not take tasks from your other computers" in text_of(named)
+    assert server.store.list_sessions(str(peers.workspace())) == [] and not server.providers["fake"].requests
+    assert peers.info(server)["accept"] is False
+
+
+def test_a_peer_sees_only_the_tasks_it_started(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], ["Done on the server."])
+
+    async def go():
+        server.loop = asyncio.get_running_loop()
+        own = server.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]  # the user's own thread there
+        v = await peers.start_task(server, LAPTOP, {"task": "say done"})
+        await settle(server)
+        return own, v["id"]
+
+    own, tid = asyncio.run(go())
+    assert peers.view(server, LAPTOP, tid)["state"] == "done" and peers.view(server, LAPTOP, tid)["answer"] == "Done on the server."
+    for who, sid in ((LAPTOP, own), ({"id": "c_other", "name": "Other"}, tid), (LAPTOP, "ses_nope")):
+        with pytest.raises(KeyError):
+            peers.view(server, who, sid)
+        with pytest.raises(KeyError):
+            peers.task_stop(server, who, sid)
+    # who is asking comes from the relay's mark alone
+    assert peers.peer_of('{"id": "c_laptop", "name": "Laptop"}') == LAPTOP and peers.peer_of("") is None and peers.peer_of('{"name": "x"}') is None
+
+
+def test_sending_a_task_is_asked_first_and_a_no_sends_nothing(account, tmp_path, monkeypatch):
+    laptop, server, calls = two_computers(monkeypatch, [[("agent", {"action": "send", "task": "restart nginx"})], "You said no."], [])
+
+    async def go():
+        laptop.loop = asyncio.get_running_loop()
+        sid = laptop.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="ask")["id"]
+        await laptop.prompt(sid, "restart nginx on the server")
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if laptop.pending:
+                break
+        req = next(iter(laptop.pending.values()))
+        assert req.action == "agent" and req.resources == ["c_server"] and req.metadata["computer"] == "Server" and req.metadata["task"] == "restart nginx"
+        req.reply("reject", "not now")
+        await laptop.runs[sid].task
+        return sid
+
+    sid = asyncio.run(go())
+    assert tool_results(laptop, sid)[0]["state"]["status"] == "error"
+    assert ("POST", "/relay/api/peer/c_server/tasks") not in calls and server.store.list_sessions(str(peers.workspace())) == []
+
+
+def test_check_reply_and_stop_follow_a_task_and_list_shows_the_computers(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], ["First answer.", "Second answer, after the correction."])
+
+    async def go():
+        laptop.loop = asyncio.get_running_loop()
+        sid = laptop.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+        s = laptop.store.get_session(sid)
+        ctx = ToolContext(session_id=sid, message_id="m", directory=str(tmp_path), permissions=laptop.gate_for(s, laptop.agent_for(s)), snapshots=None,  # type: ignore[arg-type]
+                          emit=lambda *_: None, engine=laptop)
+        tool = peers.AgentTool(laptop)
+        listed = (await tool.run(ctx, {"action": "list"})).text
+        sent = await tool.run(ctx, {"action": "send", "task": "answer once", "wait": 5})
+        tid = sent.metadata["task"]
+        checked = (await tool.run(ctx, {"action": "check", "id": tid})).text
+        replied = (await tool.run(ctx, {"action": "reply", "id": tid, "text": "use the other number", "wait": 5})).text
+        missing = await tool.run(ctx, {"action": "check", "id": "ses_unknown"})
+        stopped = (await tool.run(ctx, {"action": "stop", "id": tid})).text
+        await settle(laptop, server)
+        return listed, sent, checked, replied, missing, stopped
+
+    listed, sent, checked, replied, missing, stopped = asyncio.run(go())
+    assert '"Server" (id c_server): online' in listed and "takes tasks and works on its own" in listed and "shell" in listed
+    assert "First answer." in sent.text and "First answer." in checked
+    assert "Second answer, after the correction." in replied
+    assert missing.is_error and "has sent no task with id" in missing.text
+    assert stopped.startswith("Finished on") or stopped.startswith("Stopped on")
+    assert '[From the model on "Laptop" that sent this task:]\n\nuse the other number' in [m.text for m in server.providers["fake"].requests[-1].messages][-1]
+
+
+def test_the_tool_is_offered_on_an_account_only_and_never_inside_a_task_from_a_computer(account, tmp_path, monkeypatch):
+    laptop, server, _ = two_computers(monkeypatch, [], ["ok"])
+
+    def names(e, s):
+        return {t.spec.name for t in e.tools_for(s, e.agent_for(s))}
+
+    s = laptop.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")
+    assert {"agent", "threads"} <= names(laptop, s)
+    task = server.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full", origin="peer")
+    assert not {"agent", "threads"} & names(server, task)  # it does not send tasks on, nor read the user's threads there
+    cloud.save({})  # signed out: no other computers to reach, so no tool that could only fail
+    assert "agent" not in names(laptop, s)
+
+
+def test_the_switch_is_kept_on_this_computer(account):
+    assert peers.config() == {"accept": False, "mode": "ask"}  # off until the user turns it on here
+    assert peers.set_config(accept=True) == {"accept": True, "mode": "ask"} and cloud.status()["tasks"] == {"accept": True, "mode": "ask"}
+    assert peers.set_config(mode="full") == {"accept": True, "mode": "full"}
+    with pytest.raises(ValueError):
+        peers.set_config(mode="anything")
+    # all a peer may ask for, whatever path the relay sends (a ".." would be read as another path of the local API)
+    ok = ["/api/peer/info", "/api/peer/tasks", "/api/peer/tasks/ses_01ab", "/api/peer/tasks/ses_01ab/message", "/api/peer/tasks/ses_01ab/stop"]
+    bad = ["/api/sessions", "/api/peer/../sessions", "/api/peer/tasks/x/../../settings", "/api/peer/tasks/a/b/c", "/api/cloud", "/api/peer/info/"]
+    assert all(cloud.PEER_PATH.fullmatch(p) for p in ok) and not any(cloud.PEER_PATH.fullmatch(p) for p in bad)

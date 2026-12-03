@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import platform
+import re
 import threading
 import time
 
@@ -26,6 +27,8 @@ CHUNK = 192 * 1024
 ONE_FRAME = 512 * 1024  # answers smaller than this go back in a single frame
 # what a phone may not change from afar: who can reach this computer
 LOCAL_ONLY = ("/api/cloud", "/api/remote")
+# all that another computer of the account may ask of this one (engine/peers.py), whatever the relay sends
+PEER_PATH = re.compile(r"/api/peer/(info|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?)")
 PASS_HEADERS = {"content-type", "accept", "last-event-id", "accept-language", "range", "x-filename"}
 
 state: dict = {"task": None, "status": "off", "error": None, "since": None}
@@ -59,6 +62,7 @@ def status() -> dict:
     return {"signedIn": bool(comp.get("token")), "email": cfg.get("email") or "", "computer": {"id": comp.get("id"), "name": comp.get("name")} if comp else None,
             "enabled": bool(cfg.get("enabled")), "state": state["status"], "error": state["error"], "since": state["since"],
             "relay": relay_url(cfg), "accountUrl": relay_url(cfg) + "/account",
+            "tasks": {"accept": bool((cfg.get("tasks") or {}).get("accept")), "mode": (cfg.get("tasks") or {}).get("mode") or "ask"},
             "link": link["pending"], "linkError": link["error"]}
 
 
@@ -239,6 +243,15 @@ async def _serve(ws) -> None:
             rid = req["id"]
             method, path = req.get("method") or "GET", req.get("path") or "/"
             try:
+                refused = ""
+                if "/../" in path + "/" or "\\" in path:  # the local request would be read as another path
+                    refused = "Not a path on this computer"
+                elif req.get("peer") is not None and not PEER_PATH.fullmatch(path):
+                    refused = "Not something one computer can ask another"
+                if refused:
+                    body = json.dumps({"error": refused}).encode()
+                    await send({"t": "res", "id": rid, "status": 404, "headers": {"content-type": "application/json"}, "body": base64.b64encode(body).decode(), "end": True})
+                    return
                 if method != "GET" and path.startswith(LOCAL_ONLY):
                     body = json.dumps({"error": "Change remote access settings on the computer itself"}).encode()
                     await send({"t": "res", "id": rid, "status": 403, "headers": {"content-type": "application/json"}, "body": base64.b64encode(body).decode(), "end": True})
@@ -246,6 +259,8 @@ async def _serve(ws) -> None:
                 headers = {k: v for k, v in (req.get("headers") or {}).items() if k.lower() in PASS_HEADERS}
                 headers["x-afh-token"] = api.ACCESS["token"] or ""
                 headers["x-afh-via"] = "relay"
+                if isinstance(req.get("peer"), dict):  # another computer of this account is asking (set by the relay, never by the caller)
+                    headers["x-afh-peer"] = json.dumps({"id": str(req["peer"].get("id") or ""), "name": str(req["peer"].get("name") or "")[:60]})
                 url = path + (f"?{req['query']}" if req.get("query") else "")
                 body = base64.b64decode(req.get("body") or "")
                 async with client.stream(method, url, headers=headers, content=body or None) as r:

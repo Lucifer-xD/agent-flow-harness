@@ -108,6 +108,57 @@ def phone_meets_computer(phone):
         assert phone.post(f"/r/{comp['id']}/api/remote/disconnect-all").status_code == 403
 
 
+def test_one_computer_of_an_account_reaches_another_but_only_its_peer_api(relay):
+    with TestClient(relay.app) as c:
+        c.post("/relay/api/signup", json={"email": "p@example.com", "password": "correct horse"})
+        session = c.post("/relay/api/signin", json={"email": "p@example.com", "password": "correct horse", "kind": "desktop"}).json()["token"]
+        user = {"authorization": f"Bearer {session}"}
+        laptop = c.post("/relay/api/computers", json={"name": "Laptop"}, headers=user).json()
+        server = c.post("/relay/api/computers", json={"name": "Server"}, headers=user).json()
+        me = {"authorization": f"Bearer {laptop['token']}"}
+
+        listed = c.get("/relay/api/peers", headers=me).json()
+        assert listed["me"] == {"id": laptop["id"], "name": "Laptop"}
+        assert [(x["id"], x["name"], x["online"]) for x in listed["computers"]] == [(server["id"], "Server", False)]
+        assert c.get(f"/relay/api/peer/{server['id']}/info", headers=me).status_code == 503  # offline
+
+        with c.websocket_connect("/relay/agent", headers={"authorization": f"Bearer {server['token']}"}) as ws:
+            seen = []
+
+            def answer():
+                req = json.loads(ws.receive_text())
+                seen.append(req)
+                body = base64.b64encode(json.dumps({"id": "ses_1", "state": "working"}).encode()).decode()
+                ws.send_text(json.dumps({"t": "res", "id": req["id"], "status": 200, "headers": {"content-type": "application/json"}, "body": body, "end": True}))
+
+            t = threading.Thread(target=answer)
+            t.start()
+            r = c.post(f"/relay/api/peer/{server['id']}/tasks", json={"task": "check the site"}, headers=me)
+            t.join(timeout=5)
+            assert r.status_code == 200 and r.json() == {"id": "ses_1", "state": "working"}
+            # the server's AFH is told the path under /api/peer/ and WHICH computer asked: the relay's word, not the caller's
+            assert seen[0]["path"] == "/api/peer/tasks" and seen[0]["peer"] == {"id": laptop["id"], "name": "Laptop"}
+            assert json.loads(base64.b64decode(seen[0]["body"])) == {"task": "check the site"}
+
+            # nothing but the peer API, however the path is written
+            for path in ("sessions", "../sessions", "tasks/x/../../settings", "tasks/a/b/c", "cloud", "info/extra"):
+                assert c.get(f"/relay/api/peer/{server['id']}/{path}", headers=me).status_code == 404, path
+            assert c.put(f"/relay/api/peer/{server['id']}/tasks", json={}, headers=me).status_code == 405
+            # a computer cannot use the phone's road to the whole app, and the phone's session is not a computer
+            assert c.get(f"/r/{server['id']}/api/sessions", headers=me).status_code == 401
+            assert c.get("/relay/api/peers", headers=user).status_code == 401
+            assert c.get(f"/relay/api/peer/{server['id']}/info", headers=user).status_code == 401
+            assert c.get(f"/relay/api/peer/{laptop['id']}/info", headers=me).status_code == 404  # not itself
+
+            # another account's computer sees neither of them
+            c.post("/relay/api/signup", json={"email": "q@example.com", "password": "correct horse"})
+            other = c.post("/relay/api/signin", json={"email": "q@example.com", "password": "correct horse", "kind": "desktop"}).json()["token"]
+            stranger = c.post("/relay/api/computers", json={"name": "Stranger"}, headers={"authorization": f"Bearer {other}"}).json()
+            them = {"authorization": f"Bearer {stranger['token']}"}
+            assert c.get("/relay/api/peers", headers=them).json()["computers"] == []
+            assert c.get(f"/relay/api/peer/{server['id']}/info", headers=them).status_code == 404
+
+
 def test_a_removed_computer_is_refused(relay):
     computer = TestClient(relay.app)
     with pytest.raises(Exception):

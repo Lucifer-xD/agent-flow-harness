@@ -716,6 +716,8 @@ kbd { font: 500 10.5px var(--mono); color: var(--text-3); border: 1px solid var(
 .modal { width: min(1040px, calc(100vw - 48px)); height: min(720px, calc(100vh - 48px)); background: var(--bg); border-radius: 20px; box-shadow: var(--shadow); display: grid; grid-template-columns: 220px 1fr; overflow: hidden; animation: modal-in 0.4s var(--spring) both; }
 .scrim.closing .modal { animation: modal-out 0.2s var(--ease) both; }
 .modal.small { width: min(520px, calc(100vw - 48px)); height: auto; max-height: calc(100vh - 48px); display: block; }
+/* A small dialog taller than the window scrolls instead of losing its bottom (the AFH account window, with its two cards). */
+.modal.small > .m-body { max-height: calc(100vh - 48px); }
 /* One row as tall as the window: without it the row grows with the page and the bottom is cut off instead of scrolling. */
 .modal:not(.small):not(.wide) { grid-template-rows: minmax(0, 1fr); }
 .m-nav { background: var(--bg-side); border-right: 1px solid var(--border); padding: 18px 10px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

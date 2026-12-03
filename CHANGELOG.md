@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.42.6 (2026-12-03)
+
+**Your computers work as a team: a thread hands a task to another AFH of yours**
+
+- **Hand work to another computer:** every AFH signed in to your AFH account is a computer on it, and a thread on one can now give a task to another: "have my server check that the site loads from outside", "let the server wait for the deploy and tell me how it went". The model gets a new tool, `agent`, for it: list your computers, send a task, check on it, write to it, stop it. This is the first step toward an always-on AFH agent on a server of your own.
+- **The task is a real thread there:** it runs on the other computer with that computer's own model, tools, browser and network address, in its folder `agent`, and you can open it there or from your phone, answer it and stop it.
+- **The result comes back by itself:** the model can wait for a task, or send it and carry on. When the task ends, its report is added to the thread that sent it, and a thread that had finished its turn picks up again with the report in front of it (three times in a row at most without you writing, so two computers cannot keep each other busy).
+- **Off until you turn it on, on that computer:** a computer takes tasks only after you switch on Take tasks from my other computers in its AFH account window (the account button at the bottom of the sidebar); the switch cannot be changed from the phone or from another computer. You choose whether those tasks ask you before edits and commands or work on their own. Sending a task follows the thread's rule for running commands: a thread that asks before a command asks before this.
+- **Narrow by design:** another computer can start a task and follow the tasks it started, nothing else: not your threads, files or settings there. Requests travel over the connections both computers already keep to the AFH server; nothing new listens on your network.
+
 ## 1.42.5 (2026-12-03)
 
 **More room on the ChatGPT models, and no name put in their mouth**

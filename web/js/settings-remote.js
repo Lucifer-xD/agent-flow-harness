@@ -143,8 +143,27 @@ async function accountCard(box) {
       el("div.row", el("div.rl", el("b", "Reachable from your phone"), el("span", dot, st.enabled ? stateText() : "Off — your phone can't reach this PC")), enable),
       el("div.row", el("div.rl", el("b", "Account"), el("span", `${st.email} · this PC is “${st.computer?.name || "My computer"}”`))),
       st.error ? el("div.row", el("div.rl", el("span", { style: { color: "var(--bad)" } }, st.error))) : null,
-      el("div.note", { style: { margin: "4px 16px 14px" } }, "Anyone signed in to this account can use AFH here like you — including running commands. Traffic goes over HTTPS through agentflowharness.com, which passes it on without keeping it.")));
+      el("div.note", { style: { margin: "4px 16px 14px" } }, "Anyone signed in to this account can use AFH here like you — including running commands. Traffic goes over HTTPS through agentflowharness.com, which passes it on without keeping it.")),
+      tasksCard());
     if (st.enabled && st.state !== "online") refreshSoon();
+  };
+
+  // Tasks from the account's other computers: a thread there hands this PC work (the model's `agent` tool).
+  const tasksCard = () => {
+    const tasks = st.tasks || { accept: false, mode: "ask" };
+    const save = async (patch) => {
+      try { st = await api.put("/api/cloud", { tasks: patch }); } catch (e) { toast(e.message, "err", 6000); st = await api.get("/api/cloud"); }
+      draw();
+    };
+    const mode = el("select.inp", { style: { maxWidth: "260px" }, on: { change: (e) => save({ mode: e.target.value }) } },
+      el("option", { value: "ask", selected: tasks.mode !== "full" }, "Ask me before risky steps"),
+      el("option", { value: "full", selected: tasks.mode === "full" }, "Work on their own"));
+    return el("div.card", { style: { marginTop: "14px" } },
+      el("div.card-head", el("div", el("h3", "Your other computers"), el("p", "AFH on another computer of this account can hand this one a task: your laptop asks your server to watch a deploy, or to try a page from a clean browser. Each task is a thread here, in the folder “agent”, that you can open, answer and stop."))),
+      el("div.row", el("div.rl", el("b", "Take tasks from my other computers"), el("span", tasks.accept ? "On — they can start tasks here and read the results of the tasks they started, nothing else" : "Off — no other computer can start anything here")),
+        toggle(tasks.accept, (on) => save({ accept: on }))),
+      tasks.accept ? el("div.row", el("div.rl", el("b", "Those tasks run"), el("span", tasks.mode === "full" ? "Without asking: right for a server that is only your agent" : "Like a thread in Ask mode: edits and commands wait for your yes, here or on your phone")), mode) : null,
+      el("div.note", { style: { margin: "4px 16px 14px" } }, "This switch can only be changed on this computer, never from the phone or from another computer. To send a task from here, just ask in a thread: “have my server check that the site loads”."));
   };
   draw();
 }

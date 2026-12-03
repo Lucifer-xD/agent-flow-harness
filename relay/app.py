@@ -524,10 +524,17 @@ async def proxy(cid: str, path: str, request: Request):
         return page("Not found", "This computer isn't on your account.", 404) if navigating else err("No such computer", 404)
     if path.startswith(BLOCKED) and request.method != "GET":
         return err("Change remote access settings on the computer itself", 403)
+    if navigating and cid not in LINKS:
+        return page(f"{comp['name']} is offline", "Open AFH on that computer and keep it signed in under Settings → Remote control. This page reconnects by itself.", 503)
+    return await pipe(comp, request, path)
+
+
+async def pipe(comp: sqlite3.Row, request: Request, path: str, peer: dict | None = None):
+    """Send one request down a computer's socket and stream its answer back. `peer` names the computer that is
+    asking, when it is one of the account's own (the receiving AFH is told, and decides what a peer may do)."""
+    cid = comp["id"]
     link = LINKS.get(cid)
     if not link:
-        if navigating:
-            return page(f"{comp['name']} is offline", "Open AFH on that computer and keep it signed in under Settings → Remote control. This page reconnects by itself.", 503)
         return err(f"{comp['name']} is offline", 503)
     if int(request.headers.get("content-length") or 0) > MAX_BODY:
         return err("That upload is too large", 413)
@@ -538,7 +545,7 @@ async def proxy(cid: str, path: str, request: Request):
     headers = {k: v for k, v in request.headers.items() if k.lower() in FORWARD_REQUEST}
     try:
         await link.send({"t": "req", "id": rid, "method": request.method, "path": "/" + path, "query": request.url.query,
-                         "headers": headers, "body": base64.b64encode(body).decode() if body else ""})
+                         "headers": headers, "body": base64.b64encode(body).decode() if body else "", **({"peer": peer} if peer else {})})
         first = await asyncio.wait_for(q.get(), FIRST_BYTE_TIMEOUT)
     except (asyncio.TimeoutError, RuntimeError, WebSocketDisconnect):
         link.pending.pop(rid, None)
@@ -572,6 +579,51 @@ async def proxy(cid: str, path: str, request: Request):
                     pass
 
     return StreamingResponse(stream(), status_code=int(first.get("status") or 502), headers=out_headers)
+
+
+# ---- the pipe: one of the account's computers asking another ---------------------------------------
+#
+# A thread on one computer hands a task to another AFH on the same account (afh/engine/peers.py: the `agent`
+# tool). The asking computer proves itself with its own token, the one that keeps its socket open, and can
+# reach nothing but /api/peer/ on the other one: far less than the account's owner on a phone, who gets the
+# whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
+
+
+PEER_PATH = re.compile(r"info|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
+
+
+def current_computer(request: Request) -> sqlite3.Row | None:
+    token = session_token(request)
+    if not token.startswith("afhc_"):
+        return None
+    with db() as con:
+        return con.execute("SELECT * FROM computers WHERE token = ?", (digest(token),)).fetchone()
+
+
+@app.get("/relay/api/peers")
+def peers(request: Request):
+    me = current_computer(request)
+    if not me:
+        return err("This computer is not on an AFH account", 401)
+    with db() as con:
+        rows = con.execute("SELECT * FROM computers WHERE user_id = ? AND id != ? ORDER BY created", (me["user_id"], me["id"])).fetchall()
+    return {"me": {"id": me["id"], "name": me["name"]}, "computers": [computer_view(r) for r in rows]}
+
+
+@app.api_route("/relay/api/peer/{cid}/{path:path}", methods=["GET", "POST"])
+async def peer(cid: str, path: str, request: Request):
+    me = current_computer(request)
+    if not me:
+        return err("This computer is not on an AFH account", 401)
+    if limited(f"peer:{me['id']}", 600, 60):
+        return err("Too many requests between your computers - wait a minute", 429)
+    with db() as con:
+        comp = con.execute("SELECT * FROM computers WHERE id = ? AND user_id = ?", (cid, me["user_id"])).fetchone()
+    if not comp or comp["id"] == me["id"]:
+        return err("No such computer on your account", 404)
+    if not PEER_PATH.fullmatch(path):  # nothing that could be read as another path on the computer ("../sessions")
+        return err("Not something one computer can ask another", 404)
+    return await pipe(comp, request, "api/peer/" + path, peer={"id": me["id"], "name": me["name"]})
 
 
 # ---- chat on the website: a pass-through to model providers and the web ------------------------

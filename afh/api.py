@@ -2045,7 +2045,80 @@ def cloud_signout():
 
 @app.put("/api/cloud")
 def cloud_update(body: dict = Body(...)):
-    return cloud.set_enabled(bool(body.get("enabled")))
+    if isinstance(body.get("tasks"), dict):  # whether this computer takes tasks from the account's other computers, and how
+        from .engine import peers
+
+        t = body["tasks"]
+        peers.set_config(accept=t.get("accept") if "accept" in t else None, mode=t.get("mode") if "mode" in t else None)
+    if "enabled" in body:
+        return cloud.set_enabled(bool(body.get("enabled")))
+    return cloud.status()
+
+
+@app.get("/api/computers")
+async def computers_list():
+    """The account's other computers, for the settings page and the terminal."""
+    from .engine import peers
+
+    try:
+        return {"computers": await peers.computers(), "tasks": peers.config()}
+    except peers.PeerError as exc:
+        return {"computers": [], "tasks": peers.config(), "error": str(exc)}
+
+
+# ---- what another computer of the same account may ask of this one (engine/peers.py) ----------------
+#
+# Reached only through the relay's /relay/api/peer/ path: afh/cloud.py adds x-afh-peer to a request the relay
+# marked as coming from one of the account's computers, and drops that header from everything else.
+
+
+def _peer(request: Request) -> dict:
+    from .engine import peers
+
+    peer = peers.peer_of(request.headers.get("x-afh-peer")) if request.headers.get("x-afh-via") == "relay" else None
+    if not peer:
+        raise KeyError("peer")
+    return peer
+
+
+@app.get("/api/peer/info")
+def peer_info(request: Request):
+    from .engine import peers
+
+    _peer(request)
+    return peers.info(engine)
+
+
+@app.post("/api/peer/tasks")
+async def peer_task_start(request: Request, body: dict = Body(...)):
+    from .engine import peers
+
+    peer = _peer(request)
+    try:
+        return await peers.start_task(engine, peer, body)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+
+
+@app.get("/api/peer/tasks/{sid}")
+def peer_task(sid: str, request: Request):
+    from .engine import peers
+
+    return peers.view(engine, _peer(request), sid)
+
+
+@app.post("/api/peer/tasks/{sid}/message")
+async def peer_task_message(sid: str, request: Request, body: dict = Body(...)):
+    from .engine import peers
+
+    return await peers.task_message(engine, _peer(request), sid, str(body.get("text") or ""))
+
+
+@app.post("/api/peer/tasks/{sid}/stop")
+def peer_task_stop(sid: str, request: Request):
+    from .engine import peers
+
+    return peers.task_stop(engine, _peer(request), sid)
 
 
 # ---- events -----------------------------------------------------------------------

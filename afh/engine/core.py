@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import reports
+from .. import cloud, reports
 from .. import store as appstore
 from . import agents as agentmod
 from . import chatgpt_context as chatctx
@@ -132,6 +132,7 @@ class Engine:
         self._titling: set[str] = set()
         self.pending: dict[str, perm.Request] = {}
         self.runs: dict[str, Run] = {}
+        self.peer_watch: dict[str, asyncio.Task] = {}  # tasks sent to the user's other computers, each followed until it ends (peers.py)
         self.providers: dict[str, Provider] = {}
         self.models: dict[str, list[ModelInfo]] = {}
         self.mcp = None
@@ -564,10 +565,18 @@ class Engine:
         if agent.kind not in ("delegate", "role"):  # goals belong to the thread the user talks to
             # Reading other threads is for threads the user writes in: a delegate's "user" is another
             # model, and a GitHub thread's is whoever wrote the issue.
-            if (session.get("metadata") or {}).get("afh", {}).get("origin") != "github":
+            origin = (session.get("metadata") or {}).get("afh", {}).get("origin")
+            if origin not in ("github", "peer"):  # ... and a task from another computer is written by the model there
                 from .threads import ThreadsTool
 
                 tools.append(ThreadsTool(self))
+            if origin != "peer" and (cloud.load().get("computer") or {}).get("token"):
+                # The user's other computers, their always-on agent among them. Only for a computer that is on an AFH
+                # account, so no model is offered a tool that can only fail; a task that came from a computer does
+                # not send tasks on, so two of them cannot hand one back and forth.
+                from .peers import AgentTool
+
+                tools.append(AgentTool(self))
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())

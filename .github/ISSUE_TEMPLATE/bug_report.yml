@@ -24,7 +24,7 @@ body:
     attributes:
       label: Version
       description: Settings → About shows it.
-      placeholder: "1.42.5"
+      placeholder: "1.42.6"
     validations:
       required: true
   - type: textarea
