@@ -517,6 +517,20 @@ def _bubble(m: dict) -> dict | None:
     return None
 
 
+def _fold_steps(bubbles: list[dict]) -> list[dict]:
+    """One reply per turn: the tool-only steps before an answer join that answer's steps line, not empty bubbles of their own."""
+    out: list[dict] = []
+    for b in bubbles:
+        prev = out[-1] if out else None
+        if (b["role"] == "agent" and prev and prev["role"] == "agent" and not prev["text"] and not prev.get("error")
+                and not prev.get("stopped")):
+            b = {**b, "steps": [*prev["steps"], *b["steps"]]}
+            out[-1] = b
+        else:
+            out.append(b)
+    return out
+
+
 def chat_view(engine: "Engine") -> dict:
     """The agent's conversation as the page shows it: who it is, what it is doing, the newest messages, and what it waits on."""
     p = profile()
@@ -534,6 +548,7 @@ def chat_view(engine: "Engine") -> dict:
         if live:
             live["live"] = True
             bubbles = [b for b in bubbles if b["id"] != live["id"]] + [live]
+    bubbles = _fold_steps(bubbles)
     # a check-in that found nothing to say leaves no trace
     bubbles = [b for i, b in enumerate(bubbles)
                if not (b.get("kind") == "checkin" and (i + 1 >= len(bubbles) and not running or i + 1 < len(bubbles) and bubbles[i + 1]["role"] != "agent"))]

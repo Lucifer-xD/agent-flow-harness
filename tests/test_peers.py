@@ -582,3 +582,14 @@ def test_a_reminder_in_some_minutes_needs_no_clock(account, tmp_path):
     at = peers.routines()[0]["at"]
     assert abs(at / 1000 - (_t.time() + 600)) < 90
     assert "Local time on this computer when this message was written:" in peers.persona(e)
+
+
+def test_tool_only_steps_join_the_answer_bubble():
+    b = [{"id": "u", "role": "user", "text": "open it"},
+         {"id": "a1", "role": "agent", "text": "", "steps": ["browser"], "error": "", "stopped": False},
+         {"id": "a2", "role": "agent", "text": "", "steps": ["browser", "read"], "error": "", "stopped": False},
+         {"id": "a3", "role": "agent", "text": "Done.", "steps": [], "error": "", "stopped": False},
+         {"id": "a4", "role": "agent", "text": "", "steps": ["shell"], "error": "", "stopped": False}]
+    out = peers._fold_steps(b)
+    assert [x["id"] for x in out] == ["u", "a3", "a4"]
+    assert out[1]["steps"] == ["browser", "browser", "read"] and out[1]["text"] == "Done."
