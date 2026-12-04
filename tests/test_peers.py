@@ -753,3 +753,49 @@ def test_the_vault_keeps_values_away_from_the_model(account, tmp_path):
     assert "{{vault:github-token}}" in reqs[0].system and "ghp_SECRET123" not in str([r.messages for r in reqs])
     assert vault.items()[0]["uses"] == 1
     assert vault.change({"action": "remove", "name": "github-token"})["items"] == []
+
+
+def test_the_agent_knows_its_apps_and_asks_for_a_missing_one_with_a_tag(home, monkeypatch):
+    from afh.engine import connectors
+
+    monkeypatch.setattr(connectors, "_remote", {"catalog": None, "fetched": 9e12})
+    monkeypatch.setattr(connectors, "ENGINE", None)
+    assert "has not signed you in to any app yet" in peers.apps_prompt() and "[app:Name]" in peers.apps_prompt()
+    connectors._update("notion", connected=True, enabled=True)
+    assert "these apps: Notion." in peers.apps_prompt() and "[app:Name]" in peers.persona(make_engine(FakeProvider([])))
+
+    text, want = peers._app_tags("I need your mail for that.\n\n[app:Gmail] [app: whatsapp] [app:Some New Thing] [app:Linear]")
+    assert text == "I need your mail for that."
+    assert [(a["id"], a["name"], a["hub"]) for a in want] == [("gmail", "Gmail", False), ("whatsapp", "WhatsApp", True), ("", "Some New Thing", False)]  # three at most
+    assert peers._app_tags("Almost there [app:Not")[0] == "Almost there"  # a tag still being written never shows
+    assert peers._app_tags("No tag here") == ("No tag here", [])
+
+    msg = {"id": "m1", "type": "assistant", "time": {"created": 1}, "content": [{"type": "text", "text": "That one needs Notion.\n\n[app:Notion]"}]}
+    b = peers._bubble(msg)
+    assert b["text"] == "That one needs Notion." and [a["id"] for a in b["apps"]] == ["notion"]
+
+
+def test_the_agents_apps_are_changed_on_the_computer_it_lives_on(account, monkeypatch):
+    from afh.engine import connectors
+
+    monkeypatch.setattr(connectors, "_remote", {"catalog": None, "fetched": 9e12})
+    monkeypatch.setattr(connectors, "_signins", {})
+    e = make_engine(FakeProvider([]))
+
+    async def flow():
+        out = await peers.apps_change(e, {"op": "list"})
+        assert len(out["apps"]["connectors"]) >= 150 and out["apps"]["hubs"]
+        # a sign-in made on another of the user's computers arrives here and is kept
+        out = await peers.apps_change(e, {"op": "adopt", "id": "notion", "record": {"tokens": {"access_token": "at-1"}, "client": {"client_id": "c-1"}}})
+        assert out["connected"] and connectors._record("notion")["connected"]
+        assert next(c for c in out["apps"]["connectors"] if c["id"] == "notion")["state"] in ("connected", "connecting", "error", "signin")
+        assert "at-1" not in str(out)
+        await peers.apps_change(e, {"op": "enabled", "id": "notion", "enabled": False})
+        assert connectors._record("notion")["enabled"] is False
+        await peers.apps_change(e, {"op": "disconnect", "id": "notion"})
+        assert connectors._record("notion") == {}
+        with pytest.raises(KeyError):
+            await peers.apps_change(e, {"op": "format-the-disk"})
+
+    asyncio.run(flow())
+    assert cloud.PEER_PATH.fullmatch("/api/peer/chat/apps") and not cloud.PEER_PATH.fullmatch("/api/peer/chat/apps/x")

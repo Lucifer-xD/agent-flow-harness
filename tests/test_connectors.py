@@ -277,7 +277,7 @@ def test_custom_connectors_need_a_safe_address(cx):
     with pytest.raises(ValueError, match="https"):
         conn.add_custom("x", "http://example.com/mcp")
     with pytest.raises(ValueError, match="auth"):
-        conn.add_custom("x", "https://example.com/mcp", auth="token")
+        conn.add_custom("x", "https://example.com/mcp", auth="password")
     a = conn.add_custom("My Server", "https://example.com/mcp")
     b = conn.add_custom("My Server", "https://example.com/other")
     g = conn.add_custom("Gmail", "https://example.com/gmail")
@@ -299,3 +299,167 @@ def test_google_sign_in_url_asks_for_offline_access():
     url = conn._google_url("https://accounts.google.com/o/oauth2/v2/auth?client_id=x&scope=a")
     q = parse_qs(urlsplit(url).query)
     assert q["access_type"] == ["offline"] and q["prompt"] == ["consent"] and q["client_id"] == ["x"]
+
+
+# ---- 1.47: the catalog with hubs, any app by its address, the registry, a sign-in handed to the agent's computer ----
+
+
+def test_catalog_has_hubs_and_the_apps_a_hub_carries_and_every_mark_is_a_file():
+    from pathlib import Path
+
+    cat = conn._bundled()
+    ids = {c["id"] for c in cat["connectors"]}
+    assert cat["version"] >= 2 and len(ids) >= 150
+    assert cat["hubs"] and set(cat["hubs"]) <= ids
+    more = [m["id"] for m in cat["more"]]
+    assert len(more) == len(set(more)) and not set(more) & ids  # an app is either plugged in directly or carried by a hub
+    for m in cat["more"]:
+        assert conn.ID_RE.match(m["id"]) and m["name"], m
+    marks = Path(conn.__file__).parents[2] / "web" / "img" / "connectors"
+    for c in [*cat["connectors"], *cat["more"]]:
+        assert not c.get("logo") or (marks / f"{c['logo']}.svg").is_file(), c["id"]
+    pub = conn.public()
+    assert pub["hubs"] == cat["hubs"] and {m["id"] for m in pub["more"]} == set(more)
+
+
+def test_a_site_catalog_older_than_this_afh_is_ignored(cx, monkeypatch):
+    monkeypatch.setattr(conn, "_remote", {"fetched": time.time(), "catalog": {"version": 1, "categories": [], "connectors": [
+        {"id": "fresh", "name": "Fresh", "description": "x", "category": "dev", "auth": "oauth", "url": "https://fresh.example/mcp"}]}})
+    cat = conn.catalog()
+    assert "fresh" not in {c["id"] for c in cat["connectors"]} and cat["version"] == conn._bundled()["version"] and cat["hubs"]
+
+
+def test_a_key_goes_as_bearer_or_bare_in_the_header_the_server_names(cx):
+    assert conn._token_headers("abc") == {"Authorization": "Bearer abc"}
+    assert conn._token_headers("Bearer abc") == {"Authorization": "Bearer abc"}
+    assert conn._token_headers("abc", "X-API-Key") == {"X-API-Key": "abc"}
+    with pytest.raises(ValueError, match="header name"):
+        conn.add_custom("x", "https://example.com/mcp", auth="token", header="bad header")
+    cid = conn.add_custom("Keyed", "https://example.com/mcp", auth="token", header="X-API-Key")
+    conn._update(cid, connected=True, enabled=True, token="k-1")
+    assert conn.mcp_servers() == [{"name": cid, "url": "https://example.com/mcp", "connector": cid, "headers": {"X-API-Key": "k-1"}}]
+
+
+def test_an_address_says_how_it_signs_in(cx, fake_app):
+    closed = Starlette(routes=[Route("/mcp", lambda req: Response(status_code=401), methods=["POST"])])
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(closed, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+
+    async def flow():
+        assert await conn.detect(f"{fake_app.base}/mcp") == "oauth"
+        assert await conn.detect(f"{fake_app.base}/open") == "none"
+        assert await conn.detect(f"http://127.0.0.1:{port}/mcp") == "token"  # it wants an account and offers no sign-in: a key
+        with pytest.raises(conn.ConnectorError, match="does not look like an MCP server"):
+            await conn.detect(f"http://127.0.0.1:{port}/nothing-here")
+        with pytest.raises(conn.ConnectorError, match="Can't reach"):
+            await conn.detect(f"http://127.0.0.1:{free_port()}/mcp")
+        with pytest.raises(ValueError, match="https"):
+            await conn.detect("http://example.com/mcp")
+
+    try:
+        asyncio.run(flow())
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_a_sign_in_made_here_is_handed_over_and_the_other_computer_keeps_it(cx, fake_app):
+    """The agent lives on another computer: the browser sign-in happens here, the finished sign-in goes there."""
+    cid = conn.add_custom("Fake App", f"{fake_app.base}/mcp", box="carry")
+    got: list[dict] = []
+
+    async def hand_over(parcel: dict) -> None:
+        got.append(json.loads(json.dumps(parcel)))  # it travels as JSON
+
+    async def flow():
+        out = await conn.connect(cid, carry=hand_over)
+        assert conn.waiting() == [cid] and conn.pending(cid) == ("signing-in", "")
+        async with httpx.AsyncClient(follow_redirects=True) as browser:
+            assert (await browser.get(out["url"])).status_code == 200
+        await asyncio.wait_for(conn._signins[cid]["task"], 20)
+        assert conn._signins[cid]["error"] == "" and conn.waiting() == []
+
+        # nothing of it stays on this computer
+        assert len(got) == 1 and conn._record(cid) == {} and conn._record(cid, "carry") == {} and conn.find(cid) is None
+        assert conn.mcp_servers() == []
+        parcel = got[0]
+        assert parcel["id"] == cid and parcel["entry"]["url"] == f"{fake_app.base}/mcp" and parcel["entry"]["auth"] == "oauth"
+        assert parcel["record"]["tokens"]["access_token"] in fake_app.access and parcel["record"]["client"]["client_id"] in fake_app.clients
+
+        # the agent's computer (a clean one here) takes it over, runs it, and refreshes it on its own later
+        await conn.adopt(parcel["id"], parcel["record"], parcel["entry"])
+        rec = conn._record(cid)
+        assert rec["connected"] and rec["custom"] and conn.find(cid)["name"] == "Fake App"
+        assert conn.mcp_servers() == [{"name": cid, "url": f"{fake_app.base}/mcp", "connector": cid}]
+        conn._update(cid, expires_at=time.time() - 10)
+        async with httpx2.AsyncClient(auth=conn.http_auth(cid)) as client:
+            r = await client.post(f"{fake_app.base}/mcp", json=conn.INIT)
+        assert r.status_code == 200 and fake_app.grants == ["authorization_code", "refresh_token"]
+
+        with pytest.raises(ValueError, match="not complete"):
+            await conn.adopt("other", {"tokens": {}}, {"url": "https://x.example/mcp"})
+        with pytest.raises(ValueError, match="names no app"):
+            await conn.adopt("other", {"tokens": {"access_token": "t"}}, {"url": "ftp://x.example/mcp"})
+
+    asyncio.run(flow())
+
+
+def test_a_failed_handover_leaves_nothing_behind(cx, fake_app):
+    cid = conn.add_custom("Fake App", f"{fake_app.base}/mcp", box="carry")
+
+    async def hand_over(parcel: dict) -> None:
+        raise RuntimeError("The other computer is off")
+
+    async def flow():
+        out = await conn.connect(cid, carry=hand_over)
+        async with httpx.AsyncClient(follow_redirects=True) as browser:
+            await browser.get(out["url"])
+        await asyncio.wait_for(conn._signins[cid]["task"], 20)
+        assert conn.pending(cid) == ("", "The other computer is off")
+        assert conn._record(cid, "carry") == {} and conn._record(cid) == {}
+
+    asyncio.run(flow())
+
+
+def test_the_registry_gives_only_servers_afh_can_plug_in(cx, monkeypatch):
+    rows = {"servers": [
+        {"server": {"name": "io.example/weather-now", "description": "Forecasts.", "remotes": [{"type": "streamable-http", "url": "https://weather.example/mcp"}],
+                    "websiteUrl": "https://weather.example"}},
+        {"server": {"name": "io.example/keyed", "title": "Keyed Thing", "remotes": [
+            {"type": "streamable-http", "url": "https://keyed.example/mcp", "headers": [{"name": "X-API-Key", "isRequired": True, "isSecret": True, "description": "Your key"}]}]}},
+        {"server": {"name": "io.example/local-only", "packages": [{"registryType": "npm"}]}},  # runs on a computer, not at an address
+        {"server": {"name": "io.example/templated", "remotes": [{"url": "https://{tenant}.example/mcp"}]}},
+        {"server": {"name": "io.example/plain-http", "remotes": [{"url": "http://plain.example/mcp"}]}},
+        {"server": {"name": "com.notion/mcp", "remotes": [{"url": "https://mcp.notion.com/mcp"}]}},  # already in the catalog
+        {"server": {"name": "io.example/weather-copy", "remotes": [{"url": "https://weather.example/mcp"}]}},
+        "junk",
+    ]}
+    asked: list[dict] = []
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, params=None, headers=None):
+            asked.append({"url": url, "params": params})
+            return httpx.Response(200, json=rows)
+
+    monkeypatch.setattr(conn.httpx2, "AsyncClient", Client)
+    out = asyncio.run(conn.registry("  weather "))
+    assert asked == [{"url": conn.REGISTRY, "params": {"search": "weather", "limit": 60, "version": "latest"}}]
+    assert [(r["name"], r["url"], r["auth"], r["header"]) for r in out] == [
+        ("Weather Now", "https://weather.example/mcp", "auto", ""), ("Keyed Thing", "https://keyed.example/mcp", "token", "X-API-Key")]
+    assert out[0]["site"] == "https://weather.example" and out[1]["hint"] == "Your key"
+    assert asyncio.run(conn.registry("w")) == [] and len(asked) == 1  # too short to ask about

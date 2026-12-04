@@ -10,6 +10,13 @@ with its sign-in done for you:
 - ``token``: a token the user pastes, sent as ``Authorization: Bearer``.
 - ``none``: public servers that need no account.
 
+The catalog also names the hubs (Zapier, Make, Pipedream, IFTTT: one sign-in, thousands of apps) and, under ``more``,
+well-known apps that have no sign-in of their own for an outside agent yet and are reached through a hub.
+
+The user's agent may live on another computer (a server). A browser sign-in can only come back to the computer the
+browser is on, so it is done here into a separate box (``carry``) and the finished sign-in is handed to the agent's
+computer (``adopt``), which keeps and refreshes it from then on.
+
 Tokens, client registrations and the Google client secret live in ``~/.afh/connectors.json`` (0600) and
 never reach the window. A connected connector runs as an MCP server named after it; the SDK refreshes
 its access token as it expires, and a sign-in that has run out shows as "Sign in again".
@@ -46,6 +53,8 @@ GOOGLE_SETUP = "https://console.cloud.google.com/auth/overview/personal?apis=ws,
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Agent Flow Harness", "version": __version__}}}
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"  # the public MCP registry: thousands of servers, searched by name
+HEADER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,39}$")
 
 ENGINE: Any = None  # set by the API: the engine whose MCP manager runs connected connectors
 _remote: dict = {"catalog": None, "fetched": 0.0}
@@ -87,15 +96,23 @@ def save(data: dict) -> None:
     os.replace(tmp, p)
 
 
-def _record(cid: str) -> dict:
-    return (load().get("connected") or {}).get(cid) or {}
+def _record(cid: str, box: str = "connected") -> dict:
+    return (load().get(box) or {}).get(cid) or {}
 
 
-def _update(cid: str, **fields: Any) -> dict:
+def _update(cid: str, box: str = "connected", **fields: Any) -> dict:
     data = load()
-    rec = {**((data.get("connected") or {}).get(cid) or {}), **fields}
-    data.setdefault("connected", {})[cid] = rec
+    rec = {**((data.get(box) or {}).get(cid) or {}), **fields}
+    data.setdefault(box, {})[cid] = rec
     save(data)
+    return rec
+
+
+def _drop(cid: str, box: str) -> dict | None:
+    data = load()
+    rec = (data.get(box) or {}).pop(cid, None)
+    if rec is not None:
+        save(data)
     return rec
 
 
@@ -109,9 +126,11 @@ def _bundled() -> dict:
 def catalog() -> dict:
     """The bundled catalog, with entries from the site's newer copy added or updated."""
     base = _bundled()
+    base.setdefault("hubs", [])
+    base.setdefault("more", [])
     remote = _remote["catalog"]
-    if not remote:
-        return base
+    if not remote or int(remote.get("version") or 1) < int(base.get("version") or 1):
+        return base  # the site's copy is older than this AFH: its own catalog knows more
     by_id = {c["id"]: c for c in base["connectors"]}
     for c in remote.get("connectors") or []:
         if isinstance(c, dict) and ID_RE.match(str(c.get("id") or "")) and str(c.get("url") or "").startswith("https://") \
@@ -121,8 +140,10 @@ def catalog() -> dict:
     for c in remote.get("categories") or []:
         if isinstance(c, dict) and c.get("id"):
             cats.setdefault(c["id"], c)
+    more = [m for m in remote.get("more") or [] if isinstance(m, dict) and ID_RE.match(str(m.get("id") or "")) and m.get("name")]
+    hubs = [h for h in remote.get("hubs") or [] if isinstance(h, str) and h in by_id]
     return {"version": max(base.get("version", 1), remote.get("version", 1)), "categories": list(cats.values()),
-            "connectors": [c for c in by_id.values() if not c.get("hidden")]}
+            "connectors": [c for c in by_id.values() if not c.get("hidden")], "hubs": hubs or base["hubs"], "more": more or base["more"]}
 
 
 async def refresh_catalog(force: bool = False) -> None:
@@ -142,10 +163,16 @@ async def refresh_catalog(force: bool = False) -> None:
 
 def find(cid: str) -> dict | None:
     rec = _record(cid)
+    if not rec.get("custom"):
+        known = next((c for c in catalog()["connectors"] if c["id"] == cid), None)
+        if known:
+            return known
+        rec = _record(cid, "carry")  # being signed in here for the agent's computer
     if rec.get("custom"):
-        return {"id": cid, "name": rec.get("name") or cid, "category": "custom", "auth": rec.get("auth") or "oauth", "url": rec.get("url"),
-                "description": rec.get("url") or "", "logo": "", "color": "", "custom": True}
-    return next((c for c in catalog()["connectors"] if c["id"] == cid), None)
+        return {"id": cid, "name": rec.get("name") or cid, "category": rec.get("category") or "custom", "auth": rec.get("auth") or "oauth",
+                "url": rec.get("url"), "description": rec.get("description") or rec.get("url") or "", "logo": rec.get("logo") or "",
+                "color": rec.get("color") or "", "scopes": rec.get("scopes") or [], "custom": True}
+    return None
 
 
 # ---- what the window sees -------------------------------------------------------------------------
@@ -195,6 +222,7 @@ def public() -> dict:
         out.append(entry)
     g = data.get("google") or {}
     return {"categories": cat["categories"] + [{"id": "custom", "name": "Your connectors"}], "connectors": out,
+            "hubs": cat.get("hubs") or [], "more": [m for m in cat.get("more") or [] if m.get("id") not in known],
             "google": {"configured": bool(g.get("client_id") and g.get("client_secret")), "setupUrl": GOOGLE_SETUP, "redirect": REDIRECT,
                        "clientId": (g.get("client_id") or "")[:12] + "…" if g.get("client_id") else ""},
             "redirect": REDIRECT}
@@ -211,9 +239,16 @@ def mcp_servers() -> list[dict]:
             continue
         cfg: dict = {"name": cid, "url": rec.get("url") or c["url"], "connector": cid}
         if c["auth"] == "token" and rec.get("token"):
-            cfg["headers"] = {"Authorization": f"Bearer {rec['token']}"}
+            cfg["headers"] = _token_headers(rec["token"], rec.get("header") or "")
         out.append(cfg)
     return out
+
+
+def _token_headers(token: str, header: str = "") -> dict:
+    """A token goes as ``Authorization: Bearer``, or bare in the header the server names (``X-API-Key``)."""
+    if header and header.lower() != "authorization":
+        return {header: token}
+    return {"Authorization": token if token.lower().startswith(("bearer ", "basic ")) else f"Bearer {token}"}
 
 
 # ---- OAuth ----------------------------------------------------------------------------------------
@@ -223,19 +258,19 @@ class _Storage:
     """The SDK's TokenStorage over one connector's record. The token's absolute expiry is kept too,
     so a restarted AFH refreshes an expired token instead of sending it."""
 
-    def __init__(self, cid: str):
-        self.cid = cid
+    def __init__(self, cid: str, box: str = "connected"):
+        self.cid, self.box = cid, box
 
     async def get_tokens(self) -> OAuthToken | None:
-        t = _record(self.cid).get("tokens")
+        t = _record(self.cid, self.box).get("tokens")
         return OAuthToken.model_validate(t) if t else None
 
     async def set_tokens(self, tokens: OAuthToken) -> None:
-        old = _record(self.cid).get("tokens") or {}
+        old = _record(self.cid, self.box).get("tokens") or {}
         t = tokens.model_dump(mode="json", exclude_none=True)
         if not t.get("refresh_token") and old.get("refresh_token"):
             t["refresh_token"] = old["refresh_token"]  # a refresh that doesn't send a new one keeps the old
-        _update(self.cid, tokens=t, expires_at=time.time() + float(tokens.expires_in) - 30 if tokens.expires_in else None)
+        _update(self.cid, self.box, tokens=t, expires_at=time.time() + float(tokens.expires_in) - 30 if tokens.expires_in else None)
 
     async def get_client_info(self) -> OAuthClientInformationFull | None:
         c = find(self.cid)
@@ -245,7 +280,7 @@ class _Storage:
                 return None
             return OAuthClientInformationFull(client_id=g["client_id"], client_secret=g.get("client_secret") or None, redirect_uris=[REDIRECT],
                                               token_endpoint_auth_method="client_secret_post", grant_types=["authorization_code", "refresh_token"])
-        info = _record(self.cid).get("client")
+        info = _record(self.cid, self.box).get("client")
         if not info or REDIRECT not in [str(u) for u in info.get("redirect_uris") or []]:
             return None  # registered for another callback address: register again
         return OAuthClientInformationFull.model_validate(info)
@@ -254,10 +289,10 @@ class _Storage:
         c = find(self.cid)
         if c and c["auth"] == "google":
             return
-        _update(self.cid, client=client_info.model_dump(mode="json", exclude_none=True))
+        _update(self.cid, self.box, client=client_info.model_dump(mode="json", exclude_none=True))
 
     def expires_at(self) -> float | None:
-        return _record(self.cid).get("expires_at")
+        return _record(self.cid, self.box).get("expires_at")
 
 
 class _Provider(OAuthClientProvider):
@@ -311,7 +346,7 @@ async def _probe(c: dict, url: str, auth: httpx2.Auth | None, headers: dict | No
         return r
 
 
-async def _oauth(cid: str, c: dict, url: str) -> None:
+async def _oauth(cid: str, c: dict, url: str, box: str = "connected") -> None:
     from .auth import _Callback
 
     entry = _signins[cid]
@@ -326,7 +361,7 @@ async def _oauth(cid: str, c: dict, url: str) -> None:
                 raise RuntimeError(q.get("error_description") or q["error"])
             return AuthorizationCodeResult(code=q.get("code") or "", state=q.get("state"), iss=q.get("iss"))
 
-        provider = _Provider(server_url=url, client_metadata=_metadata(c), storage=_Storage(cid), redirect_handler=on_redirect, callback_handler=on_callback)
+        provider = _Provider(server_url=url, client_metadata=_metadata(c), storage=_Storage(cid, box), redirect_handler=on_redirect, callback_handler=on_callback)
         r = await _probe(c, url, provider)
     if r.status_code in (401, 403):
         raise RuntimeError(f"{c['name']} did not accept the sign-in (HTTP {r.status_code})")
@@ -355,12 +390,16 @@ async def restart_server(cid: str) -> None:
             ENGINE.publish(event("connectors.changed"))
 
 
-async def connect(cid: str, *, token: str = "") -> dict:
-    """Start connecting. Returns ``{"url": ...}`` to open in the browser, or ``{"connected": True}``."""
+async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
+    """Start connecting. Returns ``{"url": ...}`` to open in the browser, or ``{"connected": True}``.
+
+    With ``carry`` (an async function), the browser sign-in is done here but not kept here: the finished sign-in is
+    given to ``carry`` (which hands it to the agent's computer) and forgotten on this one."""
     c = find(cid)
     if not c:
         raise KeyError(f"No connector named {cid}")
-    url = _record(cid).get("url") or c["url"]
+    box = "carry" if carry else "connected"
+    url = _record(cid, box).get("url") or c["url"]
     if c["auth"] == "none":
         r = await _probe(c, url, None)
         if r.status_code >= 400:
@@ -371,7 +410,7 @@ async def connect(cid: str, *, token: str = "") -> dict:
         token = token.strip()
         if not token:
             raise ValueError(f"Paste your {(c.get('token') or {}).get('label') or 'token'}")
-        r = await _probe(c, url, None, headers={"Authorization": f"Bearer {token}"})
+        r = await _probe(c, url, None, headers=_token_headers(token, _record(cid).get("header") or ""))
         if r.status_code in (401, 403):
             raise ValueError(f"{c['name']} did not accept that token (HTTP {r.status_code})")
         _update(cid, token=token)
@@ -388,16 +427,25 @@ async def connect(cid: str, *, token: str = "") -> dict:
     entry: dict = {"url": "", "error": "", "started": time.time(), "ready": asyncio.Event()}
     _signins[cid] = entry
 
+    if carry:  # a fresh sign-in every time: what is carried is never mixed with this computer's own
+        _update(cid, "carry", tokens=None, expires_at=None, client=None)
+
     async def run() -> None:
         try:
-            await asyncio.wait_for(_oauth(cid, c, url), SIGN_IN_TIMEOUT)
-            await _finish(cid)
+            await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
+            if carry:
+                await carry(parcel(cid))
+                _drop(cid, "carry")
+            else:
+                await _finish(cid)
         except asyncio.CancelledError:
             entry["error"] = "Cancelled"
             raise
         except BaseException as err:  # noqa: BLE001 - shown on the card
             entry["error"] = _message(err)
             log.info("connectors: %s sign-in failed: %s", cid, entry["error"])
+            if carry:
+                _drop(cid, "carry")
         finally:
             entry["ready"].set()
             if ENGINE is not None:
@@ -429,6 +477,59 @@ def cancel(cid: str) -> None:
     s = _signins.get(cid)
     if s and not s["task"].done():
         s["task"].cancel()
+
+
+def pending(cid: str) -> tuple[str, str]:
+    """A sign-in started on this computer: ("signing-in", "") while the browser is open, ("", its error) when it failed."""
+    s = _signins.get(cid)
+    if not s:
+        return "", ""
+    if not s["task"].done():
+        return "signing-in", ""
+    return "", str(s.get("error") or "")
+
+
+def waiting() -> list[str]:
+    return [cid for cid, s in _signins.items() if not s["task"].done()]
+
+
+# ---- a sign-in made here for the agent on another computer ---------------------------------------
+
+
+def parcel(cid: str) -> dict:
+    """What the agent's computer needs to keep a sign-in made here: the app, the tokens, the client they belong to."""
+    c = find(cid) or {}
+    rec = _record(cid, "carry")
+    out: dict = {"id": cid, "entry": {k: c.get(k) for k in ("id", "name", "category", "auth", "url", "logo", "color", "description", "scopes") if c.get(k)},
+                 "record": {k: rec[k] for k in ("tokens", "expires_at", "client") if rec.get(k)}}
+    if c.get("auth") == "google":
+        out["google"] = load().get("google") or {}
+    return out
+
+
+async def adopt(cid: str, record: dict, entry: dict | None = None, google: dict | None = None) -> None:
+    """Take over a sign-in the user made on another of their computers: keep it here and run it."""
+    entry = entry if isinstance(entry, dict) else {}
+    if not ID_RE.match(cid) or not isinstance(record, dict) or not isinstance((record.get("tokens") or {}).get("access_token"), str):
+        raise ValueError("That sign-in is not complete")
+    fields: dict = {k: record[k] for k in ("tokens", "expires_at", "client") if record.get(k) is not None}
+    if not any(c["id"] == cid for c in catalog()["connectors"]):  # an app this AFH's catalog does not know: keep its description too
+        auth = str(entry.get("auth") or "oauth")
+        try:
+            url = _check_url(str(entry.get("url") or ""))
+        except ValueError:
+            url = ""
+        if not url or auth not in ("oauth", "google"):
+            raise ValueError("That sign-in names no app")
+        fields.update(custom=True, url=url, auth=auth, name=str(entry.get("name") or cid)[:60], logo=str(entry.get("logo") or "")[:40],
+                      color=str(entry.get("color") or "")[:9], description=str(entry.get("description") or "")[:200],
+                      category=str(entry.get("category") or "custom")[:20], scopes=[str(x) for x in (entry.get("scopes") or [])][:12])
+    data = load()
+    if isinstance(google, dict) and google.get("client_id") and not (data.get("google") or {}).get("client_id"):
+        data["google"] = {"client_id": str(google["client_id"]), "client_secret": str(google.get("client_secret") or "")}
+    data.setdefault("connected", {})[cid] = fields
+    save(data)
+    await _finish(cid)
 
 
 async def disconnect(cid: str) -> None:
@@ -479,16 +580,100 @@ def set_google(client_id: str, client_secret: str) -> None:
     save(data)
 
 
-def add_custom(name: str, url: str, auth: str = "oauth") -> str:
-    name, url = name.strip(), url.strip()
+def _check_url(url: str) -> str:
+    url = url.strip()
     if not url.startswith("https://") and not url.startswith("http://127.0.0.1") and not url.startswith("http://localhost"):
         raise ValueError("A connector's address starts with https://")
-    if auth not in ("oauth", "none"):
-        raise ValueError("auth must be oauth or none")
+    return url
+
+
+def add_custom(name: str, url: str, auth: str = "oauth", header: str = "", box: str = "connected") -> str:
+    name, url, header = name.strip(), _check_url(url), header.strip()
+    if auth not in ("oauth", "none", "token"):
+        raise ValueError("auth must be oauth, token or none")
+    if header and not HEADER_RE.match(header):
+        raise ValueError("That is not a header name (like X-API-Key)")
     base = re.sub(r"[^a-z0-9]+", "-", (name or urlsplit(url).hostname or "connector").lower()).strip("-")[:30] or "connector"
-    taken = {c["id"] for c in catalog()["connectors"]} | set((load().get("connected") or {}).keys())
+    data = load()
+    taken = {c["id"] for c in catalog()["connectors"]} | set((data.get("connected") or {}).keys()) | set((data.get("carry") or {}).keys())
     cid, n = base, 2
     while cid in taken:
         cid, n = f"{base}-{n}", n + 1
-    _update(cid, custom=True, name=name or urlsplit(url).hostname, url=url, auth=auth)
+    fields: dict = {"custom": True, "name": name or urlsplit(url).hostname, "url": url, "auth": auth}
+    if auth == "token" and header:
+        fields["header"] = header
+    _update(cid, box, **fields)
     return cid
+
+
+async def detect(url: str) -> str:
+    """How an MCP address signs in, found out by asking it with no account: ``none``, ``oauth`` or ``token``."""
+    url = _check_url(url)
+    try:
+        r = await _probe({}, url, None)
+    except Exception as err:
+        raise ConnectorError(f"Can't reach that address ({type(_leaf(err)).__name__})") from None
+    if r.status_code < 400:
+        return "none"
+    if r.status_code not in (401, 403):
+        raise ConnectorError(f"That address answered HTTP {r.status_code}: it does not look like an MCP server")
+    if "resource_metadata" in r.headers.get("www-authenticate", ""):
+        return "oauth"
+    p = urlsplit(url)
+    origin, path = f"{p.scheme}://{p.netloc}", p.path.rstrip("/")
+    try:
+        async with httpx2.AsyncClient(timeout=10, follow_redirects=True) as client:
+            for probe in (f"{origin}/.well-known/oauth-protected-resource{path}", f"{origin}/.well-known/oauth-protected-resource",
+                          f"{origin}/.well-known/oauth-authorization-server"):
+                m = await client.get(probe, headers={"accept": "application/json"})
+                if m.status_code == 200 and "json" in m.headers.get("content-type", ""):
+                    return "oauth"
+    except Exception:
+        pass
+    return "token"
+
+
+def _leaf(err: BaseException) -> BaseException:
+    while isinstance(err, BaseExceptionGroup) and err.exceptions:
+        err = err.exceptions[0]
+    return err
+
+
+# ---- the public MCP registry -----------------------------------------------------------------------
+
+
+async def registry(q: str, limit: int = 24) -> list[dict]:
+    """Remote MCP servers from the public registry that match ``q`` and that this AFH can connect by their address."""
+    q = q.strip()[:60]
+    if len(q) < 2:
+        return []
+    try:
+        async with httpx2.AsyncClient(timeout=12, follow_redirects=True) as client:
+            r = await client.get(REGISTRY, params={"search": q, "limit": 60, "version": "latest"}, headers={"user-agent": f"AFH/{__version__}"})
+        rows = (r.json() or {}).get("servers") or [] if r.status_code == 200 else []
+    except Exception as err:
+        raise ConnectorError(f"Can't reach the MCP registry ({type(_leaf(err)).__name__})") from None
+    have = {urlsplit(str(c.get("url") or "")).netloc for c in catalog()["connectors"]}
+    out: list[dict] = []
+    seen: set[str] = set()
+    for row in rows:
+        s = row.get("server") if isinstance(row, dict) and isinstance(row.get("server"), dict) else row
+        if not isinstance(s, dict):
+            continue
+        for remote in s.get("remotes") or []:
+            url = str((remote or {}).get("url") or "")
+            if not url.startswith("https://") or "{" in url or url in seen or urlsplit(url).netloc in have:
+                continue
+            seen.add(url)
+            need = [h for h in remote.get("headers") or [] if isinstance(h, dict) and (h.get("isRequired") or h.get("isSecret"))]
+            header = str(need[0].get("name") or "") if need else ""
+            full = str(s.get("name") or "")
+            name = str(s.get("title") or "") or full.rsplit("/", 1)[-1].replace("-", " ").replace("_", " ").strip().title()
+            out.append({"name": name[:60], "source": full[:80], "description": str(s.get("description") or "")[:200], "url": url,
+                        "auth": "token" if need else "auto", "header": header if HEADER_RE.match(header) else "",
+                        "hint": str(need[0].get("description") or "")[:140] if need else "",
+                        "site": str(s.get("websiteUrl") or (s.get("repository") or {}).get("url") or "")[:200]})
+            break
+        if len(out) >= limit:
+            break
+    return out

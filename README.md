@@ -243,8 +243,13 @@ Intercom, Zapier and more.
 
 - **Connect** in **Settings → Connectors**: click Connect and sign in once in your browser. The sign-in is kept on
   your computer and renews itself; AFH's servers never see it.
-- **Your own:** any remote MCP server can be added by its link, with a sign-in or an access token.
+- **Your own:** any remote MCP server can be added by its link. AFH asks the address how it signs in: a sign-in
+  window, a key, or nothing at all.
 - Google's apps use a Google client of your own (the page walks you through it once).
+- **For your agent:** its own **Apps** page lists every app in the catalog by what it is for, the hubs (Zapier, Make,
+  Pipedream, IFTTT) that carry the apps with no sign-in of their own, and a search that also looks in the public MCP
+  registry. When the agent lives on another computer you still sign in here, and the finished sign-in is handed to
+  that computer. When a task needs an app that is not plugged in, the agent says so and shows a button that connects it.
 
 ## Plugins
 

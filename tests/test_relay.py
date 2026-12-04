@@ -402,3 +402,16 @@ def test_a_computer_of_the_account_approves_the_link_of_the_server_it_installed_
         for path in ("screen", "pulse", "chat/memory", "chat/routine"):
             assert c.get(f"/relay/api/peer/{listed[0]['id']}/{path}", headers={"authorization": f"Bearer {laptop['token']}"}).status_code == 503, path  # allowed, offline
         assert c.get(f"/relay/api/peer/{listed[0]['id']}/memory", headers={"authorization": f"Bearer {laptop['token']}"}).status_code == 404
+
+
+def test_the_relay_lets_through_every_request_one_afh_answers_another(relay):
+    """The relay and the desktop each check a peer path; a request the desktop answers must not die at the relay
+    (the model page and the vault of an agent on another computer did, until 1.47)."""
+    from afh import cloud
+
+    for p in ("info", "profile", "screen", "pulse", "chat", "chat/message", "chat/stop", "chat/memory", "chat/routine", "chat/models", "chat/model",
+              "chat/vault", "chat/apps", "chat/answer/q_1", "tasks", "tasks/ses_1", "tasks/ses_1/message", "tasks/ses_1/stop"):
+        assert cloud.PEER_PATH.fullmatch("/api/peer/" + p), p
+        assert relay.PEER_PATH.fullmatch(p), p
+    for p in ("sessions", "chat/apps/x", "chat/../sessions", "settings"):
+        assert not relay.PEER_PATH.fullmatch(p) and not cloud.PEER_PATH.fullmatch("/api/peer/" + p), p

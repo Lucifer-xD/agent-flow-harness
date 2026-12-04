@@ -16,7 +16,7 @@ import { effortLabel, modelPicker, modelsChanged, providerMark } from "./model-p
 import { modelLogo } from "./provider-logos.js";
 import { fileIcon } from "./fileicons.js";
 import { openAccount, refreshAccountButton } from "./settings-remote.js";
-import { onAgentEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
+import { onAgentEvent, onAppsEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { initUpdates } from "./updates.js";
 import { initUsage, refreshUsage, renderUsage } from "./usage.js";
@@ -2175,6 +2175,7 @@ function onEvent(ev) {
   }
   if (type.startsWith("model.") || type.startsWith("agent.")) reloadCatalogSoon();
   if (type.startsWith("mcp.") || type.startsWith("plugin.") || type.startsWith("connectors.")) ctx.onCatalogEvent?.(type);
+  if (type.startsWith("connectors.") || type === "mcp.status.changed") onAppsEvent();
 
   const t = sid && S.threads.get(sid);
   if (t && applyWorkEvent(t, ev)) {

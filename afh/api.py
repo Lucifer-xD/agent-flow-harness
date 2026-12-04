@@ -1770,13 +1770,26 @@ async def disconnect_connector(cid: str):
 
 @app.post("/api/connectors/custom")
 async def add_custom_connector(body: dict = Body(...)):
-    cid = connectors.add_custom(str(body.get("name") or ""), str(body.get("url") or ""), str(body.get("auth") or "oauth"))
+    """Any app's remote MCP server by its address. ``auth``: oauth, token, none, or auto (ask the address how it signs in)."""
+    connectors.ENGINE = engine
+    url, auth, token = str(body.get("url") or ""), str(body.get("auth") or "oauth"), str(body.get("token") or "")
+    if auth == "auto":
+        auth = await connectors.detect(url)
+    if auth == "token" and not token.strip():
+        return {"needs": "token"}
+    cid = connectors.add_custom(str(body.get("name") or ""), url, auth, str(body.get("header") or ""))
     try:
-        result = await connectors.connect(cid)
+        result = await connectors.connect(cid, token=token)
     except Exception:
         await connectors.disconnect(cid)
         raise
     return {"id": cid, **result}
+
+
+@app.get("/api/connectors/registry")
+async def search_connector_registry(q: str = ""):
+    """Servers from the public MCP registry that match: thousands of apps beyond AFH's own catalog."""
+    return {"servers": await connectors.registry(q)}
 
 
 @app.put("/api/connectors/google")
@@ -2101,11 +2114,13 @@ async def agent_chat():
 
 
 @app.post("/api/agent/chat/{what}")
-async def agent_chat_do(what: str, body: dict = Body(default={})):
+async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault"):
+    if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault", "apps"):
         raise KeyError(what)
+    if what == "apps" and _through_remote(request) and str(body.get("op") or "list") not in ("list", "enabled"):
+        return JSONResponse({"error": "Apps are connected from the computer AFH runs on"}, status_code=403)
     try:
         return {**(await peers.agent_call(engine, what, body)), "home": peers.home()}
     except peers.PeerError as exc:
@@ -2288,6 +2303,8 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         from .engine import vault
 
         return vault.change(body)
+    if what == "apps":
+        return await peers.apps_change(engine, body)
     raise KeyError(what)
 
 

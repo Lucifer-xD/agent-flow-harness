@@ -448,7 +448,7 @@ PERSONA = (
     "right away (for \"in 10 minutes\" use every \"once\" with in_minutes 10). It is the only way anything happens later: do not look up the "
     "time first, and never say a reminder is set until the tool said Saved. When it comes due, its words arrive in this conversation as a "
     "message marked [Routine · name]; do it then and tell the user what came of it.\n"
-    "- Your browser is a real one on this computer; the user can watch its screen beside this conversation while you use it.{vault}\n"
+    "- Your browser is a real one on this computer; the user can watch its screen beside this conversation while you use it.{vault}{apps}\n"
     "- You have a face: the user sees you as a small animated character with your name. When the user asks you to become, look like or be "
     "called anything (\"be a sleepy cat\", \"اتحول لقطة\", \"call yourself Nova\", \"make yourself blue\"), call the identity tool right away, "
     "drawing the new face as an SVG in that call; it is the only way your look or name changes. Never say you changed until the tool said "
@@ -646,7 +646,26 @@ def persona(engine: "Engine") -> str:
                  "yourself.") if who else ""
     return PERSONA.format(name=p["name"], host=(cloud.load().get("computer") or {}).get("name") or platform.node(), more=more,
                           now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"), personality=PERSONALITIES[p["personality"]], character=character,
-                          vault=vaultmod.prompt_lines())
+                          vault=vaultmod.prompt_lines(), apps=apps_prompt())
+
+
+def apps_prompt() -> str:
+    """What the agent is told about the apps the user signed it in to, and what to do about one that is missing."""
+    names: list[str] = []
+    try:
+        from . import connectors
+
+        names = [str(c.get("name") or c["id"]) for c in connectors.public()["connectors"] if c.get("state") in ("connected", "connecting")]
+    except Exception as exc:  # the catalog is optional here
+        log.debug("apps for the agent's prompt: %s", exc)
+    have = ("The user signed you in to these apps: " + ", ".join(names) + ". Their tools are yours: for anything inside one of them, use its "
+            "tools first, before the browser.") if names else "The user has not signed you in to any app yet."
+    return (f"\n- {have} When a task is inside the user's own account in an app you are not signed in to (their messages, files, calendar, "
+            "posts, customers, orders, money), do not hunt for another way in and do not open that app's site in your browser, unless your "
+            "browser is already signed in there. Say in one short line that you need that app and end your message with [app:Name] (for "
+            "example [app:Slack]): the user then sees a button under your message that signs you in to it in one step, and you carry on "
+            "when they say it is done. Public things (a page, a price, the weather) you still get with your browser. Never ask for the "
+            "user's password to an app, and never say an app is connected until its tools are there.")
 
 
 def main_thread(engine: "Engine", create: bool = True) -> str:
@@ -753,6 +772,34 @@ def _reaction(text: str) -> tuple[str, str]:
     return text, react
 
 
+APP_TAG = re.compile(r"\[app:\s*([^\]\n]{1,40})\]", re.I)
+
+
+def _app_tags(text: str) -> tuple[str, list[dict]]:
+    """The apps it asks the user to connect ([app:Notion] in its reply) taken out of the text: (text, the apps as the page shows them)."""
+    names = [n.strip() for n in APP_TAG.findall(text)]
+    text = re.sub(r"\[app(:[^\]\n]{0,40})?$", "", APP_TAG.sub("", text)).strip()  # and the start of one still being written
+    if not names:
+        return text, []
+    known: dict[str, dict] = {}
+    try:
+        from . import connectors
+
+        cat = connectors.catalog()
+        for c in [*(cat.get("more") or []), *cat["connectors"]]:
+            item = {"id": c["id"], "name": c.get("name") or c["id"], "logo": c.get("logo") or "", "color": c.get("color") or "", "hub": "url" not in c}
+            known[c["id"]] = known[str(item["name"]).lower()] = item
+    except Exception as exc:  # the catalog is optional here
+        log.debug("apps in a reply: %s", exc)
+    out: list[dict] = []
+    for name in names:
+        key = name.lower()
+        item = known.get(key) or known.get(re.sub(r"[^a-z0-9]+", "-", key).strip("-")) or {"id": "", "name": name[:40], "logo": "", "color": "", "hub": False}
+        if item not in out:
+            out.append(item)
+    return text, out[:3]
+
+
 def _bubble(m: dict) -> dict | None:
     kind = m.get("type")
     at = (m.get("time") or {}).get("created")
@@ -772,10 +819,11 @@ def _bubble(m: dict) -> dict | None:
         if text.strip().rstrip(".") == QUIET:
             text = ""  # a check-in with nothing to say
         text, react = _reaction(_widgets(text, at))
-        if not text and not steps and not failed and not react:
+        text, want = _app_tags(text)
+        if not text and not steps and not failed and not react and not want:
             return None
         return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "did": [_step_text(p) for p in tools], "error": failed,
-                "stopped": bool(err) and not failed, "at": at, "react": react}
+                "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want}
     if kind == "synthetic" and (m.get("metadata") or {}).get("label"):
         return {"id": m["id"], "role": "note", "text": str(m["metadata"]["label"]), "at": at}
     return None
@@ -814,7 +862,8 @@ def abilities(engine: "Engine | None" = None) -> dict:
     try:
         from . import connectors
 
-        apps = [{"id": c["id"], "name": c.get("name") or c["id"], "state": c.get("state"), "logo": c.get("logo") or "", "description": c.get("description") or ""}
+        apps = [{"id": c["id"], "name": c.get("name") or c["id"], "state": c.get("state"), "logo": c.get("logo") or "", "color": c.get("color") or "",
+                 "description": c.get("description") or "", "tools": int(c.get("tools") or 0)}
                 for c in connectors.public()["connectors"] if c.get("state") not in (None, "off")]
     except Exception as exc:  # the catalog is optional here
         log.debug("connectors for the agent: %s", exc)
@@ -896,6 +945,117 @@ def chat_answer(engine: "Engine", rid: str, body: dict) -> dict:
     return chat_view(engine)
 
 
+# ---- its apps (connectors), wherever it lives ---------------------------------------------------------
+
+
+async def apps_change(engine: "Engine", body: dict) -> dict:
+    """The apps on THIS computer, for the agent that lives here: list them, connect, switch, disconnect, add one by its address,
+    or take over a sign-in the user made on another of their computers."""
+    from . import connectors
+
+    connectors.ENGINE = engine
+    op = str(body.get("op") or "list")
+    cid = str(body.get("id") or "")
+    out: dict[str, Any] = {}
+    if op == "list":
+        asyncio.get_running_loop().create_task(connectors.refresh_catalog())
+    elif op == "connect":
+        out.update(await connectors.connect(cid, token=str(body.get("token") or "")))
+    elif op == "cancel":
+        connectors.cancel(cid)
+    elif op == "enabled":
+        await connectors.set_enabled(cid, bool(body.get("enabled")))
+    elif op == "disconnect":
+        await connectors.disconnect(cid)
+    elif op == "google":
+        connectors.set_google(str(body.get("clientId") or ""), str(body.get("clientSecret") or ""))
+    elif op == "custom":
+        url, auth = str(body.get("url") or ""), str(body.get("auth") or "auto")
+        if auth == "auto":
+            auth = await connectors.detect(url)
+        if auth == "token" and not str(body.get("token") or "").strip():
+            return {"apps": connectors.public(), "needs": "token"}
+        cid = connectors.add_custom(str(body.get("name") or ""), url, auth, str(body.get("header") or ""))
+        try:
+            out.update(await connectors.connect(cid, token=str(body.get("token") or "")))
+        except Exception:
+            await connectors.disconnect(cid)
+            raise
+        out["id"] = cid
+    elif op == "adopt":
+        await connectors.adopt(cid, body.get("record") or {}, body.get("entry"), body.get("google"))
+        out["connected"] = True
+    else:
+        raise KeyError(op)
+    return {"apps": connectors.public(), **out}
+
+
+async def apps_call(engine: "Engine", body: dict) -> dict:
+    """The agent's apps, wherever the agent lives. On another computer, everything happens there except the browser sign-in: a
+    browser can only come back to the computer it runs on, so the sign-in is made here and handed over when it is done."""
+    from . import connectors
+
+    where = home()
+    if where == HOME_SELF:
+        return await apps_change(engine, body)
+    connectors.ENGINE = engine
+    path = f"/relay/api/peer/{where}/chat/apps"
+    op = str(body.get("op") or "list")
+    cid = str(body.get("id") or "")
+    out: dict[str, Any] = {}
+
+    async def hand_over(parcel: dict) -> None:
+        await call("POST", path, {"op": "adopt", **parcel}, timeout=60)
+
+    if op == "google":  # the Google client is needed here, for the sign-in; it travels with the first Google app
+        connectors.set_google(str(body.get("clientId") or ""), str(body.get("clientSecret") or ""))
+    elif op == "cancel":
+        connectors.cancel(cid)
+    elif op == "connect":
+        c = connectors.find(cid)
+        if c and c.get("auth") in ("oauth", "google") and not str(body.get("token") or ""):
+            out.update(await connectors.connect(cid, carry=hand_over))
+        else:
+            out.update(await call("POST", path, body, timeout=90))
+    elif op == "custom":
+        url, auth = str(body.get("url") or ""), str(body.get("auth") or "auto")
+        if auth == "auto":
+            auth = await connectors.detect(url)
+        if auth == "oauth":
+            cid = connectors.add_custom(str(body.get("name") or ""), url, "oauth", box="carry")
+            try:
+                out.update(await connectors.connect(cid, carry=hand_over))
+            except Exception:
+                connectors._drop(cid, "carry")
+                raise
+            out["id"] = cid
+        else:
+            out.update(await call("POST", path, {**body, "auth": auth}, timeout=90))
+    elif op in ("enabled", "disconnect"):
+        out.update(await call("POST", path, body, timeout=90))
+    elif op != "list":
+        raise KeyError(op)
+    apps = out.pop("apps", None) or (await call("POST", path, {"op": "list"}, timeout=25)).get("apps") or {}
+    # what is being signed in on this computer right now shows on its card
+    mine = connectors.public()
+    rows = apps.get("connectors") or []
+    for wid in connectors.waiting():
+        row = next((r for r in rows if r.get("id") == wid), None)
+        if row is None:
+            c = connectors.find(wid) or {}
+            row = {k: c.get(k) for k in ("id", "name", "description", "category", "auth", "url", "logo", "color", "custom")}
+            rows.append(row)
+        row["state"] = "signing-in"
+    for row in rows:
+        _, err = connectors.pending(str(row.get("id") or ""))
+        if err and row.get("state") in (None, "off") and err != "Cancelled":
+            row["error"] = err
+    apps["connectors"] = rows
+    apps["google"] = mine["google"]
+    apps["redirect"] = mine["redirect"]
+    return {"apps": apps, **out}
+
+
 def _may_chat(engine: "Engine") -> None:
     if not config()["accept"]:
         raise PermissionError(f"{info(engine)['name']} is not open to your other computers. Turn it on there: the account button at the bottom "
@@ -935,9 +1095,13 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             from . import vault
 
             return vault.change(body)
+        if what == "apps":
+            return await apps_change(engine, body)
         if what == "profile":
             set_profile(name=body.get("name"), instructions=body.get("instructions"), look=body.get("look"), personality=body.get("personality"))
         return chat_view(engine)
+    if what == "apps":
+        return await apps_call(engine, body)
     base = f"/relay/api/peer/{where}/"
     if what == "send":
         return await call("POST", base + "chat/message", {"text": body.get("text")})

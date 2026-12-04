@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.47.0 (2026-12-04)
+
+**Rafiq's apps: plug it in to the apps you use, and it does the work in them**
+
+- **Apps, inside Rafiq:** a new page in its dock. Every app it is plugged in to sits on one cable at the top, with a light for its state. Under it the catalog, by what an app is for: mail and meetings, work and notes, sales and support, money, design and sites, travel and everyday, the web and data, code.
+- **A much bigger catalog:** from 42 apps to 188 that connect in one step, each one checked to really take a sign-in from AFH: Calendly, Cal.com, Trello, Evernote, Typeform, Mailchimp, WordPress.com, Hostinger, Wix, GitLab, Netlify, Mixpanel, Turkish Airlines, Kiwi.com and many more beside Gmail, Notion and the rest.
+- **Hubs:** Zapier, Make, Pipedream and IFTTT reach thousands of apps between them, one sign-in each. Apps with no sign-in of their own for agents yet (Slack, WhatsApp, Telegram, Outlook, Instagram, X, HubSpot, Xero and others) are listed too, and open the hubs to look for them in.
+- **Any other app:** search, and what the catalog does not have comes from the public MCP registry. Or paste an address: AFH asks it how it signs in (a sign-in window, a key, or nothing) and does the rest. A key can go in the header the server names.
+- **One step to plug in:** the app opens from its tile, you sign in on its own page, a cable runs from the app to Rafiq and it tells you how many tools it got. Switch an app off without forgetting it, sign in again, or unplug it.
+- **Wherever Rafiq lives:** on another computer or a server, you still sign in on this one. The finished sign-in is handed to its computer, which keeps it and renews it; nothing of it stays here.
+- **It asks for what it lacks:** Rafiq knows which apps it is signed in to and uses their tools first. When a task needs one that is not plugged in, it says so and a Connect button appears under its message.
+- **Fixed:** the model page and the vault of an agent that lives on another computer were refused by the relay; step cards (add a provider, plug in an app) had text far too small; a style of the main app no longer leaks into Rafiq's pages.
+
 ## 1.46.0 (2026-12-04)
 
 **Rafiq on stage: a 3D body, a page that moves, and providers you plug in beside it**

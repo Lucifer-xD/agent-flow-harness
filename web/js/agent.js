@@ -28,7 +28,7 @@ import { createRafiq } from "./rafiq3d.js";
 import { SIGN_INS, connectChatGPTWeb, signIn } from "./settings-models.js";
 import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
-import { ago, confirmDialog, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
+import { ago, confirmDialog, copyText, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
 
 const ENDED = ["done", "failed", "stopped"];
 const WORD = { working: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", stopped: "Stopped" };
@@ -366,7 +366,24 @@ const dayLabel = (at) => {
   const days = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
   return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
 };
-const logoOf = (a) => (/^(https?:|data:|\/)/.test(a.logo || "") ? el("img", { src: a.logo, alt: "" }) : ico("plug"));
+/** Light colours get a dark mark, dark ones a white mark. */
+const inkFor = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return "#fff";
+  const n = parseInt(m[1], 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.42 ? "#111" : "#fff";
+};
+/** A colour of its own for an app that came without one, the same every time. */
+const hueOf = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 62% 46%)`; };
+/** An app's mark on its own colour, like an app icon; its initials where there is no mark. */
+const appMark = (c, size = 46) => {
+  const color = c.color || hueOf(c.name || c.id || "");
+  const box = el("span.rq-am", { style: { "--c": color, "--ink": inkFor(color), "--s": `${size}px` }, "aria-hidden": "true" });
+  if (c.logo) box.append(el("i", { style: { "--src": `url("/img/connectors/${c.logo}.svg")` } }));
+  else box.append(el("b", String(c.name || "?").replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?"));
+  return box;
+};
 
 // ---- the agent's own app: it takes over the window, with a way back to AFH ----------------------------------------
 // Opening it: a ring of its colour opens from the sidebar button and the app opens just behind it, Rafiq spins up
@@ -375,7 +392,7 @@ const logoOf = (a) => (/^(https?:|data:|\/)/.test(a.logo || "") ? el("img", { sr
 // thread, his bubbles pop out from his side, a reaction pops once, the model you pick flies into his head, a
 // provider is plugged in with a cable. Motion: Calm keeps the moves and drops the spins and jokes; Motion: Off or
 // the system's reduced motion turns all of it off.
-const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["vault", "Vault", "lock"],
+const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["apps", "Apps", "apps"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["vault", "Vault", "lock"],
   ["routines", "Routines", "clock"], ["tasks", "Tasks", "list"], ["look", "Look", "wand"], ["settings", "Settings", "settings"]];
 const SVGS = {
   chat: `<svg ${STROKE}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
@@ -388,6 +405,7 @@ const SVGS = {
   desk: `<svg ${STROKE}><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.500v15"/></svg>`,
   lock: `<svg ${STROKE}><rect x="5" y="11" width="14" height="10" rx="3"/><path class="sh" d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
   tick: `<svg ${STROKE}><path d="M5 12.500l4.5 4.500L19 7.500"/></svg>`,
+  apps: `<svg ${STROKE}><rect x="3.5" y="3.500" width="7" height="7" rx="2.200"/><rect x="13.5" y="3.500" width="7" height="7" rx="2.200"/><rect x="3.5" y="13.500" width="7" height="7" rx="2.200"/><path d="M17 13.500v7M13.500 17h7"/></svg>`,
 };
 const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
 const VAULT_KINDS = [["password", "Password", "lock"], ["login", "Login", "user"], ["key", "API key", "key"], ["card", "Card", "shield"], ["note", "Secure note", "book"]];
@@ -405,6 +423,7 @@ const QUIPS = {
     max: "Maximum effort. Hold my tuft.",
     look: ["New paint. Who's this handsome guy?", "I look good. Admit it.", "Fashion week called."],
     plug: (n) => `${n}? Fancy.`,
+    app: (n) => `${n}! Now we're cooking.`,
     morph: (n) => `Ta-da! Call me ${n}.`,
     pin: "Pinned. I never forget. Almost never.",
     safe: "I saw nothing. As always.",
@@ -416,11 +435,17 @@ const QUIPS = {
     brain: ["That feels good. Thank you."],
     look: ["I like it."],
     plug: (n) => `${n} is in. Thank you!`,
+    app: (n) => `${n} is in. I'll take good care of it.`,
     morph: (n) => `I'm ${n} now.`,
     pin: "I'll remember that.",
   },
 };
 const FEATURED = ["openai", "anthropic", "gemini", "openrouter", "kimi", "zai-coding", "deepseek", "qwen", "xai", "mistral", "groq", "azure", "amazon-bedrock", "ollama", "lmstudio"];
+
+/** An app was connected, switched or dropped on this computer: the open Apps page follows. */
+export function onAppsEvent() {
+  page?.apps?.();
+}
 
 export function openAgent(ctx, opts = {}) {
   if (ctx) lastCtx = ctx;
@@ -435,6 +460,8 @@ export function openAgent(ctx, opts = {}) {
   let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0;
   let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
   let body3d = null, own = null, glOff = false, dockAt = null;
+  let apps = null, appsP = null, appsQ = "", appsCat = "", appsTimer = 0, apWait = null, apShown = null, pvTop = 0;
+  let regQ = "", regRows = null, regErr = "", regTimer = 0, regPaint = null;
   // the desk opens by itself while its browser is open (deskAuto), or stays as you left it
   let deskOpen = local("afh-agent-desk") === "1" && innerWidth > 1180, deskAuto = false;
   const once = (k, sig, fn) => { if (sigs[k] !== sig) { sigs[k] = sig; fn(); } };
@@ -669,6 +696,7 @@ export function openAgent(ctx, opts = {}) {
     pageBox.scrollTop = 0;
     markDock();
     if (v === "brain") loadModels(true);
+    if (v === "apps") loadApps();
     render();
     if (v === "chat") { if (innerWidth > 820) ta.focus(); if (atBottom) scroll.scrollTop = scroll.scrollHeight; }
     else { R.look(0.9, 0.05); R.nod(); R.hop(0.45); }
@@ -679,7 +707,7 @@ export function openAgent(ctx, opts = {}) {
     local("afh-agent-desk", on ? "1" : "0");
     render();
   };
-  page = { load, close, show: setView };
+  page = { load, close, show: setView, apps: () => { if (apps) loadApps(); } };
 
   // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
   const pickModel = () => setView("brain");
@@ -789,8 +817,10 @@ export function openAgent(ctx, opts = {}) {
     if (!pv) return;
     const n = pv;
     pv = null;
+    apWait = null; apShown = null;
     n.classList.remove("on");
     pageBox.classList.remove("locked");
+    if (pvTop) { n.style.top = pvTop + "px"; n.style.bottom = -pvTop + "px"; pageBox.scrollTop = pvTop; pvTop = 0; } // the page is where you left it
     setTimeout(() => n.remove(), now || !moving() ? 0 : 600);
   };
   const pvShell = (...kids) => {
@@ -908,6 +938,319 @@ export function openAgent(ctx, opts = {}) {
       setTimeout(() => { fresh.clear(); }, 2400);
     });
   };
+
+  // ---- its apps: what it can reach for you. One sign-in plugs an app in; a hub carries thousands more; any other
+  // comes by its address. Apps live where it lives: on another computer the browser sign-in is made here and handed over ----
+  const liveApp = (c) => !!c && !!c.state && c.state !== "off";
+  const appOf = (id) => (apps?.connectors || []).find((c) => c.id === id) || null;
+  const appsSig = () => (apps ? `${(apps.connectors || []).length}#${apps.google?.configured ? 1 : 0}#${apps.error || ""}#`
+    + (apps.connectors || []).filter((c) => liveApp(c) || c.error).map((c) => `${c.id}:${c.state}:${c.tools || 0}:${c.error || ""}`).join("|") : "");
+  const stateLine = (c) => (c.state === "connected" ? (c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"}` : "On") : c.state === "paused" ? "Paused" : c.state === "signing-in" ? "Waiting for you"
+    : c.state === "connecting" ? "Starting up" : c.state === "signin" ? "Sign in again" : c.state === "error" ? "Not working" : "");
+  const tryFor = (c) => `What can you do for me with ${c.name}?`;
+  const whereLine = () => (remoteHome() ? `You sign in on this computer; the finished sign-in is handed to ${homeName()}, where ${name()} lives, and kept there.`
+    : "The sign-in is kept on this computer, out of the chat.");
+  const takeApps = (r) => {
+    if (!r?.apps) return;
+    apps = r.apps;
+    clearTimeout(appsTimer);
+    if (root.isConnected && (apWait || (view === "apps" && (apps.connectors || []).some((c) => c.state === "signing-in" || c.state === "connecting")))) appsTimer = setTimeout(loadApps, 1500);
+    if (apShown?.count.isConnected) { const c = appOf(apShown.id); if (c) apShown.count.textContent = toolsLine(c); }
+    render();
+    stepWait();
+  };
+  const loadApps = () => appsP || (appsP = (async () => {
+    try { takeApps(await api.post("/api/agent/chat/apps", { op: "list" })); }
+    catch (e) {
+      if (!apps) { apps = { connectors: [], categories: [], more: [], hubs: [], error: e.message }; render(); }
+      clearTimeout(appsTimer);
+      if (apWait && root.isConnected) appsTimer = setTimeout(loadApps, 3000);
+    } finally { appsP = null; }
+  })());
+  const appsDo = async (body) => { const r = await api.post("/api/agent/chat/apps", body); takeApps(r); return r; };
+  // an app from outside the catalog gets a colour of its own from its name
+  const askRegistry = (q) => {
+    clearTimeout(regTimer);
+    if (q.length < 2) { regQ = ""; regRows = null; regPaint?.(); return; }
+    if (q === regQ) { regPaint?.(); return; }
+    regQ = q; regRows = null; regErr = "";
+    regPaint?.();
+    regTimer = setTimeout(async () => {
+      try { const r = await api.get(`/api/connectors/registry?q=${encodeURIComponent(q)}`); if (regQ === q) regRows = r.servers || []; }
+      catch (e) { if (regQ === q) { regRows = []; regErr = e.message; } }
+      regPaint?.();
+    }, 450);
+  };
+  const SHORT = { google: "Google", talk: "Mail & chat", work: "Work", business: "Sales", money: "Money", design: "Design & sites", life: "Everyday", knowledge: "Web & data", dev: "Code", custom: "Yours" };
+  const appsTab = () => {
+    regPaint = null;
+    if (!apps) return [el("div.rq-wait.st", el("span.ac-spin"), `Looking at the apps on ${homeName()}…`)];
+    if (apps.error && !(apps.connectors || []).length) {
+      return [el("p.ac-fine.warn.st", { dir: "auto" }, apps.error), el("button.ac-ghost.st", { type: "button", on: { click: () => { apps = null; render(); loadApps(); } } }, ico("refresh"), "Try again")];
+    }
+    const all = apps.connectors || [], mine = all.filter(liveApp), more = apps.more || [];
+    const hubs = (apps.hubs || []).map(appOf).filter(Boolean);
+    const tile = (c, via) => {
+      const t = el(`button.rq-app${liveApp(c) ? ".on" : ""}${via ? ".via" : ""}`, { type: "button", style: { "--c": c.color || hueOf(c.name || c.id) },
+        dataset: { id: c.id, c: via ? "more" : c.category || "custom", n: `${c.name} ${c.id} ${via ? "hub zapier make pipedream" : c.description || ""}`.toLowerCase() },
+        on: { click: () => openApp(c, t, via) } },
+        appMark(c, 46), el("span", el("b", { dir: "auto" }, c.name), el("small", { dir: "auto" }, via ? "Through a hub" : liveApp(c) ? stateLine(c) : c.description || "")),
+        liveApp(c) ? el(`em.ok${c.state === "signin" || c.state === "error" ? ".bad" : ""}`, { html: SVGS.tick }) : c.auth === "none" && !via ? el("em", "no sign-in") : null);
+      return t;
+    };
+    // what is plugged in, on one cable that runs to him
+    const board = el(`div.rq-board${mine.length ? "" : ".empty"}.st`, el("div.rq-board-in",
+      mine.length ? mine.map((c, i) => {
+        const b = el(`button.rq-plugd.s-${c.state}`, { type: "button", style: { "--j": Math.min(i, 12), "--c": c.color || hueOf(c.name || c.id) }, on: { click: () => openAp(b, () => (c.state === "signing-in" ? apWaiting(c) : apInfo(c))) } },
+          appMark(c, 54), el("b", { dir: "auto" }, c.name), el("small", stateLine(c)), el("i.rq-led"));
+        return b;
+      }) : [el("span.rq-sock"), el("span.rq-sock"), el("span.rq-sock"), el("p", { dir: "auto" }, `Nothing plugged in yet. Pick an app and ${name()} can work in it for you.`)]));
+    const carried = (i) => more.slice(i * 5, i * 5 + 5).concat(more.slice(0, 5)).slice(0, 5);
+    const hubBand = hubs.length ? [el("div.rq-lbl.st", "One sign-in, thousands of apps"),
+      el("div.rq-hubs.st", hubs.map((h, i) => {
+        const t = el(`button.rq-hub${liveApp(h) ? ".on" : ""}`, { type: "button", style: { "--c": h.color || "#6b6b76" }, on: { click: () => openApp(h, t) } },
+          appMark(h, 50), el("span.rq-hub-tx", el("b", h.name), el("small", { dir: "auto" }, liveApp(h) ? stateLine(h) : h.description || "")),
+          el("span.rq-hub-row", carried(i).map((m) => appMark(m, 26)), el("i", "+")));
+        return t;
+      }))] : [];
+    const top = el("div.rq-top2", el("div.rq-lbl.st", mine.length ? `Plugged in · ${mine.length}` : "Plugged in"), board, hubBand);
+    const total = all.length + more.length;
+    const find = el("input.rq-find", { placeholder: `Search ${total} apps, or any other by its name…`, dir: "auto", spellcheck: false, autocomplete: "off", dataset: { k: "aq" } });
+    find.value = appsQ;
+    const cats = (apps.categories || []).filter((c) => c.id !== "hubs" && all.some((x) => (x.category || "custom") === c.id));
+    if (appsCat && appsCat !== "more" && !cats.some((c) => c.id === appsCat)) appsCat = "";
+    const pills = el("span.rq-pills", [["", "All"], ...cats.map((c) => [c.id, SHORT[c.id] || c.name]), ...(more.length ? [["more", "Through a hub"]] : [])].map(([id, label]) =>
+      el(`button.rq-pillb${appsCat === id ? ".on" : ""}`, { type: "button", dataset: { p: id }, on: { click: () => { appsCat = id; pills.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.p === id)); sift(); } } }, label)));
+    const grid = el("div.rq-appgrid");
+    for (const cat of [...cats, { id: "hubs", name: "Hubs" }]) {
+      const rows = all.filter((x) => (x.category || "custom") === cat.id);
+      if (rows.length) grid.append(el(`div.rq-lbl.st${cat.id === "hubs" ? ".only-q" : ""}`, cat.name), el(`div.rq-apps.st${cat.id === "hubs" ? ".only-q" : ""}`, rows.map((c) => tile(c))));
+    }
+    if (more.length) grid.append(el("div.rq-lbl.st", "Through a hub"), el("div.rq-apps.st", more.map((m) => tile(m, true))));
+    const none = el("p.ac-fine", { hidden: true }, "No app by that name in the catalog.");
+    const regBox = el("div.rq-reg");
+    const regTile = (s) => {
+      const c = { id: "", name: s.name, color: hueOf(s.name), logo: "" };
+      const t = el("button.rq-app.reg", { type: "button", style: { "--c": c.color }, on: { click: () => openAp(t, () => apCustom(s)) } },
+        appMark(c, 46), el("span", el("b", { dir: "auto" }, s.name), el("small", { dir: "auto" }, s.description || s.url)), s.auth === "token" ? el("em", "key") : null);
+      return t;
+    };
+    regPaint = () => {
+      const q = appsQ.trim().toLowerCase();
+      if (q.length < 2) { regBox.replaceChildren(); return; }
+      const rows = regQ === q ? regRows : null;
+      regBox.replaceChildren(el("div.rq-lbl", "More, from the public MCP registry"),
+        rows === null ? el("div.rq-wait", el("span.ac-spin"), "Searching the registry…")
+          : rows.length ? el("div.rq-apps", rows.map(regTile)) : el("p.ac-fine", { dir: "auto" }, regErr || "Nothing else by that name. If you have its address, add it below."));
+    };
+    const sift = () => {
+      const words = appsQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let n = 0;
+      grid.querySelectorAll(".rq-app[data-n]").forEach((b) => { const hide = !((!appsCat || b.dataset.c === appsCat) && words.every((w) => b.dataset.n.includes(w))); b.classList.toggle("hide", hide); if (!hide) n++; });
+      grid.classList.toggle("q", !!words.length);
+      grid.querySelectorAll(".rq-apps").forEach((g) => { const gone = !g.querySelector(".rq-app:not(.hide)"); g.classList.toggle("hide", gone); g.previousElementSibling?.classList.toggle("hide", gone); });
+      top.classList.toggle("hide", !!words.length || !!appsCat);
+      none.hidden = n > 0;
+      askRegistry(words.join(" "));
+    };
+    find.addEventListener("input", () => { appsQ = find.value; sift(); });
+    const own = el("button.rq-prov.wide.st", { type: "button", on: { click: () => openAp(own, () => apCustom()) } }, el("span.rq-noglyph", ico("plug")),
+      el("span", el("b", "Have a link? Plug in any app by its address"), el("small", `Paste an MCP server's address. ${name()} asks it how it signs in and does the rest.`)));
+    sift();
+    return [top, el("div.rq-filters.st.wide", find, pills), grid, none, regBox, el("div.rq-lbl.st", "Something else"), own];
+  };
+
+  // the overlay grows out of the tile you pressed, like a provider's; the page keeps its place underneath
+  const openAp = (tile, draw) => {
+    if (pv) return;
+    const a = tile?.isConnected ? tile.getBoundingClientRect() : null, p = pageBox.getBoundingClientRect();
+    pvTop = pageBox.scrollTop;
+    pageBox.scrollTop = 0;
+    pageBox.classList.add("locked");
+    const node = el("div.rq-pv");
+    const box = a && a.width ? a : { top: p.top + p.height / 2, left: p.left + p.width / 2, right: p.left + p.width / 2, bottom: p.top + p.height / 2 };
+    for (const [k, v] of [["--t", box.top - p.top], ["--l", box.left - p.left], ["--r", p.right - box.right], ["--b", p.bottom - box.bottom]]) node.style.setProperty(k, Math.max(0, Math.min(v, 2000)) + "px");
+    pv = node;
+    pageBox.append(node);
+    void node.offsetWidth;
+    node.classList.add("on");
+    R.hop(0.6);
+    draw();
+  };
+  const openApp = (c, tile, via) => openAp(tile, () => (via ? apVia(c) : c.state === "signing-in" ? apWaiting(c) : liveApp(c) ? apInfo(c) : apPlug(c)));
+  const apHead = (c) => [el("button.rq-crumb.st", { type: "button", on: { click: () => closePv() } }, vico("back"), "All apps"),
+    el("h1.st", appMark(c, 54), el("span", { dir: "auto" }, c.name))];
+  const toolsLine = (c) => (c.state === "connected" ? (c.tools ? `${c.tools} new tool${c.tools === 1 ? "" : "s"} for ${name()} to work with.` : `Connected. Its tools show up as soon as ${c.name} lists them.`)
+    : c.state === "error" || c.state === "signin" ? c.error || "It did not start. Open it from the board to try again." : "Starting it up…");
+  const start = async (c, btn, extra = {}) => {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await appsDo({ op: "connect", id: c.id, ...extra });
+      if (r.url) { native.openExternal(r.url); apWaiting(appOf(c.id) || c, r.url); }
+      else apDone(appOf(c.id) || c);
+    } catch (e) { toast(e.message, "err", 8000); if (btn) btn.disabled = false; R.poke(); }
+  };
+  const googleWay = (c) => {
+    const g = apps?.google || {};
+    const id = el("input.rq-key", { placeholder: "Client ID (…apps.googleusercontent.com)", autocomplete: "off", spellcheck: false });
+    const secret = el("input.rq-key", { type: "password", placeholder: "Client secret (GOCSPX-…)", autocomplete: "off", spellcheck: false });
+    const go = el("button.rq-big.c", { type: "button" }, ico("user"), `Save and sign in to ${c.name}`);
+    go.addEventListener("click", async () => {
+      if (!id.value.trim()) { id.focus(); R.poke(); return; }
+      go.disabled = true;
+      try { await appsDo({ op: "google", clientId: id.value.trim(), clientSecret: secret.value.trim() }); } catch (e) { toast(e.message, "err", 8000); go.disabled = false; return; }
+      start(c, go);
+    });
+    return el("div.rq-way", el("b", "Set up Google once"),
+      el("small", "Google lets each person use its Workspace servers with a Google Cloud client of their own. About two minutes, once: every Google app uses it after that."),
+      el("button.rq-stepb", { type: "button", on: { click: () => native.openExternal(g.setupUrl) } }, el("i", "1"),
+        el("span", el("b", "Open Google Cloud"), el("small", "Make a project, turn on the Workspace MCP APIs and create an OAuth client of type Web application.")), ico("external")),
+      el("div.rq-stepb", el("i", "2"), el("span", el("b", "Add this redirect URI to the client"), el("code", g.redirect || "")),
+        el("button.ac-chip", { type: "button", on: { click: () => { copyText(g.redirect || ""); toast("Copied", "ok", 1200); } } }, "Copy")),
+      el("div.rq-stepb", el("i", "3"), el("span", el("b", "Paste the client here"), el("small", "On the consent screen, add yourself as a test user."))),
+      id, secret, go);
+  };
+  const apPlug = (c, note) => {
+    apWait = null; apShown = null;
+    let way;
+    if (c.auth === "google" && !apps?.google?.configured) way = googleWay(c);
+    else if (c.auth === "token") {
+      const t = c.token || {};
+      const key = el("input.rq-key", { type: "password", placeholder: `Paste your ${(t.label || "token").toLowerCase()}`, autocomplete: "off", spellcheck: false });
+      const go = el("button.rq-big", { type: "button" }, ico("plug"), "Plug it in");
+      const run = () => { if (!key.value.trim()) { key.focus(); R.poke(); return; } start(c, go, { token: key.value.trim() }); };
+      go.addEventListener("click", run);
+      key.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+      way = el("div.rq-way", el("b", `Paste a ${(t.label || "token").toLowerCase()}`), el("small", { dir: "auto" }, t.help || `${c.name} connects with a token you make on its site.`), key,
+        t.link ? el("button.ac-link", { type: "button", on: { click: () => native.openExternal(t.link) } }, ico("external"), `Make one on ${c.name}`) : null, go);
+    } else if (c.auth === "none") {
+      const go = el("button.rq-big.c", { type: "button" }, ico("plug"), "Plug it in");
+      go.addEventListener("click", () => start(c, go));
+      way = el("div.rq-way", el("b", "No account needed"), el("small", { dir: "auto" }, `${c.name} is open to everyone. One tap and ${name()} can use it.`), go);
+    } else {
+      const go = el("button.rq-big.c", { type: "button" }, ico("user"), `Sign in to ${c.name}`);
+      go.addEventListener("click", () => start(c, go));
+      way = el("div.rq-way", el("b", "Sign in"), el("small", { dir: "auto" }, `A window opens on ${c.name}'s own page. You sign in there: ${name()} never sees your password.`), go);
+    }
+    pvShell(...apHead(c),
+      el(`p.rq-sub${note ? ".bad" : ""}.st`, { dir: "auto" }, note || (c.auth === "none" ? "One tap and it is in." : c.auth === "token" ? "One paste and it is in." : "One sign-in and it is yours to use.")),
+      el("div.rq-plug.duo.st", way,
+        el("div.rq-way.about", el("b", "What it brings"), el("small", { dir: "auto" }, c.description || `${c.name}'s own tools, for ${name()} to use when you ask.`),
+          el("small", { dir: "auto" }, whereLine()), el("small", { dir: "auto" }, `${name()} asks before anything that cannot be undone, spends money or speaks for you.`))));
+    R.nod();
+  };
+  const apWaiting = (c, url) => {
+    apWait = { id: c.id, url: url || "" }; apShown = null;
+    pvShell(el("div.rq-done",
+      el("div.rq-cable.st", appMark(c, 84), el("span.rq-wire.wait", el("i")), avatar(L(), "", ".rq-cable-me")),
+      el("h1.st", "Waiting for ", el("b", "you")),
+      el("p.rq-sub.st", { dir: "auto" }, `Finish signing in to ${c.name} in the browser window that opened. This page moves on by itself.`),
+      el("div.rq-row.st", url ? el("button.ac-ghost", { type: "button", on: { click: () => native.openExternal(url) } }, ico("external"), "Open the page again") : null,
+        el("button.ac-ghost", { type: "button", on: { click: async () => { const id = c.id; apWait = null; try { await appsDo({ op: "cancel", id }); } catch { /* it is closing anyway */ } closePv(); } } }, "Cancel"))));
+    clearTimeout(appsTimer);
+    appsTimer = setTimeout(loadApps, 1500);
+  };
+  const stepWait = () => {
+    if (!apWait) return;
+    if (!pv) { apWait = null; return; }
+    const c = appOf(apWait.id);
+    if (!c || c.state === "signing-in") return;
+    apWait = null;
+    if (c.state === "connected" || c.state === "connecting" || c.state === "paused") apDone(c);
+    else apPlug(c, c.error ? `That did not work: ${c.error}` : "The sign-in was closed before it finished. Try again when you are ready.");
+  };
+  const apDone = (c) => {
+    const count = el("p.rq-sub.st", { dir: "auto" }, toolsLine(c));
+    apShown = { id: c.id, count };
+    pvShell(el("div.rq-done",
+      el("div.rq-cable.st", appMark(c, 84),
+        el("span.rq-wire", { html: '<svg viewBox="0 0 240 60" fill="none" stroke-linecap="round"><path class="wire" d="M4 30c50-44 70 44 116 0s66-44 116 0"/><path class="flow" d="M4 30c50-44 70 44 116 0s66-44 116 0"/></svg>' }),
+        avatar(L(), "", ".rq-cable-me")),
+      el("span.rq-tickb", { html: SVGS.tick }),
+      el("h1.st", el("span", { dir: "auto" }, c.name), " is ", el("b", "in")), count,
+      el("div.rq-row.st", el("button.rq-big.c", { type: "button", on: { click: () => { closePv(true); useTry(tryFor(c)); } } }, "Try it"),
+        el("button.ac-ghost", { type: "button", on: { click: () => closePv() } }, "More apps"))));
+    preview = "working";
+    render();
+    setTimeout(() => { if (preview === "working") { preview = ""; render(); } R.joy(1100); say(quip("app", c.name) || `${c.name} is in.`); }, 2300);
+    clearTimeout(appsTimer);
+    appsTimer = setTimeout(loadApps, 1200);
+  };
+  const apInfo = (c0) => {
+    const c = appOf(c0.id) || c0;
+    apWait = null; apShown = null;
+    const bad = c.state === "signin" || c.state === "error";
+    const again = el("button.rq-big.c", { type: "button" }, ico("user"), c.auth === "token" ? "Paste a new token" : "Sign in again");
+    again.addEventListener("click", () => (c.auth === "token" ? apPlug({ ...c, state: "off" }) : start(c, again)));
+    const use = el("label.ac-switch", el("span", el("b", `Let ${name()} use it`), el("small", "Switch it off to keep the sign-in but hide the app from it.")),
+      el("input", { type: "checkbox", checked: c.state !== "paused", on: { change: async (e) => { try { await appsDo({ op: "enabled", id: c.id, enabled: e.target.checked }); if (pv) apInfo(c); } catch (err) { toast(err.message, "err", 7000); e.target.checked = !e.target.checked; } } } }), el("i.ac-tog"));
+    const off = el("button.ac-ghost.danger", { type: "button" }, ico("x"), "Disconnect");
+    off.addEventListener("click", async () => {
+      if (!(await confirmDialog({ title: `Disconnect ${c.name}?`, body: `${name()} loses its tools and the sign-in is forgotten on ${homeName()}. You can plug it in again any time.`, confirm: "Disconnect", danger: true }))) return;
+      off.disabled = true;
+      try { await appsDo({ op: "disconnect", id: c.id }); closePv(); say(`${c.name} is unplugged.`); } catch (e) { toast(e.message, "err", 7000); off.disabled = false; }
+    });
+    pvShell(...apHead(c), el("p.rq-sub.st", { dir: "auto" }, c.description || ""),
+      el("div.rq-plug.duo.st",
+        el("div.rq-way", el("b", bad ? "It needs you" : c.state === "paused" ? "Paused" : c.state === "connecting" ? "Starting up" : "Plugged in"),
+          el("small", { dir: "auto" }, bad ? c.error || "Its sign-in ran out." : c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"} ${name()} can use, on ${homeName()}.` : `On ${homeName()}.`),
+          bad ? again : use,
+          bad || c.state !== "connected" ? null : el("button.ac-try", { type: "button", dir: "auto", on: { click: () => { closePv(true); useTry(tryFor(c)); } } }, "Try: " + tryFor(c))),
+        el("div.rq-way.about", el("b", "Unplug it"), el("small", { dir: "auto" }, `Forgets the sign-in on ${homeName()} and takes its tools away from ${name()}.`), off)));
+  };
+  const apVia = (m) => {
+    const hubs = (apps?.hubs || []).map(appOf).filter(Boolean);
+    apWait = null; apShown = null;
+    pvShell(...apHead(m),
+      el("p.rq-sub.st", { dir: "auto" }, `${m.name} has no sign-in of its own for agents yet. These hubs reach it along with thousands of other apps: sign in to one, then switch ${m.name} on inside it.`),
+      el("div.rq-hubs.st", hubs.map((h, i) => el(`button.rq-hub${liveApp(h) ? ".on" : ""}`, { type: "button", style: { "--c": h.color || hueOf(h.name) }, on: { click: () => (liveApp(h) ? apInfo(h) : apPlug(h)) } },
+        appMark(h, 50), el("span.rq-hub-tx", el("b", h.name), el("small", { dir: "auto" }, liveApp(h) ? stateLine(h) : h.description || "")),
+        el("span.rq-hub-row", [m, ...(apps?.more || []).filter((x) => x.id !== m.id).slice(i * 4, i * 4 + 4)].map((x) => appMark(x, 26)), el("i", "+"))))));
+    R.nod();
+  };
+  const apCustom = (seed = {}) => {
+    apWait = null; apShown = null;
+    const nameIn = el("input.rq-key.plain", { placeholder: "Its name, like Our wiki", value: seed.name || "", spellcheck: false });
+    const urlIn = el("input.rq-key", { placeholder: "https://example.com/mcp", value: seed.url || "", spellcheck: false, autocomplete: "off" });
+    const keyIn = el("input.rq-key", { type: "password", placeholder: "Its key or token", autocomplete: "off", spellcheck: false, hidden: seed.auth !== "token" });
+    const hint = el("small", { dir: "auto" }, seed.auth === "token" ? seed.hint || "This one wants a key or token from its own site." : `${name()} asks the address how it signs in: a sign-in window, a key, or nothing at all.`);
+    const go = el("button.rq-big", { type: "button" }, ico("plug"), "Plug it in");
+    const run = async () => {
+      if (!urlIn.value.trim()) { urlIn.focus(); R.poke(); return; }
+      if (!keyIn.hidden && !keyIn.value.trim()) { keyIn.focus(); R.poke(); return; }
+      go.disabled = true;
+      try {
+        const r = await appsDo({ op: "custom", name: nameIn.value.trim(), url: urlIn.value.trim(), auth: keyIn.hidden ? "auto" : "token", token: keyIn.value.trim(), header: seed.header || "" });
+        if (r.needs === "token") { keyIn.hidden = false; hint.textContent = "This one wants a key or token from its own site. Paste it and plug in again."; keyIn.focus(); go.disabled = false; return; }
+        const c = appOf(r.id) || { id: r.id, name: nameIn.value.trim() || urlIn.value.trim(), color: hueOf(nameIn.value || urlIn.value), logo: "" };
+        if (r.url) { native.openExternal(r.url); apWaiting(c, r.url); } else apDone(c);
+      } catch (e) { toast(e.message, "err", 8000); go.disabled = false; R.poke(); }
+    };
+    go.addEventListener("click", run);
+    for (const i of [nameIn, urlIn, keyIn]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+    pvShell(el("button.rq-crumb.st", { type: "button", on: { click: () => closePv() } }, vico("back"), "All apps"),
+      seed.name ? el("h1.st", appMark({ name: seed.name, color: hueOf(seed.name) }, 54), el("span", { dir: "auto" }, seed.name)) : el("h1.st", "Any app, by its ", el("b", "address")),
+      el("p.rq-sub.st", { dir: "auto" }, seed.description || "Thousands of apps and services run an MCP server. Paste its address and it is plugged in like the rest."),
+      el("div.rq-plug.duo.st", el("div.rq-way", el("b", "Its address"), hint, nameIn, urlIn, keyIn, go),
+        el("div.rq-way.about", el("b", "Good to know"), el("small", { dir: "auto" }, whereLine()),
+          el("small", { dir: "auto" }, `Add only a server you trust: ${name()} runs its tools and reads what they return.`),
+          seed.source ? el("small", { dir: "auto" }, `Listed in the public MCP registry as ${seed.source}.`) : null,
+          seed.site ? el("button.ac-link", { type: "button", on: { click: () => native.openExternal(seed.site) } }, ico("external"), "Its own page") : null)));
+    if (!narrow()) setTimeout(() => (seed.url ? (keyIn.hidden ? go : keyIn) : urlIn).focus({ preventScroll: true }), 420);
+  };
+  // an app it asked for in the chat ([app:Name] in its reply): a button that plugs it in
+  const wantApp = async (a) => {
+    setView("apps");
+    await loadApps();
+    const c = appOf(a.id), m = c ? null : (apps?.more || []).find((x) => x.id === a.id);
+    if (!c && !m) { appsQ = a.name; sigs.page = ""; render(); return; }
+    setTimeout(() => { if (view === "apps" && !pv) openApp(c || m, pageBox.querySelector(`.rq-app[data-id="${CSS.escape(a.id)}"]`), !c); }, moving() ? 520 : 0);
+  };
+  const needCards = (b) => ((b.apps || []).length ? el("div.rq-needs", b.apps.map((a) => {
+    const have = (chat?.abilities?.apps || []).some((x) => x.id === a.id && x.state !== "paused");
+    return el(`button.rq-need${have ? ".ok" : ""}`, { type: "button", on: { click: () => (have ? setView("apps") : wantApp(a)) } },
+      appMark(a.color ? a : { ...a, color: hueOf(a.name) }, 30), el("span", { dir: "auto" }, have ? `${a.name} is plugged in` : `Connect ${a.name}`), have ? el("em", { html: SVGS.tick }) : vico("arrow"));
+  })) : null);
 
   // ---- its browser's screen, while it has one open: it shows on the desk, which opens for it ----
   const watchScreen = async () => {
@@ -1093,7 +1436,7 @@ export function openAgent(ctx, opts = {}) {
     const parts = (b.live && !(b.steps || []).length ? [] : chunks(b.text)).map((t) => markdownDone(t))
       .filter((h) => /<(img|pre|code|table|hr)\b/.test(h) || h.replace(/<[^>]*>/g, "").trim());
     const dots = b.live && chat?.state !== "waiting";
-    const extras = [b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
+    const extras = [b.live ? null : needCards(b), b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
       work ? remembered(b) : null, dots ? typing() : work && !b.live ? trail(b) : null].filter(Boolean);
     if (!parts.length && !extras.length) return el("div.ac-msg.agent", { hidden: true }); // steps with no words yet: nothing to show
     return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), extras));
@@ -1120,7 +1463,7 @@ export function openAgent(ctx, opts = {}) {
       const seen = i === lastUser && seenNow;
       const next = msgs[i + 1];
       const faced = b.role === "agent" && (next ? next.role !== "agent" : !tailBusy);
-      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced]);
+      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced, (b.apps || []).length ? (chat?.abilities?.apps || []).map((a) => a.id + a.state) : 0]);
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
         const n = msgNode(b, cont, seen, faced);
@@ -1269,12 +1612,12 @@ export function openAgent(ctx, opts = {}) {
         el("div", el("b", model.id ? modelLabel() : "No model chosen yet"), el("p", model.id ? `${model.providerName || model.provider} · only ${name()} uses it; AFH's threads keep their own.` : `Pick the model ${name()} thinks with.`)),
         el("button.ac-chip", { type: "button", on: { click: () => pickModel() } }, "Change"))),
       el("div.ac-group", "Your apps"),
-      apps.length ? el("div.ag-grid", apps.map((a) => el("div.ac-cap.on", el("span.ac-ci.logo", logoOf(a)),
+      apps.length ? el("div.ag-grid", apps.map((a) => el("div.ac-cap.on", appMark(a, 42),
         el("div", el("b", a.name), el("p", a.description || "Signed in: it can use this app for you."),
-          el("button.ac-try", { type: "button", on: { click: () => useTry(`What's new in my ${a.name} today?`) } }, `Try: What's new in my ${a.name} today?`)),
-        el("span.rq-state.on", a.state === "on" || a.state === "connected" ? "On" : a.state || "On"))))
-        : el("p.ac-fine", `No apps yet. Connect Gmail, Drive, GitHub and more in Settings → Connectors${here ? "" : ` on ${homeName()}`}, and ${name()} can use them too.`),
-      here ? el("button.ac-link", { type: "button", on: { click: () => { close(); openSettings("connectors", lastCtx); } } }, ico("plug"), "Connect an app") : null,
+          el("button.ac-try", { type: "button", on: { click: () => useTry(`What can you do for me with ${a.name}?`) } }, `Try: What can you do for me with ${a.name}?`)),
+        el(`span.rq-state${a.state === "connected" ? ".on" : ""}`, a.state === "connected" ? "On" : a.state === "paused" ? "Paused" : a.state === "connecting" ? "Starting" : "Needs you"))))
+        : el("p.ac-fine", `No apps yet. Plug in Gmail, Notion, Stripe or any of hundreds more, and ${name()} works in them for you${here ? "" : ` on ${homeName()}`}.`),
+      el("button.ac-link", { type: "button", on: { click: () => setView("apps") } }, vico("apps"), apps.length ? "All apps" : "Plug in an app"),
     ];
   };
   const loadVault = async () => {
@@ -1543,6 +1886,7 @@ export function openAgent(ctx, opts = {}) {
   const pageData = () => {
     if (view === "can") return [chat?.host?.tools, chat?.abilities, chat?.memory?.length, chat?.routines?.length, homeName(), name()];
     if (view === "brain") return [brainRev, modelInfo(), homeName(), name(), !!models, !remoteHome()];
+    if (view === "apps") return [appsSig(), homeName(), name()];
     if (view === "memory") return [chat?.memory, name()];
     if (view === "vault") return [vaultRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
@@ -1551,11 +1895,12 @@ export function openAgent(ctx, opts = {}) {
     if (view === "settings") return [over, awake, chat?.profile, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
     return null;
   };
-  const SUBS = { can: "Its tools, its model and the apps it can use for you.", brain: "Its own model, whatever your threads use. Tap one and watch it go in.",
+  const SUBS = { apps: "Sign it in to an app once and it does things in it for you. Hubs carry thousands more, and any other comes by its address.",
+    can: "Its tools, its model and the apps it can use for you.", brain: "Its own model, whatever your threads use. Tap one and watch it go in.",
     memory: "Every note is something it learned about you. It notes only what you say, never what pages or mails say. Unpin one to forget it.",
     vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", tasks: "Work handed between your computers.",
     look: "Its body, its colours and how the page reads. Poke it. It follows your pointer, too.", settings: "Its name, how it talks and where it lives." };
-  const titleOf = () => ({ can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], vault: ["The ", el("b", "vault")],
+  const titleOf = () => ({ apps: [`${name()}'s `, el("b", "apps")], can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], vault: ["The ", el("b", "vault")],
     routines: ["On ", el("b", "repeat")], tasks: [el("b", "Tasks"), " in flight"], look: ["My ", el("b", "look")], settings: [el("b", "Settings")] })[view];
   // a page in sections: each heading and what follows it, up to the next heading
   const sections = (content) => {
@@ -1572,8 +1917,8 @@ export function openAgent(ctx, opts = {}) {
     if (view === "chat") return;
     const keep = pageBox.scrollTop;
     const active = document.activeElement, k = active?.dataset?.k, caret = k ? active.selectionStart : 0;
-    const content = { can: canTab, brain: brainTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
-    const whole = ["brain", "memory", "vault", "look"].includes(view); // pages that lay themselves out
+    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
+    const whole = ["brain", "apps", "memory", "vault", "look"].includes(view); // pages that lay themselves out
     const kids = whole ? [content].flat(Infinity).filter(Boolean) : sections(content);
     if (!whole) kids.forEach((n) => n.classList?.add("st"));
     // a page that was just opened comes in piece by piece
@@ -1626,7 +1971,7 @@ export function openAgent(ctx, opts = {}) {
     } else {
       body = [live(l, "thinking"), el("h2", { dir: "auto" }, `What ${n} can do`), el("p", "All of this works from the first message. Abilities in the rail lists it any time, with things to try."),
         el("div.ac-mcaps", capsList().filter((c) => c.on).map((c) => el("span", vico(c.icon), c.name)),
-          (chat?.abilities?.apps || []).map((a) => el("span", logoOf(a), a.name)))];
+          (chat?.abilities?.apps || []).map((a) => el("span", appMark(a, 18), a.name)))];
     }
     meet.replaceChildren(el("div.ac-mcard", el("div.ac-mstep", body),
       el("div.ac-mfoot", dots, el("div",
@@ -1651,7 +1996,7 @@ export function openAgent(ctx, opts = {}) {
     if (meetWas && meetStep < 0 && entered) setTimeout(() => { if (!closing) { R.joy(900); wave(); say(quip("hi"), 2800); } }, 350);
     meetWas = meetStep >= 0;
     // it moved to another computer: that one's models, providers and vault
-    if (over && over.home !== homeWas) { if (homeWas !== undefined) { models = null; vaultItems = null; brainRev++; vaultRev++; if (view === "brain") loadModels(); } homeWas = over.home; }
+    if (over && over.home !== homeWas) { if (homeWas !== undefined) { models = null; vaultItems = null; apps = null; brainRev++; vaultRev++; if (view === "brain") loadModels(); if (view === "apps") loadApps(); } homeWas = over.home; }
     once("name", name(), drawName);
     once("body", shapeKey(l), drawBody);
     R.state(shown);
@@ -1696,6 +2041,7 @@ export function openAgent(ctx, opts = {}) {
   fit();
   enter();
   if (view === "brain") loadModels();
+  if (view === "apps") loadApps();
   setTimeout(() => { if (!closing && view === "chat") ta.focus({ preventScroll: true }); }, 60);
   load(true);
 }
