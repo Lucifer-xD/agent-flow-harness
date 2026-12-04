@@ -14,6 +14,7 @@ Every desktop and phone release. The same list is at [agentflowharness.com/chang
 - **Arabic, light and dark:** every new screen, right to left where it should be, down to small phones.
 - **An app added by its address:** takes the name it gives itself instead of the host in its address, and the same address added again is the same app, not a second one. The page a sign-in ends on says "connected" as soon as the sign-in is kept, without waiting for the app's tools to start.
 - **Fixed on Android:** a grey veil lay over the whole app after a key press on a hardware keyboard. The message box in Rafiq's chat takes the keyboard from the first tap.
+- **A new install:** a library AFH's server is built on (opentelemetry-api 1.46, out today) broke the web framework under it, so a fresh install from source answered every request with an error. AFH now holds the working version.
 
 ## 1.48.1 (2026-12-04)
 
