@@ -55,8 +55,18 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.48.0" data-reveal>
-          <div class="rel-head"><h2>1.48.0</h2><time datetime="2026-12-04">Dec 4, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.48.1" data-reveal>
+          <div class="rel-head"><h2>1.48.1</h2><time datetime="2026-12-04">Dec 4, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Connect means connected: every app's button was tried against the real app</p>
+          <ul>
+            <li><b>Every Connect button, tried:</b> all 161 apps that sign in on their own page were asked for that page, one by one. 146 opened it at once. Pipedream had moved (its address is fixed) and Gong only registers an app that keeps a secret, so AFH now asks it again that way, by itself. Every app left in the catalog opens its sign-in from the first click.</li>
+            <li><b>The ones that refuse:</b> thirteen apps turn away any app their makers have not approved by hand, or are closed to new ones for now: Figma, Coda, Mailchimp, Strava, Indeed, ZoomInfo, Similarweb, Instantly, PitchBook, Moody's, Semgrep, folk and Stytch. They no longer show a Connect button that fails. They are listed with the apps the hubs carry, and open the hubs to look for them in.</li>
+            <li><b>Changed your mind:</b> pressing Connect on another app while a sign-in page is still open starts the new one. Before, AFH told you to finish or cancel the first.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="v1.48.0" data-reveal>
+          <div class="rel-head"><h2>1.48.0</h2><time datetime="2026-12-04">Dec 4, 2026</time></div>
           <p class="title">Rafiq's browser, live: watch it, take control. A server from its address alone, and apps in one click</p>
           <ul>
             <li><b>Its browser, live:</b> a window inside Rafiq shows the browser it is using as it uses it, wherever it lives: this computer, another one of yours, or a server. Its pointer is drawn where it really points, with a ripple on every click, and a line under the picture says what it is doing.</li>

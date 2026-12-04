@@ -167,7 +167,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **English and Arabic**, with a full right-to-left layout, switchable live.
 - **Slash commands:** `/goal` `/todo` `/memory` `/remember` `/compact` `/jobs` `/new` `/cost` `/review` `/fix-tests` `/explain` `/commit`, plus your own as Markdown files (`.claude/commands` works too).
 - **MCP servers and skills:** local or remote MCP servers, and skills from `~/.afh/skills` or the project. Skills made for other agents work as they are.
-- **Connectors:** sign in once and the agent works inside Gmail, Google Drive, Calendar, Notion, Linear, Jira, GitHub, Sentry, Vercel, Figma, Stripe and more, through their official MCP servers. See [Connectors](#connectors).
+- **Connectors:** sign in once and the agent works inside Gmail, Google Drive, Calendar, Notion, Linear, Jira, GitHub, Sentry, Vercel, Canva, Stripe and more, through their official MCP servers. See [Connectors](#connectors).
 - **Plugins:** add a feature, a tool, a provider, a theme or a whole interface, or install one from the plugin store in one click. See [Plugins](#plugins).
 
 <p align="center">
@@ -238,7 +238,7 @@ See the full list at [agentflowharness.com/models](https://agentflowharness.com/
 
 Connectors let the agent work inside the apps you already use, through each app's own official MCP server:
 Gmail, Google Drive, Calendar, Docs, Sheets and Slides, Notion, Linear, Jira and Confluence, ClickUp, Todoist,
-Airtable, GitHub, Sentry, Vercel, Cloudflare, Supabase, PostHog, Figma, Canva, Webflow, Stripe, PayPal, Square,
+Airtable, GitHub, Sentry, Vercel, Cloudflare, Supabase, PostHog, Canva, Webflow, Stripe, PayPal, Square,
 Intercom, Zapier and more.
 
 - **Connect** in **Settings → Connectors**: click Connect and sign in once in your browser. The sign-in is kept on

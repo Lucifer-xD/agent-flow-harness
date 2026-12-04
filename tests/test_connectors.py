@@ -47,6 +47,7 @@ class FakeApp:
         self.forms: list[dict] = []
         self.secrets: dict[str, str] = {}  # client id -> the secret it must send
         self.https_only = False
+        self.secret_only = False
         self.public_token = "pat-123"
         routes = [
             Route("/mcp", self.mcp, methods=["POST", "GET"]),
@@ -92,6 +93,11 @@ class FakeApp:
             return JSONResponse({"error": "invalid_client_metadata", "errors": {"redirect_uri": ["must start with https in Production."]}}, status_code=400)
         cid = "client-" + secrets.token_hex(4)
         self.clients[cid] = body
+        if self.secret_only:  # like Gong: no client without a secret
+            if body.get("token_endpoint_auth_method") == "none":
+                return JSONResponse({"error": "invalid_client_metadata", "error_description": "token_endpoint_auth_method is unsupported"}, status_code=400)
+            self.secrets[cid] = "shh-" + secrets.token_hex(6)
+            return JSONResponse({**body, "client_id": cid, "client_secret": self.secrets[cid], "client_id_issued_at": int(time.time())}, status_code=201)
         return JSONResponse({**body, "client_id": cid, "client_id_issued_at": int(time.time())}, status_code=201)
 
     async def authorize(self, req: Request):
@@ -394,6 +400,51 @@ def test_an_app_that_refuses_a_loopback_way_back_comes_back_through_the_afh_serv
     finally:
         server.should_exit = True
         t.join(5)
+
+
+def test_connecting_another_app_lets_go_of_the_sign_in_that_was_still_open(cx, fake_app):
+    a = conn.add_custom("First App", f"{fake_app.base}/mcp")
+    b = conn.add_custom("Second App", f"{fake_app.base}/mcp?b=1")
+
+    async def flow():
+        first = await conn.connect(a)  # its sign-in page is open, and the user walks away from it
+        assert first["url"] and conn.waiting() == [a]
+        second = await conn.connect(b)  # no "finish the other one first": the new one simply takes its place
+        assert second["url"] and conn.waiting() == [b] and conn.pending(a) == ("", "Cancelled")
+        async with httpx.AsyncClient(follow_redirects=True) as browser:
+            assert (await browser.get(second["url"])).status_code == 200
+        await asyncio.wait_for(conn._signins[b]["task"], 20)
+        assert conn._record(b)["connected"] and not conn._record(a).get("connected")
+
+    asyncio.run(flow())
+
+
+def test_an_app_that_wants_a_client_with_a_secret_is_asked_again_for_one(cx, fake_app):
+    fake_app.secret_only = True
+    cid = conn.add_custom("Secretive App", f"{fake_app.base}/mcp")
+
+    async def flow():
+        out = await conn.connect(cid)  # the first ask (a client with no secret) is refused; the user never sees it
+        async with httpx.AsyncClient(follow_redirects=True) as browser:
+            assert (await browser.get(out["url"])).status_code == 200
+        await asyncio.wait_for(conn._signins[cid]["task"], 20)
+        rec = conn._record(cid)
+        assert conn._signins[cid]["error"] == "" and rec["connected"] and rec["method"] == "client_secret_post"
+        assert fake_app.forms[-1]["client_secret"] == fake_app.secrets[rec["client"]["client_id"]]
+        conn._update(cid, expires_at=time.time() - 10)  # the refresh sends the secret too
+        async with httpx2.AsyncClient(auth=conn.http_auth(cid)) as client:
+            assert (await client.post(f"{fake_app.base}/mcp", json=conn.INIT)).status_code == 200
+        assert fake_app.grants == ["authorization_code", "refresh_token"]
+
+    asyncio.run(flow())
+
+
+def test_every_app_the_catalog_offers_connects_by_itself_and_the_rest_are_carried_by_hubs():
+    cat = conn._bundled()
+    ids = {c["id"] for c in cat["connectors"]}
+    refused = {"coda", "zoominfo", "similarweb", "instantly", "figma", "pitchbook", "moodys", "indeed", "strava", "semgrep", "mailchimp", "folk", "stytch"}
+    assert cat["version"] >= 3 and not ids & refused and refused <= {m["id"] for m in cat["more"]}  # their servers take no sign-in from AFH
+    assert next(c for c in cat["connectors"] if c["id"] == "pipedream")["url"] == "https://mcp.pipedream.net"
 
 
 def test_google_sign_in_url_asks_for_offline_access():

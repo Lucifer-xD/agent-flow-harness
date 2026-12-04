@@ -192,9 +192,19 @@ def _redirect(cid: str, box: str = "connected") -> str:
     return str(_record(cid, box).get("redirect") or REDIRECT)
 
 
-def _wants_https(err: BaseException) -> bool:
-    text = _message(err).lower()
-    return "registration failed" in text and "redirect" in text
+def _second_try(cid: str, c: dict, box: str, err: BaseException) -> dict:
+    """What to change before asking an app once more, after it refused to register AFH as a client: a way back
+    that is https, or a client with a secret. Empty when the refusal is about neither (or that was tried already)."""
+    if c["auth"] != "oauth":
+        return {}
+    rec, text = _record(cid, box), _message(err).lower()
+    if "registration failed" not in text:
+        return {}
+    if "token_endpoint_auth_method" in text and not rec.get("method"):
+        return {"method": "client_secret_post"}
+    if "redirect" in text and not rec.get("redirect"):
+        return {"redirect": hosted_redirect()}
+    return {}
 
 
 def _own_google() -> dict:
@@ -418,11 +428,11 @@ class _Provider(OAuthClientProvider):
             self.context.token_expiry_time = float(exp)
 
 
-def _metadata(c: dict, redirect: str = "") -> OAuthClientMetadata:
+def _metadata(c: dict, redirect: str = "", method: str = "") -> OAuthClientMetadata:
     return OAuthClientMetadata(
         client_name="Agent Flow Harness", client_uri="https://agentflowharness.com", logo_uri="https://agentflowharness.com/assets/icon-256.png",
         redirect_uris=[redirect or REDIRECT], grant_types=["authorization_code", "refresh_token"], response_types=["code"],
-        token_endpoint_auth_method="client_secret_post" if c["auth"] == "google" and not _uses_house(c) else "none",
+        token_endpoint_auth_method="client_secret_post" if c["auth"] == "google" and not _uses_house(c) else method or "none",
         scope=" ".join(c.get("scopes") or []) or None, software_id="afh", software_version=__version__)
 
 
@@ -446,7 +456,7 @@ def http_auth(cid: str) -> httpx2.Auth | None:
     async def no_callback() -> AuthorizationCodeResult:
         raise NeedsSignIn(f"{c['name']}: sign in again in Settings → Connectors")
 
-    return _Provider(server_url=_record(cid).get("url") or c["url"], client_metadata=_metadata(c, _redirect(cid)), storage=_Storage(cid),
+    return _Provider(server_url=_record(cid).get("url") or c["url"], client_metadata=_metadata(c, _redirect(cid), str(_record(cid).get("method") or "")), storage=_Storage(cid),
                      redirect_handler=no_browser, callback_handler=no_callback)
 
 
@@ -477,7 +487,7 @@ async def _oauth(cid: str, c: dict, url: str, box: str = "connected") -> None:
                 raise RuntimeError(q.get("error_description") or q["error"])
             return AuthorizationCodeResult(code=q.get("code") or "", state=q.get("state"), iss=q.get("iss"))
 
-        provider = _Provider(server_url=url, client_metadata=_metadata(c, _redirect(cid, box)), storage=_Storage(cid, box), redirect_handler=on_redirect, callback_handler=on_callback)
+        provider = _Provider(server_url=url, client_metadata=_metadata(c, _redirect(cid, box), str(_record(cid, box).get("method") or "")), storage=_Storage(cid, box), redirect_handler=on_redirect, callback_handler=on_callback)
         r = await _probe(c, url, provider)
     if r.status_code in (401, 403):
         raise RuntimeError(f"{c['name']} did not accept the sign-in (HTTP {r.status_code})")
@@ -534,28 +544,30 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
         return {"connected": True}
     if c["auth"] == "google" and not _own_google() and not await house("google"):
         raise ValueError("Set up Google once first: make your Google client and paste its ID and secret")
-    old = _signins.get(cid)
-    if old and not old["task"].done():
-        old["task"].cancel()
-        await asyncio.sleep(0)
-    if any(not s["task"].done() for k, s in _signins.items() if k != cid):
-        raise ConnectorError("Another connector is waiting for its sign-in; finish or cancel it first")
+    # one sign-in waits at a time (they share the way back): starting another lets go of the one before it
+    open_ones = [s["task"] for s in _signins.values() if not s["task"].done()]
+    for task in open_ones:
+        task.cancel()
+    if open_ones:
+        await asyncio.wait(open_ones, timeout=5)
     entry: dict = {"url": "", "error": "", "started": time.time(), "ready": asyncio.Event()}
     _signins[cid] = entry
 
     if carry:  # a fresh sign-in every time: what is carried is never mixed with this computer's own
-        _update(cid, "carry", tokens=None, expires_at=None, client=None, redirect=None)
+        _update(cid, "carry", tokens=None, expires_at=None, client=None, redirect=None, method=None)
 
     async def run() -> None:
         try:
-            try:
-                await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
-            except Exception as err:  # noqa: BLE001
-                if c["auth"] != "oauth" or not _wants_https(err) or _record(cid, box).get("redirect"):
-                    raise
-                log.info("connectors: %s takes only an https way back; coming back through the AFH server", cid)
-                _update(cid, box, redirect=hosted_redirect(), client=None)
-                await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
+            for _ in range(3):  # an app may refuse the first ask for two reasons, one after the other
+                try:
+                    await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
+                    break
+                except Exception as err:  # noqa: BLE001
+                    change = _second_try(cid, c, box, err)
+                    if not change:
+                        raise
+                    log.info("connectors: %s refused the first ask; asking again with %s", cid, ", ".join(change))
+                    _update(cid, box, client=None, **change)
             if carry:
                 await carry(parcel(cid))
                 _drop(cid, "carry")
@@ -624,7 +636,7 @@ def parcel(cid: str) -> dict:
     c = find(cid) or {}
     rec = _record(cid, "carry")
     out: dict = {"id": cid, "entry": {k: c.get(k) for k in ("id", "name", "category", "auth", "url", "logo", "color", "description", "scopes") if c.get(k)},
-                 "record": {k: rec[k] for k in ("tokens", "expires_at", "client", "redirect") if rec.get(k)}}
+                 "record": {k: rec[k] for k in ("tokens", "expires_at", "client", "redirect", "method") if rec.get(k)}}
     if c.get("auth") == "google":
         out["google"] = load().get("google") or {}
     return out
@@ -638,6 +650,8 @@ async def adopt(cid: str, record: dict, entry: dict | None = None, google: dict 
     fields: dict = {k: record[k] for k in ("tokens", "expires_at", "client") if record.get(k) is not None}
     if str(record.get("redirect") or "").startswith(("https://", "http://127.0.0.1")):
         fields["redirect"] = str(record["redirect"])[:300]  # the client was registered with this way back
+    if record.get("method") in ("client_secret_post", "client_secret_basic"):
+        fields["method"] = record["method"]
     if not any(c["id"] == cid for c in catalog()["connectors"]):  # an app this AFH's catalog does not know: keep its description too
         auth = str(entry.get("auth") or "oauth")
         try:

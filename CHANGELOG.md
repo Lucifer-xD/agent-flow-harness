@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.48.1 (2026-12-04)
+
+**Connect means connected: every app's button was tried against the real app**
+
+- **Every Connect button, tried:** all 161 apps that sign in on their own page were asked for that page, one by one. 146 opened it at once. Pipedream had moved (its address is fixed) and Gong only registers an app that keeps a secret, so AFH now asks it again that way, by itself. Every app left in the catalog opens its sign-in from the first click.
+- **The ones that refuse:** thirteen apps turn away any app their makers have not approved by hand, or are closed to new ones for now: Figma, Coda, Mailchimp, Strava, Indeed, ZoomInfo, Similarweb, Instantly, PitchBook, Moody's, Semgrep, folk and Stytch. They no longer show a Connect button that fails. They are listed with the apps the hubs carry, and open the hubs to look for them in.
+- **Changed your mind:** pressing Connect on another app while a sign-in page is still open starts the new one. Before, AFH told you to finish or cancel the first.
+
 ## 1.48.0 (2026-12-04)
 
 **Rafiq's browser, live: watch it, take control. A server from its address alone, and apps in one click**

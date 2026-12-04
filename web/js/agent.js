@@ -1114,7 +1114,7 @@ export function openAgent(ctx, opts = {}) {
   const redrawApps = () => { sigs.page = ""; render(); };
   const plugNow = async (c) => {
     if (goingApps.has(c.id)) return;
-    if (apWait?.inline && apWait.id !== c.id) { toast(`Finish signing in to ${appOf(apWait.id)?.name || "the other app"} first, or cancel it.`, "info", 5000); R.poke(); return; }
+    if (apWait?.inline && apWait.id !== c.id) apWait = null; // another app was waiting for its sign-in: this one takes its place
     goingApps.add(c.id);
     redrawApps();
     R.hop(0.6);
