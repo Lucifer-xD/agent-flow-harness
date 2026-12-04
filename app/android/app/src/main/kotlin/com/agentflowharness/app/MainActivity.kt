@@ -2,7 +2,10 @@ package com.agentflowharness.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
+import android.view.View
+import android.view.ViewGroup
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -40,6 +43,18 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         take(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        plain(window.decorView)
+    }
+
+    /** With a real keyboard attached, Android paints a pale highlight over whichever view has the focus: here that is
+     *  the whole app. Flutter draws its own focus, so the system's is switched off. */
+    private fun plain(v: View) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) v.defaultFocusHighlightEnabled = false
+        if (v is ViewGroup) for (i in 0 until v.childCount) plain(v.getChildAt(i))
     }
 
     override fun onDestroy() {

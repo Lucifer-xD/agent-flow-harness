@@ -1,7 +1,7 @@
 name: afh_app
 description: "AFH for your phone"
 publish_to: none
-version: 2.0.4+20014
+version: 2.1.0+20100
 
 environment:
   sdk: ^3.13.7
@@ -56,6 +56,7 @@ flutter:
   assets:
     - assets/providers.json
     - assets/logos.json
+    - assets/apps.json
   fonts:
     - family: Geist
       fonts:

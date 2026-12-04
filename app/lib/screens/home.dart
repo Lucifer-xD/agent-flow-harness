@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/ai.dart';
 import '../core/hub.dart';
 import '../core/l10n.dart';
+import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../core/runs.dart';
 import '../core/store.dart';
@@ -12,11 +13,13 @@ import '../ui/look.dart';
 import '../ui/mark.dart';
 import '../ui/media.dart';
 import '../ui/motion.dart';
+import '../ui/rafiq_face.dart';
 import 'account.dart';
 import 'asks.dart';
 import 'compose.dart';
 import 'computer.dart';
 import 'providers.dart';
+import 'rafiq.dart';
 import 'rows.dart';
 import 'search.dart';
 import 'talk.dart';
@@ -40,12 +43,12 @@ class HomeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Hubs.i, Account.i, Chats.i, Runs.i, Settings.i]),
+    listenable: Listenable.merge([Hubs.i, Account.i, Chats.i, Runs.i, Settings.i, Rafiq.i]),
     builder: (context, _) {
       final p = context.p;
       final mq = MediaQuery.paddingOf(context);
       final asks = Hubs.i.asks;
-      final running = [for (final (h, s) in Hubs.i.threads(running: true)) if (s['parentID'] == null && !asks.any((a) => a.sid == '${s['id']}')) (h, s)];
+      final running = [for (final (h, s) in Hubs.i.threads(running: true)) if (s['parentID'] == null && !asks.any((a) => a.sid == '${s['id']}') && !Rafiq.i.isIts(h.computer.id, '${s['id']}')) (h, s)];
       final writing = Runs.i.live.values.toList();
       final models = providers.any((x) => x.ready);
       final recent = _recent();
@@ -92,6 +95,7 @@ class HomeTab extends StatelessWidget {
             ),
             const SizedBox(height: 22),
             Rise(n++, child: _Ask()),
+            if (Account.i.signedIn && Rafiq.i.host != null) ...[const SizedBox(height: 12), Rise(n++, child: const RafiqCard())],
             if (!models || !Account.i.signedIn) ...[const SizedBox(height: 14), Rise(n++, child: _Setup(models: models))],
             if (asks.isNotEmpty) ...[
               Head(t('Needs you'), count: asks.length),
@@ -149,7 +153,7 @@ class HomeTab extends StatelessWidget {
   List<Widget> _recent() {
     final all = <(DateTime, Widget)>[
       for (final c in Chats.i.shown.take(6)) if (Runs.i.of(c.id) == null) (c.updated, ChatTile(c)),
-      for (final (h, s) in Hubs.i.threads().where((x) => x.$2['running'] != true && x.$2['parentID'] == null).take(6)) (updatedOf(s), ThreadTile(h, s, icon: true)),
+      for (final (h, s) in Hubs.i.threads().where((x) => x.$2['running'] != true && x.$2['parentID'] == null && !Rafiq.i.isIts(x.$1.computer.id, '${x.$2['id']}')).take(6)) (updatedOf(s), ThreadTile(h, s, icon: true)),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
     return [for (final x in all.take(6)) x.$2];
   }
@@ -278,6 +282,75 @@ class ComputerCard extends StatelessWidget {
             Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: live ? p.text : p.text2)),
             const SizedBox(height: 1),
             Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Rafiq on Home: how he is, and the last thing he said. Opens his place.
+class RafiqCard extends StatelessWidget {
+  const RafiqCard({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Rafiq.i, builder: (context, _) => _card(context));
+
+  Widget _card(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final a = rafiqAccent(r.look);
+    final said = r.said.replaceAll(RegExp(r'[#*`>\n]+'), ' ').trim();
+    final line = r.state == 'working' || r.state == 'waiting' || r.state == 'asleep' || said.isEmpty ? rafiqStatus(r) : said;
+    return Press(
+      onTap: () {
+        final box = context.findRenderObject() as RenderBox?;
+        openRafiq(context, from: box?.localToGlobal(Offset(44, box.size.height / 2)));
+      },
+      scale: .985,
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 14, 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: a.withValues(alpha: r.state == 'waiting' ? .9 : .35)),
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.centerStart,
+            end: AlignmentDirectional.centerEnd,
+            colors: [Color.alphaBlend(a.withValues(alpha: p.dark ? .2 : .14), p.surface), p.surface],
+          ),
+        ),
+        child: Row(
+          children: [
+            ValueListenableBuilder<int>(
+              valueListenable: r.joy,
+              builder: (_, joy, _) => RafiqFace(r.look, size: 54, state: r.state, joy: joy, floor: false),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(child: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text))),
+                      const SizedBox(width: 8),
+                      Dot(r.state == 'asleep' ? p.text3 : (r.state == 'waiting' ? p.warn : a), size: 7),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  r.state == 'working'
+                      ? Shine(line, style: T.small.copyWith(color: p.text2))
+                      : Text(
+                          line,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: isRtl(line) ? TextDirection.rtl : TextDirection.ltr,
+                          style: T.small.copyWith(color: r.state == 'waiting' ? p.warn : p.text2),
+                        ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Directionality.of(context) == TextDirection.rtl ? LucideIcons.chevronLeft : LucideIcons.chevronRight, size: 18, color: p.text3),
           ],
         ),
       ),

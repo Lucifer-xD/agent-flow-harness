@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.49.0 and phone app 2.1.0 (2026-12-04)
+
+**Rafiq on your phone**
+
+- **Rafiq in the phone app (2.1.0):** your agent has its own door in the middle of the app's bar and a card on Home with the last thing it said. Inside is one chat with it, with its face, its colour and its mood, live while it works, and a dock of pages: Browser, Apps, Routines, Memory and Settings. It talks to the Rafiq on your computer or your server, from anywhere.
+- **Its browser, live:** the Browser page shows what Rafiq's browser shows as it happens, with its pointer. Take control opens it full screen: tap to click, hold for a right click, drag to scroll, pinch to zoom, type with the phone's keyboard, go to an address, turn the phone for a wide view, then hand back and Rafiq carries on.
+- **Apps from the phone:** the same catalog as on the computer. Connect opens the app's own sign-in page on the phone, and the answer travels back through the AFH server to the computer Rafiq lives on, so nothing has to be opened there. An app that is not listed: type its address in the search and press Connect. Google's apps still connect on the computer.
+- **Memory, routines, settings:** read and fix what it remembers or tell it something new, add a routine in plain words, turn the daily check-in on, rename it, change its model, its personality and its body, and pick which computer's Rafiq this phone talks to.
+- **Notifications:** what Rafiq says arrives as its own notification, with its name and its colour, while AFH is in the background. "Stay in touch" keeps the line open for routines and check-ins. One notification for a reply, not two.
+- **Arabic, light and dark:** every new screen, right to left where it should be, down to small phones.
+- **An app added by its address:** takes the name it gives itself instead of the host in its address, and the same address added again is the same app, not a second one. The page a sign-in ends on says "connected" as soon as the sign-in is kept, without waiting for the app's tools to start.
+- **Fixed on Android:** a grey veil lay over the whole app after a key press on a hardware keyboard. The message box in Rafiq's chat takes the keyboard from the first tap.
+
 ## 1.48.1 (2026-12-04)
 
 **Connect means connected: every app's button was tried against the real app**

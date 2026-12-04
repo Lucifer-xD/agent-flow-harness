@@ -632,6 +632,49 @@ def oauth_way_back(port: int, request: Request):
                             headers={"cache-control": "no-store", "referrer-policy": "no-referrer"})
 
 
+# A sign-in started away from the computer (on the user's phone) cannot come back to a loopback address: the browser
+# that holds the code is on the phone. So the computer names the sign-in it is waiting for (its `state`, a random
+# value the app sends back untouched), and the app sends the browser here. The code goes down that computer's own
+# line and nowhere else; nothing of it is kept or logged.
+OAUTH_WAITING: dict[str, tuple[str, float]] = {}  # state → (computer id, until)
+OAUTH_WAIT = 15 * 60
+
+
+@app.post("/relay/api/oauth/wait")
+def oauth_wait(request: Request, body: dict = Body(default={})):
+    me = current_computer(request)
+    if not me:
+        return err("This computer is not on an AFH account", 401)
+    state = str(body.get("state") or "")
+    if not 8 <= len(state) <= 512:
+        return err("Not a sign-in", 400)
+    if limited(f"oauthwait:{me['id']}", 60, 60):
+        return err("Too many sign-ins - wait a minute", 429)
+    now = time.time()
+    for k in [k for k, (_, until) in OAUTH_WAITING.items() if until < now]:
+        OAUTH_WAITING.pop(k, None)
+    OAUTH_WAITING[state] = (me["id"], now + OAUTH_WAIT)
+    return {"ok": True}
+
+
+@app.get("/relay/api/oauth/back")
+async def oauth_back(request: Request):
+    if limited(f"oauthback:{client_ip(request)}", 40, 60):
+        return page("Too many tries", "Wait a minute, then start the sign-in again from AFH.", 429)
+    cid, until = OAUTH_WAITING.get(str(request.query_params.get("state") or ""), ("", 0.0))
+    if not cid or until < time.time():
+        return page("This sign-in is not waiting any more", "Go back to AFH and press Connect again.", 404)
+    with db() as con:
+        comp = con.execute("SELECT * FROM computers WHERE id = ?", (cid,)).fetchone()
+    if not comp or cid not in LINKS:
+        return page("That computer went offline", "The sign-in was started for a computer that is not connected now. Open AFH there and press Connect again.", 503)
+    OAUTH_WAITING.pop(str(request.query_params.get("state")), None)
+    answer = await pipe(comp, request, "api/connectors/back")
+    answer.headers["cache-control"] = "no-store"
+    answer.headers["referrer-policy"] = "no-referrer"
+    return answer
+
+
 @app.post("/relay/api/oauth/{key}/token")
 async def oauth_token(key: str, request: Request):
     from urllib.parse import parse_qsl

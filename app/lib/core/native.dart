@@ -16,6 +16,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'hub.dart';
 import 'l10n.dart';
+import 'rafiq.dart';
 import 'relay.dart';
 import 'store.dart';
 import 'tools.dart' show ToolError;
@@ -97,6 +98,8 @@ class Notify {
   static String? openThread; // "computer/thread" on screen right now
   static void Function(String cid, String sid)? onOpen;
   static void Function(String chat)? onOpenChat;
+  static void Function()? onOpenRafiq;
+  static bool rafiqOpen = false; // its place is on screen right now
 
   static Future<void> init() async {
     if (_ready) return;
@@ -146,6 +149,7 @@ class Notify {
       }
       return;
     }
+    if (p['rafiq'] != null) onOpenRafiq?.call();
     if (p['chat'] != null) onOpenChat?.call('${p['chat']}');
     if (p['sid'] != null) onOpen?.call('${p['cid']}', '${p['sid']}');
   }
@@ -164,7 +168,7 @@ class Notify {
 
   static int _id(String s) => s.hashCode & 0x3fffffff;
 
-  static Future<void> _show(String key, String title, String body, {required String channel, required String channelName, J? payload, bool ask = false}) async {
+  static Future<void> _show(String key, String title, String body, {required String channel, required String channelName, J? payload, bool ask = false, bool loud = false, Color? color}) async {
     if (!_ready) return;
     try {
       await _plugin.show(
@@ -176,10 +180,10 @@ class Notify {
           android: AndroidNotificationDetails(
             channel,
             channelName,
-            importance: ask ? Importance.high : Importance.defaultImportance,
-            priority: ask ? Priority.high : Priority.defaultPriority,
+            importance: ask || loud ? Importance.high : Importance.defaultImportance,
+            priority: ask || loud ? Priority.high : Priority.defaultPriority,
             styleInformation: BigTextStyleInformation(body),
-            color: const Color(0xFFFF5A3C),
+            color: color ?? const Color(0xFFFF5A3C),
             actions: ask
                 ? [
                     AndroidNotificationAction('allow', t('Allow'), showsUserInterface: false, cancelNotification: true),
@@ -223,7 +227,7 @@ class Notify {
     if (!_ready) return;
     try {
       for (final n in await _plugin.getActiveNotifications()) {
-        if (n.id != null && (n.channelId == 'asks' || n.channelId == 'done')) await _plugin.cancel(id: n.id!, tag: n.tag);
+        if (n.id != null && (n.channelId == 'asks' || n.channelId == 'done' || n.channelId == 'rafiq')) await _plugin.cancel(id: n.id!, tag: n.tag);
       }
     } catch (_) {}
   }
@@ -231,6 +235,7 @@ class Notify {
   /// A thread finished on a computer.
   static void finished(Hub h, J s, {bool failed = false, String error = ''}) {
     if (!Settings.i.flag('notify.done', true) || inFront) return;
+    if (Rafiq.i.isIts(h.computer.id, '${s['id']}')) return; // the agent's own notification carries what it said
     _show(
       '${s['id']}',
       threadName(s),
@@ -255,6 +260,23 @@ class Notify {
     );
   }
 
+  /// The user's agent said something while the app was in the background.
+  static void rafiqSaid(String name, String text) {
+    if (!Settings.i.flag('rafiq.notify', true) || inFront) return;
+    final body = text.trim().replaceAll(RegExp(r'[#*`>]+'), '');
+    if (body.isEmpty) return;
+    _show('rafiq', name, body.length > 240 ? '${body.substring(0, 240)}…' : body, channel: 'rafiq', channelName: name, payload: {'rafiq': 1}, loud: true, color: Color(Rafiq.i.look.accent));
+  }
+
+  /// The user's agent is waiting on an approval or an answer.
+  static void rafiqNeeds(String name) {
+    if (!Settings.i.flag('rafiq.notify', true) || inFront) return;
+    final h = Rafiq.i.host;
+    // the question itself is already on the phone, with its buttons: one notification, not two
+    if (h != null && Settings.i.flag('notify.asks', true) && (Hubs.i.of(h.id)?.asks.values.any((a) => a.sid == Rafiq.i.thread) ?? false)) return;
+    _show('rafiq.needs', name, t('{} needs you to go on.', name), channel: 'rafiq', channelName: name, payload: {'rafiq': 1}, loud: true, color: Color(Rafiq.i.look.accent));
+  }
+
   /// Keeps the connection open in the background (Android) while something runs.
   static Timer? _soon;
   static bool _liveOn = false;
@@ -263,7 +285,8 @@ class Notify {
     _soon?.cancel();
     _soon = Timer(const Duration(milliseconds: 600), () async {
       final running = Hubs.i.threads(running: true);
-      final want = Settings.i.flag('notify.live', true) && running.isNotEmpty;
+      final agent = Rafiq.i.wantsLine; // the user's agent is working, or was asked to stay in touch
+      final want = (Settings.i.flag('notify.live', true) && running.isNotEmpty) || agent;
       if (!want) {
         if (_liveOn) unawaited(_channel.invokeMethod('liveStop').catchError((_) => null));
         _liveOn = false;
@@ -271,13 +294,16 @@ class Notify {
         return;
       }
       if (!_liveOn && !inFront) return; // Android only lets it start while the app is on screen
-      final (h, s) = running.first;
-      final on = await _channel
-          .invokeMethod('live', {
-            'title': running.length == 1 ? threadName(s) : t('{} threads are working', running.length),
-            'text': t('Connected to {}', h.computer.name),
-          })
-          .catchError((_) => false);
+      final String title, text;
+      if (running.isNotEmpty) {
+        final (h, s) = running.first;
+        title = running.length == 1 ? threadName(s) : t('{} threads are working', running.length);
+        text = t('Connected to {}', h.computer.name);
+      } else {
+        title = Rafiq.i.working ? t('{} is working', Rafiq.i.name) : t('{} is with you', Rafiq.i.name);
+        text = t('Connected to {}', Rafiq.i.host?.name ?? '');
+      }
+      final on = await _channel.invokeMethod('live', {'title': title, 'text': text}).catchError((_) => false);
       _liveOn = on == true;
     });
   }

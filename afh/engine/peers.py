@@ -929,6 +929,7 @@ def pulse(engine: "Engine") -> dict:
     out: dict[str, Any] = {"name": p["name"], "look": p["look"], "state": "idle", "waiting": 0, "last": None}
     if not sid:
         return out
+    out["thread"] = sid  # its own conversation: a phone keeps it out of its lists of threads
     running = engine.is_running(sid)
     waiting = sum(1 for r in engine.pending.values() if r.session_id == sid)
     last = next((b for b in reversed([_bubble(m) for m in engine.store.recent_messages(sid, 30)]) if b and b["role"] == "agent" and b["text"]), None)
@@ -989,7 +990,7 @@ async def apps_change(engine: "Engine", body: dict) -> dict:
         asyncio.get_running_loop().create_task(connectors.refresh_catalog())
         await connectors.ready()
     elif op == "connect":
-        out.update(await connectors.connect(cid, token=str(body.get("token") or "")))
+        out.update(await connectors.connect(cid, token=str(body.get("token") or ""), back=str(body.get("back") or "")))
     elif op == "cancel":
         connectors.cancel(cid)
     elif op == "enabled":
@@ -1006,7 +1007,7 @@ async def apps_change(engine: "Engine", body: dict) -> dict:
             return {"apps": connectors.public(), "needs": "token"}
         cid = connectors.add_custom(str(body.get("name") or ""), url, auth, str(body.get("header") or ""))
         try:
-            out.update(await connectors.connect(cid, token=str(body.get("token") or "")))
+            out.update(await connectors.connect(cid, token=str(body.get("token") or ""), back=str(body.get("back") or "")))
         except Exception:
             await connectors.disconnect(cid)
             raise

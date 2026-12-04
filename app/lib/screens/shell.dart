@@ -1,4 +1,4 @@
-// The frame: four places in a floating dock, and one button for something new.
+// The frame: four places in a floating dock with Rafiq's door in the middle, and one button for something new.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,17 +7,20 @@ import 'package:quick_actions/quick_actions.dart';
 import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/native.dart';
+import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../core/runs.dart';
 import '../core/store.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
+import '../ui/rafiq_face.dart';
 import 'chat.dart';
 import 'compose.dart';
 import 'home.dart';
 import 'lists.dart';
 import 'providers.dart';
+import 'rafiq.dart';
 import 'talk.dart';
 import 'thread.dart';
 import 'you.dart';
@@ -42,6 +45,9 @@ class _ShellState extends State<Shell> {
     Notify.onOpenChat = (id) {
       final c = Chats.i.byId(id);
       if (c != null) _open(ChatScreen(c));
+    };
+    Notify.onOpenRafiq = () {
+      if (mounted && !Notify.rafiqOpen) openRafiq(context);
     };
     Native.onShared = (s) {
       if (mounted) compose(context, text: s.text.isEmpty ? null : s.text, files: s.files);
@@ -218,11 +224,13 @@ class _Dock extends StatelessWidget {
   final int at;
   final ValueChanged<int> onPick;
   final List<(IconData, String, int)> items;
-  static const _w = 62.0;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    // five doors and the round button beside them must fit a narrow phone
+    final w = ((MediaQuery.sizeOf(context).width - 24 - 10 - 60 - 12) / 5).clamp(46.0, 62.0);
+    final slot = at < 2 ? at : at + 1; // the middle one is Rafiq's, not a tab
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
@@ -232,7 +240,7 @@ class _Dock extends StatelessWidget {
         r: BorderRadius.circular(30),
         child: SizedBox(
           height: 60,
-          width: _w * items.length + 12,
+          width: w * 5 + 12,
           child: Padding(
             padding: const EdgeInsets.all(6),
             child: Stack(
@@ -240,23 +248,24 @@ class _Dock extends StatelessWidget {
                 AnimatedPositionedDirectional(
                   duration: const Duration(milliseconds: 480),
                   curve: spring,
-                  start: at * _w,
+                  start: slot * w,
                   top: 0,
                   bottom: 0,
-                  width: _w - 2,
+                  width: w - 2,
                   child: DecoratedBox(
                     decoration: BoxDecoration(color: p.fill2.withValues(alpha: p.dark ? .8 : .75), borderRadius: BorderRadius.circular(24)),
                   ),
                 ),
                 Row(
                   children: [
-                    for (final (i, (icon, label, n)) in items.indexed)
+                    for (final (i, (icon, label, n)) in items.indexed) ...[
+                      if (i == 2) _RafiqDoor(width: w),
                       Press(
                         onTap: () => onPick(i),
                         label: label,
                         scale: .9,
                         child: SizedBox(
-                          width: i == items.length - 1 ? _w - 2 : _w,
+                          width: i == items.length - 1 ? w - 2 : w,
                           height: 48,
                           child: Stack(
                             alignment: Alignment.center,
@@ -266,19 +275,23 @@ class _Dock extends StatelessWidget {
                                 children: [
                                   Icon(icon, size: 21, color: i == at ? p.text : p.text3),
                                   const SizedBox(height: 3),
-                                  Text(
-                                    label,
-                                    maxLines: 1,
-                                    textScaler: TextScaler.noScaling,
-                                    style: T.tiny.copyWith(fontSize: 10, height: 1, color: i == at ? p.text : p.text3),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      textScaler: TextScaler.noScaling,
+                                      style: T.tiny.copyWith(fontSize: 10, height: 1, color: i == at ? p.text : p.text3),
+                                    ),
                                   ),
                                 ],
                               ),
-                              if (n > 0) PositionedDirectional(top: 3, end: 11, child: Count(n)),
+                              if (n > 0) PositionedDirectional(top: 3, end: w / 2 - 20, child: Count(n)),
                             ],
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ],
@@ -288,4 +301,43 @@ class _Dock extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rafiq's door: his face in the middle of the dock, alive. It opens his place over everything.
+class _RafiqDoor extends StatelessWidget {
+  const _RafiqDoor({required this.width});
+  final double width;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Rafiq.i,
+    builder: (context, _) {
+      final r = Rafiq.i;
+      return Press(
+        onTap: () {
+          final box = context.findRenderObject() as RenderBox?;
+          openRafiq(context, from: box?.localToGlobal(box.size.center(Offset.zero)));
+        },
+        label: r.name,
+        scale: .86,
+        dim: false,
+        child: SizedBox(
+          width: width,
+          height: 48,
+          child: OverflowBox(
+            minWidth: 0,
+            minHeight: 0,
+            maxHeight: 60,
+            maxWidth: 60,
+            child: Transform.translate(
+              offset: const Offset(0, -3),
+              child: ValueListenableBuilder<int>(
+                valueListenable: r.joy,
+                builder: (_, joy, _) => RafiqFace(r.look, size: 46, state: r.state == 'lost' ? 'awake' : r.state, joy: joy, floor: false),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

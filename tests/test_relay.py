@@ -87,6 +87,39 @@ def test_afhs_own_oauth_client_gives_out_its_id_and_never_its_secret(relay, monk
     assert away.status_code == 400 and away.json()["error"] == "invalid_request"
 
 
+def test_a_sign_in_started_on_the_phone_comes_back_to_the_computer_that_waits_for_it(relay):
+    with TestClient(relay.app) as phone:
+        phone.post("/relay/api/signup", json={"email": "o@example.com", "password": "correct horse"})
+        session = phone.post("/relay/api/signin", json={"email": "o@example.com", "password": "correct horse", "kind": "desktop"}).json()["token"]
+        comp = phone.post("/relay/api/computers", json={"name": "Home server"}, headers={"authorization": f"Bearer {session}"}).json()
+        mine = {"authorization": f"Bearer {comp['token']}"}
+        browser = TestClient(relay.app)  # the phone's browser, coming back from the app: no AFH sign-in on it
+
+        assert phone.post("/relay/api/oauth/wait", json={"state": "s" * 20}, headers={"authorization": f"Bearer {session}"}).status_code == 401  # a computer says it, nobody else
+        assert phone.post("/relay/api/oauth/wait", json={"state": "x"}, headers=mine).status_code == 400
+        assert phone.post("/relay/api/oauth/wait", json={"state": "state-" + "a" * 20}, headers=mine).json() == {"ok": True}
+        assert browser.get("/relay/api/oauth/back?code=abc&state=nobody-waits-for-this").status_code == 404
+        assert browser.get("/relay/api/oauth/back?code=abc&state=state-" + "a" * 20).status_code == 503  # the computer is not connected
+
+        with phone.websocket_connect("/relay/agent", headers=mine) as ws:
+            seen = []
+
+            def answer():
+                req = json.loads(ws.receive_text())
+                seen.append(req)
+                body = base64.b64encode(b"<h1>Gmail is connected</h1>").decode()
+                ws.send_text(json.dumps({"t": "res", "id": req["id"], "status": 200, "headers": {"content-type": "text/html; charset=utf-8"}, "body": body, "end": True}))
+
+            t = threading.Thread(target=answer)
+            t.start()
+            r = phone.get("/relay/api/oauth/back?code=abc&state=state-" + "a" * 20, headers={"authorization": ""})
+            t.join(timeout=5)
+            assert r.status_code == 200 and "Gmail is connected" in r.text and r.headers["cache-control"] == "no-store"
+            assert seen[0]["path"] == "/api/connectors/back" and seen[0]["method"] == "GET" and seen[0]["query"] == "code=abc&state=state-" + "a" * 20
+            assert "peer" not in seen[0]
+            assert phone.get("/relay/api/oauth/back?code=abc&state=state-" + "a" * 20).status_code == 404  # a code is handed over once
+
+
 def test_a_phone_request_reaches_the_computer(relay):
     with TestClient(relay.app) as phone:  # one event loop for both ends, as on the server
         phone_meets_computer(phone)

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.responses import Response as FastResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -1467,6 +1467,12 @@ def provider_copy_key(pid: str, request: Request, body: dict = Body(default={}))
     return JSONResponse({"key": key, "source": source, "label": provcfg.account_label(acc) if acc else ""}, headers={"Cache-Control": "no-store"})
 
 
+def _away(request: Request) -> bool:
+    """True when the user is not at this computer: the request came through remote control or down the AFH server's line
+    (the phone app, the website)."""
+    return _through_remote(request) or (request.headers.get("x-afh-via") == "relay" and not request.headers.get("x-afh-peer"))
+
+
 def _through_remote(request: Request) -> bool:
     """True when the request came through remote control (the phone app or the website)."""
     server = request.scope.get("server") or ("", 0)
@@ -1749,6 +1755,13 @@ async def list_connectors(refresh: bool = False):
 async def connect_connector(cid: str, body: dict = Body(default={})):
     connectors.ENGINE = engine
     return await connectors.connect(cid, token=str((body or {}).get("token") or ""))
+
+
+@app.get("/api/connectors/back")
+async def connector_came_back(request: Request):
+    """Where the AFH server hands over a sign-in that was started on the user's phone (engine/connectors.py)."""
+    ok, title, text = await connectors.came_back(request.url.query)
+    return HTMLResponse(connectors.back_page(ok, title, text), status_code=200 if ok else 400, headers={"cache-control": "no-store"})
 
 
 @app.post("/api/connectors/{cid}/cancel")
@@ -2120,8 +2133,13 @@ async def agent_chat_do(what: str, request: Request, body: dict = Body(default={
 
     if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault", "apps"):
         raise KeyError(what)
-    if what == "apps" and _through_remote(request) and str(body.get("op") or "list") not in ("list", "enabled"):
-        return JSONResponse({"error": "Apps are connected from the computer AFH runs on"}, status_code=403)
+    if what == "apps":
+        # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
+        # the AFH server. What stays on the computer: its own Google client, and taking over another computer's sign-in.
+        away = _away(request)
+        if away and str(body.get("op") or "list") not in ("list", "enabled", "connect", "cancel", "disconnect", "custom"):
+            return JSONResponse({"error": "That is set up on the computer AFH runs on"}, status_code=403)
+        body = {**body, "back": "relay" if away else ""}
     try:
         return {**(await peers.agent_call(engine, what, body)), "home": peers.home()}
     except peers.PeerError as exc:

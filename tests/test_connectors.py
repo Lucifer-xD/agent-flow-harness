@@ -289,6 +289,19 @@ def test_token_and_no_auth_connectors(cx, fake_app, monkeypatch):
     asyncio.run(flow())
 
 
+def test_an_app_added_by_its_address_takes_the_name_its_server_gives(cx, fake_app):
+    async def flow():
+        cid = conn.add_custom("", f"{fake_app.base}/open", "none")
+        assert conn.find(cid)["name"] == "127.0.0.1"  # its host, until it says who it is
+        assert (await conn.connect(cid)) == {"connected": True}
+        assert conn.find(cid)["name"] == "fake"
+        named = conn.add_custom("My Notes", f"{fake_app.base}/open?mine=1", "none")
+        await conn.connect(named)
+        assert conn.find(named)["name"] == "My Notes"  # a name the user gave stays
+
+    asyncio.run(flow())
+
+
 def test_custom_connectors_need_a_safe_address(cx):
     with pytest.raises(ValueError, match="https"):
         conn.add_custom("x", "http://example.com/mcp")
@@ -298,6 +311,7 @@ def test_custom_connectors_need_a_safe_address(cx):
     b = conn.add_custom("My Server", "https://example.com/other")
     g = conn.add_custom("Gmail", "https://example.com/gmail")
     assert (a, b) == ("my-server", "my-server-2") and g != "gmail"  # never takes a catalog id
+    assert conn.add_custom("", "https://example.com/mcp") == a and conn.find(a)["name"] == "My Server"  # the same address again is the same app
 
 
 def test_google_needs_its_client_first_and_errors_are_400(cx):
@@ -417,6 +431,57 @@ def test_connecting_another_app_lets_go_of_the_sign_in_that_was_still_open(cx, f
         assert conn._record(b)["connected"] and not conn._record(a).get("connected")
 
     asyncio.run(flow())
+
+
+def test_an_app_connected_from_the_phone_comes_back_through_the_afh_server(cx, fake_app, monkeypatch):
+    from afh import cloud
+    from afh.engine import peers
+
+    told = []
+
+    async def tell(method, path, body=None, timeout=40.0):
+        told.append((method, path, body))
+        return {"ok": True}
+
+    monkeypatch.setattr(conn, "_relay", lambda: "https://afh.example")
+    monkeypatch.setattr(peers, "call", tell)
+    monkeypatch.setattr(cloud, "load", lambda: {"computer": {"id": "c1", "name": "Home server", "token": "afhc_test"}})
+    cid = conn.add_custom("Phone App", f"{fake_app.base}/mcp")
+
+    async def flow():
+        out = await conn.connect(cid, back="relay")  # Connect was pressed on the phone: the page opens there
+        q = parse_qs(urlsplit(out["url"]).query)
+        assert q["redirect_uri"] == ["https://afh.example/relay/api/oauth/back"]
+        assert told == [("POST", "/relay/api/oauth/wait", {"state": q["state"][0]})]  # the AFH server knows whose sign-in it is
+        async with httpx.AsyncClient() as browser:  # the phone's browser: the app sends it to the AFH server with the code
+            sent = await browser.get(out["url"])
+        assert sent.status_code in (302, 303, 307) and sent.headers["location"].startswith("https://afh.example/relay/api/oauth/back?")
+        came = urlsplit(sent.headers["location"]).query
+        assert (await conn.came_back("code=x&state=someone-else"))[0] is False  # only the sign-in that is waiting takes it
+        ok, title, text = await conn.came_back(came)  # ...which hands it down this computer's line
+        assert ok and title == "Phone App is connected" and "go back" in text
+        rec = conn._record(cid)
+        assert rec["connected"] and rec["tokens"]["access_token"] in fake_app.access and rec["redirect"] == "https://afh.example/relay/api/oauth/back"
+        assert "<h1>Phone App is connected</h1>" in conn.back_page(ok, title, text) and "<script" not in conn.back_page(False, "<script>", "x")
+        assert (await conn.came_back(came))[0] is False  # once
+
+        # connected again later at the computer itself: the way back is its own again
+        again = conn.add_custom("Phone App Two", f"{fake_app.base}/mcp")
+        conn._update(again, redirect="https://afh.example/relay/api/oauth/back", client={"client_id": "old"})
+        out = await conn.connect(again)
+        assert parse_qs(urlsplit(out["url"]).query)["redirect_uri"] == [conn.REDIRECT] and len(told) == 1
+        conn.cancel(again)
+
+    asyncio.run(flow())
+
+
+def test_connecting_from_the_phone_needs_the_computer_on_an_account(cx, fake_app, monkeypatch):
+    from afh import cloud
+
+    monkeypatch.setattr(cloud, "load", lambda: {})
+    cid = conn.add_custom("Phone App", f"{fake_app.base}/mcp")
+    with pytest.raises(conn.ConnectorError, match="not signed in"):
+        asyncio.run(conn.connect(cid, back="relay"))
 
 
 def test_an_app_that_wants_a_client_with_a_secret_is_asked_again_for_one(cx, fake_app):

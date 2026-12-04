@@ -1,0 +1,568 @@
+// Rafiq: the user's own agent. It lives on one of their computers (often a server that is always on); the phone
+// talks to that computer through the AFH server: its one conversation, what it remembers, its routines, its apps
+// and its browser.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'l10n.dart';
+import 'native.dart';
+import 'relay.dart';
+import 'store.dart';
+
+/// How it looks: the colours and choices of its Look, with what the phone needs filled in.
+class RafiqLook {
+  RafiqLook(J raw)
+    : body = _colour(raw['body'], 0xFF3FCF8E),
+      body2 = _colour(raw['body2'], 0xFF1F9D6B),
+      accentRaw = '${raw['accent'] ?? ''}',
+      face = '${raw['face'] ?? 'plate'}',
+      eyes = '${raw['eyes'] ?? 'pill'}',
+      mouth = '${raw['mouth'] ?? 'smile'}',
+      extra = '${raw['extra'] ?? 'tuft'}',
+      shape = '${raw['shape'] ?? 'pebble'}',
+      avatar = '${raw['avatar'] ?? ''}',
+      character = '${raw['character'] ?? ''}',
+      raw = raw;
+  final int body, body2;
+  final String accentRaw, face, eyes, mouth, extra, shape, avatar, character;
+  final J raw;
+
+  int get accent => accentRaw.isEmpty ? body : _colour(accentRaw, body);
+
+  static int _colour(Object? v, int fallback) {
+    final s = '${v ?? ''}';
+    if (s.length != 7 || !s.startsWith('#')) return fallback;
+    final n = int.tryParse(s.substring(1), radix: 16);
+    return n == null ? fallback : 0xFF000000 | n;
+  }
+
+  String get key => '$body.$body2.$face.$eyes.$mouth.$extra.$shape.${avatar.length}.${avatar.hashCode}';
+}
+
+String hex(int argb) => '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+class Rafiq extends ChangeNotifier {
+  Rafiq._();
+  static final Rafiq i = Rafiq._();
+
+  Computer? host; // the computer it lives on
+  J view = {};
+  bool loaded = false, finding = false;
+  String? error;
+
+  /// Messages on their way, shown at once.
+  final List<(String, String)> sending = [];
+
+  /// Goes up by one each time it has something new to say: its body hops.
+  final joy = ValueNotifier<int>(0);
+
+  /// The newest thing it said (for the card on Home).
+  String said = '';
+
+  Timer? _timer;
+  bool _watching = false, _busy = false, _front = true;
+  String _lastSeen = '';
+  int _waitingSeen = 0;
+  DateTime _found = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // ---- what the screens read ----
+  J get profile => asMap(view['profile']);
+  String get name => '${profile['name'] ?? Settings.i.str('rafiq.name', 'Rafiq')}';
+  RafiqLook get look => RafiqLook(asMap(profile['look']).isEmpty ? _keptLook() : asMap(profile['look']));
+  List<J> get messages => asList(view['messages']);
+  List<J> get waiting => asList(view['waiting']);
+  List<String> get memory => [for (final m in (view['memory'] as List? ?? const [])) '$m'];
+  List<J> get routines => asList(view['routines']);
+  String get checkin => '${view['checkin'] ?? ''}';
+  String get thread => '${view['thread'] ?? Settings.i.str('rafiq.thread')}';
+
+  /// Is this thread on that computer the agent's own conversation?
+  bool isIts(String computer, String sid) => sid.isNotEmpty && sid == thread && computer == (host?.id ?? Settings.i.str('rafiq.host'));
+  String get doing => '${view['doing'] ?? ''}';
+  bool get browser => view['browser'] == true;
+  J get model => asMap(asMap(view['abilities'])['model']);
+  List<J> get apps => asList(asMap(view['abilities'])['apps']);
+  bool get online => host?.online == true;
+
+  /// awake | working | waiting | asleep (its computer is off) | lost (no computer has it)
+  String get state {
+    if (host == null) return 'lost';
+    if (!online || (error != null && !loaded)) return 'asleep';
+    final s = '${view['state'] ?? 'idle'}';
+    if (sending.isNotEmpty && s == 'idle') return 'working';
+    return s == 'idle' ? 'awake' : s;
+  }
+
+  bool get working => state == 'working' || state == 'waiting';
+  Pc? get pc => host == null ? null : Pc(host!);
+
+  J _keptLook() {
+    try {
+      return asMap(jsonDecode(Settings.i.str('rafiq.look', '{}')));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  // ---- finding it ----
+
+  /// Which computer it lives on: the one chosen before, or the one the user's computers call its home.
+  Future<void> find({bool force = false}) async {
+    if (finding) return;
+    if (!force && host != null && host!.online && DateTime.now().difference(_found).inSeconds < 60) return;
+    finding = true;
+    try {
+      final all = Account.i.computers;
+      final able = [for (final c in all) if (c.online && c.atLeast(1, 42)) c];
+      final kept = Settings.i.str('rafiq.host');
+      Computer? pick = able.where((c) => c.id == kept).firstOrNull;
+      if (pick == null && able.isNotEmpty) {
+        // any of them knows where it lives
+        for (final c in able) {
+          try {
+            final o = asMap(await Pc(c).get('/api/agent'));
+            final home = '${o['home'] ?? 'self'}';
+            pick = home == 'self' ? c : (able.where((x) => x.id == home).firstOrNull ?? c);
+            break;
+          } catch (_) {}
+        }
+      }
+      pick ??= all.where((c) => c.id == kept).firstOrNull;
+      if (pick?.id != host?.id) {
+        host = pick;
+        view = {};
+        loaded = false;
+        error = null;
+      } else if (pick != null) {
+        host = pick; // the same computer, as it is now (online or not)
+      }
+      if (pick != null && pick.online) Settings.i.put('rafiq.host', pick.id, quiet: true);
+      _found = DateTime.now();
+    } finally {
+      finding = false;
+      notifyListeners();
+    }
+  }
+
+  /// The user's own choice of where it lives (Settings).
+  Future<void> moveTo(Computer c) async {
+    Settings.i.put('rafiq.host', c.id, quiet: true);
+    host = c;
+    view = {};
+    loaded = false;
+    error = null;
+    notifyListeners();
+    await refresh();
+  }
+
+  // ---- its conversation ----
+
+  void _take(Object? got) {
+    final v = asMap(got);
+    if (v['messages'] is! List) return;
+    final before = _newest(view);
+    view = v;
+    loaded = true;
+    error = v['error'] == null ? null : '${v['error']}';
+    final now = _newest(v);
+    if (before.isNotEmpty && now.isNotEmpty && now != before) joy.value++;
+    if (now.isNotEmpty) _lastSeen = now;
+    for (final m in messages.reversed) {
+      if (m['role'] == 'agent' && '${m['text'] ?? ''}'.isNotEmpty) {
+        said = '${m['text']}';
+        break;
+      }
+    }
+    _waitingSeen = waiting.length;
+    final have = {for (final m in messages) if (m['role'] == 'user') '${m['text']}'.trim()};
+    sending.removeWhere((s) => have.contains(s.$2.trim()));
+    Settings.i.put('rafiq.name', name, quiet: true);
+    if ('${v['thread'] ?? ''}'.isNotEmpty) Settings.i.put('rafiq.thread', '${v['thread']}', quiet: true);
+    Settings.i.put('rafiq.look', jsonEncode(asMap(profile['look'])), quiet: true);
+    // it may live somewhere else than the computer that answered: talk to its home from now on
+    final home = '${v['home'] ?? 'self'}';
+    if (home != 'self' && home != host?.id) {
+      final there = Account.i.computers.where((c) => c.id == home && c.online).firstOrNull;
+      if (there != null) {
+        host = there;
+        Settings.i.put('rafiq.host', there.id, quiet: true);
+      }
+    }
+  }
+
+  /// The id of its newest finished words.
+  String _newest(J v) {
+    for (final m in asList(v['messages']).reversed) {
+      if (m['role'] == 'agent' && m['live'] != true && '${m['text'] ?? ''}'.isNotEmpty) return '${m['id']}';
+    }
+    return '';
+  }
+
+  Future<void> refresh() async {
+    if (_busy) return;
+    if (host == null || !host!.online) await find(force: host != null);
+    final p = pc;
+    if (p == null || !online) {
+      notifyListeners();
+      return;
+    }
+    _busy = true;
+    try {
+      _take(await p.get('/api/agent/chat'));
+    } on ApiError catch (e) {
+      error = e.message;
+      if (e.offline) {
+        unawaited(Account.i.refresh().then((_) => find(force: true)));
+      }
+    } catch (e) {
+      error = '$e';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<J> _do(String what, [J body = const {}]) async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    final got = asMap(await p.post('/api/agent/chat/$what', body));
+    _take(got);
+    notifyListeners();
+    return got;
+  }
+
+  Future<void> send(String text) async {
+    text = text.trim();
+    if (text.isEmpty) return;
+    final mine = (newId(), text);
+    sending.add(mine);
+    notifyListeners();
+    _soon(200);
+    try {
+      await _do('send', {'text': text});
+    } catch (_) {
+      sending.remove(mine);
+      notifyListeners();
+      rethrow;
+    }
+    _soon(500);
+  }
+
+  Future<void> stop() => _do('stop');
+  Future<void> setProfile(J fields) => _do('profile', fields);
+  Future<void> setMemory(J change) => _do('memory', change);
+  Future<void> setRoutine(J change) => _do('routine', change);
+  Future<J> models() async => asMap(await pc!.post('/api/agent/chat/models'));
+  Future<void> setModel(J ref) => _do('model', ref);
+  Future<J> appsDo(J body) async {
+    final got = asMap(await pc!.post('/api/agent/chat/apps', body));
+    return got;
+  }
+
+  Future<void> answer(String rid, String decision, {String? message, List<J>? answers}) async {
+    final p = pc;
+    if (p == null) return;
+    _take(await p.post('/api/agent/chat/answer/$rid', {'decision': decision, 'message': ?message, 'answers': ?answers}));
+    notifyListeners();
+    _soon(400);
+  }
+
+  // ---- keeping up ----
+
+  /// Its screen is open: follow it closely.
+  void watch(bool on) {
+    if (_watching == on) return;
+    _watching = on;
+    if (on) unawaited(refresh());
+    _soon(on ? 600 : 4000);
+  }
+
+  /// The app came to the front or went to the back.
+  void front(bool on) {
+    _front = on;
+    _soon(on ? 300 : 6000);
+  }
+
+  /// Should Android keep the connection open in the background (with its small notification)?
+  bool get wantsLine => host != null && online && (working || Settings.i.flag('rafiq.touch'));
+
+  void start() {
+    Account.i.addListener(_accountChanged);
+    _soon(1500);
+  }
+
+  void _accountChanged() {
+    final h = host;
+    if (h != null) {
+      final now = Account.i.computers.where((c) => c.id == h.id).firstOrNull;
+      if (now != null && (now.online != h.online || now.version != h.version)) {
+        host = now;
+        notifyListeners();
+        if (now.online) _soon(300);
+      }
+    } else if (Account.i.signedIn) {
+      _soon(400);
+    }
+  }
+
+  void _soon(int ms) {
+    _timer?.cancel();
+    _timer = Timer(Duration(milliseconds: ms), _tick);
+  }
+
+  Future<void> _tick() async {
+    if (!Account.i.signedIn) return _soon(20000);
+    try {
+      if (_front && _watching) {
+        await refresh();
+      } else {
+        await _pulse();
+      }
+    } catch (_) {}
+    Notify.working();
+    final int next;
+    if (_front) {
+      next = _watching ? (working || sending.isNotEmpty ? 1100 : 3200) : (working ? 5000 : 25000);
+    } else if (Notify.keepsLine && wantsLine) {
+      next = working ? 4000 : 20000;
+    } else {
+      return; // resting until the app is opened again
+    }
+    _soon(next);
+  }
+
+  /// A few words on it (cheap): its state and newest message. In the background this is what tells the user.
+  Future<void> _pulse() async {
+    if (host == null || !host!.online) await find();
+    final p = pc;
+    if (p == null || !online) return;
+    final J got;
+    try {
+      got = asMap(await p.get('/api/agent/pulse'));
+    } on ApiError catch (e) {
+      if (e.offline) unawaited(Account.i.refresh());
+      return;
+    }
+    if (got['error'] != null) return;
+    final last = asMap(got['last']);
+    final id = '${last['id'] ?? ''}';
+    final waitingNow = (got['waiting'] as num?)?.toInt() ?? 0;
+    view = {
+      ...view,
+      'state': got['state'],
+      'doing': got['doing'] ?? '',
+      'browser': got['browser'] == true,
+      if ('${got['thread'] ?? ''}'.isNotEmpty) 'thread': got['thread'],
+      if (view['profile'] == null || '${got['name']}' != name) 'profile': {...profile, 'name': got['name'], 'look': got['look']},
+    };
+    loaded = true;
+    error = null;
+    if ('${got['thread'] ?? ''}'.isNotEmpty) Settings.i.put('rafiq.thread', '${got['thread']}', quiet: true);
+    if (id.isNotEmpty) said = '${last['text'] ?? ''}';
+    if (id.isNotEmpty && id != _lastSeen) {
+      if (_lastSeen.isNotEmpty) {
+        joy.value++;
+        Notify.rafiqSaid(name, '${last['text'] ?? ''}');
+      }
+      _lastSeen = id;
+    }
+    if (waitingNow > _waitingSeen) Notify.rafiqNeeds(name);
+    _waitingSeen = waitingNow;
+    notifyListeners();
+  }
+}
+
+// ---- its browser, live ---------------------------------------------------------------------
+
+/// Where its pointer is and what it just did there.
+class DevicePoint {
+  DevicePoint(this.x, this.y, this.kind, this.what, this.seq);
+  final double x, y;
+  final String kind, what;
+  final int seq;
+}
+
+/// The agent's browser as it is right now: pictures as they come, its pointer, and the user's own hands on it
+/// (Take control). One of these per open view.
+class DeviceLink extends ChangeNotifier {
+  DeviceLink(this.pc);
+  final Pc pc;
+
+  final frame = ValueNotifier<Uint8List?>(null);
+  final point = ValueNotifier<DevicePoint?>(null);
+  bool open = false, working = false, control = false, live = false, away = false;
+  String url = '', what = '';
+  double width = 1280, height = 800;
+  String? error;
+  int frames = 0;
+
+  http.Client? _client;
+  bool _stopped = false;
+  int _seq = 0;
+  final List<J> _queue = [];
+  Timer? _flush;
+  bool _sending = false;
+
+  void start() {
+    _stopped = false;
+    unawaited(_loop());
+  }
+
+  void stop() {
+    _stopped = true;
+    _flush?.cancel();
+    _client?.close();
+    _client = null;
+  }
+
+  @override
+  void dispose() {
+    stop();
+    frame.dispose();
+    point.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loop() async {
+    var wait = 600;
+    while (!_stopped) {
+      final client = http.Client();
+      _client = client;
+      try {
+        final req = http.Request('GET', Uri.parse(pc.url('/api/agent/device/stream')))..headers.addAll(pc.headers);
+        final res = await client.send(req).timeout(const Duration(seconds: 25));
+        if (res.statusCode != 200) {
+          final text = await res.stream.bytesToString().timeout(const Duration(seconds: 10), onTimeout: () => '');
+          String? m;
+          try {
+            m = asMap(jsonDecode(text))['error'] as String?;
+          } catch (_) {}
+          throw ApiError(m ?? (res.statusCode == 404 ? t('Update AFH on {} to 1.48 to see its browser live.', pc.computer.name) : 'HTTP ${res.statusCode}'), res.statusCode);
+        }
+        live = true;
+        error = null;
+        wait = 600;
+        notifyListeners();
+        final buf = BytesBuilder(copy: false);
+        var have = Uint8List(0);
+        await for (final chunk in res.stream) {
+          if (_stopped) break;
+          if (have.isEmpty) {
+            have = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+          } else {
+            buf
+              ..add(have)
+              ..add(chunk);
+            have = buf.takeBytes();
+          }
+          var at = 0;
+          while (have.length - at >= 5) {
+            final n = (have[at + 1] << 24) | (have[at + 2] << 16) | (have[at + 3] << 8) | have[at + 4];
+            if (have.length - at - 5 < n) break;
+            final body = Uint8List.sublistView(have, at + 5, at + 5 + n);
+            if (have[at] == 70) {
+              frames++;
+              frame.value = Uint8List.fromList(body);
+            } else if (have[at] == 74) {
+              try {
+                _note(asMap(jsonDecode(utf8.decode(body))));
+              } catch (_) {}
+            }
+            at += 5 + n;
+          }
+          have = at == 0 ? have : Uint8List.fromList(Uint8List.sublistView(have, at));
+        }
+      } catch (e) {
+        if (!_stopped) error = e is ApiError ? e.message : t('The line to {} dropped. Trying again…', pc.computer.name);
+      } finally {
+        client.close();
+      }
+      if (_stopped) return;
+      live = false;
+      notifyListeners();
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      wait = (wait * 2).clamp(600, 6000);
+    }
+  }
+
+  void _note(J n) {
+    switch ('${n['t']}') {
+      case 'state':
+        _state(n);
+      case 'url':
+        url = '${n['url'] ?? ''}';
+      case 'act':
+        what = '${n['what'] ?? ''}';
+        final x = (n['x2'] ?? n['x']) as num?, y = (n['y2'] ?? n['y']) as num?;
+        if (x != null && y != null) point.value = DevicePoint(x.toDouble(), y.toDouble(), '${n['kind'] ?? ''}', what, ++_seq);
+      case 'control':
+        control = n['on'] == true;
+        away = n['away'] == true;
+      case 'error':
+        error = '${n['error'] ?? ''}';
+      default:
+        return;
+    }
+    notifyListeners();
+  }
+
+  void _state(J n) {
+    open = n['open'] == true;
+    working = n['working'] == true;
+    control = n['control'] == true;
+    if (n['url'] != null) url = '${n['url']}';
+    final w = (n['width'] as num?)?.toDouble() ?? 0, h = (n['height'] as num?)?.toDouble() ?? 0;
+    if (w > 0 && h > 0) {
+      width = w;
+      height = h;
+    }
+    if (!open) frame.value = null;
+  }
+
+  Future<void> _op(J body) async {
+    final got = asMap(await pc.post('/api/agent/device', body));
+    if (got['error'] != null) throw ApiError('${got['error']}', 400);
+    if (got.containsKey('open')) _state(got);
+    notifyListeners();
+  }
+
+  Future<void> take() => _op({'op': 'take'});
+  Future<void> release() => _op({'op': 'release'});
+  Future<void> nav(String go) => _op({'op': 'nav', 'go': go});
+
+  /// One mouse, wheel or key event of the user's. They go out in small batches, many a second.
+  void input(J e) {
+    if (!control) return;
+    final last = _queue.isEmpty ? null : _queue.last;
+    if (last != null && e['k'] == 'm' && last['k'] == 'm') {
+      _queue[_queue.length - 1] = e;
+    } else if (last != null && e['k'] == 'w' && last['k'] == 'w') {
+      _queue[_queue.length - 1] = {...e, 'dx': (last['dx'] as num) + (e['dx'] as num), 'dy': (last['dy'] as num) + (e['dy'] as num)};
+    } else {
+      _queue.add(e);
+    }
+    _flush ??= Timer(const Duration(milliseconds: 28), _send);
+  }
+
+  Future<void> _send() async {
+    _flush = null;
+    if (_sending || _queue.isEmpty || _stopped) return;
+    _sending = true;
+    final batch = _queue.take(80).toList();
+    _queue.removeRange(0, batch.length);
+    try {
+      await pc.post('/api/agent/device', {'op': 'input', 'events': batch});
+    } on ApiError catch (e) {
+      if (e.message.contains('Take control')) {
+        control = false;
+        notifyListeners();
+      }
+    } catch (_) {}
+    _sending = false;
+    if (_queue.isNotEmpty && !_stopped) _flush ??= Timer(const Duration(milliseconds: 12), _send);
+  }
+}

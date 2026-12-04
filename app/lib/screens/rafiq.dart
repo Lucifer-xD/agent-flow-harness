@@ -1,0 +1,1300 @@
+// Rafiq's place on the phone: a stage it stands on, a dock of its pages, and its one conversation.
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../core/hub.dart';
+import '../core/l10n.dart';
+import '../core/native.dart';
+import '../core/rafiq.dart';
+import '../core/relay.dart';
+import '../ui/kit.dart';
+import '../ui/look.dart';
+import '../ui/md.dart';
+import '../ui/motion.dart';
+import '../ui/rafiq_face.dart';
+import 'account.dart';
+import 'asks.dart';
+import 'rafiq_device.dart';
+import 'rafiq_pages.dart';
+
+/// Rafiq's colour, and what reads on it.
+Color rafiqAccent(RafiqLook l) => Color(l.accent);
+/// Its colour where it is drawn as words and thin lines: a pale one is deepened on a light page so it can be read.
+Color rafiqInk(Color c, Pal p) => p.dark || c.computeLuminance() < .4 ? c : HSLColor.fromColor(c).withLightness(.36).toColor();
+
+Color onRafiq(Color c) => c.computeLuminance() > .42 ? const Color(0xFF06140E) : Colors.white;
+
+/// Opens Rafiq's place, growing out of where the finger was.
+Future<void> openRafiq(BuildContext context, {Offset? from, int page = 0}) {
+  final size = MediaQuery.sizeOf(context);
+  return Navigator.of(context, rootNavigator: true).push(_RafiqRoute(from ?? Offset(size.width / 2, size.height - 60), rafiqAccent(Rafiq.i.look), page));
+}
+
+class _RafiqRoute extends PageRouteBuilder<void> {
+  _RafiqRoute(Offset from, Color color, int page)
+    : super(
+        transitionDuration: const Duration(milliseconds: 620),
+        reverseTransitionDuration: const Duration(milliseconds: 380),
+        pageBuilder: (_, _, _) => RafiqScreen(page: page),
+        transitionsBuilder: (context, a, _, child) {
+          if (calmOf(context)) return FadeTransition(opacity: a, child: child);
+          final grow = CurvedAnimation(parent: a, curve: Curves.easeInOutCubic, reverseCurve: Curves.easeInCubic);
+          return AnimatedBuilder(
+            animation: grow,
+            child: child,
+            builder: (context, child) {
+              final size = MediaQuery.sizeOf(context);
+              final far = math.sqrt(math.pow(math.max(from.dx, size.width - from.dx), 2) + math.pow(math.max(from.dy, size.height - from.dy), 2));
+              final r = 26 + (far - 26) * grow.value;
+              return ClipPath(
+                clipper: _Hole(from, r),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    child!,
+                    if (grow.value < .7) IgnorePointer(child: ColoredBox(color: color.withValues(alpha: (1 - grow.value / .7).clamp(0, 1)))),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+}
+
+class _Hole extends CustomClipper<Path> {
+  _Hole(this.c, this.r);
+  final Offset c;
+  final double r;
+  @override
+  Path getClip(Size size) => Path()..addOval(Rect.fromCircle(center: c, radius: r));
+  @override
+  bool shouldReclip(_Hole o) => o.r != r || o.c != c;
+}
+
+String rafiqStatus(Rafiq r) => switch (r.state) {
+  'working' => r.doing.isEmpty ? t('Working') : stepWords(r.doing),
+  'waiting' => t('Waiting for you'),
+  'asleep' => t('Asleep'),
+  'lost' => t('Not set up'),
+  _ => t('Awake'),
+};
+
+/// A tool's name as a few words.
+String stepWords(String tool) {
+  final k = tool.toLowerCase();
+  final known = <String, String>{
+    'browser': 'Using its browser',
+    'bash': 'Running a command',
+    'shell': 'Running a command',
+    'websearch': 'Searching the web',
+    'web_search': 'Searching the web',
+    'webfetch': 'Reading a page',
+    'web_fetch': 'Reading a page',
+    'memory': 'Remembering',
+    'read': 'Reading a file',
+    'write': 'Writing a file',
+    'edit': 'Editing a file',
+    'routine': 'Setting a routine',
+    'identity': 'Changing its look',
+    'vault': 'Opening its vault',
+    'agent': 'Handing work on',
+    'computer': 'Using the computer',
+    'todo': 'Planning',
+    'todowrite': 'Planning',
+    'question': 'Asking you',
+  };
+  if (known[k] != null) return t(known[k]!);
+  final words = tool.replaceAll(RegExp(r'[_\-]+'), ' ').replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}').trim();
+  return words.isEmpty ? t('Working') : '${words[0].toUpperCase()}${words.substring(1)}';
+}
+
+class RafiqScreen extends StatefulWidget {
+  const RafiqScreen({super.key, this.page = 0});
+  final int page;
+  @override
+  State<RafiqScreen> createState() => _RafiqScreenState();
+}
+
+class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin {
+  late int _page = widget.page;
+  late final _big = AnimationController(vsync: this, duration: const Duration(milliseconds: 560), value: 1);
+  bool _peek = false, _entered = false;
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  final _scroll = ScrollController();
+
+  Rafiq get r => Rafiq.i;
+
+  @override
+  void initState() {
+    super.initState();
+    r.addListener(_changed);
+    r.watch(true);
+    Notify.rafiqOpen = true;
+    _focus.addListener(_changed);
+    // it greets you standing tall, then steps up into the bar when there is a conversation to show
+    Timer(const Duration(milliseconds: 1250), () {
+      _entered = true;
+      if (mounted) _settle();
+    });
+  }
+
+  @override
+  void dispose() {
+    r.removeListener(_changed);
+    r.watch(false);
+    Notify.rafiqOpen = false;
+    _big.dispose();
+    _text.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {});
+    _settle();
+  }
+
+  bool get _wantBig {
+    if (!_entered) return true;
+    if (_focus.hasFocus) return false;
+    if (_peek) return true;
+    if (r.state == 'lost' || (r.state == 'asleep' && !r.loaded)) return true;
+    return _page == 0 && r.messages.isEmpty && r.sending.isEmpty;
+  }
+
+  void _settle() {
+    final to = _wantBig ? 1.0 : 0.0;
+    if (_big.status == AnimationStatus.forward && to == 1 || _big.status == AnimationStatus.reverse && to == 0) return;
+    if ((_big.value - to).abs() < .001) return;
+    calmOf(context) ? _big.value = to : _big.animateTo(to, curve: Curves.easeInOutCubicEmphasized);
+  }
+
+  void _go(int i) {
+    if (i == _page) return;
+    Tap.tick();
+    _focus.unfocus();
+    setState(() {
+      _page = i;
+      _peek = false;
+    });
+    _settle();
+  }
+
+  Future<void> _send() async {
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    _text.clear();
+    Tap.light();
+    setState(() => _peek = false);
+    try {
+      await r.send(text);
+    } catch (e) {
+      if (!mounted) return;
+      _text.text = text;
+      toast(context, e is ApiError ? e.message : '$e', bad: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final look = r.look;
+    final accent = rafiqAccent(look);
+    final mq = MediaQuery.paddingOf(context);
+    final ready = r.host != null && r.online;
+    return Look(
+      pal: p.withAccent(rafiqInk(accent, p)),
+      child: Scaffold(
+        backgroundColor: p.bg,
+        body: Column(
+          children: [
+            _Stage(
+              big: _big,
+              look: look,
+              accent: accent,
+              top: mq.top,
+              name: r.name,
+              state: r.state,
+              status: rafiqStatus(r),
+              where: r.host?.name ?? '',
+              joy: r.joy,
+              onFace: () {
+                Tap.light();
+                setState(() => _peek = !_peek && !_wantBig);
+                _settle();
+              },
+              trailing: ready ? _ModelChip(accent: accent) : null,
+            ),
+            if (ready || r.loaded)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 6),
+                child: _PageDock(
+                  at: _page,
+                  accent: accent,
+                  onPick: _go,
+                  items: [
+                    (LucideIcons.messageCircle, t('Chat'), r.waiting.length, false),
+                    (LucideIcons.globe, t('Browser'), 0, r.browser),
+                    (LucideIcons.layoutGrid, t('Apps'), 0, false),
+                    (LucideIcons.clock, t('Routines'), 0, false),
+                    (LucideIcons.brain, t('Memory'), 0, false),
+                    (LucideIcons.settings2, t('Settings'), 0, false),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: !ready && !r.loaded
+                  ? _Away(accent: accent)
+                  : AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 320),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, a) => FadeTransition(
+                        opacity: a,
+                        child: SlideTransition(position: Tween(begin: const Offset(0, .025), end: Offset.zero).animate(a), child: child),
+                      ),
+                      child: KeyedSubtree(
+                        key: ValueKey(_page),
+                        child: switch (_page) {
+                          1 => RafiqBrowserPage(accent: accent),
+                          2 => RafiqAppsPage(accent: accent),
+                          3 => RafiqRoutinesPage(accent: accent, onAsk: _ask),
+                          4 => RafiqMemoryPage(accent: accent),
+                          5 => RafiqSettingsPage(accent: accent),
+                          _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2)),
+                        },
+                      ),
+                    ),
+            ),
+            if (_page == 0 && (ready || r.loaded))
+              _Island(
+                controller: _text,
+                focus: _focus,
+                accent: accent,
+                hint: ready ? t('Say anything to {}…', r.name) : t('{} is asleep', r.name),
+                working: r.state == 'working' || r.state == 'waiting',
+                enabled: ready,
+                onSend: _send,
+                onStop: () => r.stop().catchError((_) {}),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Another page hands words to the conversation (a new routine is asked for in plain words).
+  void _ask(String text) {
+    _go(0);
+    _text.text = text;
+    _send();
+  }
+}
+
+// ---- the stage: Rafiq standing tall, or stepped up into the bar ----
+
+class _Stage extends StatelessWidget {
+  const _Stage({required this.big, required this.look, required this.accent, required this.top, required this.name, required this.state, required this.status, required this.where, required this.joy, required this.onFace, this.trailing});
+  final Animation<double> big;
+  final RafiqLook look;
+  final Color accent;
+  final double top;
+  final String name, state, status, where;
+  final ValueListenable<int> joy;
+  final VoidCallback onFace;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final w = MediaQuery.sizeOf(context).width;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final short = MediaQuery.sizeOf(context).height < 700;
+    final tall = short ? 250.0 : 300.0;
+    final dot = switch (state) {
+      'working' => accent,
+      'waiting' => const Color(0xFFFFB020),
+      'asleep' || 'lost' => p.text3,
+      _ => accent,
+    };
+    return AnimatedBuilder(
+      animation: big,
+      builder: (context, _) {
+        final v = big.value;
+        final h = top + 60 + (tall - 60) * v;
+        final face = 46 + ((short ? 150 : 184) - 46) * v;
+        final leftSmall = 64.0, leftBig = (w - face) / 2;
+        var left = leftSmall + (leftBig - leftSmall) * v;
+        if (rtl) left = w - left - face;
+        final faceTop = top + 7 + (62 - 7) * v;
+        final small = (1 - v * 2.2).clamp(0.0, 1.0), large = ((v - .45) / .55).clamp(0.0, 1.0);
+        return SizedBox(
+          height: h,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // its light
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: h + 40,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.bg.withValues(alpha: 0), p.bg], stops: const [.52, 1]),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: Alignment(rtl ? .55 - .55 * v : -.55 + .55 * v, -.1 + .25 * v),
+                          radius: .55 + .5 * v,
+                          colors: [accent.withValues(alpha: (p.dark ? .2 : .16) + .12 * v), accent.withValues(alpha: 0)],
+                        ),
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+              if (large > 0)
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  top: top + 52,
+                  height: 120,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: large * .7,
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - large) * 24),
+                        child: Center(child: OutlineName(name, color: accent.withValues(alpha: p.dark ? .75 : .9), size: 132)),
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: left,
+                top: faceTop,
+                child: ValueListenableBuilder<int>(
+                  valueListenable: joy,
+                  builder: (_, j, _) => Press(
+                    onTap: v > .9 ? null : onFace,
+                    scale: .94,
+                    dim: false,
+                    child: RafiqFace(look, size: face, state: state, joy: j, floor: v > .5, touch: v > .9),
+                  ),
+                ),
+              ),
+              // stepped up: its name and what it is doing, beside it
+              if (small > 0)
+                PositionedDirectional(
+                  start: 64 + 46 + 10,
+                  end: 12,
+                  top: top + 8,
+                  height: 46,
+                  child: Opacity(
+                    opacity: small,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Press(
+                            onTap: onFace,
+                            scale: .98,
+                            dim: false,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h2.copyWith(color: p.text)),
+                                Row(
+                                  children: [
+                                    Dot(dot, size: 7),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Swap(
+                                        align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                                        child: state == 'working'
+                                            ? Shine(status, key: ValueKey(status), style: T.small.copyWith(color: p.text2))
+                                            : Text(status, key: ValueKey(status), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text2)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        ?trailing,
+                      ],
+                    ),
+                  ),
+                ),
+              // standing tall: where it is and how it is
+              if (large > 0)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 6,
+                  child: Opacity(
+                    opacity: large,
+                    child: Center(
+                      child: Glass(
+                        r: BorderRadius.circular(18),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Dot(dot, size: 8),
+                              const SizedBox(width: 8),
+                              Text(status, style: T.label.copyWith(color: p.text)),
+                              if (where.isNotEmpty && state != 'lost') ...[
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(t('on {}', where), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              PositionedDirectional(
+                start: 12,
+                top: top + 8,
+                child: Ic(rtl ? LucideIcons.chevronRight : LucideIcons.chevronLeft, tip: t('Back'), color: p.text, fill: p.fill, border: true, size: 44, onTap: () => Navigator.of(context).maybePop()),
+              ),
+              if (large > 0 && trailing != null)
+                PositionedDirectional(
+                  end: 12,
+                  top: top + 8,
+                  height: 44,
+                  child: Opacity(opacity: large, child: Center(child: trailing)),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The model it thinks with: a small chip that opens its picker.
+class _ModelChip extends StatelessWidget {
+  const _ModelChip({required this.accent});
+  final Color accent;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final m = Rafiq.i.model;
+    final name = '${m['name'] ?? ''}';
+    if (name.isEmpty) return const SizedBox.shrink();
+    return Press(
+      onTap: () => pickRafiqModel(context, accent),
+      child: Container(
+        height: 34,
+        constraints: const BoxConstraints(maxWidth: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(17), border: Border.all(color: p.line)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.sparkles, size: 14, color: accent),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text, fontSize: 12)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Its pages: a row of small doors; the open one grows to say its name.
+class _PageDock extends StatelessWidget {
+  const _PageDock({required this.at, required this.items, required this.onPick, required this.accent});
+  final int at;
+  final List<(IconData, String, int, bool)> items;
+  final ValueChanged<int> onPick;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final on = onRafiq(accent);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Glass(
+        r: BorderRadius.circular(26),
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, (icon, label, n, live)) in items.indexed)
+                Press(
+                  onTap: () => onPick(i),
+                  scale: .92,
+                  label: label,
+                  dim: false,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 380),
+                    curve: Curves.easeOutCubic,
+                    height: 42,
+                    padding: EdgeInsets.symmetric(horizontal: i == at ? 14 : 11),
+                    decoration: BoxDecoration(
+                      color: i == at ? accent : accent.withValues(alpha: 0),
+                      borderRadius: BorderRadius.circular(21),
+                      boxShadow: i == at ? [BoxShadow(color: accent.withValues(alpha: .38), blurRadius: 16, offset: const Offset(0, 4))] : const [],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(icon, size: 20, color: i == at ? on : p.text2),
+                            if (n > 0) PositionedDirectional(top: -6, end: -8, child: Count(n, color: const Color(0xFFFFB020))),
+                            if (live && n == 0) PositionedDirectional(top: -2, end: -3, child: _LiveDot(color: i == at ? on : accent)),
+                          ],
+                        ),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 380),
+                          curve: Curves.easeOutCubic,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: i == at
+                              ? Padding(
+                                  padding: const EdgeInsetsDirectional.only(start: 7),
+                                  child: Text(label, maxLines: 1, style: T.label.copyWith(color: on, fontWeight: FontWeight.w600)),
+                                )
+                              : const SizedBox(height: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveDot extends StatefulWidget {
+  const _LiveDot({required this.color});
+  final Color color;
+  @override
+  State<_LiveDot> createState() => _LiveDotState();
+}
+
+class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    calmOf(context) ? _c.value = 0 : _c.repeat();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 8,
+    height: 8,
+    child: AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) => Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          Transform.scale(
+            scale: 1 + _c.value * 1.6,
+            child: Opacity(opacity: (1 - _c.value) * .6, child: Dot(widget.color, size: 8)),
+          ),
+          Dot(widget.color, size: 7),
+        ],
+      ),
+    ),
+  );
+}
+
+/// No computer is holding it right now.
+class _Away extends StatelessWidget {
+  const _Away({required this.accent});
+  final Color accent;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final signed = Account.i.signedIn;
+    final any = Account.i.computers.isNotEmpty;
+    final title = !signed
+        ? t('Meet {}', r.name)
+        : !any
+        ? t('{} needs a home', r.name)
+        : t('{} is asleep', r.name);
+    final text = !signed
+        ? t('Your own agent: it chats, remembers, uses a browser and your apps, and works while you are away. Sign in to your AFH account to reach it.')
+        : !any
+        ? t('It lives in AFH on one of your computers, or on a server that is always on. Open AFH on your computer and sign in to this account there.')
+        : t('The computer it lives on is off or offline. Open AFH there, or move it to a server that is always on (AFH on your computer → {} → Lives on).', r.name);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 40),
+      children: [
+        Rise(0, child: Text(title, textAlign: TextAlign.center, style: T.title.copyWith(color: p.text))),
+        const SizedBox(height: 10),
+        Rise(1, child: Text(text, textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text2))),
+        const SizedBox(height: 26),
+        if (!signed)
+          Rise(2, child: Btn(t('Sign in'), icon: LucideIcons.userRound, onTap: () => go(context, const SignInScreen())))
+        else
+          Rise(
+            2,
+            child: Btn(
+              t('Look again'),
+              icon: LucideIcons.rotateCw,
+              kind: Kind.soft,
+              busy: r.finding,
+              onTap: () async {
+                await Account.i.refresh();
+                await r.find(force: true);
+                await r.refresh();
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// ---- the conversation ----
+
+class _Chat extends StatelessWidget {
+  const _Chat({required this.accent, required this.scroll, required this.onApp});
+  final Color accent;
+  final ScrollController scroll;
+  final ValueChanged<String> onApp;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final msgs = r.messages;
+    final items = <Widget>[];
+    for (final (i, m) in msgs.indexed) {
+      final next = i + 1 < msgs.length ? msgs[i + 1] : null;
+      final role = '${m['role']}';
+      if (role == 'user') {
+        items.add(_Mine('${m['text'] ?? ''}', accent: accent, react: '${m['react'] ?? ''}', key: ValueKey('u${m['id']}')));
+      } else if (role == 'note') {
+        items.add(_NoteLine('${m['text'] ?? ''}', kind: '${m['kind'] ?? ''}', key: ValueKey('n${m['id']}')));
+      } else {
+        final faced = next == null ? !(r.state == 'working' && m['live'] != true) : next['role'] != 'agent';
+        items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, key: ValueKey('a${m['id']}')));
+      }
+    }
+    for (final (id, text) in r.sending) {
+      items.add(_Mine(text, accent: accent, waiting: true, key: ValueKey('s$id')));
+    }
+    final lastLive = msgs.isNotEmpty && msgs.last['live'] == true && '${msgs.last['text'] ?? ''}'.isNotEmpty;
+    if ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting')) {
+      items.add(_Typing(accent: accent, doing: r.doing, key: const ValueKey('typing')));
+    }
+    final hub = r.host == null ? null : (Hubs.i.of(r.host!.id) ?? Hub(r.host!));
+    if (hub != null) {
+      for (final w in r.waiting) {
+        final ask = hub.asks['${w['id']}'] ?? Ask(hub, {...w, 'sessionID': r.thread});
+        items.add(
+          Padding(
+            key: ValueKey('w${w['id']}'),
+            padding: const EdgeInsets.fromLTRB(gutter, 10, gutter, 4),
+            child: Rise(0, child: AskCard(ask, key: ValueKey('ask${w['id']}'))),
+          ),
+        );
+      }
+    }
+    if (r.error != null && r.loaded && r.online) {
+      items.add(Padding(padding: const EdgeInsets.fromLTRB(gutter, 10, gutter, 0), child: Note(r.error!, icon: LucideIcons.circleAlert, color: p.bad)));
+    }
+    if (items.isEmpty) {
+      return r.loaded ? _Hello(accent: accent) : const Center(child: Pulse(size: 22));
+    }
+    return ShaderMask(
+      shaderCallback: (rect) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.white], stops: [0, .04]).createShader(rect),
+      blendMode: BlendMode.dstIn,
+      child: ListView.builder(
+        controller: scroll,
+        reverse: true,
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        padding: const EdgeInsets.only(top: 18, bottom: 10),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        itemCount: items.length,
+        itemBuilder: (_, i) => items[items.length - 1 - i],
+      ),
+    );
+  }
+}
+
+/// Nothing said yet: a few things to open with.
+class _Hello extends StatelessWidget {
+  const _Hello({required this.accent});
+  final Color accent;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final ideas = [
+      (LucideIcons.sun, t('What can you do for me?')),
+      (LucideIcons.globe, t('Open your browser and find me today\'s top tech news')),
+      (LucideIcons.clock, t('Every morning at 8, tell me what is on my plate')),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 20),
+      children: [
+        Rise(
+          0,
+          child: Text(
+            r.state == 'asleep' ? t('{} is asleep', r.name) : t('Hi, I\'m {}.', r.name),
+            textAlign: TextAlign.center,
+            style: T.title.copyWith(color: p.text),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Rise(
+          1,
+          child: Text(
+            r.look.character.isNotEmpty ? r.look.character : t('Yours, always on. Ask me for anything.'),
+            textAlign: TextAlign.center,
+            style: T.sub.copyWith(color: p.text2),
+          ),
+        ),
+        const SizedBox(height: 22),
+        for (final (i, (icon, text)) in ideas.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Rise(
+              i + 2,
+              child: Panel(
+                r: 18,
+                pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                onTap: r.online ? () => r.send(text).catchError((e) => context.mounted ? toast(context, '$e', bad: true) : null) : null,
+                child: Row(
+                  children: [
+                    Icon(icon, size: 18, color: accent),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(text, style: T.sub.copyWith(color: p.text))),
+                    const SizedBox(width: 10),
+                    Icon(LucideIcons.arrowUp, size: 16, color: p.text3),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Mine extends StatelessWidget {
+  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false});
+  final String text, react;
+  final Color accent;
+  final bool waiting;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final on = onRafiq(accent);
+    final w = MediaQuery.sizeOf(context).width;
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, react.isEmpty ? 5 : 15),
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Press(
+          onLong: () => copyText(context, text),
+          scale: .985,
+          haptic: false,
+          dim: false,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedOpacity(
+                duration: med,
+                opacity: waiting ? .6 : 1,
+                child: Container(
+                  constraints: BoxConstraints(maxWidth: w * .78),
+                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(7)),
+                    boxShadow: [BoxShadow(color: accent.withValues(alpha: p.dark ? .22 : .3), blurRadius: 18, offset: const Offset(0, 6))],
+                  ),
+                  child: Text(
+                    text,
+                    textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
+                    style: T.body.copyWith(color: on, height: 1.42, fontSize: 15.5),
+                  ),
+                ),
+              ),
+              if (react.isNotEmpty)
+                PositionedDirectional(
+                  start: -8,
+                  bottom: -13,
+                  child: _Pop(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.bg, width: 2)),
+                      child: Text(react, style: const TextStyle(fontSize: 14, height: 1.15)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lands with a small bounce, once.
+class _Pop extends StatefulWidget {
+  const _Pop({required this.child});
+  final Widget child;
+  @override
+  State<_Pop> createState() => _PopState();
+}
+
+class _PopState extends State<_Pop> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 520))..forward();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScaleTransition(scale: CurvedAnimation(parent: _c, curve: Curves.elasticOut), child: widget.child);
+}
+
+class _NoteLine extends StatelessWidget {
+  const _NoteLine(this.text, {super.key, this.kind = ''});
+  final String text, kind;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: gutter),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+          decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(13)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(kind == 'checkin' ? LucideIcons.sunrise : kind == 'routine' ? LucideIcons.calendarClock : LucideIcons.info, size: 13, color: p.text3),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(kind == 'checkin' ? t('Daily check-in') : text, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Theirs extends StatefulWidget {
+  const _Theirs(this.m, {super.key, required this.accent, required this.faced, required this.onApp});
+  final J m;
+  final Color accent;
+  final bool faced;
+  final ValueChanged<String> onApp;
+  @override
+  State<_Theirs> createState() => _TheirsState();
+}
+
+class _TheirsState extends State<_Theirs> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final m = widget.m;
+    final text = '${m['text'] ?? ''}';
+    final live = m['live'] == true;
+    final steps = [for (final s in (m['steps'] as List? ?? const [])) '$s'];
+    final did = [for (final s in (m['did'] as List? ?? const [])) '$s'];
+    final apps = asList(m['apps']);
+    final failed = '${m['error'] ?? ''}';
+    final w = MediaQuery.sizeOf(context).width;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(gutter - 8, 5, 34, 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          SizedBox(
+            width: 34,
+            height: 34,
+            child: widget.faced ? RafiqFace(Rafiq.i.look, size: 34, state: live ? 'working' : 'awake', alive: live, floor: false) : null,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (steps.isNotEmpty) _Steps(steps: steps, did: did, live: live, open: _open || (live && text.isEmpty), accent: widget.accent, onTap: () => setState(() => _open = !_open)),
+                if (text.isNotEmpty)
+                  Press(
+                    onLong: () => copyText(context, text),
+                    scale: .99,
+                    haptic: false,
+                    dim: false,
+                    child: Container(
+                      constraints: BoxConstraints(maxWidth: w * .8),
+                      padding: const EdgeInsets.fromLTRB(15, 9, 15, 10),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomEnd: Radius.circular(22), bottomStart: Radius.circular(7)),
+                        border: Border.all(color: p.line),
+                      ),
+                      child: Md(text, live: live, style: T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5)),
+                    ),
+                  ),
+                if (failed.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Note(failed, icon: LucideIcons.circleAlert, color: p.bad),
+                  ),
+                if (m['stopped'] == true)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 5, start: 6),
+                    child: Text(t('Stopped'), style: T.tiny.copyWith(color: p.text3)),
+                  ),
+                if (apps.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final a in apps)
+                          Press(
+                            onTap: () => widget.onApp('${a['id'] ?? ''}'),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                              decoration: BoxDecoration(color: widget.accent.withValues(alpha: .14), borderRadius: BorderRadius.circular(16), border: Border.all(color: widget.accent.withValues(alpha: .5))),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.plug, size: 15, color: widget.accent),
+                                  const SizedBox(width: 7),
+                                  Text(t('Connect {}', '${a['name']}'), style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What it did on the way to its answer: a cable with a tick on every step.
+class _Steps extends StatelessWidget {
+  const _Steps({required this.steps, required this.did, required this.live, required this.open, required this.accent, required this.onTap});
+  final List<String> steps, did;
+  final bool live, open;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final n = steps.length;
+    final head = live ? stepWords(steps.last) : (n == 1 ? stepWords(steps.first) : t('{} steps', n));
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4, bottom: 6, top: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Press(
+            onTap: onTap,
+            scale: .98,
+            dim: false,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                live ? const Pulse(size: 13) : _Tick(accent: accent, size: 15),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: live
+                      ? Shine(head, style: T.label.copyWith(color: p.text2))
+                      : Text(head, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text2)),
+                ),
+                const SizedBox(width: 4),
+                AnimatedRotation(
+                  turns: open ? .5 : 0,
+                  duration: med,
+                  child: Icon(LucideIcons.chevronDown, size: 15, color: p.text3),
+                ),
+              ],
+            ),
+          ),
+          Fold(
+            open: open,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (i, s) in steps.indexed)
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: 15,
+                            child: Column(
+                              children: [
+                                live && i == n - 1 ? const Padding(padding: EdgeInsets.only(top: 1), child: Pulse(size: 12)) : _Tick(accent: accent, size: 13),
+                                if (i < n - 1) Expanded(child: Container(width: 1.6, margin: const EdgeInsets.symmetric(vertical: 2), decoration: BoxDecoration(color: accent.withValues(alpha: .45), borderRadius: BorderRadius.circular(1)))),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Flexible(
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 9),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(stepWords(s), style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w500, height: 1.2)),
+                                  if (i < did.length && did[i].isNotEmpty)
+                                    Text(did[i], maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tick extends StatelessWidget {
+  const _Tick({required this.accent, required this.size});
+  final Color accent;
+  final double size;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+    child: Icon(LucideIcons.check, size: size * .68, color: onRafiq(accent)),
+  );
+}
+
+/// It is on it: three dots that take turns, and what it is doing in a few words.
+class _Typing extends StatefulWidget {
+  const _Typing({super.key, required this.accent, required this.doing});
+  final Color accent;
+  final String doing;
+  @override
+  State<_Typing> createState() => _TypingState();
+}
+
+class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1150));
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    calmOf(context) ? _c.value = .3 : _c.repeat();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(gutter - 8, 5, 34, 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          RafiqFace(Rafiq.i.look, size: 34, state: 'working', floor: false),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomEnd: Radius.circular(22), bottomStart: Radius.circular(7)),
+              border: Border.all(color: p.line),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedBuilder(
+                  animation: _c,
+                  builder: (_, _) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < 3; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                          child: Transform.translate(
+                            offset: Offset(0, -4.5 * math.max(0, math.sin((_c.value - i * .16) * math.pi * 2))),
+                            child: Dot(Color.lerp(p.text3, widget.accent, math.max(0, math.sin((_c.value - i * .16) * math.pi * 2)))!, size: 7),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.doing.isNotEmpty) ...[
+                  const SizedBox(width: 9),
+                  Shine(stepWords(widget.doing), style: T.small.copyWith(color: p.text2)),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Where you write to it: an island with its colour around the edge.
+class _Island extends StatefulWidget {
+  const _Island({required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.onSend, required this.onStop});
+  final TextEditingController controller;
+  final FocusNode focus;
+  final Color accent;
+  final String hint;
+  final bool working, enabled;
+  final VoidCallback onSend, onStop;
+  @override
+  State<_Island> createState() => _IslandState();
+}
+
+class _IslandState extends State<_Island> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final a = widget.accent;
+    final has = widget.controller.text.trim().isNotEmpty;
+    final focused = widget.focus.hasFocus;
+    final kb = MediaQuery.viewInsetsOf(context).bottom;
+    final stop = widget.working && !has;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 4, 12, (kb > 0 ? 8 : MediaQuery.paddingOf(context).bottom + 10)),
+      child: AnimatedContainer(
+        duration: med,
+        curve: Curves.easeOut,
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 3, 6, 3),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: a.withValues(alpha: focused ? .95 : .5), width: 1.4),
+          boxShadow: [BoxShadow(color: a.withValues(alpha: focused ? .32 : .14), blurRadius: focused ? 26 : 16, spreadRadius: focused ? 1 : 0)],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: widget.controller,
+                focusNode: widget.focus,
+                // always writable: switching it off while its computer blinks on the line would drop the keyboard mid-word;
+                // the send button is what waits for it
+                minLines: 1,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                keyboardAppearance: p.dark ? Brightness.dark : Brightness.light,
+                style: T.body.copyWith(color: p.text, height: 1.35),
+                cursorColor: a,
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                  border: InputBorder.none,
+                  hintText: widget.hint,
+                  hintStyle: T.body.copyWith(color: p.text3, height: 1.35),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Press(
+                onTap: !widget.enabled ? null : (stop ? widget.onStop : (has ? widget.onSend : null)),
+                scale: .88,
+                label: stop ? t('Stop') : t('Send'),
+                child: AnimatedContainer(
+                  duration: med,
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: has || stop ? a : p.fill2, shape: BoxShape.circle),
+                  child: Swap(
+                    child: Icon(
+                      stop ? LucideIcons.square : LucideIcons.arrowUp,
+                      key: ValueKey(stop),
+                      size: stop ? 15 : 20,
+                      color: has || stop ? onRafiq(a) : p.text3,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

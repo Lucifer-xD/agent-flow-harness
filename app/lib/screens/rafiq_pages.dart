@@ -1,0 +1,1203 @@
+// Rafiq's other pages: the apps it can use, its routines, what it remembers, and who it is.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/l10n.dart';
+import '../core/native.dart';
+import '../core/rafiq.dart';
+import '../core/relay.dart';
+import '../core/store.dart';
+import '../ui/kit.dart';
+import '../ui/look.dart';
+import '../ui/motion.dart';
+import '../ui/rafiq_face.dart';
+import 'rafiq.dart';
+
+void _oops(BuildContext context, Object e) {
+  if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
+}
+
+// ---- apps ------------------------------------------------------------------------------------
+
+Map<String, String>? _marks;
+Future<void> _loadMarks() async {
+  if (_marks != null) return;
+  try {
+    _marks = Map<String, String>.from(jsonDecode(await rootBundle.loadString('assets/apps.json')) as Map);
+  } catch (_) {
+    _marks = {};
+  }
+}
+
+Color _appColour(J c) {
+  final s = '${c['color'] ?? ''}';
+  final n = s.length == 7 && s.startsWith('#') ? int.tryParse(s.substring(1), radix: 16) : null;
+  if (n != null) return Color(0xFF000000 | n);
+  final h = ('${c['name'] ?? c['id']}'.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0xFFFF)) % 360;
+  return HSLColor.fromAHSL(1, h.toDouble(), .55, .48).toColor();
+}
+
+/// An app's mark: its logo on its own colour, or its initials.
+class AppMark extends StatelessWidget {
+  const AppMark(this.c, {super.key, this.size = 46});
+  final J c;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final colour = _appColour(c);
+    final ink = colour.computeLuminance() > .6 ? const Color(0xFF111316) : Colors.white;
+    final logo = '${c['logo'] ?? ''}';
+    final svg = _marks?[logo];
+    final name = '${c['name'] ?? '?'}'.replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ').trim();
+    final letters = name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(2).map((w) => w.characters.first).join().toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(colour, Colors.white, .16)!, colour, Color.lerp(colour, Colors.black, .18)!]),
+        borderRadius: BorderRadius.circular(size * .3),
+        boxShadow: [BoxShadow(color: colour.withValues(alpha: .35), blurRadius: size * .3, offset: Offset(0, size * .1))],
+      ),
+      child: svg != null
+          ? SvgPicture.string(svg, width: size * .52, height: size * .52, colorFilter: ColorFilter.mode(ink, BlendMode.srcIn))
+          : Text(letters.isEmpty ? '?' : letters, style: TextStyle(fontFamily: 'Geist', fontSize: size * (letters.length > 1 ? .34 : .44), height: 1, fontWeight: FontWeight.w700, color: ink)),
+    );
+  }
+}
+
+const _catShort = {
+  'google': 'Google',
+  'hubs': 'Hubs',
+  'talk': 'Mail and chat',
+  'work': 'Work',
+  'business': 'Business',
+  'money': 'Money',
+  'design': 'Design',
+  'life': 'Everyday',
+  'knowledge': 'Web and data',
+  'dev': 'Code',
+};
+
+String _catName(J c) => t(_catShort['${c['id']}'] ?? '${c['name']}');
+
+class RafiqAppsPage extends StatefulWidget {
+  const RafiqAppsPage({super.key, required this.accent});
+  final Color accent;
+  @override
+  State<RafiqAppsPage> createState() => _RafiqAppsPageState();
+}
+
+class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserver {
+  J? _data;
+  String? _error;
+  String _cat = 'all', _q = '';
+  final _search = TextEditingController();
+  Timer? _poll;
+  String? _waitingFor;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadMarks().then((_) => mounted ? setState(() {}) : null);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load(); // back from the app's sign-in page
+  }
+
+  Future<void> _load() async {
+    try {
+      final got = await Rafiq.i.appsDo({'op': 'list'});
+      if (!mounted) return;
+      _take(got);
+    } catch (e) {
+      if (mounted) setState(() => _error = e is ApiError ? e.message : '$e');
+    }
+  }
+
+  void _take(J got) {
+    final apps = asMap(got['apps']);
+    if (apps.isEmpty) return;
+    setState(() {
+      _data = apps;
+      _error = null;
+    });
+    // someone is at an app's sign-in page: look again shortly, and say so when it lands
+    final w = _waitingFor;
+    if (w != null) {
+      final c = _all.where((c) => c['id'] == w).firstOrNull;
+      final st = '${c?['state']}';
+      if (st == 'connected' || st == 'connecting') {
+        _waitingFor = null;
+        Tap.heavy();
+        Rafiq.i.joy.value++;
+        toast(context, t('{} is connected.', '${c?['name']}'), icon: LucideIcons.check);
+        unawaited(Rafiq.i.refresh());
+      } else if (st != 'signing-in') {
+        _waitingFor = null;
+        final why = '${c?['error'] ?? ''}';
+        if (why.isNotEmpty && why != 'Cancelled') toast(context, why, bad: true);
+      }
+    }
+    _poll?.cancel();
+    if (_all.any((c) => c['state'] == 'signing-in' || c['state'] == 'connecting')) _poll = Timer(const Duration(milliseconds: 1800), _load);
+  }
+
+  List<J> get _all => asList(_data?['connectors']);
+
+  Future<void> _connect(J c, {String token = ''}) async {
+    Tap.mid();
+    try {
+      final got = await Rafiq.i.appsDo({'op': 'connect', 'id': c['id'], if (token.isNotEmpty) 'token': token});
+      if (!mounted) return;
+      final url = '${got['url'] ?? ''}';
+      if (url.isNotEmpty) {
+        _waitingFor = '${c['id']}';
+        final u = Uri.parse(url);
+        if (!await launchUrl(u, mode: LaunchMode.inAppBrowserView)) await launchUrl(u, mode: LaunchMode.externalApplication);
+      } else if (got['connected'] == true) {
+        Tap.heavy();
+        Rafiq.i.joy.value++;
+        if (mounted) toast(context, t('{} is connected.', '${c['name']}'), icon: LucideIcons.check);
+        unawaited(Rafiq.i.refresh());
+      }
+      if (mounted) _take(got);
+    } catch (e) {
+      if (mounted) _oops(context, e);
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _do(J body) async {
+    try {
+      final got = await Rafiq.i.appsDo(body);
+      if (mounted) _take(got);
+      unawaited(Rafiq.i.refresh());
+    } catch (e) {
+      if (mounted) _oops(context, e);
+    }
+  }
+
+  /// An app that is not in the list: its address is enough. AFH finds out how it signs in.
+  Future<void> _byAddress([String? typed]) async {
+    final url = typed ?? (await askText(context, t('Add an app by its address'), hint: 'https://mcp.example.com/mcp', action: t('Connect')))?.trim() ?? '';
+    if (url.isEmpty || !mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (typed != null) {
+      _search.clear();
+      setState(() => _q = '');
+    }
+    Tap.mid();
+    try {
+      var got = await Rafiq.i.appsDo({'op': 'custom', 'url': url});
+      if (!mounted) return;
+      if (got['needs'] == 'token') {
+        final token = (await askText(context, t('This app wants an access token'), hint: t('Paste the token from the app'), action: t('Connect')))?.trim() ?? '';
+        if (token.isEmpty || !mounted) return;
+        got = await Rafiq.i.appsDo({'op': 'custom', 'url': url, 'token': token});
+        if (!mounted) return;
+      }
+      final link = '${got['url'] ?? ''}';
+      if (link.isNotEmpty) {
+        _waitingFor = '${got['id'] ?? ''}';
+        final u = Uri.parse(link);
+        if (!await launchUrl(u, mode: LaunchMode.inAppBrowserView)) await launchUrl(u, mode: LaunchMode.externalApplication);
+      } else if (got['connected'] == true) {
+        Tap.heavy();
+        Rafiq.i.joy.value++;
+        if (mounted) toast(context, t('Connected.'), icon: LucideIcons.check);
+        unawaited(Rafiq.i.refresh());
+      }
+      if (mounted) _take(got);
+    } catch (e) {
+      if (mounted) _oops(context, e);
+      unawaited(_load());
+    }
+  }
+
+  void _open(J c) {
+    sheet<void>(
+      context,
+      (ctx) => Look(
+        pal: ctx.p.withAccent(rafiqInk(widget.accent, ctx.p)),
+        child: _AppSheet(c, accent: widget.accent, google: asMap(_data?['google']), onConnect: (token) => _connect(c, token: token), onDo: _do),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final a = widget.accent;
+    final r = Rafiq.i;
+    if (_data == null) {
+      return _error != null ? Center(child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _error!, action: t('Try again'), onTap: _load)) : const Center(child: Pulse(size: 22));
+    }
+    final all = _all;
+    final mine = [for (final c in all) if (c['state'] != 'off') c];
+    final cats = [for (final c in asList(_data!['categories'])) if (all.any((x) => x['category'] == c['id'])) c];
+    final q = _q.trim().toLowerCase();
+    final address = q.startsWith('http://') || q.startsWith('https://'); // an address, not a name: it is connected as typed
+    final shown = [
+      for (final c in all)
+        if (c['state'] == 'off' || q.isNotEmpty)
+          if (q.isEmpty ? (_cat == 'all' || c['category'] == _cat) : ('${c['name']}'.toLowerCase().contains(q) || '${c['description'] ?? ''}'.toLowerCase().contains(q))) c,
+    ];
+    final more = q.isEmpty ? const <J>[] : [for (final m in asList(_data!['more'])) if ('${m['name']}'.toLowerCase().contains(q)) m];
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        if (mine.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(gutter + 4, 6, gutter, 10),
+                  child: Text(t('{} can use', r.name), style: T.label.copyWith(color: p.text2)),
+                ),
+                SizedBox(
+                  height: 96,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: gutter),
+                    itemCount: mine.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (_, i) => _Plugged(mine[i], accent: a, onTap: () => _open(mine[i])),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 10),
+            child: Field(_search, hint: t('Search {} apps…', all.length + asList(_data!['more']).length), icon: LucideIcons.search, onChanged: (v) => setState(() => _q = v)),
+          ),
+        ),
+        if (q.isEmpty)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: gutter),
+                children: [
+                  Pill(t('All'), on: _cat == 'all', onTap: () => setState(() => _cat = 'all')),
+                  for (final c in cats) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Pill(_catName(c), on: _cat == c['id'], max: 260, onTap: () => setState(() => _cat = '${c['id']}'))),
+                ],
+              ),
+            ),
+          ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 10),
+          sliver: SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: 148),
+            itemCount: shown.length,
+            itemBuilder: (_, i) => _AppCard(shown[i], accent: a, onTap: () => _open(shown[i]), key: ValueKey(shown[i]['id'])),
+          ),
+        ),
+        if (shown.isEmpty && more.isEmpty)
+          SliverToBoxAdapter(
+            child: address
+                ? Empty(LucideIcons.link, t('An app at this address'), t('{} connects to it and finds out how it signs in.', r.name))
+                : Empty(LucideIcons.search, t('Nothing by that name'), t('{} can still reach it through its browser, or through a hub like Zapier.', r.name)),
+          ),
+        if (more.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 30 + MediaQuery.paddingOf(context).bottom),
+              child: address
+                  ? Btn(t('Connect'), icon: LucideIcons.link, accent: true, onTap: () => _byAddress(_q.trim()))
+                  : Btn(t('Add an app by its address'), icon: LucideIcons.link, kind: Kind.soft, onTap: _byAddress),
+            ),
+          ),
+        if (more.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 30 + MediaQuery.paddingOf(context).bottom),
+              child: Group(
+                title: t('Through a hub'),
+                note: t('These come with Zapier, Make, Pipedream or IFTTT: connect one of them and {} reaches these too.', r.name),
+                children: [
+                  for (final m in more.take(12))
+                    Tile(
+                      '${m['name']}',
+                      lead: AppMark(m, size: 34),
+                      onTap: () => setState(() {
+                        _search.clear();
+                        _q = '';
+                        _cat = 'hubs';
+                      }),
+                      arrow: true,
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+String _stateWords(String s) => switch (s) {
+  'connected' => t('Connected'),
+  'paused' => t('Switched off'),
+  'signing-in' => t('Waiting for your sign-in'),
+  'connecting' => t('Connecting…'),
+  'signin' => t('Sign in again'),
+  'error' => t('Something is wrong'),
+  _ => '',
+};
+
+class _Plugged extends StatelessWidget {
+  const _Plugged(this.c, {required this.accent, required this.onTap});
+  final J c;
+  final Color accent;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final st = '${c['state']}';
+    final ok = st == 'connected';
+    final bad = st == 'error' || st == 'signin';
+    return Press(
+      onTap: onTap,
+      child: SizedBox(
+        width: 78,
+        child: Column(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Opacity(opacity: st == 'paused' ? .45 : 1, child: AppMark(c, size: 56)),
+                PositionedDirectional(
+                  end: -3,
+                  bottom: -3,
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(color: ok ? accent : (bad ? p.bad : p.fill2), shape: BoxShape.circle, border: Border.all(color: p.bg, width: 2.5)),
+                    child: ok
+                        ? Icon(LucideIcons.check, size: 10, color: onRafiq(accent))
+                        : bad
+                        ? const Icon(LucideIcons.x, size: 10, color: Colors.white)
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('${c['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text)),
+            if (!ok) Text(_stateWords(st), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: bad ? p.bad : p.text3, fontSize: 10, fontWeight: FontWeight.w400)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppCard extends StatelessWidget {
+  const _AppCard(this.c, {super.key, required this.accent, required this.onTap});
+  final J c;
+  final Color accent;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final colour = _appColour(c);
+    final st = '${c['state']}';
+    return Press(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: p.line),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.alphaBlend(colour.withValues(alpha: p.dark ? .16 : .1), p.surface), p.surface], stops: const [0, .7]),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppMark(c, size: 40),
+                const Spacer(),
+                if (st == 'off')
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(color: p.fill, shape: BoxShape.circle),
+                    child: Icon(LucideIcons.plus, size: 15, color: p.text2),
+                  )
+                else
+                  Dot(st == 'connected' ? accent : (st == 'error' || st == 'signin' ? p.bad : p.warn), size: 9),
+              ],
+            ),
+            const SizedBox(height: 11),
+            Text('${c['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text)),
+            const SizedBox(height: 3),
+            Expanded(
+              child: Text('${c['description'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2, fontWeight: FontWeight.w400, height: 1.35)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One app, opened: what it gives Rafiq, and the one button that plugs it in.
+class _AppSheet extends StatefulWidget {
+  const _AppSheet(this.c, {required this.accent, required this.google, required this.onConnect, required this.onDo});
+  final J c, google;
+  final Color accent;
+  final Future<void> Function(String token) onConnect;
+  final Future<void> Function(J body) onDo;
+  @override
+  State<_AppSheet> createState() => _AppSheetState();
+}
+
+class _AppSheetState extends State<_AppSheet> {
+  final _token = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _token.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() f, {bool close = true}) async {
+    setState(() => _busy = true);
+    await f();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (close) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final c = widget.c;
+    final r = Rafiq.i;
+    final st = '${c['state']}';
+    final auth = '${c['auth']}';
+    final a = widget.accent;
+    final tools = (c['tools'] as num?)?.toInt() ?? 0;
+    final needsGoogle = auth == 'google';
+    final tokenInfo = asMap(c['token']);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 18 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppMark(c, size: 72),
+          const SizedBox(height: 14),
+          Text('${c['name']}', style: T.title.copyWith(color: p.text)),
+          const SizedBox(height: 6),
+          Text('${c['description'] ?? ''}', textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text2)),
+          const SizedBox(height: 18),
+          if (st == 'off' || st == 'signin' || st == 'error') ...[
+            if (st != 'off' && '${c['error'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Note('${c['error']}', icon: LucideIcons.circleAlert, color: p.bad)),
+            if (needsGoogle)
+              Note(t('Google apps are connected on the computer for now: open AFH on {} → {} → Apps.', r.host?.name ?? '', r.name), icon: LucideIcons.monitor)
+            else ...[
+              if (auth == 'token') ...[
+                Field(_token, hint: '${tokenInfo['label'] ?? t('Access token')}', icon: LucideIcons.keyRound, secret: true),
+                if ('${tokenInfo['help'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${tokenInfo['help']}', style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400))),
+                const SizedBox(height: 12),
+              ],
+              _ConnectBtn(
+                label: auth == 'oauth' ? t('Connect') : (auth == 'token' ? t('Connect') : t('Add to {}', r.name)),
+                accent: a,
+                busy: _busy,
+                onTap: () => _run(() => widget.onConnect(_token.text.trim())),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                auth == 'oauth'
+                    ? t('{} opens its sign-in page here. Approve it and you are done: the sign-in is kept on {}, where {} lives.', '${c['name']}', r.host?.name ?? '', r.name)
+                    : auth == 'token'
+                    ? t('The token is kept on {}, where {} lives.', r.host?.name ?? '', r.name)
+                    : t('No sign-in needed.'),
+                textAlign: TextAlign.center,
+                style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400),
+              ),
+            ],
+          ] else if (st == 'signing-in') ...[
+            const Pulse(size: 22),
+            const SizedBox(height: 12),
+            Text(t('Waiting for you to approve on {}\'s page…', '${c['name']}'), textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text)),
+            const SizedBox(height: 14),
+            Btn(t('Cancel'), kind: Kind.soft, busy: _busy, onTap: () => _run(() => widget.onDo({'op': 'cancel', 'id': c['id']}))),
+          ] else ...[
+            Group(
+              children: [
+                Tile(
+                  _stateWords(st),
+                  sub: st == 'connected' ? (tools > 0 ? t('{} new tools for {}', tools, r.name) : t('Its tools show up as soon as it lists them')) : null,
+                  lead: Dot(st == 'connected' ? a : p.warn, size: 10),
+                ),
+                ToggleTile(
+                  t('{} may use it', r.name),
+                  st != 'paused',
+                  (v) => _run(() => widget.onDo({'op': 'enabled', 'id': c['id'], 'enabled': v})),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Btn(
+              t('Disconnect'),
+              kind: Kind.danger,
+              icon: LucideIcons.unplug,
+              busy: _busy,
+              onTap: () async {
+                if (!await confirm(context, t('Disconnect {}?', '${c['name']}'), t('{} forgets its sign-in. You can connect it again any time.', r.name), t('Disconnect'), danger: true)) return;
+                await _run(() => widget.onDo({'op': 'disconnect', 'id': c['id']}));
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ConnectBtn extends StatelessWidget {
+  const _ConnectBtn({required this.label, required this.accent, required this.onTap, this.busy = false});
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+  final bool busy;
+  @override
+  Widget build(BuildContext context) {
+    final on = onRafiq(accent);
+    return Press(
+      onTap: busy ? null : onTap,
+      child: Container(
+        height: 54,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(19), boxShadow: [BoxShadow(color: accent.withValues(alpha: .42), blurRadius: 22, offset: const Offset(0, 7))]),
+        child: busy
+            ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: on))
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.plug, size: 18, color: on),
+                  const SizedBox(width: 8),
+                  Text(label, style: T.btn.copyWith(color: on)),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+// ---- routines --------------------------------------------------------------------------------
+
+class RafiqRoutinesPage extends StatelessWidget {
+  const RafiqRoutinesPage({super.key, required this.accent, required this.onAsk});
+  final Color accent;
+  final ValueChanged<String> onAsk;
+
+  Future<void> _change(BuildContext context, J body) async {
+    try {
+      await Rafiq.i.setRoutine(body);
+    } catch (e) {
+      if (context.mounted) _oops(context, e);
+    }
+  }
+
+  Future<void> _pickTime(BuildContext context) async {
+    final r = Rafiq.i;
+    final now = r.checkin.contains(':') ? r.checkin.split(':') : ['9', '00'];
+    final got = await showTimePicker(context: context, initialTime: TimeOfDay(hour: int.tryParse(now[0]) ?? 9, minute: int.tryParse(now[1]) ?? 0));
+    if (got == null || !context.mounted) return;
+    await _change(context, {'action': 'checkin', 'time': '${got.hour.toString().padLeft(2, '0')}:${got.minute.toString().padLeft(2, '0')}'});
+  }
+
+  Future<void> _new(BuildContext context) async {
+    final r = Rafiq.i;
+    final text = await askText(context, t('A new routine'), hint: t('Every weekday at 8, check my inbox and tell me what matters'), action: t('Ask {}', r.name), lines: 3);
+    if (text != null && text.trim().isNotEmpty) onAsk(t('Set up a routine: {}', text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final list = r.routines;
+    final on = r.checkin.isNotEmpty;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 30 + MediaQuery.paddingOf(context).bottom),
+      children: [
+        Rise(
+          0,
+          child: Panel(
+            r: 22,
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: accent.withValues(alpha: .16), borderRadius: BorderRadius.circular(15)),
+                  child: Icon(LucideIcons.sunrise, size: 21, color: accent),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Press(
+                    onTap: on ? () => _pickTime(context) : null,
+                    scale: .98,
+                    dim: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t('Daily check-in'), style: T.row.copyWith(color: p.text)),
+                        const SizedBox(height: 2),
+                        Text(
+                          on ? t('Every day at {}. Tap to change.', r.checkin) : t('Once a day it looks at what it knows and tells you if something is worth your time.'),
+                          style: T.small.copyWith(color: p.text2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Toggle(on, onChanged: (v) => v ? _pickTime(context) : _change(context, {'action': 'checkin', 'time': ''})),
+              ],
+            ),
+          ),
+        ),
+        Head(t('Routines'), count: list.isEmpty ? null : list.length),
+        if (list.isEmpty)
+          Rise(
+            1,
+            child: Panel(
+              r: 22,
+              pad: const EdgeInsets.fromLTRB(18, 22, 18, 22),
+              child: Column(
+                children: [
+                  Icon(LucideIcons.calendarClock, size: 30, color: p.text3),
+                  const SizedBox(height: 10),
+                  Text(t('Nothing on a schedule yet'), style: T.h3.copyWith(color: p.text)),
+                  const SizedBox(height: 4),
+                  Text(t('Tell {} what to do and when, in plain words. It runs even when your phone is off.', r.name), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text2)),
+                ],
+              ),
+            ),
+          )
+        else
+          for (final (i, j) in list.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Rise(
+                i + 1,
+                child: Panel(
+                  r: 20,
+                  pad: const EdgeInsetsDirectional.fromSTEB(16, 13, 12, 13),
+                  onTap: () => actions(context, title: '${j['name'] ?? ''}', [
+                    Act(t('Run it now'), LucideIcons.play, () => _change(context, {'action': 'run', 'id': j['id']})),
+                    Act(t('Remove'), LucideIcons.trash2, () => _change(context, {'action': 'remove', 'id': j['id']}), danger: true),
+                  ]),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${j['name'] ?? t('Routine')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text)),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Icon(LucideIcons.clock, size: 12, color: accent),
+                                const SizedBox(width: 5),
+                                Flexible(child: Text('${j['when'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2))),
+                              ],
+                            ),
+                            if ('${j['prompt'] ?? ''}'.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text('${j['prompt']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Toggle(j['enabled'] != false, onChanged: (v) => _change(context, {'action': 'toggle', 'id': j['id'], 'enabled': v})),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        const SizedBox(height: 8),
+        Btn(t('New routine'), icon: LucideIcons.plus, kind: Kind.soft, onTap: r.online ? () => _new(context) : null),
+      ],
+    );
+  }
+}
+
+// ---- memory ----------------------------------------------------------------------------------
+
+class RafiqMemoryPage extends StatelessWidget {
+  const RafiqMemoryPage({super.key, required this.accent});
+  final Color accent;
+
+  Future<void> _change(BuildContext context, J body) async {
+    try {
+      await Rafiq.i.setMemory(body);
+    } catch (e) {
+      if (context.mounted) _oops(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final facts = r.memory;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 30 + MediaQuery.paddingOf(context).bottom),
+      children: [
+        Rise(
+          0,
+          child: Text(
+            facts.isEmpty ? t('{} remembers what matters as you talk: who you are, what you like, what it learned. Nothing yet.', r.name) : t('What {} keeps in mind about you. Tap one to fix it or make it forget.', r.name),
+            style: T.sub.copyWith(color: p.text2),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (facts.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Rise(
+              1,
+              child: Panel(
+                r: 24,
+                pad: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                child: Column(
+                  children: [
+                    RafiqFace(r.look, size: 76, state: r.online ? 'awake' : 'asleep', floor: false),
+                    const SizedBox(height: 10),
+                    Text(t('Try telling it'), style: T.label.copyWith(color: p.text3)),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final idea in [t('Call me …'), t('I live in …'), t('Keep your answers short'), t('I work as …')])
+                          Pill(
+                            idea,
+                            onTap: !r.online
+                                ? null
+                                : () async {
+                                    final text = await askText(context, t('Remember this'), value: idea.replaceAll('…', '').trimRight(), action: t('Remember'), lines: 3);
+                                    if (text != null && text.trim().isNotEmpty && context.mounted) await _change(context, {'action': 'add', 'text': text.trim()});
+                                  },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        for (final (i, f) in facts.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Rise(
+              i + 1,
+              child: Panel(
+                r: 18,
+                pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                onTap: () => actions(context, [
+                  Act(t('Fix it'), LucideIcons.pencil, () async {
+                    final text = await askText(context, t('Fix it'), value: f, action: t('Save'), lines: 3);
+                    if (text != null && text.trim().isNotEmpty && context.mounted) await _change(context, {'action': 'replace', 'old': f, 'text': text.trim()});
+                  }),
+                  Act(t('Forget this'), LucideIcons.trash2, () => _change(context, {'action': 'remove', 'old': f}), danger: true),
+                ]),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(padding: const EdgeInsets.only(top: 3), child: Icon(LucideIcons.pin, size: 14, color: accent)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(f, textDirection: isRtl(f) ? TextDirection.rtl : TextDirection.ltr, style: T.sub.copyWith(color: p.text)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        Btn(
+          t('Tell it something to remember'),
+          icon: LucideIcons.plus,
+          kind: Kind.soft,
+          onTap: r.online
+              ? () async {
+                  final text = await askText(context, t('Remember this'), hint: t('I take my coffee without sugar'), action: t('Remember'), lines: 3);
+                  if (text != null && text.trim().isNotEmpty && context.mounted) await _change(context, {'action': 'add', 'text': text.trim()});
+                }
+              : null,
+        ),
+      ],
+    );
+  }
+}
+
+// ---- who it is -------------------------------------------------------------------------------
+
+const _bodies = <(String, String)>[
+  ('#3fcf8e', '#1f9d6b'),
+  ('#5b8cff', '#2f55d4'),
+  ('#b28cff', '#7a4fe0'),
+  ('#ff6fae', '#d93a7c'),
+  ('#ff7a59', '#d9482b'),
+  ('#ffc24b', '#e08a12'),
+  ('#2dd4d4', '#0e8f96'),
+  ('#e8eaed', '#aab1ba'),
+];
+
+class RafiqSettingsPage extends StatelessWidget {
+  const RafiqSettingsPage({super.key, required this.accent});
+  final Color accent;
+
+  Future<void> _set(BuildContext context, J fields) async {
+    Tap.tick();
+    try {
+      await Rafiq.i.setProfile(fields);
+    } catch (e) {
+      if (context.mounted) _oops(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Settings.i,
+    builder: (context, _) {
+      final p = context.p;
+      final r = Rafiq.i;
+      final look = r.look;
+      final mood = '${r.profile['personality'] ?? 'funny'}';
+      final instructions = '${r.profile['instructions'] ?? ''}';
+      final others = [for (final c in Account.i.computers) if (c.online && c.id != r.host?.id) c];
+      final m = r.model;
+      Widget choice(String title, String key, List<(String, String)> options) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Row(
+          children: [
+            SizedBox(width: 52, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3))),
+            for (final (i, (value, label)) in options.indexed) ...[
+              if (i > 0) const SizedBox(width: 7),
+              Expanded(
+                child: Press(
+                  onTap: () => _set(context, {'look': {key: value}}),
+                  scale: .95,
+                  child: AnimatedContainer(
+                    duration: med,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: '${look.raw[key] ?? ''}' == value ? accent : p.fill,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(label, maxLines: 1, style: T.tiny.copyWith(color: '${look.raw[key] ?? ''}' == value ? onRafiq(accent) : p.text2, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+      return ListView(
+        padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 30 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          Group(
+            children: [
+              Tile(
+                t('Name'),
+                value: r.name,
+                icon: LucideIcons.userRound,
+                arrow: true,
+                onTap: () async {
+                  final v = await askText(context, t('Its name'), value: r.name, action: t('Save'));
+                  if (v != null && v.trim().isNotEmpty && context.mounted) await _set(context, {'name': v.trim()});
+                },
+              ),
+              Tile(
+                t('Thinks with'),
+                value: '${m['name'] ?? ''}',
+                icon: LucideIcons.sparkles,
+                arrow: true,
+                onTap: () => pickRafiqModel(context, accent),
+              ),
+              Tile(
+                t('Instructions'),
+                sub: instructions.isEmpty ? t('How you want it to work for you, always') : instructions,
+                subMax: 2,
+                icon: LucideIcons.scrollText,
+                arrow: true,
+                onTap: () async {
+                  final v = await askText(context, t('Instructions'), value: instructions, hint: t('Always answer me in Egyptian Arabic. Keep it short.'), action: t('Save'), lines: 6);
+                  if (v != null && context.mounted) await _set(context, {'instructions': v.trim()});
+                },
+              ),
+            ],
+          ),
+          Head(t('Personality')),
+          Row(
+            children: [
+              for (final (i, (id, label, icon)) in [('funny', t('Funny'), LucideIcons.laugh), ('warm', t('Warm'), LucideIcons.heart), ('calm', t('Calm'), LucideIcons.leaf), ('pro', t('Pro'), LucideIcons.briefcase)].indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: Press(
+                    onTap: () => _set(context, {'personality': id}),
+                    scale: .94,
+                    child: AnimatedContainer(
+                      duration: med,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      decoration: BoxDecoration(
+                        color: mood == id ? accent.withValues(alpha: .16) : p.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: mood == id ? accent : p.line, width: mood == id ? 1.5 : 1),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(icon, size: 21, color: mood == id ? accent : p.text2),
+                          const SizedBox(height: 6),
+                          Text(label, style: T.tiny.copyWith(color: mood == id ? p.text : p.text2)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Head(t('Look')),
+          Panel(
+            r: 22,
+            pad: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (look.avatar.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(look.character.isEmpty ? t('It drew this face itself.') : look.character, style: T.sub.copyWith(color: p.text2))),
+                        const SizedBox(width: 10),
+                        Btn(t('Its first body'), small: true, wide: false, kind: Kind.soft, onTap: () => _set(context, {'look': {'avatar': '', 'character': ''}})),
+                      ],
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final (b1, b2) in _bodies)
+                        Press(
+                          onTap: () => _set(context, {'look': {'body': b1, 'body2': b2}}),
+                          scale: .86,
+                          child: AnimatedContainer(
+                            duration: med,
+                            width: 31,
+                            height: 31,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(RafiqLook({'body': b1}).body), Color(RafiqLook({'body': b2}).body)]),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: hex(look.body) == b1 ? p.text : Colors.transparent, width: 2.2),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (look.avatar.isEmpty) ...[
+                  choice(t('Body'), 'shape', [('pebble', t('Pebble')), ('round', t('Round')), ('square', t('Square'))]),
+                  choice(t('Eyes'), 'eyes', [('pill', t('Tall')), ('round', t('Round')), ('dot', t('Dots')), ('happy', t('Happy'))]),
+                  choice(t('On top'), 'extra', [('tuft', t('Tuft')), ('antenna', t('Antenna')), ('halo', t('Halo')), ('none', t('None'))]),
+                  choice(t('Face'), 'face', [('plate', t('Visor')), ('bare', t('Bare'))]),
+                ],
+              ],
+            ),
+          ),
+          Head(t('Lives on')),
+          Group(
+            note: others.isEmpty ? null : t('Each computer can hold its own. This picks which one this phone talks to.'),
+            children: [
+              Tile(
+                r.host?.name ?? t('Nowhere yet'),
+                sub: r.online ? t('Online') : t('Offline'),
+                lead: Dot(r.online ? accent : p.text3, size: 10),
+              ),
+              for (final c in others) Tile(c.name, sub: t('Talk to the one here instead'), icon: LucideIcons.arrowLeftRight, onTap: () => Rafiq.i.moveTo(c)),
+            ],
+          ),
+          Head(t('On this phone')),
+          Group(
+            note: Platform.isAndroid
+                ? t('With "Stay in touch", Android keeps a small notification so {} can reach you while AFH is in the background. If you close AFH completely, messages wait until you open it.', r.name)
+                : t('The iPhone lets AFH listen for a short while after you leave it. After that, messages wait until you open it.'),
+            children: [
+              ToggleTile(t('Tell me when it answers'), Settings.i.flag('rafiq.notify', true), (v) => Settings.i.put('rafiq.notify', v), icon: LucideIcons.bellRing, sub: t('And when it needs you')),
+              if (Platform.isAndroid)
+                ToggleTile(
+                  t('Stay in touch'),
+                  Settings.i.flag('rafiq.touch'),
+                  (v) async {
+                    if (v && !await Notify.allowed()) return;
+                    Settings.i.put('rafiq.touch', v);
+                    Notify.working();
+                  },
+                  icon: LucideIcons.cable,
+                  sub: t('Routines and check-ins reach you while AFH is in the background'),
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
+
+// ---- the model it thinks with ---------------------------------------------------------------
+
+Future<void> pickRafiqModel(BuildContext context, Color accent) => sheet<void>(context, (ctx) => Look(pal: ctx.p.withAccent(rafiqInk(accent, ctx.p)), child: _ModelSheet(accent: accent)), full: true, title: t('{} thinks with', Rafiq.i.name));
+
+class _ModelSheet extends StatefulWidget {
+  const _ModelSheet({required this.accent});
+  final Color accent;
+  @override
+  State<_ModelSheet> createState() => _ModelSheetState();
+}
+
+class _ModelSheetState extends State<_ModelSheet> {
+  J? _data;
+  String? _error;
+  String _q = '';
+  String? _open; // the model whose effort levels are showing
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    Rafiq.i.models().then((d) => mounted ? setState(() => _data = d) : null).catchError((Object e) => mounted ? setState(() => _error = e is ApiError ? e.message : '$e') : null);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(J m, [String? variant]) async {
+    final variants = [for (final v in (m['variants'] as List? ?? const [])) '$v'];
+    if (variants.isNotEmpty && variant == null) {
+      setState(() => _open = _open == '${m['providerID']}/${m['id']}' ? null : '${m['providerID']}/${m['id']}');
+      return;
+    }
+    Tap.mid();
+    try {
+      await Rafiq.i.setModel({'providerID': m['providerID'], 'id': m['id'], 'variant': ?variant});
+      Rafiq.i.joy.value++;
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) _oops(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final a = widget.accent;
+    if (_data == null) {
+      return SizedBox(height: 240, child: Center(child: _error != null ? Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _error!) : const Pulse(size: 22)));
+    }
+    final now = asMap(_data!['model']);
+    final q = _q.trim().toLowerCase();
+    final groups = <String, List<J>>{};
+    for (final m in asList(_data!['models'])) {
+      if (q.isNotEmpty && !'${m['name']} ${m['provider']}'.toLowerCase().contains(q)) continue;
+      groups.putIfAbsent('${m['provider']}', () => []).add(m);
+    }
+    return ListView(
+      shrinkWrap: true,
+      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 24 + MediaQuery.viewInsetsOf(context).bottom),
+      children: [
+        Field(_search, hint: t('Search models'), icon: LucideIcons.search, onChanged: (v) => setState(() => _q = v)),
+        const SizedBox(height: 6),
+        Text(t('The models on {}. Its own choice: your threads keep theirs.', '${_data!['computer'] ?? ''}'), style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+        if (groups.isEmpty) Empty(LucideIcons.sparkles, t('No models'), t('Add a provider in AFH on that computer.')),
+        for (final e in groups.entries) ...[
+          Head(e.key, top: 18),
+          Group(
+            children: [
+              for (final m in e.value)
+                () {
+                  final mine = now['providerID'] == m['providerID'] && now['id'] == m['id'];
+                  final variants = [for (final v in (m['variants'] as List? ?? const [])) '$v'];
+                  final open = _open == '${m['providerID']}/${m['id']}';
+                  return Column(
+                    children: [
+                      Tile(
+                        '${m['name']}',
+                        sub: mine && '${now['variant'] ?? ''}'.isNotEmpty ? '${now['variant']}' : null,
+                        trail: mine
+                            ? Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(color: a, shape: BoxShape.circle),
+                                child: Icon(LucideIcons.check, size: 13, color: onRafiq(a)),
+                              )
+                            : (variants.isNotEmpty ? Icon(open ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 16, color: p.text3) : null),
+                        onTap: () => _pick(m),
+                      ),
+                      Fold(
+                        open: open,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final v in variants) Pill(v, on: mine && now['variant'] == v, onTap: () => _pick(m, v)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }(),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}

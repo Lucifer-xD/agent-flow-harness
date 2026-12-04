@@ -559,6 +559,7 @@ def test_the_pulse_tells_the_sidebar_about_a_new_message(account, tmp_path):
     p = peers.pulse(e)
     assert p["state"] == "idle" and p["last"]["text"] == "السيرفر شغال." and p["last"]["id"].startswith("msg")
     assert (p["browser"], p["control"], p["apps"]) == (False, False, 0)  # its home in the sidebar: no browser open, nobody driving, no apps yet
+    assert p["thread"] == peers.main_thread(e, create=False)  # a phone keeps the agent's own conversation out of its lists
 
 
 def test_no_screen_until_the_agent_opens_its_browser(account, tmp_path):

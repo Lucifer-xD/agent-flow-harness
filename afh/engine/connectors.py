@@ -133,9 +133,10 @@ def _drop(cid: str, box: str) -> dict | None:
 
 
 def _relay() -> str:
+    """The AFH server this computer is linked to (the one that knows its sign-ins and pipes a phone's way back to it)."""
     from .. import cloud
 
-    return cloud.relay_url()
+    return cloud.relay_url(cloud.load())
 
 
 def _house_known() -> dict:
@@ -186,6 +187,12 @@ async def ready() -> None:
 def hosted_redirect() -> str:
     """The way back for apps that only take https: a page on the AFH server that sends the browser on to this computer."""
     return f"{_relay()}/relay/api/oauth/cb/{CALLBACK_PORT}"
+
+
+def relay_back() -> str:
+    """The way back for a sign-in started away from this computer (on the user's phone): the AFH server takes what the
+    app sent and hands it to this computer, down its own line."""
+    return f"{_relay()}/relay/api/oauth/back"
 
 
 def _redirect(cid: str, box: str = "connected") -> str:
@@ -472,12 +479,39 @@ async def _probe(c: dict, url: str, auth: httpx2.Auth | None, headers: dict | No
         return r
 
 
+def _server_name(r: httpx2.Response) -> str:
+    """The name an MCP server gives itself when it answers initialize ("" when it gives none)."""
+    try:
+        text = r.text
+        if "text/event-stream" in r.headers.get("content-type", ""):
+            text = next((line[5:].strip() for line in text.splitlines() if line.startswith("data:")), "")
+        info = (json.loads(text).get("result") or {}).get("serverInfo") or {}
+        return " ".join(str(info.get("title") or info.get("name") or "").split())[:40]
+    except Exception:  # noqa: BLE001 - a stream, or not JSON: it keeps the name it has
+        return ""
+
+
+def _name_it(cid: str, r: httpx2.Response, box: str = "connected") -> None:
+    """An app added by its address alone is called by its host until it says its own name."""
+    rec = _record(cid, box)
+    if rec.get("custom") and rec.get("name") == urlsplit(str(rec.get("url") or "")).hostname:
+        name = _server_name(r)
+        if name:
+            _update(cid, box, name=name)
+
+
 async def _oauth(cid: str, c: dict, url: str, box: str = "connected") -> None:
     from .auth import _Callback
 
     entry = _signins[cid]
     async with _Callback(CALLBACK_PATH, port=CALLBACK_PORT) as cb:
         async def on_redirect(auth_url: str) -> None:
+            if _redirect(cid, box) == relay_back():  # the browser is not on this computer: tell the AFH server which sign-in is ours
+                from . import peers
+
+                state = dict(parse_qsl(urlsplit(auth_url).query)).get("state") or ""
+                entry["state"] = state
+                await peers.call("POST", "/relay/api/oauth/wait", {"state": state})
             entry["url"] = _google_url(auth_url) if c["auth"] == "google" else auth_url
             entry["ready"].set()
 
@@ -491,6 +525,7 @@ async def _oauth(cid: str, c: dict, url: str, box: str = "connected") -> None:
         r = await _probe(c, url, provider)
     if r.status_code in (401, 403):
         raise RuntimeError(f"{c['name']} did not accept the sign-in (HTTP {r.status_code})")
+    _name_it(cid, r, box)
 
 
 async def _finish(cid: str) -> None:
@@ -516,8 +551,11 @@ async def restart_server(cid: str) -> None:
             ENGINE.publish(event("connectors.changed"))
 
 
-async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
+async def connect(cid: str, *, token: str = "", carry: Any = None, back: str = "") -> dict:
     """Start connecting. Returns ``{"url": ...}`` to open in the browser, or ``{"connected": True}``.
+
+    ``back="relay"``: the user is not at this computer (they pressed Connect on their phone), so the sign-in page
+    opens there and comes back through the AFH server (``relay_back``).
 
     With ``carry`` (an async function), the browser sign-in is done here but not kept here: the finished sign-in is
     given to ``carry`` (which hands it to the agent's computer) and forgotten on this one."""
@@ -530,6 +568,7 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
         r = await _probe(c, url, None)
         if r.status_code >= 400:
             raise ConnectorError(f"{c['name']} answered HTTP {r.status_code}")
+        _name_it(cid, r)
         await _finish(cid)
         return {"connected": True}
     if c["auth"] == "token":
@@ -540,21 +579,36 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
         if r.status_code in (401, 403):
             raise ValueError(f"{c['name']} did not accept that token (HTTP {r.status_code})")
         _update(cid, token=token)
+        _name_it(cid, r)
         await _finish(cid)
         return {"connected": True}
     if c["auth"] == "google" and not _own_google() and not await house("google"):
         raise ValueError("Set up Google once first: make your Google client and paste its ID and secret")
+    if c["auth"] == "google" and back == "relay":
+        raise ValueError(f"{c['name']} is connected on the computer itself for now: open AFH there and press Connect")
     # one sign-in waits at a time (they share the way back): starting another lets go of the one before it
     open_ones = [s["task"] for s in _signins.values() if not s["task"].done()]
     for task in open_ones:
         task.cancel()
     if open_ones:
         await asyncio.wait(open_ones, timeout=5)
-    entry: dict = {"url": "", "error": "", "started": time.time(), "ready": asyncio.Event()}
+    entry: dict = {"url": "", "error": "", "started": time.time(), "ready": asyncio.Event(), "signed": asyncio.Event()}
     _signins[cid] = entry
 
     if carry:  # a fresh sign-in every time: what is carried is never mixed with this computer's own
         _update(cid, "carry", tokens=None, expires_at=None, client=None, redirect=None, method=None)
+    elif c["auth"] == "oauth":
+        # where the browser is decides the way back, and a client is registered for one way back only
+        rec = _record(cid)
+        if back == "relay":
+            from .. import cloud
+
+            if not (cloud.load().get("computer") or {}).get("token"):
+                raise ConnectorError("This computer is not signed in to an AFH account")
+            if rec.get("redirect") != relay_back():
+                _update(cid, tokens=None, expires_at=None, client=None, redirect=relay_back())
+        elif rec.get("redirect") == relay_back():
+            _update(cid, tokens=None, expires_at=None, client=None, redirect=None)
 
     async def run() -> None:
         try:
@@ -568,6 +622,7 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
                         raise
                     log.info("connectors: %s refused the first ask; asking again with %s", cid, ", ".join(change))
                     _update(cid, box, client=None, **change)
+            entry["signed"].set()  # the sign-in is kept; what is left is starting the app's tools
             if carry:
                 await carry(parcel(cid))
                 _drop(cid, "carry")
@@ -599,6 +654,58 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
     if entry["url"]:
         return {"url": entry["url"]}
     return {"connected": True}  # already signed in: the stored token still worked
+
+
+BACK_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title><style>
+:root{--bg:#f6f7f5;--fg:#101412;--dim:#5b6661;--c:__COLOR__}
+@media (prefers-color-scheme:dark){:root{--bg:#07090b;--fg:#f2f5f3;--dim:#93a09a}}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;display:grid;place-items:center;background:radial-gradient(60% 40% at 50% 38%,color-mix(in srgb,var(--c) 22%,transparent),transparent 70%),var(--bg);
+color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px;text-align:center}
+.m{width:92px;height:92px;border-radius:32px;margin:0 auto 22px;display:grid;place-items:center;background:var(--c);
+box-shadow:0 18px 50px color-mix(in srgb,var(--c) 45%,transparent);animation:in .5s cubic-bezier(.2,1.4,.4,1) both}
+.m svg{width:44px;height:44px;stroke:#fff;stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:draw .5s .3s ease-out forwards}
+h1{font-size:23px;margin:0 0 8px;letter-spacing:-.01em}p{margin:0;color:var(--dim);max-width:32ch}
+@keyframes in{from{transform:scale(.4);opacity:0}}@keyframes draw{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.m,.m svg{animation:none;stroke-dashoffset:0}}
+</style></head><body><main><div class="m"><svg viewBox="0 0 24 24"><path d="__MARK__"/></svg></div><h1>__TITLE__</h1><p>__TEXT__</p></main></body></html>"""
+
+
+def back_page(ok: bool, title: str, text: str) -> str:
+    import html
+
+    return (BACK_PAGE.replace("__TITLE__", html.escape(title)).replace("__TEXT__", html.escape(text))
+            .replace("__COLOR__", "#2fbf82" if ok else "#e5484d").replace("__MARK__", "M5 12.5l4.500 4.500L19 7.500" if ok else "M7 7l10 10M17 7L7 17"))
+
+
+async def came_back(query: str) -> tuple[bool, str, str]:
+    """A sign-in started on the user's phone came back through the AFH server: hand what the app sent to the sign-in
+    waiting here, and say how it went (ok, title, text) for the page the phone's browser shows."""
+    q = dict(parse_qsl(query, keep_blank_values=True))
+    state = q.get("state") or ""
+    cid = next((k for k, s in _signins.items() if state and s.get("state") == state and not s["task"].done()), "")
+    if not cid:
+        return False, "This sign-in is not waiting any more", "Go back to AFH and press Connect again."
+    name = (find(cid) or {}).get("name") or cid
+    entry = _signins[cid]
+    try:
+        async with httpx2.AsyncClient(timeout=15) as client:
+            await client.get(f"http://127.0.0.1:{CALLBACK_PORT}{CALLBACK_PATH}", params=q)
+    except httpx2.HTTPError as err:
+        return False, f"{name} could not be connected", _message(err)
+    # the code is traded for the sign-in now, a few seconds; the app's tools start after that and are not waited for
+    signed = asyncio.ensure_future(entry["signed"].wait())
+    try:
+        await asyncio.wait([entry["task"], signed], timeout=25, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        signed.cancel()
+    name = (find(cid) or {}).get("name") or name  # an app added by its address has said its own name by now
+    if entry["signed"].is_set() or (entry["task"].done() and not entry["error"]):
+        return True, f"{name} is connected", "You can go back to AFH now."
+    if entry["error"]:
+        return False, f"{name} could not be connected", str(entry["error"])
+    return True, f"{name} is finishing its sign-in", "You can go back to AFH now."
 
 
 def _message(err: BaseException) -> str:
@@ -734,6 +841,11 @@ def add_custom(name: str, url: str, auth: str = "oauth", header: str = "", box: 
         raise ValueError("That is not a header name (like X-API-Key)")
     base = re.sub(r"[^a-z0-9]+", "-", (name or urlsplit(url).hostname or "connector").lower()).strip("-")[:30] or "connector"
     data = load()
+    for old, rec in (data.get(box) or {}).items():  # the same address again is the same app, not a second one
+        if rec.get("custom") and rec.get("url") == url:
+            fields = {"auth": auth, **({"name": name} if name else {}), **({"header": header} if auth == "token" and header else {})}
+            _update(old, box, **fields)
+            return old
     taken = {c["id"] for c in catalog()["connectors"]} | set((data.get("connected") or {}).keys()) | set((data.get("carry") or {}).keys())
     cid, n = base, 2
     while cid in taken:

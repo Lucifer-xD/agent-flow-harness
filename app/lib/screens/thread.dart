@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/hub.dart';
+import '../core/rafiq.dart';
 import '../core/l10n.dart';
 import '../core/native.dart';
 import '../core/relay.dart';
@@ -21,10 +22,18 @@ import 'asks.dart';
 import 'chat.dart' show ConvoBar;
 import 'files.dart';
 import 'pick.dart';
+import 'rafiq.dart';
 import 'turn.dart';
 import 'work.dart';
 
-void openThread(BuildContext context, Hub h, String sid) => go(context, ThreadScreen(h, sid));
+void openThread(BuildContext context, Hub h, String sid) {
+  // the agent's own conversation is Rafiq's screen, not a thread
+  if (Rafiq.i.isIts(h.computer.id, sid)) {
+    openRafiq(context);
+    return;
+  }
+  go(context, ThreadScreen(h, sid));
+}
 
 Att2 toAtt2(Att a) => Att2(a.label, a.mime, () => a.file.readAsBytes(), local: a.name);
 

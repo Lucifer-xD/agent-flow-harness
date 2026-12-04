@@ -44,6 +44,10 @@ class Pal {
   final bool dark;
   final Color bg, surface, raised, fill, fill2, line, text, text2, text3, accent, good, warn, bad;
   Color get inv => text;
+
+  /// The same palette around another accent (a place with a colour of its own, like the agent's).
+  Pal withAccent(Color a) =>
+      Pal(dark: dark, bg: bg, surface: surface, raised: raised, fill: fill, fill2: fill2, line: line, text: text, text2: text2, text3: text3, accent: a, good: good, warn: warn, bad: bad);
   Color get onInv => dark ? const Color(0xFF0C0C0E) : const Color(0xFFFFFFFF);
   Color get onAccent => accent.computeLuminance() > .45 ? const Color(0xFF141416) : const Color(0xFFFFFFFF);
   Color get code => dark ? Color.lerp(bg, surface, .75)! : const Color(0xFFFAFAF8);
@@ -158,7 +162,14 @@ class _LookState extends AnimatedWidgetBaseState<Look> {
     final pal = _t!.evaluate(animation);
     return _Look(
       pal: pal,
-      child: AnnotatedRegion<SystemUiOverlayStyle>(value: overlay(pal), child: widget.child),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlay(pal),
+        // the caret and the selection follow the colour of the place they are in
+        child: TextSelectionTheme(
+          data: TextSelectionThemeData(cursorColor: pal.accent, selectionColor: pal.accent.withValues(alpha: .28), selectionHandleColor: pal.accent),
+          child: widget.child,
+        ),
+      ),
     );
   }
 }
@@ -209,6 +220,7 @@ ThemeData themeData(Pal p) {
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     splashColor: Colors.transparent,
+    focusColor: Colors.transparent,
     hoverColor: Colors.transparent,
     fontFamily: arabic ? 'PlexArabic' : 'Geist',
     fontFamilyFallback: arabic ? const ['Geist'] : _fallback,
