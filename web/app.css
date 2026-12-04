@@ -2887,10 +2887,19 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .ac-msg { margin: 14px 0; }
 .ac-msg.rise { animation: ac-rise 0.35s var(--a-ease); }
 @keyframes ac-rise { from { opacity: 0; transform: translateY(8px); } }
-.ac-msg.user { display: flex; justify-content: flex-end; }
-.ac-msg.user p { margin: 0; max-width: 78%; padding: 10px 15px; border-radius: 20px 20px 6px 20px; background: var(--a-user); font-size: var(--a-fs); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ac-msg.user.rtl p { border-radius: 20px 20px 6px 20px; }
+.ac-msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ac-ubub { position: relative; max-width: 78%; min-width: 0; }
+.ac-msg.user p { margin: 0; padding: 10px 15px; border-radius: 20px 20px 6px 20px; background: linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 70%, var(--c2))); color: var(--ac-ink);
+  font-size: var(--a-fs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 6px 18px -12px var(--ac); }
 .ac[data-bubbles="square"] .ac-msg.user p { border-radius: 10px; }
+/* its reaction on your message, on the corner, as in a chat app */
+.ac-msg.user.reacted { margin-bottom: 24px; }
+.ac-react { position: absolute; left: 6px; bottom: -17px; display: grid; place-items: center; min-width: 28px; height: 26px; padding: 0 6px; border-radius: 999px;
+  background: var(--a-panel); box-shadow: 0 0 0 2px var(--a-panel), 0 4px 12px -3px rgb(0 0 0 / 0.4); font-size: 15px; line-height: 1; }
+.ac-msg.user.pop .ac-react { animation: ac-react-pop 0.75s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+@keyframes ac-react-pop { 0% { opacity: 0; transform: translateY(6px) scale(0) rotate(-35deg); } 55% { opacity: 1; transform: translateY(-6px) scale(1.55) rotate(12deg); } 100% { transform: none; } }
+.ac-msg.user.reacted .ac-seen { margin-top: 14px; }
+.ac-seen { color: var(--a-muted); font-size: 11.5px; padding-inline-end: 4px; animation: ac-rise 0.3s var(--a-ease); }
 .ac-msg.agent { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
 .ac-msg.agent > .ac-av { width: 28px; height: 28px; margin-top: 1px; }
 .ac-msg.agent.cont { margin-top: -4px; }
@@ -2900,8 +2909,36 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .ac-md > :first-child { margin-top: 0; }
 .ac-md > :last-child { margin-bottom: 0; }
 .ac-md p { margin: 0 0 0.6em; }
-.ac[data-replies="card"] .ac-msg.agent .ac-md { padding: 11px 15px; border-radius: 6px 18px 18px 18px; background: var(--a-panel); box-shadow: 0 0 0 1px var(--a-line), 0 6px 18px -12px rgb(0 0 0 / 0.25); line-height: 1.6; }
-.ac[data-replies="card"] .ac-msg.agent[dir="rtl"] .ac-md { border-radius: 18px 6px 18px 18px; }
+/* its messages: a run of chat bubbles (Bubbles), cards, or plain text; the corners join like a chat app's */
+.ac-msg.agent .ac-mbody { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ac-bub { max-width: min(580px, 100%); min-width: 0; }
+.ac[data-talk="bubbles"] .ac-bub, .ac[data-talk="bubbles"] .ac-typing { padding: 9px 15px; background: color-mix(in srgb, var(--c1) 14%, var(--a-panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 18%, transparent); border-radius: 20px; border-start-start-radius: 6px; border-end-start-radius: 6px; }
+.ac[data-talk="bubbles"] .ac-msg.agent:not(.cont) .ac-bub:first-child { border-start-start-radius: 4px; }
+.ac[data-talk="bubbles"] .ac-msg.agent.cont .ac-bub:first-child { border-start-start-radius: 6px; }
+.ac[data-talk="bubbles"] .ac-bub .ac-md { line-height: 1.55; }
+.ac[data-talk="cards"] .ac-bub { padding: 11px 15px; border-radius: 6px 18px 18px 18px; background: var(--a-panel); box-shadow: 0 0 0 1px var(--a-line), 0 6px 18px -12px rgb(0 0 0 / 0.25); }
+.ac[data-talk="cards"] .ac-bub .ac-md, .ac[data-talk="plain"] .ac-bub + .ac-bub { line-height: 1.6; }
+.ac[data-talk="plain"] .ac-bub + .ac-bub { margin-top: 6px; }
+.ac[data-talk="bubbles"] .ac-msg.agent { gap: 10px; }
+.ac[data-talk="bubbles"] .ac-msg.agent.cont { margin-top: -10px; }
+/* a finished reply lands one bubble after the other */
+.ac-msg.agent.land .ac-bub { animation: ac-bub-in 0.45s var(--a-ease) both; animation-delay: calc(var(--d, 0) * 280ms); transform-origin: 0 100%; }
+@keyframes ac-bub-in { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
+/* typing: three dots, only while it is busy */
+.ac-typing { display: inline-flex; align-items: center; gap: 5px; width: max-content; padding: 12px 15px; border-radius: 20px; }
+.ac-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--a-fg2); opacity: 0.35; animation: ac-type 1.25s ease-in-out infinite; }
+.ac-typing i:nth-child(2) { animation-delay: 0.16s; }
+.ac-typing i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes ac-type { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-5px); } }
+.ac-bub + .ac-typing { margin-top: 2px; }
+/* how it talks (Settings) */
+.ac-moods { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ac-mood { display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--a-line2); border-radius: 12px; background: var(--a-panel); text-align: start; transition: border-color 0.2s, background 0.2s, transform 0.2s; }
+.ac-mood:hover { border-color: var(--a-fg2); transform: translateY(-1px); }
+.ac-mood.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 10%, var(--a-panel)); }
+.ac-mood b { font-size: 13.5px; font-weight: 600; }
+.ac-mood small { color: var(--a-muted); font-size: 12px; line-height: 1.4; }
 .ac-caret { content: ""; display: inline-block; width: 2px; height: 1em; margin-inline-start: 2px; vertical-align: -2px; background: var(--a-fg); animation: ac-pulse 0.9s steps(2) infinite; }
 .ac-err { display: flex; align-items: flex-start; gap: 7px; margin-top: 6px; font-size: 13px; color: var(--a-bad); overflow-wrap: anywhere; }
 .ac-err .ico svg { width: 14px; height: 14px; }

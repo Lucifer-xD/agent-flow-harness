@@ -632,6 +632,35 @@ def test_the_agent_is_called_rafiq_until_the_user_names_it(home):
     assert peers.profile()["name"] == "Nour"
 
 
+def test_the_agent_is_funny_until_the_user_picks_another_personality(home):
+    assert peers.profile()["personality"] == "funny"
+    peers.set_profile(personality="nonsense")
+    assert peers.profile()["personality"] == "funny"
+    peers.set_profile(personality="calm")
+    assert peers.profile()["personality"] == "calm"
+    peers.set_profile(look={"character": "a sleepy orange cat"})
+    text = peers.persona(None)
+    assert peers.PERSONALITIES["calm"] in text and "a sleepy orange cat" in text and "[react:" in text
+
+
+def test_its_reaction_goes_on_the_users_message_and_out_of_its_text():
+    assert peers._reaction("[react:😂] haha good one\n\nnext") == ("haha good one\n\nnext", "😂")
+    assert peers._reaction("no reaction here") == ("no reaction here", "")
+    assert peers._reaction("[react:") == ("", "")  # still being written
+    assert peers._reaction("[react: hello] hi")[1] == ""  # words are not a reaction
+    # ChatGPT's own clock tag becomes the time it answered at; other UI tags of a chat site go
+    out = peers._widgets('now:\n<ClockWidget location="Cairo" tz_name="UTC" mode="live"/>\n<WeatherCard city="x"/>', 0)
+    assert "ClockWidget" not in out and "WeatherCard" not in out and "🕒" in out and "Cairo" in out
+    bubbles = [{"id": "u1", "role": "user", "text": "check my site"},
+               {"id": "a1", "role": "agent", "text": "", "steps": ["webfetch"], "error": "", "react": "👍"},
+               {"id": "a2", "role": "agent", "text": "It loads.", "steps": [], "error": "", "react": ""},
+               {"id": "u2", "role": "user", "text": "thanks!"},
+               {"id": "a3", "role": "agent", "text": "", "steps": [], "error": "", "react": "🙏"}]
+    peers._put_reactions(bubbles)
+    assert [b["id"] for b in bubbles] == ["u1", "a1", "a2", "u2"]  # a reply that was only a reaction leaves no bubble
+    assert bubbles[0]["react"] == "👍" and bubbles[3]["react"] == "🙏"
+
+
 def test_a_face_the_agent_draws_keeps_only_drawing():
     svg = ('<svg viewBox="0 0 120 120" onload="x()"><script>alert(1)</script><style>*{}</style>'
            '<defs><radialGradient id="g"><stop offset="0" stop-color="#f90"/></radialGradient></defs>'

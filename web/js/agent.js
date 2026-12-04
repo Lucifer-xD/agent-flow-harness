@@ -29,11 +29,14 @@ const STEP = { shell: "ran a command", read: "read a file", write: "wrote a file
 const NOW = { shell: "Running a command", read: "Reading a file", write: "Writing a file", edit: "Editing a file", patch: "Editing files", grep: "Searching files",
   glob: "Looking for files", list: "Looking in a folder", webfetch: "Reading a page", websearch: "Searching the web", browser: "Using its browser", chrome: "Using your Chrome",
   computer: "Using the screen", memory: "Remembering", question: "Asking you", todo: "Planning", routine: "Setting a routine", agent: "Handing off a task", skill: "Using a skill", identity: "Becoming someone new" };
+// how it talks (peers.PERSONALITIES): funny unless the user picks another
+const MOODS = [["funny", "Funny", "Jokes, teases you kindly, plays along"], ["warm", "Warm", "Friendly and encouraging"],
+  ["calm", "Calm", "Few words, soft and unhurried"], ["pro", "Professional", "Polite and to the point, no jokes"]];
 const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["Person", "People"], ["Routine", "Routines"], ["Lesson", "Lessons"]];
 
 // ---- the Look (the same keys and defaults as peers.LOOK) ----
 const LOOK = { body: "#8b7bff", body2: "#ff8fc8", face: "plate", eyes: "pill", mouth: "smile", extra: "spark", shape: "pebble", accent: "", tint: "soft",
-  bubbles: "round", replies: "plain", text: "m", hero: "big", window: "right", motion: "full", met: false, avatar: "", character: "" };
+  bubbles: "round", talk: "bubbles", work: "hide", text: "m", hero: "big", window: "right", motion: "full", met: false, avatar: "", character: "" };
 const DEFAULT_NAME = "Rafiq"; // peers.DEFAULT_NAME: Arabic for a companion on the road
 const PRESETS = [["Violet", "#8b7bff", "#ff8fc8"], ["Ember", "#ff6a2a", "#ff3d71"], ["Sky", "#3aa0ff", "#5ce1e6"], ["Mint", "#22c08a", "#b8f171"],
   ["Sun", "#ff8a3d", "#ffcf5c"], ["Rose", "#ff5f7e", "#ffb38a"], ["Ocean", "#2f6bff", "#7b5cff"], ["Graphite", "#5b5f6b", "#a3a8b5"]];
@@ -47,12 +50,13 @@ const CHOICES = [
   ["Page", [
     ["tint", "Background", [["none", "Plain"], ["soft", "Soft glow"], ["strong", "Strong glow"]]],
     ["bubbles", "Your messages", [["round", "Round"], ["square", "Square"]]],
-    ["replies", "Its replies", [["plain", "Plain text"], ["card", "Cards"]]],
+    ["talk", "Its messages", [["bubbles", "Bubbles"], ["plain", "Plain text"], ["cards", "Cards"]]],
+    ["work", "What it did", [["hide", "Hidden"], ["show", "Under its messages"]]],
     ["text", "Text size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]]],
     ["hero", "Top of the page", [["big", "Big portrait"], ["small", "Compact"]]],
     ["window", "Its browser window", [["right", "On the right"], ["bottom", "At the bottom"]]],
     ["motion", "Motion", [["full", "Full"], ["calm", "Calm"], ["off", "Off"]]]]]];
-const STATES = [["awake", "Awake"], ["thinking", "Thinking"], ["working", "Working"], ["waiting", "Needs you"], ["asleep", "Asleep"]];
+const STATES = [["awake", "Awake"], ["thinking", "Typing"], ["working", "Working"], ["waiting", "Needs you"], ["asleep", "Asleep"]];
 
 let over = null; // /api/agent: the account's computers, where the agent lives, sent tasks
 let chat = null; // /api/agent/chat: the agent's conversation
@@ -75,6 +79,7 @@ const faceKey = (svg) => { let h = 0; for (let i = 0; i < (svg || "").length; i+
 const shapeKey = (L) => [L.shape, L.face, L.eyes, L.mouth, L.extra, faceKey(L.avatar)].join(".");
 const RTL_FIRST = /^[^A-Za-z֐-ࣿ]*[֐-ࣿ]/;
 const rtl = (t) => (RTL_FIRST.test(t || "") ? "rtl" : null);
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 /** The ink that reads on a colour: dark on light colours, white on the rest. */
 function inkOn(hex) {
@@ -320,6 +325,7 @@ export function openAgent(ctx, opts = {}) {
   const L = () => fullLook(look || chat?.profile?.look || savedLook());
   const moving = () => L().motion !== "off" && !reduced();
   const name = () => chat?.profile?.name || savedName() || DEFAULT_NAME;
+  const mood = () => chat?.profile?.personality || "funny";
   const busy = () => chat?.state === "working" || chat?.state === "waiting";
   const baseState = () => {
     const remote = remoteHome();
@@ -335,7 +341,7 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.error) return chat.error;
     if (remote && !remote.online) return `Asleep: ${remote.name} is offline`;
     if (chat?.state === "waiting") return "Needs you";
-    if (chat?.state === "working") return chat.doing ? NOW[chat.doing] || `Working · ${STEP[chat.doing] || chat.doing}` : "Thinking…";
+    if (chat?.state === "working") return "typing…"; // like a person in a chat app; what it does is on the Settings page
     return "Awake";
   };
   const livesText = () => {
@@ -646,15 +652,6 @@ export function openAgent(ctx, opts = {}) {
   };
 
   // ---- the conversation ----
-  const liveLine = (b) => {
-    const steps = b?.steps || [];
-    const last = steps[steps.length - 1];
-    const what = (b?.did || [])[steps.length - 1];
-    const waiting = chat?.state === "waiting";
-    return el(`div.ac-live${waiting ? ".waiting" : ""}`, el("span.ac-spin"), el("b", waiting ? "Waiting for you" : last ? NOW[last] || STEP[last] || last : "Thinking"),
-      what && !waiting ? el("span.ac-what", { dir: "auto" }, what) : null,
-      steps.length ? el("span.ac-count", `${steps.length} step${steps.length === 1 ? "" : "s"}`) : null);
-  };
   const remembered = (b) => {
     const fs = (b.steps || []).map((s, i) => (s === "memory" ? (b.did || [])[i] : "")).filter((t) => t && t !== "list");
     return fs.length ? el("div.ac-mems", fs.slice(0, 3).map((t) => el("button.ac-mem", { type: "button", dir: "auto", title: "Open what it remembers", on: { click: () => setView("memory") } }, ico("book"), t))) : null;
@@ -677,25 +674,55 @@ export function openAgent(ctx, opts = {}) {
     (last || md).append(el("span.ac-caret"));
     return md;
   };
-  const msgNode = (b, cont) => {
+  // its text as a few chat bubbles: a blank line starts a new one; code, and a list that goes on, stay in one
+  const chunks = (text) => {
+    const out = [];
+    let fence = false, cur = [];
+    for (const line of String(text || "").split("\n")) {
+      if (/^\s*```/.test(line)) fence = !fence;
+      if (!fence && !line.trim()) { if (cur.length) out.push(cur.join("\n")); cur = []; continue; }
+      cur.push(line);
+    }
+    if (cur.length) out.push(cur.join("\n"));
+    const listy = (t) => /^\s*([-*+]|\d+[.)]|\|)\s/.test(t || "");
+    const merged = [];
+    for (const c of out) {
+      const prev = merged[merged.length - 1];
+      if (prev !== undefined && listy(c) && listy(prev.split("\n").pop())) merged[merged.length - 1] = prev + "\n\n" + c;
+      else merged.push(c);
+    }
+    while (merged.length > 5) { const last = merged.pop(); merged[merged.length - 1] += "\n\n" + last; }
+    return merged;
+  };
+  const bub = (html, i) => { const n = el("div.ac-bub", el("div.ac-md", { html, dir: "auto" })); n.style.setProperty("--d", i); return n; };
+  const typing = () => el("div.ac-typing", { title: `${name()} is typing` }, el("i"), el("i"), el("i"));
+  const msgNode = (b, cont, seen) => {
     if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", ico(b.kind === "checkin" ? "sun" : b.kind === "routine" ? "clock" : "info"), b.text));
-    if (b.role === "user") return el(`div.ac-msg.user${rtl(b.text) ? ".rtl" : ""}`, el("p", { dir: "auto" }, b.text)); // yours stay on the right in any language
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}`, { dir: rtl(b.text) },
+    if (b.role === "user") { // yours stay on the right in any language, with its reaction on the corner
+      return el(`div.ac-msg.user${rtl(b.text) ? ".rtl" : ""}${b.react ? ".reacted" : ""}`,
+        el("div.ac-ubub", el("p", { dir: "auto" }, b.text), b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null),
+        seen ? el("small.ac-seen", "Seen") : null);
+    }
+    const work = L().work === "show";
+    // while its first words are still coming it shows dots, like a person typing, never half a sentence
+    const parts = b.live && !(b.steps || []).length ? [] : chunks(b.text);
+    // its face stays on the left in any language, as yours stay on the right; each bubble takes its own direction
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}`,
       avatar(L()),
       el("div.ac-mbody",
-        b.text ? withCaret(el("div.ac-md", { html: markdownDone(b.text), dir: "auto" }), b.live) : null,
+        parts.map((t) => markdownDone(t)).filter((h) => /<(img|pre|code|table|hr)\b/.test(h) || h.replace(/<[^>]*>/g, "").trim()).map((h, i) => bub(h, i)),
         b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null,
         b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
-        remembered(b),
-        b.live ? liveLine(b) : trail(b)));
+        work ? remembered(b) : null,
+        b.live ? (chat?.state === "waiting" ? null : typing()) : work ? trail(b) : null));
   };
   const hello = () => {
     const say = (t) => { ta.value = t; fit(); ta.focus(); };
     return [
-      el("div.ac-msg.agent", avatar(L()), el("div.ac-mbody", el("div.ac-md", el("p", `Hi! I'm ${name()}, your companion: an AFH that stays on for you, on ${homeName()}.`)))),
-      el("div.ac-msg.agent.cont", avatar(L()), el("div.ac-mbody", el("div.ac-md",
-        el("p", "Tell me what you need in your own words. I do it on my own computer, with my own files, commands, browser and network, and tell you what came of it. I keep what you tell me about yourself, and I can remind you or do something every day."),
-        el("p", "And I can be anyone you like: tell me “become a sleepy cat” and I'll draw myself a new face. What's on your mind?")),
+      el("div.ac-msg.agent", avatar(L()), el("div.ac-mbody",
+        bub(`<p>Hey! I'm <b>${esc(name())}</b> 👋 your sidekick on ${esc(homeName())}.</p>`, 0),
+        bub("<p>Tell me what you need like you'd text a friend. I do it on my own computer (files, commands, browser, the works) and tell you how it went. I remember what you tell me, and I can nag you about things every day. Lovingly.</p>", 1),
+        bub("<p>Bored of my face? Say “become a sleepy cat” and I'll draw myself a new one 🐱 So, what's up?</p>", 2),
         el("div.ac-starts", triesList().slice(0, 4).map(([i, t]) => el("button", { type: "button", dir: "auto", on: { click: () => say(t) } }, ico(i), t))))),
     ];
   };
@@ -709,7 +736,10 @@ export function openAgent(ctx, opts = {}) {
     const lk = shapeKey(L());
     const kids = [];
     let prevDay = "", prevRole = "";
-    for (const b of msgs) {
+    let lastUser = -1;
+    msgs.forEach((b, i) => { if (b.role === "user") lastUser = i; });
+    const seenNow = busy() && !msgs.slice(lastUser + 1).some((b) => b.role === "agent" && b.text && !(b.live && !(b.steps || []).length));
+    for (const [i, b] of msgs.entries()) {
       const day = dayLabel(b.at);
       if (day && day !== prevDay) {
         prevDay = day;
@@ -718,15 +748,18 @@ export function openAgent(ctx, opts = {}) {
         kids.push(cache.get(k).n);
       }
       const cont = b.role === "agent" && prevRole === "agent";
-      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : ""]);
+      const seen = i === lastUser && seenNow;
+      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work]);
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
-        const n = msgNode(b, cont);
+        const n = msgNode(b, cont, seen);
+        if (moving() && primed && b.react && c && !c.react) n.classList.add("pop");
+        if (moving() && b.role === "agent" && !b.live && ((c && c.live) || (!c && primed))) n.classList.add("land");
         const echo = b.role === "user" && pendingText && b.text === pendingText;
         if (!c && primed && !echo && b.id !== "pending") n.classList.add("rise");
         if (b.id === "pending") n.classList.add("rise");
         if (echo) pendingText = "";
-        c = { sig, n };
+        c = { sig, n, react: b.react || "", live: !!b.live };
         cache.set(b.id, c);
       }
       kids.push(c.n);
@@ -762,7 +795,7 @@ export function openAgent(ctx, opts = {}) {
     const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !(chat.waiting || []).length;
     tail.replaceChildren(
       ...(chat?.waiting || []).map((w) => el("div.ac-msg.agent.ask-row", avatar(L()), el("div.ac-mbody", waitingCard(w)))),
-      thinking ? el("div.ac-msg.agent.rise", avatar(L()), el("div.ac-mbody", liveLine(null))) : null);
+      thinking ? el("div.ac-msg.agent.rise", avatar(L()), el("div.ac-mbody", typing())) : null);
   };
 
   // ---- the message box, with things to try ----
@@ -1004,8 +1037,8 @@ export function openAgent(ctx, opts = {}) {
     return el("div.ag-look",
       el("div.ag-look-stage",
         el("div.ac-look-preview", el("div.ag-spot"), live(l, preview || baseState()), el("b", { dir: "auto" }, name()), l.character ? el("small.ag-char", { dir: "auto" }, l.character) : null, stateRow),
-        el("div.ag-sample", el("div.ac-msg.user", el("p", "Can you check my site?")),
-          el("div.ac-msg.agent", avatar(l), el("div.ac-mbody", el("div.ac-md", el("p", "On it: opening it now."))))),
+        el("div.ag-sample", el("div.ac-msg.user.reacted", el("div.ac-ubub", el("p", "Can you check my site?"), el("span.ac-react", "👍"))),
+          el("div.ac-msg.agent", avatar(l), el("div.ac-mbody", bub("<p>On it, one sec 🏃</p>", 0), bub("<p>Loads in 0.8 s. Your site is healthier than my sleep schedule.</p>", 1)))),
         el("p.ac-fine", "Poke it. It follows your pointer, too.")),
       el("div.ag-look-controls",
         old ? el("p.ac-fine.warn", `${homeName()} runs an older AFH: the look shows here but is kept only after you update it there.`) : null,
@@ -1045,6 +1078,10 @@ export function openAgent(ctx, opts = {}) {
       el("div.ac-group", "Name"),
       el("div.ac-row", nm, el("button.ac-ghost", { type: "button", on: { click: saveName } }, "Save")),
       el("p.ac-fine", `It's called ${DEFAULT_NAME} until you name it. You can also just tell it: “call yourself Nova”.`),
+      el("div.ac-group", "Personality"),
+      el("div.ac-moods", MOODS.map(([v, t, d]) => el(`button.ac-mood${mood() === v ? ".on" : ""}`, { type: "button",
+        on: { click: () => { if (mood() !== v) act(() => api.post("/api/agent/chat/profile", { personality: v })); } } }, el("b", t), el("small", d)))),
+      el("p.ac-fine", "How it talks to you. Your standing instructions below can fine-tune it."),
       el("div.ac-group", "Lives on"),
       homeRow("self", over?.self?.name || "This computer", "on", awake ? "This computer · stays awake" : "This computer · while AFH is open"),
       window.afh?.agentAwake && here && awake !== null ? el("label.ac-switch",
@@ -1152,7 +1189,7 @@ export function openAgent(ctx, opts = {}) {
     const l = L();
     const st = agentState(), base = baseState();
     paintVars(root, l);
-    for (const k of ["tint", "bubbles", "replies", "text", "hero", "window", "motion"]) root.dataset[k] = l[k];
+    for (const k of ["tint", "bubbles", "talk", "work", "text", "hero", "window", "motion"]) root.dataset[k] = l[k];
     root.dataset.busy = base === "working" || base === "thinking" ? "1" : "";
     once("rail", railSig(), drawRail);
     once("top", topSig(), drawTop);
