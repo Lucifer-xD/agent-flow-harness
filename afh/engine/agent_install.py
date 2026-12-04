@@ -1,7 +1,8 @@
 """Put the user's agent on a server with one button: AFH over SSH, as a locked-down always-on service.
 
-The user gives a server they can reach with this computer's SSH key (``user@host``; root or a user with
-passwordless sudo). One run then:
+The user gives a server as ``user@host`` (root or a user with passwordless sudo) and nothing else. AFH tries
+this computer's SSH key; when the server does not know it yet and takes a password, the user types that
+password once and AFH puts the key there itself (``let_in``), so every later run needs nothing. One run then:
 
 1. checks the connection and the system;
 2. downloads this version of AFH there from GitHub (the source, with its own Python venv), installs a
@@ -15,7 +16,8 @@ passwordless sudo). One run then:
 5. makes it the place the agent lives (peers.home()).
 
 Run again on the same server, it updates AFH there and keeps the agent's conversation, memory and sign-ins.
-The SSH key never leaves this computer; nothing here asks for or stores a password.
+The SSH key never leaves this computer. A password, when one is needed, goes to the server over SSH once,
+to add the key: it is never written to disk, to the job the page follows, or to a log.
 """
 
 from __future__ import annotations
@@ -186,10 +188,16 @@ def _run_ssh(host: str, port: int, command: str, stdin: str = "", on_line=None, 
     return code, "\n".join(out)
 
 
+def _ways(text: str) -> set[str]:
+    """How the server lets people in, from its refusal: "Permission denied (publickey,password)"."""
+    found = re.findall(r"Permission denied \(([^)]*)\)", text)
+    return {w.strip() for w in found[-1].split(",")} if found else set()
+
+
 def _why(text: str) -> str:
     low = text.lower()
     if "permission denied" in low:
-        return "The server didn't take this computer's key. Add the key to it first (the command is shown above), then try again."
+        return "The server didn't take this computer's key."
     if "could not resolve" in low or "name or service not known" in low:
         return "That address doesn't resolve. Check the server's address."
     if "timed out" in low or "no route" in low or "connection refused" in low:
@@ -205,9 +213,60 @@ CHECK = ('echo AFH-OK; id -u; (sudo -n true 2>/dev/null && echo SUDO-YES || echo
          'echo "AGENT=$(systemctl is-active afh-agent 2>/dev/null)"')
 
 
+LET_IN = ('umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && IFS= read -r KEY && '
+          '(grep -qxF "$KEY" ~/.ssh/authorized_keys || printf "%s\\n" "$KEY" >> ~/.ssh/authorized_keys) && '
+          'chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys && '
+          '(command -v restorecon >/dev/null 2>&1 && restorecon -R ~/.ssh >/dev/null 2>&1; echo AFH-KEY-OK)')
+
+
+def _known_hosts() -> str | None:
+    f = Path.home() / ".ssh" / "known_hosts"
+    return str(f) if f.is_file() else None
+
+
+async def let_in(host: str, port: int, password: str) -> None:
+    """Sign in with the password the user typed, once, and add this computer's key so it is never needed again.
+    The server must be the one the key attempt just met (its identity is in known_hosts by then)."""
+    try:
+        import asyncssh
+    except ImportError:
+        raise ValueError("This AFH can't sign in with a password. Add this computer's key to the server instead (shown below).") from None
+    if not _key():
+        make_key()
+    key = _key()
+    if not key:
+        raise ValueError("Couldn't make an SSH key on this computer")
+    user, _, addr = _target(host).partition("@")
+    try:
+        async with asyncssh.connect(addr, port=int(port or 22), username=user, password=password, client_keys=None, agent_path=None, config=None,
+                                    known_hosts=_known_hosts(), preferred_auth=("password", "keyboard-interactive"),
+                                    connect_timeout=20, login_timeout=40) as conn:
+            done = await conn.run(f"sh -c '{LET_IN}'", input=key["public"] + "\n", check=False, timeout=40)  # whatever the login shell is
+    except asyncssh.PermissionDenied:
+        more = " Some servers never let root in with a password: use the user your host gave you instead (ubuntu, debian…)." if user == "root" else ""
+        raise ValueError("The server didn't take that password." + more) from None
+    except asyncssh.HostKeyNotVerifiable:
+        raise ValueError("Couldn't confirm it is the same server as a moment ago, so the password was not sent. Try again.") from None
+    except (OSError, asyncssh.Error, asyncio.TimeoutError) as exc:
+        raise ValueError(_why(str(exc)) if str(exc) else "Couldn't reach the server with that password") from None
+    if "AFH-KEY-OK" not in str(done.stdout or ""):
+        raise ValueError("Signed in, but couldn't add this computer's key there: " + (str(done.stderr or done.stdout or "").strip()[-200:] or "no reason given"))
+
+
 async def check(host: str, port: int = 22) -> dict:
+    """Can this computer get in and install? `need` says what is missing: "password" (the server takes one and does
+    not know this computer's key yet) or "key" (it takes keys only)."""
+    if not _key():  # nothing for the user to do about keys: this computer gets one when it has none
+        try:
+            make_key()
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pass
     code, out = await asyncio.to_thread(_run_ssh, host, port, CHECK, "", None, 40)
     if code != 0 or "AFH-OK" not in out:
+        if "permission denied" in out.lower():
+            if _ways(out) & {"password", "keyboard-interactive"}:
+                return {"ok": False, "need": "password", "user": _target(host).partition("@")[0]}
+            return {"ok": False, "need": "key", "error": "This server takes SSH keys only, no password. Add this computer's key to it once, then try again."}
         return {"ok": False, "error": _why(out)}
     lines = out.splitlines()
     i = lines.index("AFH-OK")
@@ -365,10 +424,11 @@ def start(engine: "Engine", body: dict) -> dict:
     port = int(body.get("port") or 22)
     name = " ".join(str(body.get("name") or "Server agent").split())[:60] or "Server agent"
     pids = [str(p) for p in body.get("providers") or [] if isinstance(p, str)]
+    password = str(body.get("password") or "")  # only ever handed to let_in: not kept in JOB, never logged
     JOB.clear()
     JOB.update(running=True, host=host, port=port, name=name, started=int(time.time() * 1000), steps=[{"text": "Checking the server", "at": int(time.time() * 1000)}],
                notes=[], log=[], error="", done=False)
-    asyncio.create_task(_install(engine, host, port, name, pids))
+    asyncio.create_task(_install(engine, host, port, name, pids, password))
     return state()
 
 
@@ -387,11 +447,22 @@ def _codes(pids: list[str]) -> str:
     return "\n".join(lines)
 
 
-async def _install(engine: "Engine", host: str, port: int, name: str, pids: list[str]) -> None:
+async def _install(engine: "Engine", host: str, port: int, name: str, pids: list[str], password: str = "") -> None:
     from . import peers
 
     try:
         c = await check(host, port)
+        if c.get("need") == "password":
+            if not password:
+                raise ValueError("The server asks for a password")
+            _say("@@STEP Signing in with your password, once")
+            await let_in(host, port, password)
+            _say("@@STEP Letting this computer in from now on")
+            c = await check(host, port)
+            if c.get("need"):
+                raise ValueError("The server took the password, but it doesn't let keys in, so AFH can't stay connected to it. "
+                                 "Turn on PubkeyAuthentication in its SSH settings, then try again.")
+        password = ""
         if not c.get("ok"):
             raise ValueError(c.get("error") or "Can't install on that server")
         _set(system={k: c.get(k) for k in ("os", "arch", "memory", "python")})

@@ -25,6 +25,7 @@ from starlette.routing import Route
 
 from afh.engine import connectors as conn
 from test_engine_features import home  # noqa: F401 - fixture
+from test_relay import relay  # noqa: F401 - fixture
 
 
 def free_port() -> int:
@@ -43,6 +44,9 @@ class FakeApp:
         self.access: dict[str, float] = {}  # token -> expiry
         self.refresh: set[str] = set()
         self.grants: list[str] = []
+        self.forms: list[dict] = []
+        self.secrets: dict[str, str] = {}  # client id -> the secret it must send
+        self.https_only = False
         self.public_token = "pat-123"
         routes = [
             Route("/mcp", self.mcp, methods=["POST", "GET"]),
@@ -84,6 +88,8 @@ class FakeApp:
 
     async def register(self, req: Request):
         body = await req.json()
+        if self.https_only and any(u.endswith("/callback") for u in body.get("redirect_uris") or []):  # like Calendly: no loopback way back
+            return JSONResponse({"error": "invalid_client_metadata", "errors": {"redirect_uri": ["must start with https in Production."]}}, status_code=400)
         cid = "client-" + secrets.token_hex(4)
         self.clients[cid] = body
         return JSONResponse({**body, "client_id": cid, "client_id_issued_at": int(time.time())}, status_code=201)
@@ -105,6 +111,9 @@ class FakeApp:
     async def token(self, req: Request):
         f = dict(await req.form())
         self.grants.append(f["grant_type"])
+        self.forms.append(f)
+        if f.get("client_id") in self.secrets and f.get("client_secret") != self.secrets[f["client_id"]]:  # a client made by hand, like Google's
+            return JSONResponse({"error": "invalid_client"}, status_code=401)
         if f["grant_type"] == "authorization_code":
             c = self.codes.pop(f["code"], None)
             want = base64.urlsafe_b64encode(hashlib.sha256(f["code_verifier"].encode()).digest()).rstrip(b"=").decode()
@@ -142,6 +151,7 @@ def cx(home, monkeypatch):
     monkeypatch.setattr(conn, "ENGINE", None)
     monkeypatch.setattr(conn, "_remote", {"catalog": None, "fetched": time.time()})
     monkeypatch.setattr(conn, "_signins", {})
+    monkeypatch.setattr(conn, "_house", {"clients": {}, "fetched": time.time()})  # AFH's own clients: none, and nobody is asked
     return conn
 
 
@@ -293,6 +303,97 @@ def test_google_needs_its_client_first_and_errors_are_400(cx):
 
     asyncio.run(flow())
     assert issubclass(conn.ConnectorError, ValueError)  # the API answers 400 with the message, not 500
+
+
+def test_a_google_app_is_one_click_with_afhs_own_client_and_its_secret_stays_on_the_afh_server(cx, fake_app, relay, monkeypatch):
+    # the app: like Google's, it knows one client that was made by hand and wants its secret
+    fake_app.clients["afh-own-id"] = {"redirect_uris": [conn.REDIRECT]}
+    fake_app.secrets["afh-own-id"] = "kept-on-the-server"
+    # the AFH server, with that client
+    monkeypatch.setattr(relay, "OAUTH_CLIENTS", {"google": {"client_id": "afh-own-id", "client_secret": "kept-on-the-server", "token_endpoint": f"{fake_app.base}/token"}})
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(relay.app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    monkeypatch.setattr(conn, "_relay", lambda: f"http://127.0.0.1:{port}")
+    monkeypatch.setattr(conn, "_house", {"clients": None, "fetched": 0.0})
+    real_find = conn.find
+    app = {"id": "fake-mail", "name": "Fake Mail", "auth": "google", "url": f"{fake_app.base}/mcp", "category": "google", "description": "x"}
+    monkeypatch.setattr(conn, "find", lambda cid: app if cid == "fake-mail" else real_find(cid))
+
+    async def flow():
+        await conn.ready()
+        g = conn.public()["google"]
+        assert g["configured"] and g["house"] and not g["own"]  # nothing for the user to set up
+        out = await conn.connect("fake-mail")
+        q = parse_qs(urlsplit(out["url"]).query)
+        assert q["client_id"] == ["afh-own-id"] and q["access_type"] == ["offline"] and "client_secret" not in q
+        async with httpx.AsyncClient(follow_redirects=True) as browser:
+            assert (await browser.get(out["url"])).status_code == 200
+        await asyncio.wait_for(conn._signins["fake-mail"]["task"], 20)
+        assert conn._signins["fake-mail"]["error"] == ""
+        rec = conn._record("fake-mail")
+        assert rec["connected"] and rec["tokens"]["access_token"] in fake_app.access
+        assert fake_app.forms[-1]["client_secret"] == "kept-on-the-server"  # added on the way, by the AFH server
+        assert "kept-on-the-server" not in conn.path().read_text(encoding="utf-8")  # and never on this computer
+
+        # later the token runs out: the running connector refreshes it through the same door
+        conn._update("fake-mail", expires_at=time.time() - 10)
+        old = rec["tokens"]["access_token"]
+        async with httpx2.AsyncClient(auth=conn.http_auth("fake-mail"), event_hooks=conn.hooks("fake-mail")) as client:
+            assert (await client.post(f"{fake_app.base}/mcp", json=conn.INIT)).status_code == 200
+        assert fake_app.grants == ["authorization_code", "refresh_token"] and conn._record("fake-mail")["tokens"]["access_token"] != old
+
+        # a user who made a client of their own keeps using theirs
+        conn.set_google("123-abc.apps.googleusercontent.com", "GOCSPX-mine")
+        assert conn._uses_house(app) == {} and conn.public()["google"]["own"]
+        info = await conn._Storage("fake-mail").get_client_info()
+        assert info.client_id == "123-abc.apps.googleusercontent.com" and info.client_secret == "GOCSPX-mine"
+
+    try:
+        asyncio.run(flow())
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_an_app_that_refuses_a_loopback_way_back_comes_back_through_the_afh_server(cx, fake_app, relay, monkeypatch):
+    fake_app.https_only = True
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(relay.app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    monkeypatch.setattr(conn, "_relay", lambda: f"http://127.0.0.1:{port}")
+    cid = conn.add_custom("Picky App", f"{fake_app.base}/mcp")
+
+    async def flow():
+        out = await conn.connect(cid)  # the first try is refused; the second is the one the user sees
+        q = parse_qs(urlsplit(out["url"]).query)
+        assert q["redirect_uri"] == [f"http://127.0.0.1:{port}/relay/api/oauth/cb/{conn.CALLBACK_PORT}"]
+        async with httpx.AsyncClient(follow_redirects=True) as browser:  # app -> the AFH server -> this computer
+            assert (await browser.get(out["url"])).status_code == 200
+        await asyncio.wait_for(conn._signins[cid]["task"], 20)
+        assert conn._signins[cid]["error"] == ""
+        rec = conn._record(cid)
+        assert rec["connected"] and rec["tokens"]["access_token"] in fake_app.access and rec["redirect"].endswith(f"/cb/{conn.CALLBACK_PORT}")
+        conn._update(cid, expires_at=time.time() - 10)  # and it still refreshes on its own
+        async with httpx2.AsyncClient(auth=conn.http_auth(cid)) as client:
+            assert (await client.post(f"{fake_app.base}/mcp", json=conn.INIT)).status_code == 200
+        assert fake_app.grants == ["authorization_code", "refresh_token"]
+
+    try:
+        asyncio.run(flow())
+    finally:
+        server.should_exit = True
+        t.join(5)
 
 
 def test_google_sign_in_url_asks_for_offline_access():

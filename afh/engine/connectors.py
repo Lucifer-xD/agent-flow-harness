@@ -5,8 +5,14 @@ with its sign-in done for you:
 
 - ``oauth``: the MCP authorization flow (protected resource metadata, dynamic client registration, PKCE).
   The browser opens the app's own sign-in page; the code comes back to a fixed loopback port.
-- ``google``: Google's Workspace servers do not let a client register itself, so the user makes one
-  Google OAuth client once (a single link) and every Google connector signs in with it.
+- ``google``: Google's Workspace servers do not let a client register itself. AFH signs in with a client of
+  its own (``house``): its public id comes from the AFH server and its secret never leaves that server, so the
+  exchange of the sign-in code for tokens, and every refresh, pass through it (it adds the secret and keeps
+  nothing). Where the AFH server has no such client, or the user would rather use their own, one Google OAuth
+  client made once by the user does the same job.
+  An app that refuses a way back that is not https (Calendly's) is asked again with one on the AFH server, a
+  page that only sends the browser on to this computer's loopback port; the code it carries is useless to
+  anyone without the secret half that never leaves this computer (PKCE).
 - ``token``: a token the user pastes, sent as ``Authorization: Bearer``.
 - ``none``: public servers that need no account.
 
@@ -59,6 +65,10 @@ HEADER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,39}$")
 ENGINE: Any = None  # set by the API: the engine whose MCP manager runs connected connectors
 _remote: dict = {"catalog": None, "fetched": 0.0}
 _signins: dict[str, dict] = {}  # id -> {"task", "url", "error", "started"}
+
+
+HOUSE_TTL = 3600.0
+_house: dict = {"clients": None, "fetched": 0.0}
 
 
 class ConnectorError(ValueError):
@@ -114,6 +124,105 @@ def _drop(cid: str, box: str) -> dict | None:
     if rec is not None:
         save(data)
     return rec
+
+
+# ---- AFH's own clients ---------------------------------------------------------------------------
+#
+# An app that does not let a client register itself needs one that was registered by hand. AFH has its own, so
+# the user only presses Connect and approves on the app's page, as with any other app.
+
+
+def _relay() -> str:
+    from .. import cloud
+
+    return cloud.relay_url()
+
+
+def _house_known() -> dict:
+    """The AFH clients this computer knows of: the last answer of the AFH server, kept so a restart without a
+    network still knows which client its sign-ins belong to."""
+    if _house["clients"] is None:
+        kept = load().get("house")
+        _house["clients"] = kept if isinstance(kept, dict) else {}
+    return _house["clients"]
+
+
+async def house(key: str = "google", fresh: bool = False) -> dict:
+    """AFH's own client for an app: ``{"client_id", "token_endpoint"}``, or ``{}`` when there is none. Asked of
+    the AFH server at most once an hour."""
+    known = _house_known()
+    if fresh or time.time() - _house["fetched"] > HOUSE_TTL:
+        _house["fetched"] = time.time()
+        try:
+            async with httpx2.AsyncClient(timeout=8) as client:
+                r = await client.get(_relay() + "/relay/api/oauth/clients", headers={"accept": "application/json"})
+            got = r.json().get("clients") if r.status_code == 200 else None
+            if isinstance(got, dict):
+                clean = {str(k)[:40]: {"client_id": str(v["client_id"]), "token_endpoint": str(v["token_endpoint"])} for k, v in got.items()
+                         if isinstance(v, dict) and v.get("client_id") and str(v.get("token_endpoint") or "").startswith(("https://", "http://127.0.0.1"))}
+                if clean != known:
+                    data = load()
+                    data["house"] = clean
+                    save(data)
+                _house["clients"] = known = clean
+        except Exception as err:  # noqa: BLE001 - no network, an older AFH server: what was known still stands
+            log.info("connectors: could not ask for AFH's clients: %s", _message(err))
+            _house["fetched"] = time.time() - HOUSE_TTL + 120  # ask again in two minutes
+    return known.get(key) or {}
+
+
+async def ready() -> None:
+    """Before the list of apps is shown: know which apps AFH has a client of its own for. The first look waits a
+    moment for the AFH server's answer; later ones use what is known and ask again in the background."""
+    if not _house["fetched"]:
+        try:
+            await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(house())), 4)
+        except (asyncio.TimeoutError, Exception):  # noqa: BLE001 - the list still shows, with what is known
+            pass
+    elif time.time() - _house["fetched"] > HOUSE_TTL:
+        asyncio.ensure_future(house())
+
+
+def hosted_redirect() -> str:
+    """The way back for apps that only take https: a page on the AFH server that sends the browser on to this computer."""
+    return f"{_relay()}/relay/api/oauth/cb/{CALLBACK_PORT}"
+
+
+def _redirect(cid: str, box: str = "connected") -> str:
+    return str(_record(cid, box).get("redirect") or REDIRECT)
+
+
+def _wants_https(err: BaseException) -> bool:
+    text = _message(err).lower()
+    return "registration failed" in text and "redirect" in text
+
+
+def _own_google() -> dict:
+    g = load().get("google") or {}
+    return g if g.get("client_id") else {}
+
+
+def _uses_house(c: dict | None) -> dict:
+    """AFH's client, when this app signs in with it (the user's own client, if they made one, comes first)."""
+    if not c or c.get("auth") != "google" or _own_google():
+        return {}
+    return _house_known().get("google") or {}
+
+
+def hooks(cid: str) -> dict:
+    """For the HTTP client of a connector: with AFH's own client, the request that swaps a sign-in code or a
+    refresh token for an access token goes to the AFH server, which adds the client's secret and passes it on."""
+    c = find(cid)
+    if not c or c.get("auth") != "google":
+        return {}
+
+    async def by_way_of_afh(request: httpx2.Request) -> None:
+        h = _uses_house(c)
+        if h and str(request.url).split("?")[0] == h["token_endpoint"]:
+            request.url = httpx2.URL(_relay() + "/relay/api/oauth/google/token")
+            request.headers["host"] = request.url.netloc.decode("ascii")
+
+    return {"request": [by_way_of_afh]}
 
 
 # ---- the catalog ----------------------------------------------------------------------------------
@@ -221,9 +330,11 @@ def public() -> dict:
         entry["state"] = state
         out.append(entry)
     g = data.get("google") or {}
+    own, ours = bool(g.get("client_id") and g.get("client_secret")), bool((_house_known().get("google") or {}).get("client_id"))
     return {"categories": cat["categories"] + [{"id": "custom", "name": "Your connectors"}], "connectors": out,
             "hubs": cat.get("hubs") or [], "more": [m for m in cat.get("more") or [] if m.get("id") not in known],
-            "google": {"configured": bool(g.get("client_id") and g.get("client_secret")), "setupUrl": GOOGLE_SETUP, "redirect": REDIRECT,
+            # configured: a Google app connects with one click, with AFH's own client (`house`) or the user's (`own`)
+            "google": {"configured": own or ours, "own": own, "house": ours, "setupUrl": GOOGLE_SETUP, "redirect": REDIRECT,
                        "clientId": (g.get("client_id") or "")[:12] + "…" if g.get("client_id") else ""},
             "redirect": REDIRECT}
 
@@ -275,13 +386,17 @@ class _Storage:
     async def get_client_info(self) -> OAuthClientInformationFull | None:
         c = find(self.cid)
         if c and c["auth"] == "google":
-            g = load().get("google") or {}
-            if not g.get("client_id"):
+            g = _own_google()
+            if g:
+                return OAuthClientInformationFull(client_id=g["client_id"], client_secret=g.get("client_secret") or None, redirect_uris=[REDIRECT],
+                                                  token_endpoint_auth_method="client_secret_post", grant_types=["authorization_code", "refresh_token"])
+            ours = await house("google")
+            if not ours:
                 return None
-            return OAuthClientInformationFull(client_id=g["client_id"], client_secret=g.get("client_secret") or None, redirect_uris=[REDIRECT],
-                                              token_endpoint_auth_method="client_secret_post", grant_types=["authorization_code", "refresh_token"])
+            return OAuthClientInformationFull(client_id=ours["client_id"], redirect_uris=[REDIRECT], token_endpoint_auth_method="none",
+                                              grant_types=["authorization_code", "refresh_token"])  # the secret is added on the AFH server
         info = _record(self.cid, self.box).get("client")
-        if not info or REDIRECT not in [str(u) for u in info.get("redirect_uris") or []]:
+        if not info or _redirect(self.cid, self.box) not in [str(u) for u in info.get("redirect_uris") or []]:
             return None  # registered for another callback address: register again
         return OAuthClientInformationFull.model_validate(info)
 
@@ -303,11 +418,11 @@ class _Provider(OAuthClientProvider):
             self.context.token_expiry_time = float(exp)
 
 
-def _metadata(c: dict) -> OAuthClientMetadata:
+def _metadata(c: dict, redirect: str = "") -> OAuthClientMetadata:
     return OAuthClientMetadata(
         client_name="Agent Flow Harness", client_uri="https://agentflowharness.com", logo_uri="https://agentflowharness.com/assets/icon-256.png",
-        redirect_uris=[REDIRECT], grant_types=["authorization_code", "refresh_token"], response_types=["code"],
-        token_endpoint_auth_method="client_secret_post" if c["auth"] == "google" else "none",
+        redirect_uris=[redirect or REDIRECT], grant_types=["authorization_code", "refresh_token"], response_types=["code"],
+        token_endpoint_auth_method="client_secret_post" if c["auth"] == "google" and not _uses_house(c) else "none",
         scope=" ".join(c.get("scopes") or []) or None, software_id="afh", software_version=__version__)
 
 
@@ -331,13 +446,14 @@ def http_auth(cid: str) -> httpx2.Auth | None:
     async def no_callback() -> AuthorizationCodeResult:
         raise NeedsSignIn(f"{c['name']}: sign in again in Settings → Connectors")
 
-    return _Provider(server_url=_record(cid).get("url") or c["url"], client_metadata=_metadata(c), storage=_Storage(cid),
+    return _Provider(server_url=_record(cid).get("url") or c["url"], client_metadata=_metadata(c, _redirect(cid)), storage=_Storage(cid),
                      redirect_handler=no_browser, callback_handler=no_callback)
 
 
 async def _probe(c: dict, url: str, auth: httpx2.Auth | None, headers: dict | None = None) -> httpx2.Response:
     """One MCP initialize (or a GET for an SSE endpoint): with ``auth`` this runs the whole sign-in."""
-    async with httpx2.AsyncClient(auth=auth, timeout=httpx2.Timeout(30, read=60), follow_redirects=True, headers=headers or {}) as client:
+    async with httpx2.AsyncClient(auth=auth, timeout=httpx2.Timeout(30, read=60), follow_redirects=True, headers=headers or {},
+                                  event_hooks=hooks(str(c.get("id") or ""))) as client:
         accept = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
         r = await client.post(url, json=INIT, headers=accept)
         if r.status_code in (404, 405) or url.rstrip("/").endswith("/sse"):
@@ -361,7 +477,7 @@ async def _oauth(cid: str, c: dict, url: str, box: str = "connected") -> None:
                 raise RuntimeError(q.get("error_description") or q["error"])
             return AuthorizationCodeResult(code=q.get("code") or "", state=q.get("state"), iss=q.get("iss"))
 
-        provider = _Provider(server_url=url, client_metadata=_metadata(c), storage=_Storage(cid, box), redirect_handler=on_redirect, callback_handler=on_callback)
+        provider = _Provider(server_url=url, client_metadata=_metadata(c, _redirect(cid, box)), storage=_Storage(cid, box), redirect_handler=on_redirect, callback_handler=on_callback)
         r = await _probe(c, url, provider)
     if r.status_code in (401, 403):
         raise RuntimeError(f"{c['name']} did not accept the sign-in (HTTP {r.status_code})")
@@ -416,7 +532,7 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
         _update(cid, token=token)
         await _finish(cid)
         return {"connected": True}
-    if c["auth"] == "google" and not (load().get("google") or {}).get("client_id"):
+    if c["auth"] == "google" and not _own_google() and not await house("google"):
         raise ValueError("Set up Google once first: make your Google client and paste its ID and secret")
     old = _signins.get(cid)
     if old and not old["task"].done():
@@ -428,11 +544,18 @@ async def connect(cid: str, *, token: str = "", carry: Any = None) -> dict:
     _signins[cid] = entry
 
     if carry:  # a fresh sign-in every time: what is carried is never mixed with this computer's own
-        _update(cid, "carry", tokens=None, expires_at=None, client=None)
+        _update(cid, "carry", tokens=None, expires_at=None, client=None, redirect=None)
 
     async def run() -> None:
         try:
-            await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
+            try:
+                await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
+            except Exception as err:  # noqa: BLE001
+                if c["auth"] != "oauth" or not _wants_https(err) or _record(cid, box).get("redirect"):
+                    raise
+                log.info("connectors: %s takes only an https way back; coming back through the AFH server", cid)
+                _update(cid, box, redirect=hosted_redirect(), client=None)
+                await asyncio.wait_for(_oauth(cid, c, url, box), SIGN_IN_TIMEOUT)
             if carry:
                 await carry(parcel(cid))
                 _drop(cid, "carry")
@@ -501,7 +624,7 @@ def parcel(cid: str) -> dict:
     c = find(cid) or {}
     rec = _record(cid, "carry")
     out: dict = {"id": cid, "entry": {k: c.get(k) for k in ("id", "name", "category", "auth", "url", "logo", "color", "description", "scopes") if c.get(k)},
-                 "record": {k: rec[k] for k in ("tokens", "expires_at", "client") if rec.get(k)}}
+                 "record": {k: rec[k] for k in ("tokens", "expires_at", "client", "redirect") if rec.get(k)}}
     if c.get("auth") == "google":
         out["google"] = load().get("google") or {}
     return out
@@ -513,6 +636,8 @@ async def adopt(cid: str, record: dict, entry: dict | None = None, google: dict 
     if not ID_RE.match(cid) or not isinstance(record, dict) or not isinstance((record.get("tokens") or {}).get("access_token"), str):
         raise ValueError("That sign-in is not complete")
     fields: dict = {k: record[k] for k in ("tokens", "expires_at", "client") if record.get(k) is not None}
+    if str(record.get("redirect") or "").startswith(("https://", "http://127.0.0.1")):
+        fields["redirect"] = str(record["redirect"])[:300]  # the client was registered with this way back
     if not any(c["id"] == cid for c in catalog()["connectors"]):  # an app this AFH's catalog does not know: keep its description too
         auth = str(entry.get("auth") or "oauth")
         try:

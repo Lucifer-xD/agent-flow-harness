@@ -245,11 +245,19 @@ Intercom, Zapier and more.
   your computer and renews itself; AFH's servers never see it.
 - **Your own:** any remote MCP server can be added by its link. AFH asks the address how it signs in: a sign-in
   window, a key, or nothing at all.
-- Google's apps use a Google client of your own (the page walks you through it once).
+- Google's apps are one click too wherever AFH's own Google sign-in is set up; otherwise they use a Google client
+  of your own (the page walks you through it once). AFH's secret stays on its server, which keeps nothing.
+- An app that only lets a sign-in come back to an https address returns by way of a page on the AFH server that
+  only sends your browser on to your own computer.
 - **For your agent:** its own **Apps** page lists every app in the catalog by what it is for, the hubs (Zapier, Make,
   Pipedream, IFTTT) that carry the apps with no sign-in of their own, and a search that also looks in the public MCP
   registry. When the agent lives on another computer you still sign in here, and the finished sign-in is handed to
   that computer. When a task needs an app that is not plugged in, the agent says so and shows a button that connects it.
+- **Its browser, live:** a window inside your agent shows the browser it is using, with its pointer, wherever it
+  lives. **Take control** makes that browser yours until you hand it back. It has DevTools of its own: any request
+  in full, a search through the page's source, cookies and storage.
+- **On a server:** give AFH the server's address (`root@address`). It signs in, asks for the password only if the
+  server wants one (used once, never kept), installs everything and brings your agent online.
 
 ## Plugins
 

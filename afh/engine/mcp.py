@@ -413,14 +413,15 @@ class McpManager:
         if not url:
             raise ValueError("remote MCP server needs a 'url'")
         headers = {str(k): str(v) for k, v in (srv.config.get("headers") or {}).items()}
-        auth = None
+        auth, hooks = None, {}
         if srv.config.get("connector"):  # a connector signs in with OAuth and refreshes its own token
             from . import connectors
 
             auth = connectors.http_auth(str(srv.config["connector"]))
+            hooks = connectors.hooks(str(srv.config["connector"]))
         srv.transport = "streamable-http"
         try:
-            async with httpx2.AsyncClient(headers=headers, auth=auth, timeout=httpx2.Timeout(30, read=300)) as http:
+            async with httpx2.AsyncClient(headers=headers, auth=auth, timeout=httpx2.Timeout(30, read=300), event_hooks=hooks) as http:
                 await self._serve(srv, streamable_http_client(url, http_client=http))
             return
         except BaseException as exc:

@@ -78,6 +78,7 @@ $PyArgs = @(
     '--collect-submodules', 'httpx2',
     '--collect-submodules', 'httpx',
     '--collect-submodules', 'websockets',  # the browser tool imports it lazily
+    '--collect-submodules', 'asyncssh',  # the server install imports it lazily (password sign-in)
     '--collect-submodules', 'comtypes',  # Windows UI Automation for the computer tool (wrappers generated below)
     '--copy-metadata', 'mcp',
     # uvicorn picks its implementation modules by string at runtime

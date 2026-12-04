@@ -158,7 +158,7 @@ async function boot() {
   if (BASE) { // opened through the AFH account (phone app): a way back to the list of computers
     document.body.classList.add("via-relay");
     $("btn-account").replaceWith(el("a.sb-foot-btn", { href: "/account", title: "Your computers" }, ico("cpu"), "Your computers"));
-    $("btn-agent")?.remove(); // the phone is looking at one computer through the account; its agent page is for that computer's own screen
+    $("sb-agent")?.remove(); // the phone is looking at one computer through the account; its agent page is for that computer's own screen
   }
   initUpdates();
   initUsage({ names: () => S.providerNames });
@@ -2353,6 +2353,11 @@ function wire() {
   }
   if ($("btn-agent")) {
     $("btn-agent").addEventListener("click", () => { closeSidebarOverlay(); openAgent(ctx); });
+    // the doors under it: straight to its chat, its live browser, its apps, its routines
+    document.querySelectorAll("#ag-doors [data-door]").forEach((b) => b.addEventListener("click", () => {
+      closeSidebarOverlay();
+      openAgent(ctx, b.dataset.door === "device" ? { view: "chat", device: true } : { view: b.dataset.door });
+    }));
     refreshAgentButton(true);
     startAgentPulse(notify); // a new message from the agent while its page is closed: the button lights up, a notification comes
     setInterval(() => !document.hidden && refreshAgentButton(), 60000); // is the agent awake: asked through the AFH server, so not often

@@ -182,6 +182,21 @@ def task_stop(engine: "Engine", peer: dict, sid: str) -> dict:
 # ---- the asking side: through the relay ------------------------------------------------------------
 
 
+_KEPT: dict[str, Any] = {"loop": None, "client": None}
+
+
+def _client() -> httpx.AsyncClient:
+    """One kept connection to the AFH server for every call. A client made anew for each call costs most of a
+    second on Windows (it loads the system's certificates) and a fresh TLS handshake on top: far too slow for a
+    mouse that is driving the agent's browser, and wasted on every look at its chat."""
+    loop = asyncio.get_running_loop()
+    client = _KEPT["client"]
+    if client is None or client.is_closed or _KEPT["loop"] is not loop:
+        client = httpx.AsyncClient(timeout=40.0, limits=httpx.Limits(max_connections=40, max_keepalive_connections=10, keepalive_expiry=120))
+        _KEPT.update(loop=loop, client=client)
+    return client
+
+
 async def call(method: str, path: str, body: dict | None = None, timeout: float = 40.0) -> dict:
     cfg = cloud.load()
     token = (cfg.get("computer") or {}).get("token")
@@ -189,8 +204,7 @@ async def call(method: str, path: str, body: dict | None = None, timeout: float 
         raise PeerError("This computer is not signed in to an AFH account, so it has no other computers to reach "
                         "(the user signs in with the account button at the bottom of the sidebar).")
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            r = await client.request(method, cloud.relay_url(cfg) + path, json=body, headers={"authorization": f"Bearer {token}"})
+        r = await _client().request(method, cloud.relay_url(cfg) + path, json=body, headers={"authorization": f"Bearer {token}"}, timeout=timeout)
     except httpx.HTTPError as exc:
         raise PeerError(f"Can't reach the AFH server ({type(exc).__name__}). Try again in a moment.") from None
     try:
@@ -448,7 +462,9 @@ PERSONA = (
     "right away (for \"in 10 minutes\" use every \"once\" with in_minutes 10). It is the only way anything happens later: do not look up the "
     "time first, and never say a reminder is set until the tool said Saved. When it comes due, its words arrive in this conversation as a "
     "message marked [Routine · name]; do it then and tell the user what came of it.\n"
-    "- Your browser is a real one on this computer; the user can watch its screen beside this conversation while you use it.{vault}{apps}\n"
+    "- Your browser is a real one on this computer, with DevTools (`network`, `sources`, `storage`). The user watches it live beside this "
+    "conversation, pointer and all, and can take it over to click and type themselves (to sign in somewhere for you, say); when a result "
+    "says they handed it back, look at the page again before you go on.{vault}{apps}\n"
     "- You have a face: the user sees you as a small animated character with your name. When the user asks you to become, look like or be "
     "called anything (\"be a sleepy cat\", \"اتحول لقطة\", \"call yourself Nova\", \"make yourself blue\"), call the identity tool right away, "
     "drawing the new face as an SVG in that call; it is the only way your look or name changes. Never say you changed until the tool said "
@@ -918,6 +934,18 @@ def pulse(engine: "Engine") -> dict:
     last = next((b for b in reversed([_bubble(m) for m in engine.store.recent_messages(sid, 30)]) if b and b["role"] == "agent" and b["text"]), None)
     out.update(state=("waiting" if waiting else "working") if running else "idle", waiting=waiting,
                last={"id": last["id"], "text": last["text"][:280], "at": last["at"]} if last else None)
+    # for its home in the sidebar: the step it is on, whether its browser is open (and whether the user is driving it), its apps
+    run = engine.runs.get(sid)
+    if running and run and getattr(run, "msg", None):
+        live = _bubble(run.msg)
+        out["doing"] = ((live or {}).get("steps") or [""])[-1]
+    try:
+        from . import connectors, device
+
+        out["browser"], out["control"] = _browser_open(sid), sid in device.PAUSED
+        out["apps"] = sum(1 for r in (connectors.load().get("connected") or {}).values() if r.get("connected") and r.get("enabled", True))
+    except Exception as exc:  # noqa: BLE001 - the sidebar still gets its state
+        log.debug("pulse extras: %s", exc)
     return out
 
 
@@ -959,6 +987,7 @@ async def apps_change(engine: "Engine", body: dict) -> dict:
     out: dict[str, Any] = {}
     if op == "list":
         asyncio.get_running_loop().create_task(connectors.refresh_catalog())
+        await connectors.ready()
     elif op == "connect":
         out.update(await connectors.connect(cid, token=str(body.get("token") or "")))
     elif op == "cancel":
@@ -1006,6 +1035,9 @@ async def apps_call(engine: "Engine", body: dict) -> dict:
 
     async def hand_over(parcel: dict) -> None:
         await call("POST", path, {"op": "adopt", **parcel}, timeout=60)
+
+    if op == "list":
+        await connectors.ready()  # the sign-in is made on this computer, so it is this one that asks which clients AFH has
 
     if op == "google":  # the Google client is needed here, for the sign-in; it travels with the first Google app
         connectors.set_google(str(body.get("clientId") or ""), str(body.get("clientSecret") or ""))
@@ -1097,6 +1129,10 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             return vault.change(body)
         if what == "apps":
             return await apps_change(engine, body)
+        if what == "device":
+            from . import device
+
+            return await device.control(engine, body)
         if what == "profile":
             set_profile(name=body.get("name"), instructions=body.get("instructions"), look=body.get("look"), personality=body.get("personality"))
         return chat_view(engine)
@@ -1107,6 +1143,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
         return await call("POST", base + "chat/message", {"text": body.get("text")})
     if what in ("stop", "memory", "routine", "models", "model", "vault"):
         return await call("POST", base + "chat/" + what, body)
+    if what == "device":
+        return await call("POST", base + "device", body, timeout=25)
     if what == "answer":
         return await call("POST", base + f"chat/answer/{rid}", body)
     if what == "profile":
@@ -1114,6 +1152,37 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
     if what in ("screen", "pulse"):
         return await call("GET", base + what, timeout=20)
     return await call("GET", base + "chat", timeout=25)
+
+
+async def device_stream(engine: "Engine"):
+    """The agent's browser, live (engine/device.py), wherever the agent lives: from this computer, or passed on as it
+    comes from the agent's computer through the relay."""
+    from . import device
+
+    where = home()
+    if where == HOME_SELF:
+        async for part in device.stream(engine):
+            yield part
+        return
+    cfg = cloud.load()
+    token = (cfg.get("computer") or {}).get("token")
+    if not token:
+        yield device.note({"t": "error", "error": "This computer is not signed in to an AFH account."})
+        return
+    try:
+        async with _client().stream("GET", cloud.relay_url(cfg) + f"/relay/api/peer/{where}/device/stream", headers={"authorization": f"Bearer {token}"},
+                                    timeout=httpx.Timeout(None, connect=15)) as r:
+            if r.status_code != 200:
+                try:
+                    why = json.loads(await r.aread()).get("error")
+                except (ValueError, AttributeError):
+                    why = ""
+                yield device.note({"t": "error", "error": str(why or f"The AFH server answered {r.status_code}")})
+                return
+            async for part in r.aiter_bytes():
+                yield part
+    except httpx.HTTPError as exc:
+        yield device.note({"t": "error", "error": f"Lost the connection to it ({type(exc).__name__})."})
 
 
 # ---- what it remembers, its routines, its screen ----------------------------------------------------

@@ -1,0 +1,121 @@
+/* ==== The sidebar (1.48): the agent has a home in it =================================================
+   Its head, its name and what it is doing right now, and under it four doors: its chat, its browser (live),
+   its apps, its routines. Each interface builds that home in its own way: Onyx as a quiet strip between
+   hairlines, Studio as a card of tiles, Pebble as a pill with a row of pebbles. The foot of the sidebar
+   gives the account its own row, so its name is never cut.
+   Nothing here moves while the agent is idle: the working bar and the live dot run only while it works. */
+
+.sb-agent { position: relative; display: flex; flex-direction: column; flex: none; margin: 2px 10px 8px; padding: 4px; border-radius: 20px; isolation: isolate; --c1: var(--accent); --on: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c1) 15%, transparent), color-mix(in srgb, var(--c1) 4%, transparent) 62%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 26%, transparent); transition: box-shadow 0.25s; }
+.sb-agent:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 46%, transparent); }
+#sb-agent #btn-agent { width: 100%; margin: 0; border: 0; background: none; box-shadow: none; border-radius: 16px; padding: 6px 8px 6px 6px; }
+#sb-agent #btn-agent:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--c1) 11%, transparent); }
+#sb-agent #btn-agent:active { transform: scale(0.985); }
+#sb-agent .ag-sub { display: flex; align-items: center; gap: 5px; transition: color 0.2s; }
+#sb-agent[data-state="busy"] .ag-sub { color: var(--c1); }
+#sb-agent[data-state="wait"] .ag-sub { color: var(--warn, #d29922); font-weight: 600; }
+:root[dir="rtl"] #sb-agent .ag-go svg { transform: scaleX(-1); } /* the arrow points the way the page reads */
+/* the bar under it: there only while it works */
+.sb-agent::after { content: ""; position: absolute; inset-inline: 22px; bottom: 0; height: 2px; border-radius: 2px; pointer-events: none; opacity: 0;
+  background: linear-gradient(90deg, transparent, var(--c1), transparent); transition: opacity 0.3s; }
+.sb-agent[data-state="busy"]::after { opacity: 1; animation: sb-work 1.5s ease-in-out infinite alternate; }
+@keyframes sb-work { from { transform: translateX(-34%) scaleX(0.45); } to { transform: translateX(34%) scaleX(0.45); } }
+
+.ag-doors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 3px 2px 2px; }
+.ag-door { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 7px 2px 6px; border: 0; border-radius: 12px; background: none; color: var(--text-2);
+  font: 550 10.5px/1.1 var(--font); cursor: pointer; transition: background 0.18s, color 0.18s, transform 0.3s cubic-bezier(0.2, 1.45, 0.35, 1), box-shadow 0.18s; }
+.ag-door > u { display: grid; place-items: center; text-decoration: none; transition: transform 0.35s cubic-bezier(0.2, 1.45, 0.35, 1), background 0.2s, color 0.2s; }
+.ag-door svg { display: block; width: 17px; height: 17px; }
+.ag-door > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-door:hover { background: color-mix(in srgb, var(--c1) 14%, transparent); color: var(--text); }
+.ag-door:hover > u { transform: translateY(-2px) scale(1.1); color: var(--c1); }
+.ag-door:active { transform: scale(0.93); }
+.ag-door:focus-visible { outline: 2px solid var(--c1); outline-offset: 1px; }
+/* how many apps it has; the dot that says its browser is open */
+.ag-door > b { position: absolute; top: 2px; inset-inline-start: calc(50% + 4px); min-width: 15px; height: 15px; padding: 0 4px; border-radius: 99px; background: var(--c1); color: var(--on);
+  font: 700 9.5px/15px var(--font); text-align: center; box-shadow: 0 0 0 2px var(--bg-side, var(--bg)); }
+.ag-door > b:empty { display: none; }
+.ag-door > i { position: absolute; top: 5px; inset-inline-start: calc(50% + 7px); width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #3fb950); box-shadow: 0 0 0 2px var(--bg-side, var(--bg)); opacity: 0; transform: scale(0.4);
+  transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 1.45, 0.35, 1); }
+.ag-door[data-live="1"] > i { opacity: 1; transform: none; }
+.ag-door[data-live="1"] > i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; }
+.sb-agent[data-state="busy"] .ag-door[data-live="1"] > i::after { animation: sb-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+.ag-door[data-live="2"] > i { opacity: 1; transform: none; background: var(--warn, #d29922); } /* the user is driving it */
+@keyframes sb-ping { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } }
+
+/* the foot: the account on a row of its own, then Settings with the small switches */
+:root:is([data-ui="studio"], [data-ui="pebble"]) {
+  & .sb-foot { flex-direction: column; align-items: stretch; gap: 4px; }
+  & #btn-account { flex: none; min-width: 0; }
+  & .acct-text { min-width: 0; flex: 1; }
+  & .sb-tools { gap: 2px; }
+  & #btn-settings { display: flex; align-items: center; justify-content: flex-start; flex: 1; width: auto; gap: 9px; padding: 0 9px; font: 500 13px var(--font); color: var(--text-2); }
+  & #btn-settings::after { content: "Settings"; position: static; display: block; width: auto; height: auto; border: 0; background: none; opacity: 1; transform: none; font: inherit; color: inherit; pointer-events: none; }
+  &[lang="ar"] #btn-settings::after { content: "الإعدادات"; }
+  & #btn-settings:hover { color: var(--text); }
+}
+
+/* ---- Onyx: a strip between hairlines, no card. Quiet until you reach for it ---- */
+:root[data-ui="onyx"] {
+  & .sb-agent { margin: 0 0 8px; padding: 0; border-radius: 10px; background: none; box-shadow: inset 0 0 0 1px var(--ox-line); }
+  & .sb-agent:hover { box-shadow: inset 0 0 0 1px var(--ox-edge); }
+  & #sb-agent #btn-agent { padding: 7px 8px 7px 7px; gap: 10px; border-radius: 10px 10px 0 0; }
+  & .ag-door:first-child { border-end-start-radius: 10px; }
+  & .ag-door:last-child { border-end-end-radius: 10px; }
+  & #sb-agent #btn-agent:hover { background: var(--ox-row); }
+  & #sb-agent .ag-ico { width: 34px; height: 34px; border-radius: 9px; }
+  & #sb-agent .ag-ico canvas { left: -7px; top: -11px; width: 48px; height: 48px; }
+  & #sb-agent .ag-name { font: 500 14px/1.3 var(--font); letter-spacing: 0; }
+  & #sb-agent .ag-sub { font-size: 12px; }
+  & #sb-agent .ag-go { width: 20px; height: 20px; background: none; color: var(--text-3); }
+  & #sb-agent #btn-agent:hover .ag-go { color: var(--text); }
+  & .sb-agent::after { height: 1px; }
+  & .ag-doors { gap: 0; padding: 0; border-top: 1px solid var(--ox-line); }
+  & .ag-door { gap: 3px; padding: 8px 2px 7px; border-radius: 0; font: 400 11px/1.1 var(--font); color: var(--text-3); transition: background 0.15s var(--ox-ease-2), color 0.15s; }
+  & .ag-door + .ag-door { border-inline-start: 1px solid var(--ox-line); }
+  & .ag-door svg { width: 16px; height: 16px; stroke-width: 1.6; }
+  & .ag-door:hover { background: var(--ox-row); color: var(--text); }
+  & .ag-door:hover > u { transform: none; color: var(--text); }
+  & .ag-door:active { transform: none; background: var(--ox-row-2); }
+}
+
+/* ---- Studio: a card with a lit edge, and four tiles ---- */
+:root[data-ui="studio"] {
+  & .sb-agent { margin: 2px 10px 8px; padding: 5px; border-radius: 15px; background: linear-gradient(180deg, color-mix(in srgb, var(--c1) 9%, var(--card, transparent)), var(--card, transparent) 70%);
+    box-shadow: inset 0 0 0 1px var(--line), 0 12px 26px -20px rgba(0, 0, 0, 0.75); }
+  & .sb-agent:hover { box-shadow: inset 0 0 0 1px var(--line-3, var(--line-2)), 0 12px 26px -18px rgba(0, 0, 0, 0.75); }
+  & .sb-agent::before { content: ""; position: absolute; inset: 0 16px auto; height: 2px; border-radius: 0 0 2px 2px; background: linear-gradient(90deg, var(--c1), color-mix(in srgb, var(--c1) 0%, transparent)); pointer-events: none; }
+  & #sb-agent #btn-agent { border-radius: 11px; padding: 6px 8px 6px 6px; }
+  & .ag-doors { gap: 5px; padding: 5px 0 0; }
+  & .ag-door { padding: 8px 2px 7px; border-radius: 10px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font: 650 9px/1.1 var(--font); letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-3); }
+  &[lang="ar"] .ag-door { letter-spacing: 0; font-size: 10.5px; }
+  & .ag-door > u { color: var(--c1); }
+  & .ag-door:hover { background: color-mix(in srgb, var(--c1) 12%, var(--hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 45%, var(--line)); color: var(--text); transform: translateY(-1px); }
+  & .ag-door:active { transform: scale(0.95); }
+}
+
+/* ---- Pebble: a pill, and a row of pebbles under it ---- */
+:root[data-ui="pebble"] {
+  & .sb-agent { margin: 4px 10px 10px; padding: 0; gap: 9px; background: none; box-shadow: none; }
+  & .sb-agent::after { display: none; } /* here the pill itself lights up while it works */
+  & .sb-agent[data-state="busy"] #btn-agent { box-shadow: inset 0 0 0 1.5px var(--c1), 0 10px 24px -16px var(--c1); }
+  & #sb-agent #btn-agent { padding: 6px 10px 6px 6px; border-radius: 999px; background: color-mix(in srgb, var(--c1) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c1) 30%, transparent);
+    transition: transform 0.35s cubic-bezier(0.2, 1.45, 0.35, 1), background 0.2s, box-shadow 0.2s; }
+  & #sb-agent #btn-agent:hover { background: color-mix(in srgb, var(--c1) 20%, transparent); transform: translateY(-1px); }
+  & #sb-agent .ag-ico { border-radius: 50%; }
+  & .ag-doors { display: flex; justify-content: space-between; gap: 0; padding: 0 8px; }
+  & .ag-door { flex: none; width: 54px; gap: 5px; padding: 0; background: none; font: 550 10.5px/1.1 var(--font); color: var(--text-3); }
+  & .ag-door > u { width: 40px; height: 40px; border-radius: 50%; background: var(--pb-hover, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text-2); }
+  & .ag-door:hover { background: none; color: var(--text); }
+  & .ag-door:hover > u { background: var(--c1); color: var(--on); transform: translateY(-3px) scale(1.06); }
+  & .ag-door:active { transform: none; }
+  & .ag-door:active > u { transform: scale(0.9, 0.84); } /* a pebble gives under the thumb */
+  & .ag-door > b { top: -3px; inset-inline-start: calc(50% + 8px); }
+  & .ag-door > i { top: 0; inset-inline-start: calc(50% + 11px); width: 9px; height: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-agent::after, .ag-door > i::after { animation: none !important; }
+  .ag-door, .ag-door > u { transition: background 0.18s, color 0.18s; }
+}

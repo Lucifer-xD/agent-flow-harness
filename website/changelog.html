@@ -55,8 +55,23 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.47.0" data-reveal>
-          <div class="rel-head"><h2>1.47.0</h2><time datetime="2026-12-04">Dec 4, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.48.0" data-reveal>
+          <div class="rel-head"><h2>1.48.0</h2><time datetime="2026-12-04">Dec 4, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Rafiq's browser, live: watch it, take control. A server from its address alone, and apps in one click</p>
+          <ul>
+            <li><b>Its browser, live:</b> a window inside Rafiq shows the browser it is using as it uses it, wherever it lives: this computer, another one of yours, or a server. Its pointer is drawn where it really points, with a ripple on every click, and a line under the picture says what it is doing.</li>
+            <li><b>Take control:</b> one button and its browser is yours: click, type, scroll, go to an address, go back. Rafiq waits while you drive and carries on from where you leave the page when you hand it back.</li>
+            <li><b>DevTools, for it:</b> ask it for a request or a function and it can find it: any request the page made in full (headers, what was sent, what came back, or as a cURL command), a search through the page's source code, and what the page keeps (cookies and storage).</li>
+            <li><b>A server from its address:</b> type root@address and press Install. AFH tries to sign in by itself. Only if the server wants a password does it ask for it, once: it is used over SSH to let this computer in, never kept and never asked for again. Then AFH installs everything and brings your agent online with nothing else to do.</li>
+            <li><b>Apps in one click:</b> every app's tile has a Connect button. Click it, approve on the app's own sign-in page, and it is connected: no page in between. Apps that only let a sign-in come back to an https address (Calendly) now connect too, by way of a page on the AFH server that only sends your browser on to your own computer.</li>
+            <li><b>Google's apps:</b> AFH can now sign you in to Gmail, Drive, Calendar and the other Google apps with a Google client of its own, so they are one click as well wherever that client is set up. Its secret stays on the AFH server, which only adds it to the sign-in and keeps nothing. A Google client of your own still works and comes first.</li>
+            <li><b>Rafiq's home in the sidebar:</b> in all three interfaces the sidebar now gives Rafiq a home: its head, what it is doing right now, and four doors under it: its chat, its browser (a dot lights while it is open), its apps (with how many are connected) and its routines. Onyx draws it as a quiet strip, Studio as a card of tiles, Pebble as a pill with a row of pebbles. The account has a row of its own at the foot, so its name is never cut.</li>
+            <li><b>Faster through the relay:</b> AFH keeps one connection to the relay instead of opening a new one for every step. A step to an agent on another computer takes about 20 ms where it took close to a second, and its live browser runs at about 12 frames a second.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="v1.47.0" data-reveal>
+          <div class="rel-head"><h2>1.47.0</h2><time datetime="2026-12-04">Dec 4, 2026</time></div>
           <p class="title">Rafiq's apps: plug it in to the apps you use, and it does the work in them</p>
           <ul>
             <li><b>Apps, inside Rafiq:</b> a new page in its dock. Every app it is plugged in to sits on one cable at the top, with a light for its state. Under it the catalog, by what an app is for: mail and meetings, work and notes, sales and support, money, design and sites, travel and everyday, the web and data, code.</li>

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="onyx.css" />
   <link rel="stylesheet" href="pebble.css" />
   <link rel="stylesheet" href="agent.css" />
+  <link rel="stylesheet" href="sidebar.css" />
   <link rel="stylesheet" href="motion.css" />
 </head>
 <body>
@@ -32,8 +33,12 @@
         <div class="brand" id="brand"><span>AFH</span></div>
         <button class="icon-btn" id="btn-collapse" title="Hide sidebar (Ctrl+B)"></button>
       </div>
+      <!-- the agent's home: its head and what it is doing, and four doors into it -->
+      <section class="sb-agent" id="sb-agent" data-state="out">
+        <button class="agent-btn" id="btn-agent" data-state="out" title="Your agent: an always-on AFH on another computer of yours"><span class="ag-ico"><span class="ico" data-icon="bot"></span><i></i></span><span class="ag-text"><b class="ag-name">Rafiq</b><small class="ag-sub">Set up your agent</small></span></button>
+        <div class="ag-doors" id="ag-doors"><button class="ag-door" type="button" data-door="chat" title="Talk to it"><u><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5a7.500 7.500 0 0 1-11 6.600L4.500 20l1-4A7.500 7.500 0 1 1 20 12.500z"/></svg></u><span>Chat</span><b></b><i></i></button><button class="ag-door" type="button" data-door="device" title="Its browser, live: watch it work or take control"><u><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M3 9h18M6.500 6.800h.01M9.300 6.800h.01"/></svg></u><span>Browser</span><b></b><i></i></button><button class="ag-door" type="button" data-door="apps" title="The apps it can use for you"><u><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.500" height="6.500" rx="1.800"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.800"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.800"/><path d="M16.750 13.500v6.500M13.500 16.750H20"/></svg></u><span>Apps</span><b></b><i></i></button><button class="ag-door" type="button" data-door="routines" title="What it does on its own, and when"><u><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg></u><span>Routines</span><b></b><i></i></button></div>
+      </section>
       <button class="new-thread" id="btn-new" title="New thread (Ctrl+N)"><span class="ico" data-icon="plus"></span><span class="lbl">New thread</span><kbd>Ctrl N</kbd></button>
-      <button class="agent-btn" id="btn-agent" data-state="out" title="Your agent: an always-on AFH on another computer of yours"><span class="ag-ico"><span class="ico" data-icon="bot"></span><i></i></span><span class="ag-text"><b class="ag-name">Rafiq</b><small class="ag-sub">Set up your agent</small></span></button>
       <div class="sb-search" id="sb-search" title="Search threads (Ctrl+K)"><span class="ico" data-icon="search"></span><input id="thread-search" placeholder="Search threads" /></div>
       <button class="project-picker" id="project-picker"></button>
       <div class="plugin-slot" data-slot="sidebar"></div>

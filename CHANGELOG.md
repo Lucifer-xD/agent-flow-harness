@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.48.0 (2026-12-04)
+
+**Rafiq's browser, live: watch it, take control. A server from its address alone, and apps in one click**
+
+- **Its browser, live:** a window inside Rafiq shows the browser it is using as it uses it, wherever it lives: this computer, another one of yours, or a server. Its pointer is drawn where it really points, with a ripple on every click, and a line under the picture says what it is doing.
+- **Take control:** one button and its browser is yours: click, type, scroll, go to an address, go back. Rafiq waits while you drive and carries on from where you leave the page when you hand it back.
+- **DevTools, for it:** ask it for a request or a function and it can find it: any request the page made in full (headers, what was sent, what came back, or as a cURL command), a search through the page's source code, and what the page keeps (cookies and storage).
+- **A server from its address:** type root@address and press Install. AFH tries to sign in by itself. Only if the server wants a password does it ask for it, once: it is used over SSH to let this computer in, never kept and never asked for again. Then AFH installs everything and brings your agent online with nothing else to do.
+- **Apps in one click:** every app's tile has a Connect button. Click it, approve on the app's own sign-in page, and it is connected: no page in between. Apps that only let a sign-in come back to an https address (Calendly) now connect too, by way of a page on the AFH server that only sends your browser on to your own computer.
+- **Google's apps:** AFH can now sign you in to Gmail, Drive, Calendar and the other Google apps with a Google client of its own, so they are one click as well wherever that client is set up. Its secret stays on the AFH server, which only adds it to the sign-in and keeps nothing. A Google client of your own still works and comes first.
+- **Rafiq's home in the sidebar:** in all three interfaces the sidebar now gives Rafiq a home: its head, what it is doing right now, and four doors under it: its chat, its browser (a dot lights while it is open), its apps (with how many are connected) and its routines. Onyx draws it as a quiet strip, Studio as a card of tiles, Pebble as a pill with a row of pebbles. The account has a row of its own at the foot, so its name is never cut.
+- **Faster through the relay:** AFH keeps one connection to the relay instead of opening a new one for every step. A step to an agent on another computer takes about 20 ms where it took close to a second, and its live browser runs at about 12 frames a second.
+
 ## 1.47.0 (2026-12-04)
 
 **Rafiq's apps: plug it in to the apps you use, and it does the work in them**

@@ -11,3 +11,5 @@ textual>=8.2,<9
 comtypes>=1.4; sys_platform == "win32"
 # cryptography 48+ has no ready Intel Mac wheel (pip builds one against the system OpenSSL) and the frozen app then fails at start
 cryptography>=44,<48
+# the one-time password sign-in when the agent is put on a server (engine/agent_install.py)
+asyncssh>=2.14

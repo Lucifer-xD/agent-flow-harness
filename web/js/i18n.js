@@ -7,6 +7,9 @@
 const AR = {
   // sidebar, top bar, composer
   "New thread": "محادثة جديدة", "New thread (Ctrl+N)": "محادثة جديدة (Ctrl+N)", "Search threads": "ابحث في المحادثات", "Settings": "الإعدادات",
+  "Chat": "المحادثة", "Apps": "التطبيقات", "Routines": "المهام", "Talk to it": "تحدّث معه",
+  "Its browser, live: watch it work or take control": "متصفحه مباشرةً: شاهده وهو يعمل أو تحكّم فيه أنت", "The apps it can use for you": "التطبيقات التي يستخدمها من أجلك",
+  "What it does on its own, and when": "ما يفعله من تلقاء نفسه، ومتى", "You are driving its browser": "أنت تتحكم في متصفحه", "Waiting for you": "في انتظارك",
   "Today": "اليوم", "Yesterday": "أمس", "This week": "هذا الأسبوع", "No threads yet": "لا توجد محادثات بعد", "No matching threads": "لا توجد محادثات مطابقة",
   "Choose a project folder": "اختر مجلد مشروع", "Open a folder to start.": "افتح مجلدًا للبدء.", "Open folder": "افتح مجلدًا", "Open folder…": "افتح مجلدًا…",
   "Open a folder": "افتح مجلدًا", "Projects": "المشاريع",

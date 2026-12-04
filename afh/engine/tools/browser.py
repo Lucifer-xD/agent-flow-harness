@@ -20,6 +20,7 @@ import itertools
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,7 +37,7 @@ VIEWPORT = (1280, 800)
 MAX_TEXT = 30_000
 NAV_TIMEOUT = 30.0
 ACTIONS = ("open", "screenshot", "text", "elements", "zoom", "click", "double_click", "hover", "drag", "type", "press", "scroll",
-           "back", "forward", "reload", "evaluate", "console", "network", "sources", "close")
+           "back", "forward", "reload", "evaluate", "console", "network", "sources", "storage", "close")
 LAST_URL: dict[str, str] = {}  # session id -> where its tab last was (to reopen it if the tab is lost)
 FALLBACK: set[str] = set()  # threads whose panel tab stopped answering: they use Chrome/Edge instead
 MODIFIERS = {"alt": 1, "ctrl": 2, "control": 2, "meta": 4, "cmd": 4, "command": 4, "win": 4, "shift": 8}
@@ -68,6 +69,7 @@ class Tab:
         self.listeners: list[tuple[str, asyncio.Future]] = []
         self.console: list[str] = []
         self.requests: dict[str, dict] = {}  # requestId -> record, insertion-ordered, capped (the Network tab)
+        self.taps: list = []  # callables(method, params) that also get every event (engine/device.py: the live view)
 
     async def send(self, method: str, params: dict | None = None, timeout: float = 30) -> dict:
         raise NotImplementedError
@@ -92,6 +94,11 @@ class Tab:
             self._log(f"[{e.get('level', 'log')}] {e.get('text', '')} {e.get('url', '')}".rstrip())
         elif method.startswith("Network."):
             self._net(method, params)
+        for tap in list(self.taps):
+            try:
+                tap(method, params)
+            except Exception:
+                log.debug("a tap on %s failed", method, exc_info=True)
         for name, fut in list(self.listeners):
             if name == method and not fut.done():
                 fut.set_result(params)
@@ -113,6 +120,7 @@ class Tab:
                 "id": rid, "url": req.get("url", ""), "method": req.get("method", ""), "type": params.get("type", ""),
                 "reqHeaders": req.get("headers") or {}, "start": params.get("timestamp"), "status": None, "statusText": "",
                 "mime": "", "respHeaders": {}, "size": None, "ms": None, "error": None, "fromCache": False,
+                "hasPost": bool(req.get("hasPostData") or req.get("postData")), "post": req.get("postData"),
             }
             if prev and prev.get("url"):
                 self.requests[rid]["redirectedFrom"] = prev["url"]
@@ -648,10 +656,14 @@ class BrowserTool(BaseTool):
             "(text; into target or x,y if given, else the focused field; submit:true presses Enter), `press` (key, e.g. Enter, Tab, "
             "Escape, Ctrl+A), `scroll` (direction up/down/left/right, optional amount in pixels and x,y), `back`, `forward`, "
             "`reload`, `evaluate` (script: a JS expression, run in the page console — its value is returned), `console` (log "
-            "messages and errors since the last call), `network` (the requests the page made — method, status, type, size, "
-            "timing; pass url=<part of a URL> to get one request's headers and response body), `sources` (the files the page "
-            "loaded — the HTML document, scripts, stylesheets; pass url=<part of a URL> to read one file's contents), `close`. "
-            "Every action except text/elements/evaluate/console/network/sources/close returns a fresh screenshot whose pixels are the "
+            "messages and errors since the last call), `network` (the Network tab: every request the page made — method, status, type, "
+            "size, timing; url=<part of a URL> gives one request in full: headers, request body, response body and a ready cURL line; "
+            "find=<text> gives the requests whose body holds that text, so you can tell which call returned a value), `sources` (the "
+            "Sources tab: the files the page loaded; url=<part of a URL> reads one; find=<a function's name or any text> returns the "
+            "code around it, a function whole, from whichever file has it), `storage` (the Application tab: cookies, local and session "
+            "storage), `close`. When the user asks for a specific request or a function of a site, do the thing on the page that "
+            "triggers it, then use `network` / `sources` with find. "
+            "Every action except text/elements/evaluate/console/network/sources/storage/close returns a fresh screenshot whose pixels are the "
             "page's coordinates. Start a dev server with the shell tool (background: true) first when you need one. "
             "For plain reading of a public page or API, `webfetch` is faster; use the browser when the page needs JavaScript, "
             "a sign-in, or interaction, or when webfetch was turned away."
@@ -672,6 +684,8 @@ class BrowserTool(BaseTool):
                 "direction": {"type": "string", "enum": ["up", "down", "left", "right"], "description": "For scroll."},
                 "amount": {"type": "number", "description": "For scroll: how far in pixels (default 650)."},
                 "script": {"type": "string", "description": "For evaluate: a JavaScript expression; its value is returned."},
+                "find": {"type": "string", "description": "For network/sources: the text to look for in bodies or code (plain text, or /a regular expression/i)."},
+                "offset": {"type": "integer", "description": "For network/sources with url: the character to start reading from, to continue a long body or file."},
             },
             "required": ["action"],
         },
@@ -719,7 +733,13 @@ class BrowserTool(BaseTool):
         if action not in ACTIONS:
             raise ToolError(f"Unknown action {action!r}. Use one of: {', '.join(ACTIONS)}.")
         sid = ctx.session_id
-        panel = use_panel(ctx.settings) and sid not in FALLBACK
+        from afh.engine import device
+
+        agent = device.is_agent(sid)  # the user's agent has a browser of its own (its device), never the panel
+        panel = use_panel(ctx.settings) and sid not in FALLBACK and not agent
+        if agent and action != "close" and not await device.wait_turn(sid):
+            return ToolResult(text="The user has taken over your browser and is still using it themselves. Don't use the browser until they "
+                                   "hand it back; tell them what you wanted to do there.", is_error=True)
         if panel and sid in PANEL.paused:
             return ToolResult(text="The user has taken over this thread's browser tab and is using it themselves. Don't use the browser "
                                    "until they hand it back or ask you to; tell them what you wanted to do there.", is_error=True)
@@ -738,8 +758,12 @@ class BrowserTool(BaseTool):
         async def show(what: str, x=None, y=None, kind: str = "", **more) -> None:
             if panel:
                 await PANEL.activity(sid, what, x, y, kind, **more)
+            else:
+                device.activity(sid, what, x, y, kind, **more)
 
         result = await self._act(page, action, input, url, show)
+        if agent:
+            result.text = device.handed_back(sid) + result.text
         try:  # remembered so a lost tab can be put back where it was
             here = await self._eval(page, "location.href")
             if isinstance(here, str) and urlsplit(here).scheme in ("http", "https", "file"):
@@ -870,6 +894,9 @@ class BrowserTool(BaseTool):
         if action == "sources":
             await show("Inspecting source files")
             return await self._sources(page, input)
+        if action == "storage":
+            await show("Reading what the page keeps")
+            return await self._storage(page)
         # console
         lines, page.console = page.console[:], []
         return ToolResult(text="\n".join(lines) if lines else "No console messages since the last check.")
@@ -994,26 +1021,115 @@ class BrowserTool(BaseTool):
         await page.send("Input.dispatchKeyEvent", {"type": "keyDown" if "text" in params else "rawKeyDown", **params})
         await page.send("Input.dispatchKeyEvent", {"type": "keyUp", **{k: v for k, v in params.items() if k != "text"}})
 
-    # ---- DevTools: network & sources --------------------------------------------------------------
+    # ---- DevTools: network, sources, storage ---------------------------------------------------------
+
+    @staticmethod
+    def _pattern(find: str):
+        """What to look for: plain text, or a regular expression written /like this/ (add i for any case: /like this/i)."""
+        m = re.fullmatch(r"/(.+)/([a-z]*)", find, re.S)
+        try:
+            return re.compile(m.group(1), re.I if "i" in m.group(2) else 0) if m else re.compile(re.escape(find))
+        except re.error as err:
+            raise ToolError(f"That regular expression doesn't compile: {err}")
+
+    @staticmethod
+    def _block(content: str, a: int, b: int, most: int = 6000) -> str:
+        """The code around a match: the whole function or block when one starts there, else the lines around it."""
+        start = max(content.rfind("\n", 0, a) + 1, a - 160)
+        brace = content.find("{", b, b + 400)
+        semi = content.find(";", b, brace if brace != -1 else b + 400)
+        if brace != -1 and semi == -1:
+            depth, i, stop = 0, brace, min(len(content), brace + most)
+            while i < stop:
+                c = content[i]
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return content[start:i + 1]
+                i += 1
+            return content[start:stop] + "\n[…cut: longer than this]"
+        end = content.find("\n", b)
+        end = min(end if end != -1 else len(content), b + 400)
+        return content[start:end]
+
+    @staticmethod
+    def _textual(mime: str, kind: str = "") -> bool:
+        mime = (mime or "").lower()
+        return kind in ("Document", "Script", "Stylesheet", "XHR", "Fetch") or any(t in mime for t in ("json", "javascript", "html", "text", "xml", "css"))
+
+    @staticmethod
+    def _curl(r: dict, post: str) -> str:
+        def q(v: str) -> str:
+            return "'" + str(v).replace("'", "'\\''") + "'"
+
+        parts = [f"curl {q(r.get('url', ''))}"]
+        if (r.get("method") or "GET") not in ("GET", "POST") or (r.get("method") == "POST" and not post):
+            parts.append(f"-X {r['method']}")
+        for k, v in list((r.get("reqHeaders") or {}).items())[:40]:
+            if not k.startswith(":") and k.lower() not in ("content-length", "accept-encoding"):
+                parts.append(f"-H {q(f'{k}: {v}')}")
+        if post:
+            parts.append(f"--data-raw {q(post[:4000])}")
+        return " \\\n  ".join(parts)
+
+    async def _post_data(self, page: Tab, r: dict) -> str:
+        if r.get("post") is None and r.get("hasPost"):
+            try:
+                r["post"] = str((await page.send("Network.getRequestPostData", {"requestId": r["id"]}, timeout=10)).get("postData") or "")
+            except (ToolError, asyncio.TimeoutError):
+                r["post"] = ""
+        return r.get("post") or ""
+
+    async def _body(self, page: Tab, r: dict) -> str | None:
+        """A response's text, or None when it has none to read (binary, gone from the browser's buffer)."""
+        try:
+            got = await page.send("Network.getResponseBody", {"requestId": r["id"]}, timeout=15)
+        except (ToolError, asyncio.TimeoutError):
+            return None
+        return None if got.get("base64Encoded") else str(got.get("body") or "")
 
     async def _network(self, page: Tab, input: dict) -> ToolResult:
-        """List the requests the page made, or (with url) one request's headers and response body."""
+        """List the requests the page made; with url, one request in full; with find, the requests whose body holds a text."""
         reqs = list(page.requests.values())
         if not reqs:
             return ToolResult(text="No network requests recorded for this tab yet. Open or reload a page first "
                                    "(requests are captured from when the tab opens).")
         want = str(input.get("url") or "").strip().lower()
+        find = str(input.get("find") or "").strip()
         if want:
-            matches = [r for r in reqs if want in (r.get("url") or "").lower()]
-            if not matches:
+            reqs = [r for r in reqs if want in (r.get("url") or "").lower()]
+            if not reqs:
                 return ToolResult(text=f"No recorded request's URL contains {want!r}. Call `network` with no url to list them.", is_error=True)
-            blocks = [await self._request_detail(page, r) for r in matches[-5:]]
-            head = "" if len(matches) <= 5 else f"(showing the last 5 of {len(matches)} matching requests)\n\n"
-            return ToolResult(text=head + ("\n\n" + "─" * 48 + "\n\n").join(blocks), truncated=len(matches) > 5)
+        if find:
+            pat, hits = self._pattern(find), []
+            for r in reversed(reqs[-160:]):
+                if len(hits) >= 8:
+                    break
+                post = await self._post_data(page, r)
+                body = await self._body(page, r) if self._textual(r.get("mime", ""), r.get("type", "")) and not r.get("error") else None
+                for where, text in (("request body", post), ("response", body or "")):
+                    m = pat.search(text) if text else None
+                    if m:
+                        a, b = max(0, m.start() - 200), min(len(text), m.end() + 300)
+                        hits.append(f"{self._request_line(r).strip()}\n  in the {where}, at character {m.start()}:\n{text[a:b]}")
+                        break
+            if not hits:
+                return ToolResult(text=f"No recorded request or response holds {find!r}" + (f" (among those whose URL contains {want!r})" if want else "") +
+                                       ". The page may not have made that request yet: do the thing on the page that triggers it, then look again.")
+            return ToolResult(text=f"Requests that hold {find!r} (newest first). Call `network` with url=<part of that URL> for the whole request:\n\n" +
+                                   ("\n\n" + "─" * 48 + "\n\n").join(hits))
+        if want:
+            offset = max(0, int(input.get("offset") or 0))
+            blocks = [await self._request_detail(page, r, offset) for r in reqs[-5:]]
+            head = "" if len(reqs) <= 5 else f"(showing the last 5 of {len(reqs)} matching requests)\n\n"
+            return ToolResult(text=head + ("\n\n" + "─" * 48 + "\n\n").join(blocks), truncated=len(reqs) > 5)
         lines = [self._request_line(r) for r in reqs[-150:]]
         extra = "" if len(reqs) <= 150 else f"(last 150 of {len(reqs)})\n"
         return ToolResult(text=f"Network requests (oldest first) — status, method, type, size, time, URL:\n{extra}" + "\n".join(lines) +
-                               "\n\nCall `network` with url=<part of a URL> to see one request's headers and response body.")
+                               "\n\nCall `network` with url=<part of a URL> for one request in full (headers, bodies, a cURL line), or with "
+                               "find=<text> for the requests whose body holds that text.")
 
     @staticmethod
     def _request_line(r: dict) -> str:
@@ -1024,7 +1140,7 @@ class BrowserTool(BaseTool):
         ms = f"{r['ms']}ms" if r.get("ms") is not None else ("cache" if r.get("fromCache") else "-")
         return f"{status:>4} {r.get('method', ''):4} {(r.get('type') or '')[:11]:11} {size_s:>6} {ms:>7}  {(r.get('url') or '')[:170]}"
 
-    async def _request_detail(self, page: Tab, r: dict) -> str:
+    async def _request_detail(self, page: Tab, r: dict, offset: int = 0) -> str:
         def headers(h: dict) -> str:
             return "\n".join(f"  {k}: {v}" for k, v in list((h or {}).items())[:40]) or "  (none)"
 
@@ -1035,21 +1151,25 @@ class BrowserTool(BaseTool):
         if r.get("redirectedFrom"):
             parts.append(f"Redirected from: {r['redirectedFrom']}")
         parts.append("Request headers:\n" + headers(r.get("reqHeaders")))
+        post = await self._post_data(page, r)
+        if post:
+            parts.append("Request body:\n" + post[:6000] + ("\n[…cut]" if len(post) > 6000 else ""))
         if r.get("respHeaders"):
             parts.append("Response headers:\n" + headers(r.get("respHeaders")))
-        body = "(not fetched)"
-        try:
-            got = await page.send("Network.getResponseBody", {"requestId": r["id"]})
-            raw = got.get("body") or ""
-            body = f"(binary, {len(raw)} base64 chars)" if got.get("base64Encoded") else raw
-        except ToolError:
-            body = "(response body not available — it may have been evicted from the buffer, or the request has no body)"
-        cut = len(body) > 8000
-        parts.append("Response body:\n" + body[:8000] + ("\n[…cut]" if cut else ""))
+        body = await self._body(page, r)
+        if body is None:
+            body = "(no response body to show: it is binary, the request has none, or the browser no longer keeps it)"
+            parts.append("Response body:\n" + body)
+        else:
+            piece = body[offset:offset + 12000]
+            more = len(body) - offset - len(piece)
+            parts.append(f"Response body ({len(body)} characters" + (f", from {offset}" if offset else "") + "):\n" + piece +
+                         (f"\n[…{more} more: call again with offset={offset + len(piece)}]" if more > 0 else ""))
+        parts.append("As cURL:\n" + self._curl(r, post))
         return "\n".join(parts)
 
     async def _sources(self, page: Tab, input: dict) -> ToolResult:
-        """List the files the page loaded, or (with url) read one file's contents."""
+        """List the files the page loaded; with url, read one; with find, the places in them where a text is (a function, a name)."""
         tree = await page.send("Page.getResourceTree")
         res: list[dict] = []
 
@@ -1066,6 +1186,30 @@ class BrowserTool(BaseTool):
         if not res:
             return ToolResult(text="No source files found. Open a page first.")
         want = str(input.get("url") or "").strip().lower()
+        find = str(input.get("find") or "").strip()
+        if find:
+            pat, hits, looked = self._pattern(find), [], 0
+            files = [x for x in res if x.get("type") in ("Document", "Script", "Stylesheet", "XHR", "Fetch", "Other") and (not want or want in (x.get("url") or "").lower())]
+            for f in files[:120]:
+                if len(hits) >= 10:
+                    break
+                try:
+                    got = await page.send("Page.getResourceContent", {"frameId": f["frameId"], "url": f["url"]}, timeout=20)
+                except (ToolError, asyncio.TimeoutError):
+                    continue
+                if got.get("base64Encoded"):
+                    continue
+                looked += 1
+                content = got.get("content") or ""
+                for n, m in enumerate(pat.finditer(content)):
+                    if n >= 3 or len(hits) >= 10:
+                        break
+                    hits.append(f"{f['url']} — at character {m.start()}:\n{self._block(content, m.start(), m.end())}")
+            if not hits:
+                return ToolResult(text=f"{find!r} is in none of the {looked} files this page loaded" + (f" whose URL contains {want!r}" if want else "") +
+                                       ". Try another spelling, a regular expression (/like this/i), or `network` with find for code that came in a response.")
+            return ToolResult(text=f"Where {find!r} is in this page's code ({len(hits)} place{'s' if len(hits) != 1 else ''}; a function or block is given whole):\n\n" +
+                                   ("\n\n" + "─" * 48 + "\n\n").join(hits))
         if want:
             match = next((x for x in res if want in (x.get("url") or "").lower()), None)
             if not match:
@@ -1077,12 +1221,39 @@ class BrowserTool(BaseTool):
             content = got.get("content") or ""
             if got.get("base64Encoded"):
                 return ToolResult(text=f"{match['url']} ({match.get('type')}) is binary ({len(content)} base64 chars); not shown as text.")
-            cut = len(content) > MAX_TEXT
-            return ToolResult(text=f"{match['url']} ({match.get('type')}):\n\n{content[:MAX_TEXT]}" + ("\n\n[…cut]" if cut else ""), truncated=cut)
+            offset = max(0, int(input.get("offset") or 0))
+            piece = content[offset:offset + MAX_TEXT]
+            more = len(content) - offset - len(piece)
+            return ToolResult(text=f"{match['url']} ({match.get('type')}, {len(content)} characters" + (f", from {offset}" if offset else "") + f"):\n\n{piece}" +
+                                   (f"\n\n[…{more} more: call again with offset={offset + len(piece)}, or use find=<text> to go straight to a function]" if more > 0 else ""),
+                              truncated=more > 0)
         lines = [f"{(x.get('type') or '?'):10} {(x.get('url') or '')[:180]}" for x in res[:200]]
         extra = "" if len(res) <= 200 else f"(first 200 of {len(res)})\n"
         return ToolResult(text=f"Source files this page loaded (document, scripts, stylesheets, images…):\n{extra}" + "\n".join(lines) +
-                               "\n\nCall `sources` with url=<part of a URL> to read one file's contents.")
+                               "\n\nCall `sources` with url=<part of a URL> to read one file, or with find=<text> (a function's name, a string) "
+                               "to get the code around it from whichever file has it.")
+
+    async def _storage(self, page: Tab) -> ToolResult:
+        """What the page keeps in the browser: its cookies, local storage and session storage (the Application tab)."""
+        def cut(v) -> str:
+            v = str(v)
+            return v if len(v) <= 300 else v[:300] + f"… ({len(v)} characters)"
+
+        where = await self._eval(page, "location.href")
+        try:
+            cookies = (await page.send("Network.getCookies", {"urls": [where]} if isinstance(where, str) and where.startswith("http") else {})).get("cookies") or []
+        except ToolError:
+            cookies = []
+        stores = await self._eval(page, "(() => { const d = (s) => { try { return Object.fromEntries(Object.keys(s).map(k => [k, s.getItem(k)])); } "
+                                        "catch (e) { return {}; } }; return {local: d(localStorage), session: d(sessionStorage)}; })()") or {}
+        out = [f"{await self._where(page)}", f"Cookies ({len(cookies)}):"]
+        out += [f"  {c.get('name')} = {cut(c.get('value', ''))}   [{c.get('domain')}{c.get('path')}" + ("; HttpOnly" if c.get("httpOnly") else "") +
+                ("; Secure" if c.get("secure") else "") + "]" for c in cookies[:80]] or ["  (none)"]
+        for label, key in (("Local storage", "local"), ("Session storage", "session")):
+            items = stores.get(key) or {}
+            out.append(f"{label} ({len(items)}):")
+            out += [f"  {k} = {cut(v)}" for k, v in list(items.items())[:80]] or ["  (none)"]
+        return ToolResult(text="\n".join(out)[:MAX_TEXT])
 
     async def _shot(self, page: Tab, summary: str) -> ToolResult:
         data, w, h = await page.screenshot()

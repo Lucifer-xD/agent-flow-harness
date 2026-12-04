@@ -261,7 +261,7 @@ def test_network_lists_requests_and_drills_into_one(panel):
         detail = await tool.run(ctx(), {"action": "network", "url": "data.json"})
         assert "GET https://shop.test/api/data.json" in detail.text
         assert "Status: 200 OK" in detail.text
-        assert "Response body:" in detail.text and '{"ok": true}' in detail.text
+        assert "Response body (" in detail.text and '{"ok": true}' in detail.text
 
         miss = await tool.run(ctx(), {"action": "network", "url": "nope.js"})
         assert miss.is_error and "No recorded request" in miss.text
@@ -285,7 +285,7 @@ def test_sources_lists_files_and_reads_one(panel):
         assert "Stylesheet" in listed.text and "https://shop.test/style.css" in listed.text
 
         read = await tool.run(ctx(), {"action": "sources", "url": "app.js"})
-        assert "https://shop.test/app.js (Script)" in read.text and "console.log('hi')" in read.text
+        assert "https://shop.test/app.js (Script, " in read.text and "console.log('hi')" in read.text
 
         miss = await tool.run(ctx(), {"action": "sources", "url": "nope"})
         assert miss.is_error and "No loaded file" in miss.text

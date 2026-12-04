@@ -23,6 +23,7 @@
 // Nothing loops while it is idle: every motion is a spring that comes to rest, and loops run only while it works.
 
 import { api, native } from "./api.js";
+import { createDevice } from "./device.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { createRafiq } from "./rafiq3d.js";
 import { SIGN_INS, connectChatGPTWeb, signIn } from "./settings-models.js";
@@ -238,17 +239,31 @@ function miniHead(btn, box) {
   return mini;
 }
 
+let lastPulse = null; // what the sidebar last heard of it: what it is doing, its browser, how many apps
 function paintButton(p) {
   const btn = btnEl();
   if (!btn || !over) return;
+  if (p) lastPulse = p;
+  const beat = p || lastPulse || {};
   const remote = remoteHome();
   const state = p?.state || chat?.state;
   const busy = state === "working" || state === "waiting";
   const asleep = remote && !remote.online, closed = remote && remote.online && !ready(remote);
   btn.dataset.state = asleep ? "off" : closed ? "closed" : busy || running() ? "busy" : "on";
+  const doing = (page ? chat?.doing : beat.doing) || "";
   btn.querySelector(".ag-name").textContent = p?.name || chat?.profile?.name || savedName() || DEFAULT_NAME;
   btn.querySelector(".ag-sub").textContent = asleep ? `Asleep · ${remote.name}` : closed ? `${remote.name} is closed to this computer`
-    : state === "waiting" ? "Waiting for you" : busy ? "Working…" : btn.dataset.unread === "1" ? "New message" : remote ? `On ${remote.name}` : "On this computer";
+    : state === "waiting" ? "Waiting for you" : beat.control ? "You are driving its browser" : busy ? `${NOW[doing] || "Working"}…`
+      : btn.dataset.unread === "1" ? "New message" : remote ? `On ${remote.name}` : "On this computer";
+  // its home in the sidebar: the same colours, and the doors say what is behind them
+  const home = btn.closest(".sb-agent");
+  if (home) {
+    home.dataset.state = asleep ? "off" : closed ? "closed" : state === "waiting" ? "wait" : busy || running() ? "busy" : "on";
+    const door = (d) => home.querySelector(`[data-door="${d}"]`);
+    const web = door("device"), appsDoor = door("apps");
+    if (web) web.dataset.live = asleep || closed ? "" : beat.control ? "2" : beat.browser ? "1" : "";
+    if (appsDoor) appsDoor.querySelector("b").textContent = beat.apps ? String(beat.apps) : "";
+  }
   btn.title = "Your agent: an AFH that stays on for you";
   btn.classList.add("rq-btn");
   if (!btn.querySelector(".ag-go")) btn.append(el("span.ag-go", { html: `<svg ${STROKE}><path d="M9 6l6 6-6 6"/></svg>` }));
@@ -257,6 +272,7 @@ function paintButton(p) {
   if (p?.look || chat?.profile?.look) local("afh-agent-look", JSON.stringify(look));
   const L = fullLook(look);
   paintVars(btn, L);
+  if (home) paintVars(home, L);
   btn.dataset.motion = L.motion;
   const box = btn.querySelector(".ag-ico");
   if (!box) return;
@@ -403,6 +419,7 @@ const SVGS = {
   wand: `<svg ${STROKE}><path d="M5 19 16 8M14 4l.8 2.200L17 7l-2.2.8L14 10l-.8-2.200L11 7l2.2-.8L14 4zM19 13l.5 1.500L21 15l-1.5.5L19 17l-.5-1.500L17 15l1.5-.5L19 13z"/></svg>`,
   face: `<svg ${STROKE}><rect x="3.5" y="6" width="17" height="14.5" rx="6"/><path d="M9.5 12v2.200M14.5 12v2.200M11.5 6c0-1.6.9-2.7 2.6-2.9"/></svg>`,
   desk: `<svg ${STROKE}><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.500v15"/></svg>`,
+  wheel: `<svg ${STROKE}><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 3.500v6.300M4.600 16.200l5.500-3.100M19.400 16.200l-5.500-3.100"/></svg>`,
   lock: `<svg ${STROKE}><rect x="5" y="11" width="14" height="10" rx="3"/><path class="sh" d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
   tick: `<svg ${STROKE}><path d="M5 12.500l4.5 4.500L19 7.500"/></svg>`,
   apps: `<svg ${STROKE}><rect x="3.5" y="3.500" width="7" height="7" rx="2.200"/><rect x="13.5" y="3.500" width="7" height="7" rx="2.200"/><rect x="3.5" y="13.500" width="7" height="7" rx="2.200"/><path d="M17 13.500v7M13.500 17h7"/></svg>`,
@@ -449,7 +466,7 @@ export function onAppsEvent() {
 
 export function openAgent(ctx, opts = {}) {
   if (ctx) lastCtx = ctx;
-  if (page) { if (opts.view) page.show(opts.view); return; }
+  if (page) { if (opts.view) page.show(opts.view); if (opts.device) page.device(); return; }
   hidePsst();
   const open = new Set(), trails = new Set(), drafts = { text: "", replies: {}, fact: "", name: null, instr: null, become: "" };
   const cache = new Map(), sigs = {};
@@ -461,6 +478,7 @@ export function openAgent(ctx, opts = {}) {
   let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
   let body3d = null, own = null, glOff = false, dockAt = null;
   let apps = null, appsP = null, appsQ = "", appsCat = "", appsTimer = 0, apWait = null, apShown = null, pvTop = 0;
+  const goingApps = new Set(), freshApps = new Set(); // apps whose sign-in is being opened, and apps that just came in
   let regQ = "", regRows = null, regErr = "", regTimer = 0, regPaint = null;
   // the desk opens by itself while its browser is open (deskAuto), or stays as you left it
   let deskOpen = local("afh-agent-desk") === "1" && innerWidth > 1180, deskAuto = false;
@@ -641,6 +659,7 @@ export function openAgent(ctx, opts = {}) {
     if (closing) return;
     closing = true;
     clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer);
+    dev.destroy();
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointermove", onMove);
     if (saveTimer) { clearTimeout(saveTimer); saveLook(); }
@@ -657,6 +676,10 @@ export function openAgent(ctx, opts = {}) {
 
   // Esc: the provider page, the welcome, a page, the desk over a narrow window, then back to AFH
   const onKey = (e) => {
+    if (dev.shown()) { // its browser's window is open: Esc closes it, unless you are driving (then the page gets every key)
+      if (e.key === "Escape" && !dev.driving() && !document.querySelector(".scrim")) { e.stopImmediatePropagation(); dev.close(); }
+      return;
+    }
     if (e.key !== "Escape" || document.querySelector(".scrim") || document.querySelector(".pop")) return;
     e.stopImmediatePropagation();
     if (pv) closePv();
@@ -682,7 +705,7 @@ export function openAgent(ctx, opts = {}) {
     paintButton();
     const remote = over?.home && over.home !== "self";
     timer = setTimeout(() => load(), busy() || running() ? (remote ? 1500 : 900) : 7000); // only while the app is open
-    if (chat?.browser && !shotTimer) watchScreen();
+    watchScreen();
   };
   const markDock = () => { for (const b of dock.children) b.classList.toggle("on", b.dataset.v === view); };
   const setView = (v) => {
@@ -707,7 +730,8 @@ export function openAgent(ctx, opts = {}) {
     local("afh-agent-desk", on ? "1" : "0");
     render();
   };
-  page = { load, close, show: setView, apps: () => { if (apps) loadApps(); } };
+  page = { load, close, show: setView, apps: () => { if (apps) loadApps(); }, device: () => dev.open() };
+  if (opts.device) setTimeout(() => { if (page && !closing) dev.open(); }, moving() ? 950 : 80); // once it has walked in
 
   // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
   const pickModel = () => setView("brain");
@@ -943,7 +967,7 @@ export function openAgent(ctx, opts = {}) {
   // comes by its address. Apps live where it lives: on another computer the browser sign-in is made here and handed over ----
   const liveApp = (c) => !!c && !!c.state && c.state !== "off";
   const appOf = (id) => (apps?.connectors || []).find((c) => c.id === id) || null;
-  const appsSig = () => (apps ? `${(apps.connectors || []).length}#${apps.google?.configured ? 1 : 0}#${apps.error || ""}#`
+  const appsSig = () => (apps ? `${(apps.connectors || []).length}#${apps.google?.configured ? 1 : 0}#${apps.error || ""}#${[...goingApps].join(",")}#${[...freshApps].join(",")}#`
     + (apps.connectors || []).filter((c) => liveApp(c) || c.error).map((c) => `${c.id}:${c.state}:${c.tools || 0}:${c.error || ""}`).join("|") : "");
   const stateLine = (c) => (c.state === "connected" ? (c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"}` : "On") : c.state === "paused" ? "Paused" : c.state === "signing-in" ? "Waiting for you"
     : c.state === "connecting" ? "Starting up" : c.state === "signin" ? "Sign in again" : c.state === "error" ? "Not working" : "");
@@ -991,17 +1015,21 @@ export function openAgent(ctx, opts = {}) {
     const all = apps.connectors || [], mine = all.filter(liveApp), more = apps.more || [];
     const hubs = (apps.hubs || []).map(appOf).filter(Boolean);
     const tile = (c, via) => {
+      const going = !via && goingApps.has(c.id);
       const t = el(`button.rq-app${liveApp(c) ? ".on" : ""}${via ? ".via" : ""}`, { type: "button", style: { "--c": c.color || hueOf(c.name || c.id) },
         dataset: { id: c.id, c: via ? "more" : c.category || "custom", n: `${c.name} ${c.id} ${via ? "hub zapier make pipedream" : c.description || ""}`.toLowerCase() },
         on: { click: () => openApp(c, t, via) } },
-        appMark(c, 46), el("span", el("b", { dir: "auto" }, c.name), el("small", { dir: "auto" }, via ? "Through a hub" : liveApp(c) ? stateLine(c) : c.description || "")),
-        liveApp(c) ? el(`em.ok${c.state === "signin" || c.state === "error" ? ".bad" : ""}`, { html: SVGS.tick }) : c.auth === "none" && !via ? el("em", "no sign-in") : null);
+        appMark(c, 46), el("span", el("b", { dir: "auto" }, c.name), el("small", { dir: "auto" }, via ? "Through a hub" : going ? "Opening its sign-in…" : liveApp(c) ? stateLine(c) : c.description || "")),
+        going || c.state === "signing-in" ? el("i.rq-app-spin") : liveApp(c) ? el(`em.ok${c.state === "signin" || c.state === "error" ? ".bad" : ""}`, { html: SVGS.tick })
+          : via ? null : el("u.rq-app-go", oneStep(c) ? "Connect" : c.auth === "token" ? "Add key" : "Set up"));
+      if (going) t.classList.add("going");
+      if (c.state === "signing-in") t.classList.add("waiting");
       return t;
     };
     // what is plugged in, on one cable that runs to him
     const board = el(`div.rq-board${mine.length ? "" : ".empty"}.st`, el("div.rq-board-in",
       mine.length ? mine.map((c, i) => {
-        const b = el(`button.rq-plugd.s-${c.state}`, { type: "button", style: { "--j": Math.min(i, 12), "--c": c.color || hueOf(c.name || c.id) }, on: { click: () => openAp(b, () => (c.state === "signing-in" ? apWaiting(c) : apInfo(c))) } },
+        const b = el(`button.rq-plugd.s-${c.state}${freshApps.has(c.id) ? ".new" : ""}`, { type: "button", style: { "--j": Math.min(i, 12), "--c": c.color || hueOf(c.name || c.id) }, on: { click: () => openAp(b, () => (c.state === "signing-in" ? apWaiting(c) : apInfo(c))) } },
           appMark(c, 54), el("b", { dir: "auto" }, c.name), el("small", stateLine(c)), el("i.rq-led"));
         return b;
       }) : [el("span.rq-sock"), el("span.rq-sock"), el("span.rq-sock"), el("p", { dir: "auto" }, `Nothing plugged in yet. Pick an app and ${name()} can work in it for you.`)]));
@@ -1077,7 +1105,46 @@ export function openAgent(ctx, opts = {}) {
     R.hop(0.6);
     draw();
   };
-  const openApp = (c, tile, via) => openAp(tile, () => (via ? apVia(c) : c.state === "signing-in" ? apWaiting(c) : liveApp(c) ? apInfo(c) : apPlug(c)));
+  // one step: nothing to type or set up first. A press opens the app's own page; approving there is all there is to it
+  const oneStep = (c) => c.auth === "oauth" || c.auth === "none" || (c.auth === "google" && !!apps?.google?.configured);
+  const openApp = (c, tile, via) => {
+    if (!via && !liveApp(c) && oneStep(c)) return plugNow(c);
+    openAp(tile, () => (via ? apVia(c) : c.state === "signing-in" ? apWaiting(c) : liveApp(c) ? apInfo(c) : apPlug(c)));
+  };
+  const redrawApps = () => { sigs.page = ""; render(); };
+  const plugNow = async (c) => {
+    if (goingApps.has(c.id)) return;
+    if (apWait?.inline && apWait.id !== c.id) { toast(`Finish signing in to ${appOf(apWait.id)?.name || "the other app"} first, or cancel it.`, "info", 5000); R.poke(); return; }
+    goingApps.add(c.id);
+    redrawApps();
+    R.hop(0.6);
+    try {
+      const r = await appsDo({ op: "connect", id: c.id });
+      goingApps.delete(c.id);
+      if (r.url) {
+        apWait = { id: c.id, url: r.url, inline: true };
+        native.openExternal(r.url);
+        redrawApps();
+        clearTimeout(appsTimer);
+        appsTimer = setTimeout(loadApps, 1500);
+      } else plugged(appOf(c.id) || c);
+    } catch (e) {
+      goingApps.delete(c.id);
+      redrawApps();
+      toast(e.message, "err", 8000);
+      R.poke();
+    }
+  };
+  const plugged = (c) => {
+    freshApps.add(c.id);
+    setTimeout(() => { freshApps.delete(c.id); }, 2600);
+    redrawApps();
+    R.joy(1100);
+    say(quip("app", c.name) || `${c.name} is in.`);
+    toast(`${c.name} is connected.`, "ok", 3200);
+    clearTimeout(appsTimer);
+    appsTimer = setTimeout(loadApps, 1200);
+  };
   const apHead = (c) => [el("button.rq-crumb.st", { type: "button", on: { click: () => closePv() } }, vico("back"), "All apps"),
     el("h1.st", appMark(c, 54), el("span", { dir: "auto" }, c.name))];
   const toolsLine = (c) => (c.state === "connected" ? (c.tools ? `${c.tools} new tool${c.tools === 1 ? "" : "s"} for ${name()} to work with.` : `Connected. Its tools show up as soon as ${c.name} lists them.`)
@@ -1111,7 +1178,8 @@ export function openAgent(ctx, opts = {}) {
       id, secret, go);
   };
   const apPlug = (c, note) => {
-    apWait = null; apShown = null;
+    if (!apWait?.inline) apWait = null;
+    apShown = null;
     let way;
     if (c.auth === "google" && !apps?.google?.configured) way = googleWay(c);
     else if (c.auth === "token") {
@@ -1140,7 +1208,8 @@ export function openAgent(ctx, opts = {}) {
     R.nod();
   };
   const apWaiting = (c, url) => {
-    apWait = { id: c.id, url: url || "" }; apShown = null;
+    apWait = { id: c.id, url: url || (apWait?.id === c.id ? apWait.url : "") }; apShown = null;
+    url = apWait.url;
     pvShell(el("div.rq-done",
       el("div.rq-cable.st", appMark(c, 84), el("span.rq-wire.wait", el("i")), avatar(L(), "", ".rq-cable-me")),
       el("h1.st", "Waiting for ", el("b", "you")),
@@ -1152,11 +1221,18 @@ export function openAgent(ctx, opts = {}) {
   };
   const stepWait = () => {
     if (!apWait) return;
-    if (!pv) { apWait = null; return; }
+    if (!pv && !apWait.inline) { apWait = null; return; }
     const c = appOf(apWait.id);
     if (!c || c.state === "signing-in") return;
+    const inline = apWait.inline && !pv;
     apWait = null;
-    if (c.state === "connected" || c.state === "connecting" || c.state === "paused") apDone(c);
+    const ok = c.state === "connected" || c.state === "connecting" || c.state === "paused";
+    if (inline) { // signed in from the tile: the tile itself says so
+      if (ok) plugged(c);
+      else { redrawApps(); toast(c.error ? `${c.name}: ${c.error}` : `The sign-in to ${c.name} was closed before it finished.`, "err", 7000); R.poke(); }
+      return;
+    }
+    if (ok) apDone(c);
     else apPlug(c, c.error ? `That did not work: ${c.error}` : "The sign-in was closed before it finished. Try again when you are ready.");
   };
   const apDone = (c) => {
@@ -1178,7 +1254,8 @@ export function openAgent(ctx, opts = {}) {
   };
   const apInfo = (c0) => {
     const c = appOf(c0.id) || c0;
-    apWait = null; apShown = null;
+    if (!apWait?.inline) apWait = null;
+    apShown = null;
     const bad = c.state === "signin" || c.state === "error";
     const again = el("button.rq-big.c", { type: "button" }, ico("user"), c.auth === "token" ? "Paste a new token" : "Sign in again");
     again.addEventListener("click", () => (c.auth === "token" ? apPlug({ ...c, state: "off" }) : start(c, again)));
@@ -1200,7 +1277,8 @@ export function openAgent(ctx, opts = {}) {
   };
   const apVia = (m) => {
     const hubs = (apps?.hubs || []).map(appOf).filter(Boolean);
-    apWait = null; apShown = null;
+    if (!apWait?.inline) apWait = null;
+    apShown = null;
     pvShell(...apHead(m),
       el("p.rq-sub.st", { dir: "auto" }, `${m.name} has no sign-in of its own for agents yet. These hubs reach it along with thousands of other apps: sign in to one, then switch ${m.name} on inside it.`),
       el("div.rq-hubs.st", hubs.map((h, i) => el(`button.rq-hub${liveApp(h) ? ".on" : ""}`, { type: "button", style: { "--c": h.color || hueOf(h.name) }, on: { click: () => (liveApp(h) ? apInfo(h) : apPlug(h)) } },
@@ -1209,7 +1287,8 @@ export function openAgent(ctx, opts = {}) {
     R.nod();
   };
   const apCustom = (seed = {}) => {
-    apWait = null; apShown = null;
+    if (!apWait?.inline) apWait = null;
+    apShown = null;
     const nameIn = el("input.rq-key.plain", { placeholder: "Its name, like Our wiki", value: seed.name || "", spellcheck: false });
     const urlIn = el("input.rq-key", { placeholder: "https://example.com/mcp", value: seed.url || "", spellcheck: false, autocomplete: "off" });
     const keyIn = el("input.rq-key", { type: "password", placeholder: "Its key or token", autocomplete: "off", spellcheck: false, hidden: seed.auth !== "token" });
@@ -1252,26 +1331,16 @@ export function openAgent(ctx, opts = {}) {
       appMark(a.color ? a : { ...a, color: hueOf(a.name) }, 30), el("span", { dir: "auto" }, have ? `${a.name} is plugged in` : `Connect ${a.name}`), have ? el("em", { html: SVGS.tick }) : vico("arrow"));
   })) : null);
 
-  // ---- its browser's screen, while it has one open: it shows on the desk, which opens for it ----
-  const watchScreen = async () => {
-    clearTimeout(shotTimer);
-    if (!root.isConnected) return;
+  // ---- its device: its browser, live on the desk and in a window of its own, where you can take the wheel (device.js) ----
+  const dev = createDevice({ root, name, homeName, onState: (s) => {
     const was = !!shot?.open;
-    try { shot = await api.get("/api/agent/screen"); } catch { shot = null; }
+    shot = s.open ? { open: true, url: s.url, image: s.painted, error: s.error, control: s.control } : s.error ? { open: false, error: s.error } : null;
     if (shot?.open && !was && !deskOpen && innerWidth > 820) { deskOpen = deskAuto = true; root.dataset.desk = "1"; }
     if (!shot?.open && was && deskAuto) { deskOpen = deskAuto = false; root.dataset.desk = ""; }
     once("desk", deskSig(), drawDesk);
     once("tools", toolsSig(), drawTools);
-    const img = desk.querySelector(".rq-shot img");
-    if (img && shot?.image && img.getAttribute("src") !== shot.image) img.src = shot.image;
-    shotTimer = shot?.open ? setTimeout(watchScreen, chat?.state === "working" ? 1800 : 6000) : 0;
-  };
-  const bigger = () => {
-    const big = el("img", { src: shot?.image || "", alt: "" });
-    const d = modal(el("div.m-body.ag-screen-big", el("div.ag-screen-bar", el("small", shot?.url || ""), el("button.icon-btn", { html: icon("x"), on: { click: () => d.close() } })), big), { small: true });
-    d.box.classList.add("ag-screen-modal");
-    const again = setInterval(async () => { if (!big.isConnected) return clearInterval(again); try { const s = await api.get("/api/agent/screen"); if (s.image) big.src = s.image; } catch { /* next time */ } }, 1500);
-  };
+  } });
+  const watchScreen = () => dev.watch(!!chat?.browser);
 
   const act = async (fn) => { try { const r = await fn(); if (r && r.messages) chat = r; await load(); refreshAgentButton(); return true; } catch (e) { toast(e.message, "err", 7000); return false; } };
   // ---- the Look: applied at once, saved a moment later; after that the agent's own changes show again ----
@@ -1356,7 +1425,7 @@ export function openAgent(ctx, opts = {}) {
     return out;
   };
   const cap1 = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
-  const deskSig = () => JSON.stringify([deskOpen, chat?.state, chat?.doing, baseState(), activity(), !!shot?.open, !!shot?.image, shot?.url, shot?.error, name(), homeName()]);
+  const deskSig = () => JSON.stringify([deskOpen, chat?.state, chat?.doing, baseState(), activity(), !!shot?.open, shot?.url, shot?.error, !!shot?.control, name(), homeName()]);
   const drawDesk = () => {
     if (!deskOpen) return; // what it showed stays while it slides away
     const working = chat?.state === "working", base = baseState(), acts = activity();
@@ -1366,11 +1435,12 @@ export function openAgent(ctx, opts = {}) {
       el(`section.rq-now.${base}`, el("h4", "Now"), el("b", now),
         working && acts[0]?.live && acts[0].did ? el("small", { dir: "ltr" }, acts[0].did) : null,
         working ? el("div.rq-progress", el("i")) : null),
-      el("section", el("h4", "Browser", shot?.open ? el(`span.rq-live${working ? ".on" : ""}`, el("i"), working ? "Live" : "Idle") : null),
-        shot?.open ? [el("button.rq-shot", { type: "button", title: "Watch it bigger", on: { click: bigger } },
-          shot.image ? el("img", { src: shot.image, alt: "" }) : el("span", shot.error || "Opening…")),
-        shot.url ? el("div.rq-url", { dir: "ltr" }, shot.url) : null]
-          : el("p.rq-none", `Closed. When ${name()} opens a site, you watch it here.`)),
+      el("section", el("h4", "Browser", shot?.open ? el(`span.rq-live${working || shot.control ? ".on" : ""}`, el("i"), shot.control ? "You" : working ? "Live" : "Idle") : null),
+        shot?.open ? [dev.mini,
+          shot.url && shot.url !== "about:blank" ? el("div.rq-url", { dir: "ltr" }, shot.url) : null,
+          el("button.rq-takeover", { type: "button", on: { click: () => dev.open(!shot.control) } }, vico("wheel"), shot.control ? "You're driving: open it" : "Take control")]
+          : [el("p.rq-none", shot?.error || `Closed. When ${name()} opens a site, you watch it here, live.`),
+            el("button.rq-takeover", { type: "button", on: { click: () => dev.open(true) } }, vico("wheel"), "Open it yourself")]),
       el("section.rq-acts", el("h4", "Activity"),
         acts.length ? el("ol", acts.map((a) => el(`li${a.live ? ".live" : ""}`, el("time", a.live ? "now" : a.at ? clock(a.at, true) : ""),
           el("div", el("b", a.live ? NOW[a.kind] || cap1(STEP[a.kind] || a.kind) : cap1(STEP[a.kind] || a.kind)), a.did ? el("small", { dir: "ltr" }, a.did) : null))))
@@ -2086,57 +2156,83 @@ async function openInstall(onDone) {
         !j.running ? el("button.btn.primary", { type: "button", on: { click: () => d.close() } }, j.done ? "Talk to it" : "Close") : null));
   };
 
+  let pw = "";
   const draw = () => {
     if (st.job?.running || st.job?.done || st.job?.error) { body.replaceChildren(progress()); return; }
-    const host = el("input.inp", { value: form.host, placeholder: "root@203.0.113.7", spellcheck: false });
-    const port = el("input.inp.ag-port", { value: String(form.port), inputmode: "numeric" });
+    const host = el("input.inp", { value: form.host, placeholder: "root@203.0.113.7", spellcheck: false, autocomplete: "off" });
+    const port = el("input.inp.ag-port", { value: String(form.port), inputmode: "numeric", title: "SSH port (22 unless your host says otherwise)" });
     const name = el("input.inp", { value: form.name, placeholder: "Server agent" });
-    host.addEventListener("input", () => { form.host = host.value.trim(); checked = null; });
-    port.addEventListener("input", () => { form.port = Number(port.value) || 22; checked = null; });
+    const pass = el("input.inp", { type: "password", value: pw, placeholder: "Password", autocomplete: "off" });
+    const needBox = el("div.ag-inst-need");
+    const btn = el("button.btn.primary", { type: "button" });
+    const paintNeed = () => {
+      btn.disabled = !st.signedIn || !st.ssh || checking;
+      btn.replaceChildren(checking ? "Checking the server…" : checked?.ok && checked.installed ? "Update it" : checked?.need === "password" ? "Sign in and install" : "Install");
+      if (checking) return needBox.replaceChildren(el("p.ag-fine.ag-inst-wait", el("span.spinner"), "Knocking on the server's door…"));
+      if (!checked) return needBox.replaceChildren(el("p.ag-fine", "Its address is all AFH needs. It signs in by itself, and asks for the server's password only if the server wants one."));
+      if (checked.ok) return needBox.replaceChildren(el("p.ag-ok", ico("check"),
+        [checked.os, checked.arch, checked.memory ? `${(checked.memory / 1024).toFixed(1)} GB` : "", checked.installed ? "has an agent already: it will be updated" : "ready"].filter(Boolean).join(" · ")));
+      if (checked.need === "password") return needBox.replaceChildren(el("div.ag-inst-pass",
+        el("label", ico("key"), `The server asks for ${checked.user ? `${checked.user}'s` : "its"} password`), pass,
+        el("p.ag-fine", "Used once, over SSH, to let this computer in. AFH doesn't keep it and won't ask for it again.")));
+      if (checked.need === "key") return needBox.replaceChildren(el("div.ag-error", checked.error),
+        st.key ? el("div.ag-inst-pass", el("p.ag-fine", "Run this once on the server (its web console works), then press Install again:"),
+          el("div.ag-code", el("code", keyLine()), el("button.icon-btn", { type: "button", title: "Copy", html: icon("copy"), on: { click: () => copy(keyLine()) } }))) : null);
+      needBox.replaceChildren(el("div.ag-error", checked.error || "Couldn't check that server"));
+    };
+    const reset = () => { if (checked || pw) { checked = null; pw = ""; pass.value = ""; paintNeed(); } };
+    host.addEventListener("input", () => { form.host = host.value.trim(); reset(); });
+    port.addEventListener("input", () => { form.port = Number(port.value) || 22; reset(); });
     name.addEventListener("input", () => { form.name = name.value; });
-    const check = async () => {
-      if (!form.host || checking) return;
-      checking = true; draw();
-      try { checked = await api.post("/api/agent/install/check", { host: form.host, port: form.port }); } catch (e) { checked = { ok: false, error: e.message }; }
-      checking = false; draw();
-    };
+    pass.addEventListener("input", () => { pw = pass.value; });
     const install = async () => {
-      if (!checked?.ok) return check();
-      if (await go("start", { host: form.host, port: form.port, name: form.name, providers: [...form.providers] })) follow();
+      if (checking) return;
+      if (!form.host) { host.focus(); return; }
+      if (checked && !checked.ok && checked.need !== "password") checked = null; // an error: look again
+      if (!checked) {
+        checking = true; paintNeed();
+        try { checked = await api.post("/api/agent/install/check", { host: form.host, port: form.port }); } catch (e) { checked = { ok: false, error: e.message }; }
+        if (checked.need === "key") { try { st = await api.get("/api/agent/install"); } catch { /* the key line stays as it was */ } }
+        checking = false; paintNeed();
+        if (checked.need === "password") { pass.focus(); return; }
+        if (!checked.ok) return;
+      }
+      if (checked.need === "password" && !pw) { pass.focus(); return; }
+      const sent = pw;
+      pw = ""; pass.value = ""; // it leaves the page as soon as it is sent
+      if (await go("start", { host: form.host, port: form.port, name: form.name, providers: [...form.providers], ...(sent ? { password: sent } : {}) })) follow();
     };
+    for (const inp of [host, port, pass]) inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); install(); } });
+    btn.addEventListener("click", install);
     body.replaceChildren(
       el("div.ag-inst-head", avatar(look, "awake"), el("div", el("h2", "Put your agent on a server"),
-        el("p.lead", "It stays on day and night there, with its own browser, and you talk to it from here and from your phone. Any Linux server works (Ubuntu or Debian is best, 2 GB of memory or more).")),
+        el("p.lead", "Give AFH the server's address. It signs in, installs everything and brings your agent online by itself: on day and night, with its own browser, and you talk to it from here and from your phone.")),
         el("button.icon-btn.m-close", { title: "Close (Esc)", html: icon("x"), on: { click: () => d.close() } })),
       !st.signedIn ? el("div.ag-error", "Sign in to your AFH account first: the agent joins it to talk to you.") : null,
+      !st.ssh ? el("div.ag-error", "This computer has no SSH client. On Windows: Settings → System → Optional features → add “OpenSSH Client”.") : null,
       st.servers?.length ? el("div.ag-inst-sec", el("h4", "Your servers"), st.servers.map((s) => el("div.ag-inst-srv",
         el("span", el("b", s.name), el("small", `${s.host} · AFH ${s.version}${s.version !== st.version ? ` → ${st.version}` : ""}`)),
-        el("button.btn.sm", { type: "button", on: { click: () => { form.host = s.host; form.port = s.port || 22; form.name = s.name; form.providers.clear(); checked = null; draw(); } } }, "Update"),
+        el("button.btn.sm", { type: "button", on: { click: () => { form.host = s.host; form.port = s.port || 22; form.name = s.name; form.providers.clear(); checked = null; pw = ""; draw(); } } }, "Update"),
         el("button.icon-btn", { type: "button", title: "Forget this server here (it keeps running)", html: icon("x"), on: { click: () => go("forget", { host: s.host }) } })))) : null,
       el("div.ag-inst-sec",
-        el("h4", "1 · Let this computer in"),
-        !st.ssh ? el("div.ag-error", "This computer has no SSH client. On Windows: Settings → System → Optional features → add “OpenSSH Client”.")
-          : !st.key ? el("div", el("p.ag-fine", "This computer has no SSH key yet. Make one; it stays on this computer."),
-            el("button.btn.sm", { type: "button", on: { click: () => go("key") } }, ico("key"), "Make a key"))
-          : el("div", el("p.ag-fine", "Run this once on the server (its web console works), or paste the key where your host asks for an SSH key when you create the server:"),
-            el("div.ag-code", el("code", keyLine()), el("button.icon-btn", { type: "button", title: "Copy", html: icon("copy"), on: { click: () => copy(keyLine()) } })))),
+        el("h4", "The server"),
+        el("div.ag-inst-row", host, port),
+        needBox),
       el("div.ag-inst-sec",
-        el("h4", "2 · The server"),
-        el("div.ag-inst-row", host, port, el("button.btn.sm", { type: "button", disabled: checking, on: { click: check } }, checking ? "Checking…" : "Check")),
-        checked ? (checked.ok
-          ? el("p.ag-ok", ico("check"), [checked.os, checked.arch, checked.memory ? `${(checked.memory / 1024).toFixed(1)} GB` : "", checked.installed ? "has an agent already: it will be updated" : "ready"].filter(Boolean).join(" · "))
-          : el("div.ag-error", checked.error)) : el("p.ag-fine", "root@address, or a user with passwordless sudo. The key above is the only way in; no password is asked or kept.")),
+        el("h4", "Its name"), name),
       el("div.ag-inst-sec",
-        el("h4", "3 · Its name"), name),
-      el("div.ag-inst-sec",
-        el("h4", "4 · Give it a model"),
+        el("h4", "Its model"),
         st.providers.length ? el("div.ag-inst-provs", st.providers.map((p) => el("label.ag-check-row",
           el("input", { type: "checkbox", checked: form.providers.has(p.id), on: { change: (e) => { e.target.checked ? form.providers.add(p.id) : form.providers.delete(p.id); } } }), p.name)))
           : el("p.ag-fine", "No model sign-in on this computer to give it. Add one in Settings → Models, or sign in on the server later."),
         el("p.ag-fine", "The sign-ins you tick go to the server over this SSH connection and nowhere else. Leave them all unticked when updating to keep what it has.")),
       el("div.actions",
+        el("p.ag-fine", "Any Linux server: Ubuntu or Debian is best, 2 GB of memory or more."),
         el("button.btn.ghost", { type: "button", on: { click: () => d.close() } }, "Cancel"),
-        el("button.btn.primary", { type: "button", disabled: !st.signedIn || !st.key, on: { click: install } }, checked?.ok ? (checked.installed ? "Update it" : "Install") : "Check and install")));
+        btn));
+    paintNeed();
+    if (!form.host) setTimeout(() => host.focus(), 60);
+    else if (checked?.need === "password") setTimeout(() => pass.focus(), 60);
   };
   draw();
   if (st.job?.running) follow();

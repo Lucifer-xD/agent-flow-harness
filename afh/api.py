@@ -1741,6 +1741,7 @@ async def list_connectors(refresh: bool = False):
         await connectors.refresh_catalog(force=True)
     else:
         asyncio.create_task(connectors.refresh_catalog())
+    await connectors.ready()
     return connectors.public()
 
 
@@ -2138,6 +2139,25 @@ async def agent_screen():
         return {"open": False, "error": str(exc)}
 
 
+@app.get("/api/agent/device/stream")
+async def agent_device_stream():
+    """The agent's browser, live: pictures as the page changes, where it is, what its pointer is doing (engine/device.py)."""
+    from .engine import device, peers
+
+    return StreamingResponse(peers.device_stream(engine), media_type=device.CONTENT_TYPE, headers={"cache-control": "no-store", "x-accel-buffering": "no"})
+
+
+@app.post("/api/agent/device")
+async def agent_device(body: dict = Body(default={})):
+    """The user at the wheel of the agent's browser: take control, their mouse and keys, the address bar, hand it back."""
+    from .engine import peers
+
+    try:
+        return await peers.agent_call(engine, "device", body)
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
 @app.get("/api/agent/pulse")
 async def agent_pulse():
     """The agent's state and newest message, for the sidebar to tell the user about a new one while the page is closed."""
@@ -2318,6 +2338,30 @@ async def peer_screen(request: Request):
     except PermissionError as exc:
         return JSONResponse({"error": str(exc)}, status_code=403)
     return await peers.screen(engine)
+
+
+@app.get("/api/peer/device/stream")
+async def peer_device_stream(request: Request):
+    from .engine import device, peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return StreamingResponse(device.stream(engine), media_type=device.CONTENT_TYPE, headers={"cache-control": "no-store"})
+
+
+@app.post("/api/peer/device")
+async def peer_device(request: Request, body: dict = Body(default={})):
+    from .engine import device, peers
+
+    _peer(request)
+    try:
+        peers._may_chat(engine)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return await device.control(engine, body)
 
 
 @app.get("/api/peer/pulse")

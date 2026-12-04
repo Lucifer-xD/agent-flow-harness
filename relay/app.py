@@ -559,8 +559,8 @@ async def pipe(comp: sqlite3.Row, request: Request, path: str, peer: dict | None
         link.pending.pop(rid, None)
         return err(f"{comp['name']} went offline", 502)
     out_headers = {k: v for k, v in (first.get("headers") or {}).items() if k.lower() in FORWARD_RESPONSE}
-    if "event-stream" in out_headers.get("content-type", ""):
-        out_headers["X-Accel-Buffering"] = "no"  # nginx: pass events through as they come
+    if "event-stream" in out_headers.get("content-type", "") or "x-afh-device" in out_headers.get("content-type", ""):
+        out_headers["X-Accel-Buffering"] = "no"  # nginx: pass events (and a live screen) through as they come
     if first.get("end"):  # small answers come in one frame
         link.pending.pop(rid, None)
         return Response(base64.b64decode(first.get("body") or ""), status_code=int(first.get("status") or 502), headers=out_headers)
@@ -586,6 +586,79 @@ async def pipe(comp: sqlite3.Row, request: Request, path: str, peer: dict | None
     return StreamingResponse(stream(), status_code=int(first.get("status") or 502), headers=out_headers)
 
 
+# ---- AFH's own OAuth clients -----------------------------------------------------------------------
+#
+# Some apps (Google's Workspace servers) do not let a client register itself, so an agent needs a client that was
+# registered by hand. AFH has one of its own, so a user only presses Connect and approves on the app's page. The
+# client's secret lives here and nowhere else: an AFH on a user's computer sends the sign-in code (or a refresh
+# token) here, the secret is added, the app's token endpoint is asked, and its answer goes straight back. Nothing
+# of it is kept or logged. The sign-in itself happens between the user's browser and the app; the code can only
+# come back to the user's own computer (a loopback address) and is bound to it by PKCE.
+
+
+def _oauth_clients() -> dict:
+    out: dict = {}
+    try:
+        raw = json.loads(os.environ.get("AFH_OAUTH_CLIENTS") or "{}")
+    except ValueError:
+        raw = {}
+    if os.environ.get("AFH_GOOGLE_CLIENT_ID") and os.environ.get("AFH_GOOGLE_CLIENT_SECRET"):
+        raw = {"google": {"client_id": os.environ["AFH_GOOGLE_CLIENT_ID"], "client_secret": os.environ["AFH_GOOGLE_CLIENT_SECRET"],
+                          "token_endpoint": "https://oauth2.googleapis.com/token"}, **(raw if isinstance(raw, dict) else {})}
+    for key, c in (raw if isinstance(raw, dict) else {}).items():
+        if (isinstance(c, dict) and re.fullmatch(r"[a-z0-9-]{1,40}", str(key)) and c.get("client_id") and c.get("client_secret")
+                and str(c.get("token_endpoint") or "").startswith("https://")):
+            out[str(key)] = {"client_id": str(c["client_id"]), "client_secret": str(c["client_secret"]), "token_endpoint": str(c["token_endpoint"])}
+    return out
+
+
+OAUTH_CLIENTS = _oauth_clients()
+OAUTH_KEEP = {"authorization_code": ("grant_type", "code", "redirect_uri", "code_verifier"), "refresh_token": ("grant_type", "refresh_token")}
+
+
+@app.get("/relay/api/oauth/clients")
+def oauth_clients():
+    """The apps AFH has a client of its own for: the public id only."""
+    return {"clients": {k: {"client_id": c["client_id"], "token_endpoint": c["token_endpoint"]} for k, c in OAUTH_CLIENTS.items()}}
+
+
+@app.get("/relay/api/oauth/cb/{port}")
+def oauth_way_back(port: int, request: Request):
+    """Some apps only let a sign-in come back to an https address. This is one: it sends the browser straight on
+    to the AFH on the user's own computer (a loopback port, nothing else), with the code as it came."""
+    if not 1024 <= port <= 65535:
+        return err("Not a port", 404)
+    return RedirectResponse(f"http://127.0.0.1:{port}/callback" + (f"?{request.url.query}" if request.url.query else ""), status_code=302,
+                            headers={"cache-control": "no-store", "referrer-policy": "no-referrer"})
+
+
+@app.post("/relay/api/oauth/{key}/token")
+async def oauth_token(key: str, request: Request):
+    from urllib.parse import parse_qsl
+
+    c = OAUTH_CLIENTS.get(key)
+    if not c:
+        return err("AFH has no client of its own for that app", 404)
+    if limited(f"oauth:{client_ip(request)}", 90, 60):
+        return err("Too many sign-ins from here; wait a minute", 429)
+    body = await request.body()
+    if len(body) > 16384:
+        return err("That is not a token request", 413)
+    form = dict(parse_qsl(body.decode("utf-8", "replace")))
+    keep = OAUTH_KEEP.get(form.get("grant_type") or "")
+    if not keep:
+        return JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
+    send = {k: form[k] for k in keep if form.get(k)}
+    if send["grant_type"] == "authorization_code" and not re.fullmatch(r"http://(127\.0\.0\.1|localhost)(:\d{1,5})?/[A-Za-z0-9/_-]{0,80}", send.get("redirect_uri") or ""):
+        return JSONResponse({"error": "invalid_request", "error_description": "The sign-in must come back to the user's own computer"}, status_code=400)
+    send.update(client_id=c["client_id"], client_secret=c["client_secret"])
+    try:
+        r = await fwd_client().post(c["token_endpoint"], data=send, headers={"accept": "application/json"})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": "temporarily_unavailable", "error_description": f"The app's sign-in server did not answer ({type(exc).__name__})"}, status_code=502)
+    return Response(r.content, status_code=r.status_code, media_type="application/json", headers={"cache-control": "no-store"})
+
+
 # ---- the pipe: one of the account's computers asking another ---------------------------------------
 #
 # A thread on one computer hands a task to another AFH on the same account (afh/engine/peers.py: the `agent`
@@ -594,7 +667,7 @@ async def pipe(comp: sqlite3.Row, request: Request, path: str, peer: dict | None
 # whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
 
 
-PEER_PATH = re.compile(r"info|profile|screen|pulse|chat(/(message|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
+PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
 
 
 def current_computer(request: Request) -> sqlite3.Row | None:
@@ -620,7 +693,8 @@ async def peer(cid: str, path: str, request: Request):
     me = current_computer(request)
     if not me:
         return err("This computer is not on an AFH account", 401)
-    if limited(f"peer:{me['id']}", 600, 60):
+    # the user's own mouse and keys on their agent's browser come many a second: their own, wider allowance
+    if limited(f"peer-device:{me['id']}", 3000, 60) if path == "device" else limited(f"peer:{me['id']}", 600, 60):
         return err("Too many requests between your computers - wait a minute", 429)
     with db() as con:
         comp = con.execute("SELECT * FROM computers WHERE id = ? AND user_id = ?", (cid, me["user_id"])).fetchone()

@@ -28,6 +28,7 @@ rm -rf "$DIST/$NAME"
   --collect-submodules httpx2 \
   --collect-submodules httpx \
   --collect-submodules websockets \
+  --collect-submodules asyncssh \
   --copy-metadata mcp \
   --hidden-import uvicorn.logging \
   --hidden-import uvicorn.loops.auto \

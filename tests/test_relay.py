@@ -66,6 +66,27 @@ def test_accounts_and_computers(relay):
     assert phone.get("/relay/api/me").json()["computers"] == []
 
 
+def test_afhs_own_oauth_client_gives_out_its_id_and_never_its_secret(relay, monkeypatch):
+    c = TestClient(relay.app)
+    assert c.get("/relay/api/oauth/clients").json() == {"clients": {}}  # none set up: AFH asks the user for their own
+    assert c.post("/relay/api/oauth/google/token", content="grant_type=refresh_token&refresh_token=x").status_code == 404
+    monkeypatch.setenv("AFH_GOOGLE_CLIENT_ID", "afh.apps.googleusercontent.com")
+    monkeypatch.setenv("AFH_GOOGLE_CLIENT_SECRET", "GOCSPX-server-only")
+    monkeypatch.setenv("AFH_OAUTH_CLIENTS", json.dumps({"other": {"client_id": "o", "client_secret": "s", "token_endpoint": "http://plain.example/token"}, "Bad Key": {}}))
+    monkeypatch.setattr(relay, "OAUTH_CLIENTS", relay._oauth_clients())
+    listed = c.get("/relay/api/oauth/clients")
+    assert listed.json() == {"clients": {"google": {"client_id": "afh.apps.googleusercontent.com", "token_endpoint": "https://oauth2.googleapis.com/token"}}}
+    assert "GOCSPX" not in listed.text
+    head = {"content-type": "application/x-www-form-urlencoded"}
+    assert c.post("/relay/api/oauth/google/token", content="grant_type=client_credentials", headers=head).json()["error"] == "unsupported_grant_type"
+    back = c.get("/relay/api/oauth/cb/47615?code=abc&state=xyz", follow_redirects=False)  # the https way back only ever leads to the user's own computer
+    assert back.status_code == 302 and back.headers["location"] == "http://127.0.0.1:47615/callback?code=abc&state=xyz"
+    assert c.get("/relay/api/oauth/cb/80", follow_redirects=False).status_code == 404
+    # a sign-in code may only go back to the user's own computer
+    away = c.post("/relay/api/oauth/google/token", content="grant_type=authorization_code&code=c&code_verifier=v&redirect_uri=https%3A%2F%2Fevil.example%2Fcb", headers=head)
+    assert away.status_code == 400 and away.json()["error"] == "invalid_request"
+
+
 def test_a_phone_request_reaches_the_computer(relay):
     with TestClient(relay.app) as phone:  # one event loop for both ends, as on the server
         phone_meets_computer(phone)

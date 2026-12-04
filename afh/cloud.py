@@ -28,7 +28,7 @@ ONE_FRAME = 512 * 1024  # answers smaller than this go back in a single frame
 # what a phone may not change from afar: who can reach this computer
 LOCAL_ONLY = ("/api/cloud", "/api/remote")
 # all that another computer of the account may ask of this one (engine/peers.py), whatever the relay sends
-PEER_PATH = re.compile(r"/api/peer/(info|profile|screen|pulse|chat(/(message|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?)")
+PEER_PATH = re.compile(r"/api/peer/(info|profile|screen|pulse|device(/stream)?|chat(/(message|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?)")
 PASS_HEADERS = {"content-type", "accept", "last-event-id", "accept-language", "range", "x-filename"}
 
 state: dict = {"task": None, "status": "off", "error": None, "since": None}
@@ -265,8 +265,8 @@ async def _serve(ws) -> None:
                 body = base64.b64decode(req.get("body") or "")
                 async with client.stream(method, url, headers=headers, content=body or None) as r:
                     head = {"t": "res", "id": rid, "status": r.status_code, "headers": {k: v for k, v in r.headers.items() if k.lower() not in ("content-length", "content-encoding", "transfer-encoding", "connection")}}
-                    if "event-stream" in r.headers.get("content-type", ""):
-                        await send(head)
+                    if "event-stream" in r.headers.get("content-type", "") or "x-afh-device" in r.headers.get("content-type", ""):
+                        await send(head)  # live answers go out piece by piece as they come
                         async for chunk in r.aiter_bytes():
                             await send({"t": "chunk", "id": rid, "data": base64.b64encode(chunk).decode()})
                     else:
