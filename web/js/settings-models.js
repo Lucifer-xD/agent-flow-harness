@@ -9,7 +9,7 @@ import { confirmDialog, copyText, el, fmtTokens, ico, icon, modal, modalityBadge
 
 const field = (label, input, help) => el("div.field", el("label", label), input, help ? el("div.help", help) : null);
 
-const SIGN_INS = [
+export const SIGN_INS = [
   { method: "chatgpt", provider: "chatgpt", name: "ChatGPT (Codex)", sub: "Use your Plus, Pro or Team plan — no API key", icon: "sparkle", alt: "chatgpt-device" },
   { method: "chatgpt-web", provider: "chatgpt-chat", name: "ChatGPT (chat)", sub: "The real GPT-6 family (Astra, Sol, Terra…) from your browser login — uses your ChatGPT plan, not your Codex credits", icon: "sparkle", custom: true },
   { method: "copilot", provider: "github-copilot", name: "GitHub Copilot", sub: "Claude, GPT and Gemini through your Copilot plan", icon: "github", site: "GitHub" },

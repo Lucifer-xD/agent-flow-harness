@@ -1,22 +1,31 @@
-// Rafiq: the user's own always-on AFH, as someone to talk to (its own app since 1.44; rebuilt from nothing in 1.45).
+// Rafiq: the user's own always-on AFH, as someone to talk to (its own app since 1.44; "The Stage" since 1.46).
 //
-// One conversation with a character that has a face, a name and a state: you write in your own words, it does the
+// One conversation with a character that has a body, a name and a state: you write in your own words, it does the
 // work on its own computer and tells you what came of it, like a person in a messenger (no steps or thinking in the
 // chat). It lives on this computer (which can stay awake in the tray and start with Windows) or on a server it was
 // put on with one button (engine/agent_install.py); its app is the same either way and talks to it through
 // /api/agent/*.
-// The app takes over the window, in three columns (web/agent.css holds the design and its rules):
-//   the rail   who it is (its face, name and state), its pages, and what it runs on (its own model, where it lives)
-//   the stage  the chat, or one page in its place: Abilities, Memory, Vault, Routines, Tasks, Look, Settings
+// The app takes over the window as a stage (web/agent.css holds the design and its rules):
+//   the stage  Rafiq himself in real-time 3D (rafiq3d.js) under his name in huge letters. He looks at the pointer and
+//              at the box while you write, nods, hops when he finishes, talks while a reply comes in, and says a
+//              word in a bubble. Under him: his state, what he is doing right now, and the dock of his pages
+//   the main   the chat with the message box under it, or one page in its place: his brain (his own model, and
+//              plugging in a provider), Abilities, Memory (a pinboard), the Vault (cards that turn over), Routines,
+//              Tasks, Look, Settings
 //   the desk   opens on the right: what it is doing now, its browser (live), and what it did, newest first
 // Its model is its own (peers: profile.model), whatever AFH's threads use. The Vault holds passwords and keys it can
 // use without ever seeing them (engine/vault.py). Every part of the Look is the user's (peers.LOOK, kept with the
 // agent so every computer shows the same face), and it can be anyone: told "become a sleepy cat", it draws itself an
-// original face as an SVG (the identity tool; peers.clean_svg on the way in, DOMPurify again here). It is called
-// Rafiq until the user names it. The first time, a welcome introduces it. While its app is closed, the sidebar button
-// wears its face and lights up with a new message, which also comes as a notification.
+// original face as an SVG (the identity tool; peers.clean_svg on the way in, DOMPurify again here), which then
+// stands on the stage in place of the 3D body. It is called Rafiq until the user names it. The first time, a welcome
+// introduces it. While its app is closed, the sidebar button is its head, live: it looks at the pointer, hops when
+// a message came, and a ring of its colour opens the app from it.
+// Nothing loops while it is idle: every motion is a spring that comes to rest, and loops run only while it works.
 
-import { api } from "./api.js";
+import { api, native } from "./api.js";
+import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
+import { createRafiq } from "./rafiq3d.js";
+import { SIGN_INS, connectChatGPTWeb, signIn } from "./settings-models.js";
 import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
 import { ago, confirmDialog, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
@@ -77,7 +86,7 @@ const savedLook = () => { try { return JSON.parse(local("afh-agent-look") || "nu
 const fullLook = (l) => ({ ...LOOK, ...(l || {}) });
 /** A short fingerprint of a face it drew, so a new drawing is noticed without comparing whole drawings. */
 const faceKey = (svg) => { let h = 0; for (let i = 0; i < (svg || "").length; i++) h = (h * 31 + svg.charCodeAt(i)) | 0; return svg ? `own${svg.length}.${h >>> 0}` : ""; };
-const shapeKey = (L) => [L.shape, L.face, L.eyes, L.mouth, L.extra, faceKey(L.avatar)].join(".");
+const shapeKey = (L) => [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, faceKey(L.avatar)].join(".");
 const RTL_FIRST = /^[^A-Za-z֐-ࣿ]*[֐-ࣿ]/;
 const rtl = (t) => (RTL_FIRST.test(t || "") ? "rtl" : null);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -94,6 +103,7 @@ function paintVars(node, L) {
   const accent = L.accent || L.body;
   node.style.setProperty("--c1", L.body);
   node.style.setProperty("--c2", L.body2);
+  node.style.setProperty("--on", inkOn(L.body));
   node.style.setProperty("--ac", accent);
   node.style.setProperty("--ac-ink", inkOn(accent));
 }
@@ -152,24 +162,84 @@ function avatarSvg(L) {
       ${BADGES}
     </g></svg>`;
 }
-/** The avatar as an element. `state` (awake, thinking, working, waiting, asleep) makes it a live one that follows the agent. */
+
+// ---- its body: Rafiq in real-time 3D (rafiq3d.js). Three of them at most: the one on the stage, the head in the
+// sidebar button, and a hidden one that takes the small pictures standing beside its messages ----
+let snapR; // undefined: not tried yet; null: this computer cannot draw it
+const portraits = new Map();
+function snapper() {
+  if (snapR === undefined) {
+    const c = el("canvas.rq-snap");
+    document.body.append(c);
+    snapR = createRafiq(c, { floor: false, zoom: 1.22, max: 240 });
+    if (!snapR) c.remove();
+  }
+  return snapR;
+}
+/** A still picture of the built-in Rafiq in this Look ("" where it cannot be drawn: the flat face stands in). */
+function portraitOf(L, yaw = 0.3) {
+  const k = [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, yaw].join("|");
+  if (portraits.has(k)) return portraits.get(k);
+  const r = snapper();
+  const url = r && !r.lost ? r.portrait(L, yaw) : "";
+  if (url) { if (portraits.size > 80) portraits.clear(); portraits.set(k, url); }
+  return url;
+}
+/** The avatar as an element: its picture, or the face it drew itself. `state` (awake, thinking, working, waiting, asleep) shows on a drawn face. */
 export function avatar(look, state = "", cls = "") {
   const L = fullLook(look);
+  const src = L.avatar ? "" : portraitOf(L);
+  if (src) return el(`span.ac-av.p3${cls}`, el("img", { src, alt: "", draggable: false }));
   const n = el(`span.ac-av${cls}${L.avatar ? ".own" : ""}`, { html: avatarSvg(L), dataset: { x: L.avatar ? "own" : L.extra } });
   if (state) { n.dataset.live = "1"; n.classList.add("s-" + state); }
   return n;
 }
 
-/** The sidebar's Agent button: its face, its name, and whether it is there, thinking, asleep, or has something new for you. */
+// ---- the sidebar button: its head, live ----
+const STROKE = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"';
+let mini = null, miniOff = false, miniKey = "", miniRaf = 0, miniBlink = 0, wasUnread = false, psstEl = null, psstTimer = 0;
+const btnEl = () => document.getElementById("btn-agent");
+const still = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** The sidebar's Agent button: its head, its name, and whether it is there, thinking, asleep, or has something new for you. */
 export async function refreshAgentButton(fresh = false) {
-  const btn = document.getElementById("btn-agent");
+  const btn = btnEl();
   if (!btn) return;
   try { over = await api.get("/api/agent" + (fresh ? "?fresh=true" : "")); } catch { return; }
   paintButton();
 }
 
+function miniHead(btn, box) {
+  if (mini || miniOff) return mini;
+  const c = el("canvas.ag-mini");
+  box.replaceChildren(c, el("i"));
+  mini = createRafiq(c, { floor: false, zoom: 1.05, max: 200 });
+  if (!mini) { miniOff = true; return null; }
+  box.dataset.av = "3d";
+  box.classList.add("has-av", "is-3d");
+  // its eyes follow the pointer while it is over the sidebar; it hops when you reach it
+  const side = btn.closest(".sidebar") || btn.parentElement;
+  side.addEventListener("pointermove", (e) => {
+    if (!mini || page || miniRaf || btn.dataset.motion === "off" || still()) return;
+    miniRaf = requestAnimationFrame(() => {
+      miniRaf = 0;
+      const r = c.getBoundingClientRect();
+      if (r.width) mini?.look((e.clientX - r.left - r.width / 2) / 260, (e.clientY - r.top - r.height / 2) / 260);
+    });
+  }, { passive: true });
+  side.addEventListener("pointerleave", () => mini?.look(0, 0));
+  btn.addEventListener("pointerenter", () => { if (btn.dataset.motion !== "off" && !still()) mini?.hop(0.8); });
+  const blink = () => {
+    if (mini && !page && !document.hidden && btn.dataset.motion === "full" && !still() && c.offsetParent) mini.blink();
+    miniBlink = setTimeout(blink, 3400 + Math.random() * 3800);
+  };
+  clearTimeout(miniBlink);
+  miniBlink = setTimeout(blink, 2400);
+  return mini;
+}
+
 function paintButton(p) {
-  const btn = document.getElementById("btn-agent");
+  const btn = btnEl();
   if (!btn || !over) return;
   const remote = remoteHome();
   const state = p?.state || chat?.state;
@@ -180,23 +250,55 @@ function paintButton(p) {
   btn.querySelector(".ag-sub").textContent = asleep ? `Asleep · ${remote.name}` : closed ? `${remote.name} is closed to this computer`
     : state === "waiting" ? "Waiting for you" : busy ? "Working…" : btn.dataset.unread === "1" ? "New message" : remote ? `On ${remote.name}` : "On this computer";
   btn.title = "Your agent: an AFH that stays on for you";
-  // its face, in its colours; it moves only while it works
+  btn.classList.add("rq-btn");
+  if (!btn.querySelector(".ag-go")) btn.append(el("span.ag-go", { html: `<svg ${STROKE}><path d="M9 6l6 6-6 6"/></svg>` }));
+  // its head, in its colours; it moves only when something happens
   const look = p?.look || chat?.profile?.look || savedLook();
   if (p?.look || chat?.profile?.look) local("afh-agent-look", JSON.stringify(look));
+  const L = fullLook(look);
+  paintVars(btn, L);
+  btn.dataset.motion = L.motion;
   const box = btn.querySelector(".ag-ico");
-  if (look && box) {
-    const L = fullLook(look);
-    paintVars(btn, L);
+  if (!box) return;
+  const s = asleep ? "asleep" : state === "waiting" ? "waiting" : busy ? "working" : "awake";
+  const head = L.avatar ? null : miniHead(btn, box);
+  if (head) {
+    if (box.dataset.av !== "3d") { box.dataset.av = "3d"; box.classList.add("has-av", "is-3d"); box.replaceChildren(head.canvas, el("i")); }
+    if (miniKey !== shapeKey(L)) { miniKey = shapeKey(L); head.style(L, true); }
+    head.state(s);
+  } else {
     if (box.dataset.av !== shapeKey(L)) {
       box.dataset.av = shapeKey(L);
       box.classList.add("has-av");
+      box.classList.remove("is-3d");
       box.replaceChildren(avatar(L, "awake"), el("i"));
     }
     const face = box.querySelector(".ac-av");
-    const s = asleep ? "asleep" : state === "waiting" ? "waiting" : busy ? "working" : "awake";
     if (face && !face.classList.contains("s-" + s)) { face.className = face.className.replace(/\bs-\w+/g, "").trim() + " s-" + s; }
-    btn.dataset.motion = L.motion;
   }
+  const unread = btn.dataset.unread === "1";
+  if (unread && !wasUnread && L.motion !== "off" && !still()) mini?.hop(1.25);
+  wasUnread = unread;
+}
+
+/** What it just wrote, in a bubble over its head in the sidebar. False when the button is out of sight. */
+function psst(text) {
+  const r = btnEl()?.getBoundingClientRect();
+  if (!r || !r.width || r.right <= 0 || r.bottom <= 0 || r.top >= innerHeight) return false;
+  hidePsst();
+  const n = el("button.rq-psst", { type: "button", dir: "auto", on: { click: () => { hidePsst(); openAgent(lastCtx); } } }, text.length > 96 ? text.slice(0, 94) + "…" : text);
+  Object.assign(n.style, { left: r.left + 24 + "px", bottom: innerHeight - r.top + 9 + "px", maxWidth: Math.max(190, r.width - 28) + "px" });
+  document.body.append(n);
+  psstEl = n;
+  requestAnimationFrame(() => n.classList.add("on"));
+  psstTimer = setTimeout(hidePsst, 9000);
+  return true;
+}
+function hidePsst() {
+  clearTimeout(psstTimer);
+  const n = psstEl;
+  psstEl = null;
+  if (n) { n.classList.remove("on"); setTimeout(() => n.remove(), 320); }
 }
 
 /** Every little while: has the agent written something new? Lights the button and notifies while the page is closed. */
@@ -216,7 +318,7 @@ export function startAgentPulse(notify) {
           document.getElementById("btn-agent").dataset.unread = "1";
           if (local("afh-agent-told") !== id) {
             local("afh-agent-told", id);
-            toast(`${p.name}: ${p.last.text.slice(0, 140)}`, "info", 8000);
+            if (!psst(p.last.text)) toast(`${p.name}: ${p.last.text.slice(0, 140)}`, "info", 8000);
             notifyFn?.("done", p.name, p.last.text.slice(0, 200), () => openAgent(lastCtx));
           }
         }
@@ -267,46 +369,85 @@ const dayLabel = (at) => {
 const logoOf = (a) => (/^(https?:|data:|\/)/.test(a.logo || "") ? el("img", { src: a.logo, alt: "" }) : ico("plug"));
 
 // ---- the agent's own app: it takes over the window, with a way back to AFH ----------------------------------------
-// Opening it fades the app in over AFH while its face travels in a straight line from the sidebar button to its place
-// in the rail and the three columns settle one after another; closing runs the same way back. Motion is short and
-// says what moved where: a marker slides to the page you pick, your message rises from the box, its bubbles land one
-// after another, its reaction pops once. The face is alive: its eyes follow the pointer, it leans in while you type,
-// its mouth moves while a reply comes in, it hops when it finishes, it squashes when you poke it. Nothing loops while
-// it is idle, and Motion: Off or the system's reduced motion turns all of it off.
-const VIEWS = [["chat", "Chat", "chat"], ["can", "Abilities", "zap"], ["memory", "Memory", "book"], ["vault", "Vault", "lock"], ["routines", "Routines", "clock"],
-  ["tasks", "Tasks", "list"], ["look", "Look", "face"], ["settings", "Settings", "settings"]];
-const STROKE = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+// Opening it: a ring of its colour opens from the sidebar button and the app opens just behind it, Rafiq spins up
+// from the floor, the letters of his name drop in one after another and the panels slide to their places. Closing
+// runs the ring back into the button. Motion says what moved where: your message leaves the box and lands in the
+// thread, his bubbles pop out from his side, a reaction pops once, the model you pick flies into his head, a
+// provider is plugged in with a cable. Motion: Calm keeps the moves and drops the spins and jokes; Motion: Off or
+// the system's reduced motion turns all of it off.
+const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["vault", "Vault", "lock"],
+  ["routines", "Routines", "clock"], ["tasks", "Tasks", "list"], ["look", "Look", "wand"], ["settings", "Settings", "settings"]];
 const SVGS = {
-  chat: `<svg ${STROKE}><path d="M20.5 11.6a8.2 8.2 0 0 1-12 7.3L4 20l1.2-4.1a8.2 8.2 0 1 1 15.3-4.3z"/></svg>`,
-  back: `<svg ${STROKE}><path d="M19 12H5M11 18l-6-6 6-6"/></svg>`,
+  chat: `<svg ${STROKE}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
+  back: `<svg ${STROKE}><path d="M15 6l-6 6 6 6"/></svg>`,
   arrow: `<svg ${STROKE}><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
-  wand: `<svg ${STROKE}><path d="m3 21 11-11M14 4v2M18 8h2M16.5 5.5 18 4M12.5 7.5l4 4"/></svg>`,
-  face: `<svg ${STROKE}><rect x="3.5" y="6" width="17" height="14.5" rx="6"/><path d="M9.5 12v2.2M14.5 12v2.2M11.5 6c0-1.6.9-2.7 2.6-2.9"/></svg>`,
-  desk: `<svg ${STROKE}><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.5v15"/></svg>`,
+  brain: `<svg ${STROKE}><path d="M9.5 3a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3.5 3.5 0 0 0 1.5 6 3 3 0 0 0 6 .5v-12A2.5 2.5 0 0 0 9.500 3z"/><path d="M14.5 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3.5 3.5 0 0 1-1.5 6 3 3 0 0 1-6 .5"/></svg>`,
+  pin: `<svg ${STROKE}><path d="M12 17v5M8 3h8l-1 6 3 4H6l3-4-1-6z"/></svg>`,
+  wand: `<svg ${STROKE}><path d="M5 19 16 8M14 4l.8 2.200L17 7l-2.2.8L14 10l-.8-2.200L11 7l2.2-.8L14 4zM19 13l.5 1.500L21 15l-1.5.5L19 17l-.5-1.500L17 15l1.5-.5L19 13z"/></svg>`,
+  face: `<svg ${STROKE}><rect x="3.5" y="6" width="17" height="14.5" rx="6"/><path d="M9.5 12v2.200M14.5 12v2.200M11.5 6c0-1.6.9-2.7 2.6-2.9"/></svg>`,
+  desk: `<svg ${STROKE}><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.500v15"/></svg>`,
+  lock: `<svg ${STROKE}><rect x="5" y="11" width="14" height="10" rx="3"/><path class="sh" d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
+  tick: `<svg ${STROKE}><path d="M5 12.500l4.5 4.500L19 7.500"/></svg>`,
 };
 const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
 const VAULT_KINDS = [["password", "Password", "lock"], ["login", "Login", "user"], ["key", "API key", "key"], ["card", "Card", "shield"], ["note", "Secure note", "book"]];
 const IDEAS = ["a sleepy orange cat", "a tiny robot with a big antenna", "a friendly ghost", "a cactus in sunglasses", "a wise old owl", "a little green dragon",
   "a fluffy cloud", "a space astronaut fox"];
+const VAULT_HUE = { password: "#6e5bff", login: "#3b82f6", key: "#19a37f", card: "#ff7a59", note: "#c9922e" };
+const PAPERS = { About: "#ffe27a", Preference: "#b9f3c9", Person: "#ffb3a1", Routine: "#bcd9ff", Lesson: "#e2c8ff", "": "#f3e8cf" };
+// what it says in its bubble, by how it talks (peers.PERSONALITIES); Calm and Professional keep quiet
+const QUIPS = {
+  funny: {
+    poke: ["Hey! That tickles.", "Boop received.", "I'm working here! …okay, I'm not.", "Do that again and I'm telling AFH.", "*happy robot noises*"],
+    dizzy: "Whoa. Who spun the room?",
+    hi: ["Hey! What are we doing today?", "There you are. I was getting bored.", "Reporting for duty. Mostly."],
+    brain: ["Ooh. Big brain time.", "New brain, who dis?", "I can feel the tokens."],
+    max: "Maximum effort. Hold my tuft.",
+    look: ["New paint. Who's this handsome guy?", "I look good. Admit it.", "Fashion week called."],
+    plug: (n) => `${n}? Fancy.`,
+    morph: (n) => `Ta-da! Call me ${n}.`,
+    pin: "Pinned. I never forget. Almost never.",
+    safe: "I saw nothing. As always.",
+  },
+  warm: {
+    poke: ["Hi there!", "I'm right here.", "That's nice."],
+    dizzy: "Wheee!",
+    hi: ["Good to see you.", "Hello again!"],
+    brain: ["That feels good. Thank you."],
+    look: ["I like it."],
+    plug: (n) => `${n} is in. Thank you!`,
+    morph: (n) => `I'm ${n} now.`,
+    pin: "I'll remember that.",
+  },
+};
+const FEATURED = ["openai", "anthropic", "gemini", "openrouter", "kimi", "zai-coding", "deepseek", "qwen", "xai", "mistral", "groq", "azure", "amazon-bedrock", "ollama", "lmstudio"];
 
 export function openAgent(ctx, opts = {}) {
   if (ctx) lastCtx = ctx;
   if (page) { if (opts.view) page.show(opts.view); return; }
+  hidePsst();
   const open = new Set(), trails = new Set(), drafts = { text: "", replies: {}, fact: "", name: null, instr: null, become: "" };
   const cache = new Map(), sigs = {};
-  let timer = 0, shotTimer = 0, blinkTimer = 0, saveTimer = 0, atBottom = true, sending = false, picked = {}, shot = null, awake = null;
+  let timer = 0, shotTimer = 0, blinkTimer = 0, saveTimer = 0, sayTimer = 0, atBottom = true, sending = false, picked = {}, shot = null, awake = null;
   let view = opts.view || "chat", swapAt = 0, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
-  let meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
-  let px = -1, py = -1, trackRaf = 0, pokes = [], appAnim = null, flying = false;
-  let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0, sheet = null;
+  let meetWas = false, meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
+  let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
+  let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0;
+  let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
+  let body3d = null, own = null, glOff = false, dockAt = null;
   // the desk opens by itself while its browser is open (deskAuto), or stays as you left it
   let deskOpen = local("afh-agent-desk") === "1" && innerWidth > 1180, deskAuto = false;
   const once = (k, sig, fn) => { if (sigs[k] !== sig) { sigs[k] = sig; fn(); } };
-  const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduced = still;
 
-  const root = el("div.ac.ag-app#agent-app", { dataset: { view, desk: deskOpen ? "1" : "" } });
-  const rail = el("nav.rq-rail");
-  const tools = el("div.rq-tools");
+  const root = el("div.ac.ag-app#agent-app", { dir: "ltr", dataset: { view, desk: deskOpen ? "1" : "" } });
+  const nameEl = el("div.rq-name", { "aria-hidden": "true" });
+  const bodyBox = el("div.rq-body", { title: "Poke it" });
+  const sayEl = el("div.rq-say", { dir: "auto" });
+  const meta = el("div.rq-meta");
+  const dock = el("nav.rq-dock");
+  const stage = el("section.rq-stage", el("i.rq-spot"), el("i.rq-floor"), nameEl, bodyBox, sayEl, meta, dock);
+  const tools = el("div.rq-top");
   const intro = el("div.rq-intro");
   const thread = el("div.ac-thread");
   const tail = el("div.ac-tail");
@@ -315,22 +456,23 @@ export function openAgent(ctx, opts = {}) {
   const sendBtn = el("button.ac-send", { type: "button" });
   const plusBtn = el("button.ac-plus", { type: "button", title: "More", html: icon("plus") });
   const box = el("div.ac-box", plusBtn, ta, sendBtn);
-  const composer = el("div.ac-composer", box,
-    el("div.rq-hint", el("span", el("kbd", "Enter"), " to send"), el("span", el("kbd", "Shift"), " ", el("kbd", "Enter"), " for a new line")));
-  const main = el("section.rq-chat", tools, scroll, composer);
+  const island = el("div.rq-island", box);
   const pageIn = el("div.ag-page-in");
   const pageBox = el("section.ag-page", pageIn);
-  const stage = el("div.rq-stage", main, pageBox);
-  const desk = el("aside.rq-desk");
   const meet = el("div.ac-meet");
-  root.append(el("div.ag-drag"), rail, stage, desk, meet);
+  const main = el("main.rq-main", el("section.rq-chat", scroll), pageBox, meet);
+  const desk = el("aside.rq-desk");
+  const backBtn = el("button.rq-back", { type: "button", title: "Back to AFH (Esc)", on: { click: () => close() } }, vico("back"), el("span", "AFH"));
+  root.append(el("div.ag-drag"), stage, main, island, desk, backBtn, tools);
   const appEl = document.getElementById("app");
-  const btn = document.getElementById("btn-agent");
+  const btn = btnEl();
   if (btn) { btn.dataset.unread = ""; paintButton(); }
   window.afh?.agentAwake?.get().then((v) => { awake = !!v; render(); }).catch(() => {});
 
   const L = () => fullLook(look || chat?.profile?.look || savedLook());
   const moving = () => L().motion !== "off" && !reduced();
+  const lively = () => L().motion === "full" && !reduced();
+  const narrow = () => innerWidth <= 900;
   const name = () => chat?.profile?.name || savedName() || DEFAULT_NAME;
   const mood = () => chat?.profile?.personality || "funny";
   const busy = () => chat?.state === "working" || chat?.state === "waiting";
@@ -341,122 +483,156 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.state === "working") return chat.doing ? "working" : "thinking";
     return "awake";
   };
-  // it leans in and looks at the box while you write to it
-  const agentState = () => (baseState() === "awake" && document.activeElement === ta && ta.value.trim() && Date.now() - typingAt < 4000 ? "listen" : baseState());
   const statusText = () => {
     const remote = remoteHome();
     if (chat?.error) return chat.error;
     if (remote && !remote.online) return `Asleep: ${remote.name} is offline`;
     if (chat?.state === "waiting") return "Needs you";
-    if (chat?.state === "working") return "typing…"; // like a person in a chat app; what it does is on the desk
+    if (chat?.state === "working") return chat.doing ? "Working" : "Typing…"; // like a person in a chat app; what it does is under it and on the desk
     return "Awake";
   };
   const modelInfo = () => chat?.abilities?.model || {};
   const modelLabel = () => { const m = modelInfo(); return m.id ? `${m.name || m.id}${m.variant ? " · " + m.variant : ""}` : "Pick a model"; };
   const livesText = () => { const remote = remoteHome(); return remote ? `${remote.name} · always on` : `${homeName()} · ${awake ? "stays awake" : "while AFH is open"}`; };
-  const live = (look_, st, cls = "") => { const a = avatar(look_, st, cls); a.dataset.track = "1"; return a; };
+  const live = (look_, st, cls = "") => avatar(look_, st, cls + ".rq-live");
   const clock = (at, short) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(short ? { hour12: false } : {}) });
+  const stagger = (node) => node.querySelectorAll(".st").forEach((n, i) => n.style.setProperty("--i", Math.min(i, 14)));
 
-  // ---- coming in and going back: the app fades over AFH while its face travels from the sidebar button to its place ----
-  const btnRect = () => {
-    const r = document.querySelector("#btn-agent .ag-ico")?.getBoundingClientRect();
-    return r && r.width && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight ? r : null;
+  // ---- his body on the stage: the 3D Rafiq, or the face he drew himself (and where 3D cannot be drawn): the same verbs either way ----
+  const flat = (cls, ms) => { if (!own) return; own.classList.remove(cls); void own.offsetWidth; own.classList.add(cls); setTimeout(() => own?.classList.remove(cls), ms); };
+  const R = {
+    state: (s) => { if (body3d) body3d.state(s); else if (own && !own.classList.contains("s-" + s)) own.className = own.className.replace(/\bs-\w+/g, "").trim() + " s-" + s; },
+    look: (x, y) => {
+      if (body3d) body3d.look(x, y);
+      else if (own) { const c = (v) => Math.max(-1, Math.min(1, v)); own.style.setProperty("--ex", (c(x) * 4.2).toFixed(2) + "px"); own.style.setProperty("--ey", (c(y) * 3.2).toFixed(2) + "px"); own.style.setProperty("--hr", (c(x) * 5).toFixed(2) + "deg"); }
+    },
+    blink: () => (body3d ? body3d.blink() : flat("blink", 320)),
+    hop: (p = 1) => { if (moving()) body3d ? body3d.hop(p) : flat("joy", 520); },
+    poke: () => { if (moving()) body3d ? body3d.poke() : flat("boop", 420); },
+    nod: () => { if (moving()) body3d ? body3d.nod() : flat("nod", 340); },
+    joy: (ms) => { if (moving()) body3d ? body3d.joy(ms) : flat("joy", 520); },
+    spin: (n = 1) => { if (lively()) body3d ? body3d.spin(n) : flat("dizzy", 1150); },
+    flash: () => { if (moving()) body3d ? body3d.flash() : flat("morph", 720); },
+    talk: (on) => { if (body3d) body3d.talk(!!on && moving()); else own?.classList.toggle("talk", !!on && moving()); },
   };
-  const SINK = { opacity: 0, transform: "scale(0.985)" };
-  const fly = (from, to, done) => {
-    if (!from || !to?.width) { done?.(); return; }
-    const f = avatar(L(), "awake", ".ag-flyer");
-    paintVars(f, L());
-    Object.assign(f.style, { left: to.left + "px", top: to.top + "px", width: to.width + "px", height: to.height + "px" });
-    document.body.append(f);
-    const a = f.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` }, { transform: "none" }],
-      { duration: 380, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
-    a.onfinish = a.oncancel = () => { f.remove(); done?.(); };
-  };
-  const railFace = () => rail.querySelector(".rq-id > .ac-av");
-  const enter = () => {
-    if (!moving()) { if (appEl) appEl.style.visibility = "hidden"; return; }
-    root.classList.add("entering");
-    appAnim = appEl?.animate([{ opacity: 1, transform: "none" }, SINK], { duration: 240, easing: "ease-out", fill: "forwards" });
-    if (appAnim) appAnim.onfinish = () => { if (!closing && appEl) appEl.style.visibility = "hidden"; };
-    const r = btnRect(), face = railFace();
-    if (face && r && face.getBoundingClientRect().width) {
-      flying = true; // the rail may be redrawn while it travels: the face there stays hidden until it lands
-      face.style.visibility = "hidden";
-      fly(r, face.getBoundingClientRect(), () => { flying = false; const f = railFace(); if (f) f.style.visibility = ""; });
+  const drawBody = () => {
+    const l = L();
+    if (!l.avatar && !glOff) {
+      if (!body3d) {
+        const c = el("canvas.rq-3d");
+        bodyBox.replaceChildren(c);
+        body3d = createRafiq(c, { floor: true, zoom: 1, max: 760 });
+        own = null;
+        if (!body3d) { glOff = true; drawBody(); return; }
+        body3d.style(l, true);
+      } else body3d.style(l, !entered);
+    } else {
+      if (body3d) { body3d.destroy(); body3d = null; }
+      own = avatar(l, preview || baseState(), ".rq-own");
+      own.dataset.track = "1";
+      bodyBox.replaceChildren(own);
+      if (entered) flat("morph", 720);
     }
-    setTimeout(() => root.classList.remove("entering"), 800);
+    root.dataset.gl = body3d ? "1" : "";
+  };
+  const wave = () => { if (!moving()) return; nameEl.classList.remove("wave"); void nameEl.offsetWidth; nameEl.classList.add("wave"); setTimeout(() => nameEl.classList.remove("wave"), 1300); };
+  /** A word from him, in the bubble beside his head. */
+  const say = (text, ms = 2400) => {
+    if (!text || closing) return;
+    sayEl.textContent = text;
+    sayEl.classList.add("on");
+    R.talk(true);
+    setTimeout(() => R.talk(streaming), Math.min(900, ms / 2));
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => sayEl.classList.remove("on"), ms);
+  };
+  const quip = (kind, arg) => {
+    const q = moving() ? QUIPS[mood()]?.[kind] : null;
+    return !q ? "" : typeof q === "function" ? q(arg) : Array.isArray(q) ? q[quipN++ % q.length] : q;
+  };
+  /** You poked him: a squash and a word; five quick pokes spin him round. */
+  bodyBox.addEventListener("pointerdown", () => {
+    const now = Date.now();
+    pokes = [...pokes.filter((t) => now - t < 1600), now];
+    if (pokes.length >= 5) { pokes = []; R.spin(2); say(quip("dizzy")); } else { R.poke(); say(quip("poke")); }
+  });
+  // his eyes: on the pointer, and on the box while you write to him
+  const listening = () => document.activeElement === ta && !!ta.value.trim() && Date.now() - typingAt < 4000;
+  const toBox = () => {
+    const r = bodyBox.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (r.width) R.look((b.left + Math.min(b.width - 60, 70 + ta.value.length * 7) - r.left - r.width / 2) / 520, (b.top + 20 - r.top - r.height / 2) / 420);
+  };
+  const onMove = (e) => {
+    px = e.clientX; py = e.clientY;
+    if (lookRaf || !moving()) return;
+    lookRaf = requestAnimationFrame(() => {
+      lookRaf = 0;
+      if (preview || listening()) return;
+      const r = bodyBox.getBoundingClientRect();
+      if (r.width) R.look((px - r.left - r.width / 2) / 520, (py - r.top - r.height / 2) / 420);
+    });
+  };
+  window.addEventListener("pointermove", onMove, { passive: true });
+  const cheer = () => { R.joy(1000); wave(); };
+  /** It took on a new identity (the identity tool): a flash, a turn, and it says who it is now. */
+  const morph = () => { R.flash(); R.spin(1); wave(); say(quip("morph", name()) || `I'm ${name()} now.`, 3200); };
+
+  // ---- coming in and going back: a ring of its colour opens from the sidebar button, and the app opens just behind it ----
+  const setOrigin = () => {
+    const r = document.querySelector("#btn-agent .ag-ico")?.getBoundingClientRect();
+    const seen = r && r.width && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
+    root.style.setProperty("--ox", (seen ? r.left + r.width / 2 : 44) + "px");
+    root.style.setProperty("--oy", (seen ? r.top + r.height / 2 : innerHeight - 44) + "px");
+  };
+  const arrived = () => { entered = true; root.classList.add("still"); if (!closing && appEl) appEl.style.visibility = "hidden"; render(); };
+  const enter = () => {
+    setOrigin();
+    if (!moving()) { arrived(); return; }
+    const wipe = el("div.rq-wipe");
+    for (const k of ["--ox", "--oy", "--c1"]) wipe.style.setProperty(k, root.style.getPropertyValue(k));
+    root.before(wipe);
+    mini?.hop(1.3);
+    void root.offsetWidth;
+    wipe.classList.add("go");
+    root.classList.add("open", "in");
+    R.spin(1);
+    setTimeout(() => R.hop(1.1), 650);
+    setTimeout(() => { wipe.remove(); if (!closing) arrived(); }, 1150);
+    setTimeout(() => root.classList.remove("in"), 1800); // the entrance has played; later changes animate on their own
   };
   const leave = () => new Promise((done) => {
     if (appEl) appEl.style.visibility = "";
-    appAnim?.cancel();
     if (!moving()) { done(); return; }
-    root.classList.add("leaving");
-    appEl?.animate([SINK, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
-    const r = btnRect(), face = railFace(), icoBox = document.querySelector("#btn-agent .ag-ico");
-    const from = face?.getBoundingClientRect();
-    if (r && icoBox && from?.width) {
-      face.style.visibility = "hidden";
-      icoBox.style.visibility = "hidden";
-      fly(from, r, () => { icoBox.style.visibility = ""; });
-    }
-    root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" }).onfinish = () => done();
-    setTimeout(done, 500); // never stuck on a lost animation
+    setOrigin();
+    root.classList.add("open");
+    root.classList.remove("still", "in");
+    void root.offsetWidth;
+    root.classList.add("out");
+    setTimeout(done, 520);
   });
   const close = async () => {
     if (closing) return;
     closing = true;
-    clearTimeout(timer); clearTimeout(shotTimer); clearInterval(blinkTimer);
+    clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("resize", onResize);
     if (saveTimer) { clearTimeout(saveTimer); saveLook(); }
+    const merry = lively();
     page = null;
     await leave();
+    body3d?.destroy();
+    body3d = null;
     root.remove();
     document.body.classList.remove("agent-open");
     refreshAgentButton();
+    if (merry) { mini?.hop(1.2); mini?.joy(700); }
   };
 
-  // ---- the face reacts: its eyes follow the pointer, it squashes when poked, hops when it finishes ----
-  const track = () => {
-    trackRaf = 0;
-    if (!moving() || px < 0) return;
-    root.querySelectorAll(".ac-av[data-track]").forEach((a) => {
-      const r = a.getBoundingClientRect();
-      if (!r.width) return;
-      const dx = px - (r.left + r.width / 2), dy = py - (r.top + r.height / 2);
-      const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
-      a.style.setProperty("--ex", (dx / d * 4.2 * k).toFixed(2) + "px");
-      a.style.setProperty("--ey", (dy / d * 3.2 * k).toFixed(2) + "px");
-      a.style.setProperty("--hr", (dx / d * 3.5 * k).toFixed(2) + "deg");
-    });
-  };
-  const onMove = (e) => { px = e.clientX; py = e.clientY; if (!trackRaf) trackRaf = requestAnimationFrame(track); };
-  window.addEventListener("pointermove", onMove, { passive: true });
-  const play = (a, cls, ms) => { if (!moving() || !a) return; a.classList.remove(cls); void a.offsetWidth; a.classList.add(cls); setTimeout(() => a.classList.remove(cls), ms); };
-  /** You poked it: a squash; five quick pokes make it dizzy. */
-  const poke = (a) => {
-    const now = Date.now();
-    pokes = [...pokes.filter((t) => now - t < 1600), now];
-    if (pokes.length >= 5) { pokes = []; play(a, "dizzy", 1150); } else play(a, "boop", 420);
-  };
-  root.addEventListener("click", (e) => { const a = e.target.closest(".ac-av[data-track]"); if (a) poke(a); });
-  const faces = () => [railFace(), pageBox.querySelector(".ag-look-stage .ac-av")].filter((a) => a?.isConnected && a.getBoundingClientRect().width);
-  const cheer = () => faces().forEach((a) => play(a, "joy", 520));
-  /** It took on a new identity (the identity tool): the new face lands, and a note says who it is now. */
-  const morph = () => {
-    faces().forEach((a) => play(a, "morph", 720));
-    const rib = el("div.ag-ribbon", avatar(L(), "awake"), el("span", el("b", { dir: "auto" }, name()), el("small", { dir: "auto" }, L().character || "has a new look")));
-    root.append(rib);
-    setTimeout(() => { rib.classList.add("out"); setTimeout(() => rib.remove(), 260); }, 3400);
-  };
-
-  // Esc: the picker, the welcome, a page, the desk over a narrow window, then back to AFH
+  // Esc: the provider page, the welcome, a page, the desk over a narrow window, then back to AFH
   const onKey = (e) => {
     if (e.key !== "Escape" || document.querySelector(".scrim") || document.querySelector(".pop")) return;
     e.stopImmediatePropagation();
-    if (sheet) closeSheet();
+    if (pv) closePv();
     else if (meetStep >= 0) finishMeet(false);
     else if (view !== "chat") setView("chat");
     else if (deskOpen && innerWidth <= 1180) toggleDesk(false);
@@ -481,15 +657,21 @@ export function openAgent(ctx, opts = {}) {
     timer = setTimeout(() => load(), busy() || running() ? (remote ? 1500 : 900) : 7000); // only while the app is open
     if (chat?.browser && !shotTimer) watchScreen();
   };
+  const markDock = () => { for (const b of dock.children) b.classList.toggle("on", b.dataset.v === view); };
   const setView = (v) => {
     if (!VIEWS.some(([k]) => k === v) || v === view) return;
+    closePv(true);
     view = v;
     root.dataset.view = v;
     swapAt = Date.now();
     sigs.page = "";
+    preview = "";
     pageBox.scrollTop = 0;
+    markDock();
+    if (v === "brain") loadModels(true);
     render();
     if (v === "chat") { if (innerWidth > 820) ta.focus(); if (atBottom) scroll.scrollTop = scroll.scrollHeight; }
+    else { R.look(0.9, 0.05); R.nod(); R.hop(0.45); }
   };
   const toggleDesk = (on = !deskOpen) => {
     deskOpen = on; deskAuto = false;
@@ -499,61 +681,232 @@ export function openAgent(ctx, opts = {}) {
   };
   page = { load, close, show: setView };
 
-  // ---- its model: its own, whatever AFH's threads use ----
-  const closeSheet = () => {
-    if (!sheet) return;
-    const n = sheet; sheet = null;
-    n.classList.remove("show");
-    setTimeout(() => n.remove(), moving() ? 240 : 0);
+  // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
+  const pickModel = () => setView("brain");
+  const loadModels = async (again) => {
+    if (modelsBusy || (models && !again)) return;
+    modelsBusy = true;
+    try { models = await api.post("/api/agent/chat/models", {}); } catch (e) { models = models || { models: [], model: null }; toast(e.message, "err", 6000); }
+    modelsBusy = false;
+    brainRev++; sigs.page = "";
+    render();
   };
-  const pickModel = async () => {
-    if (sheet) return;
-    const wrap = el("div.ag-sheet-wrap", { on: { click: (e) => { if (e.target === wrap) closeSheet(); } } });
-    const panel = el("div.ag-sheet");
-    wrap.append(panel);
-    root.append(wrap);
-    sheet = wrap;
-    requestAnimationFrame(() => wrap.classList.add("show"));
-    let data = null, q = "", chosen = null;
-    const find = el("input.ac-field.ag-sheet-find", { placeholder: "Search models", dir: "auto" });
-    find.addEventListener("input", () => { q = find.value.trim().toLowerCase(); drawList(); });
-    const list = el("div.ag-sheet-list");
-    const save = async (ref) => {
-      try {
-        const r = await api.post("/api/agent/chat/model", ref);
-        if (r?.messages) chat = r;
-        closeSheet(); render();
-        toast(`${name()} thinks with ${modelLabel()} now`, "ok", 2600);
-      } catch (e) { toast(e.message, "err", 6000); }
+  const saveModel = async (ref) => {
+    try {
+      const r = await api.post("/api/agent/chat/model", ref);
+      if (r?.messages) chat = r;
+      if (models) models.model = { ...ref };
+      flip = true; brainRev++; sigs.page = "";
+      render();
+      const chip = tools.querySelector(".rq-brain");
+      if (chip && moving()) { chip.classList.remove("bump"); void chip.offsetWidth; chip.classList.add("bump"); }
+      return true;
+    } catch (e) { toast(e.message, "err", 6000); brainRev++; sigs.page = ""; render(); return false; }
+  };
+  const flyToHead = (node, done) => {
+    const from = node?.getBoundingClientRect(), head = bodyBox.getBoundingClientRect();
+    if (!moving() || !from?.width || !head.width) { done(); return; }
+    const f = node.cloneNode(true);
+    f.classList.add("rq-flyer");
+    Object.assign(f.style, { left: from.left + "px", top: from.top + "px", width: from.width + "px", height: from.height + "px" });
+    document.body.append(f);
+    const dx = head.left + head.width / 2 - from.left - from.width / 2, dy = head.top + head.height * 0.42 - from.top - from.height / 2;
+    const a = f.animate([{ transform: "none" }, { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 140}px) scale(1.5) rotate(200deg)`, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) scale(.2) rotate(420deg)`, opacity: 0.6 }], { duration: 720, easing: "cubic-bezier(.5,0,.4,1)" });
+    a.onfinish = a.oncancel = () => { f.remove(); done(); };
+  };
+  const chooseModel = (m, card) => {
+    const cur = models?.model || {};
+    if (cur.providerID === m.providerID && cur.id === m.id) { R.poke(); return; }
+    const ref = { providerID: m.providerID, id: m.id, ...(cur.variant && m.variants.includes(cur.variant) ? { variant: cur.variant } : {}) };
+    pageBox.querySelectorAll(".rq-mc.on").forEach((x) => x.classList.remove("on"));
+    card.classList.add("on");
+    R.look(narrow() ? 0 : 0.9, 0.2);
+    const mark = card.querySelector(".pv-mark");
+    const saved = saveModel(ref);
+    flyToHead(mark, async () => { if (await saved) { R.flash(); R.poke(); R.spin(1); say(quip("brain") || `Thinking with ${m.name || m.id} now.`); } });
+  };
+  const ctxPips = (c) => (c > 600e3 ? 5 : c > 300e3 ? 4 : c > 150e3 ? 3 : c > 60e3 ? 2 : c ? 1 : 0);
+  const pips = (n) => el("span", [0, 1, 2, 3, 4].map((i) => el(`i${i < n ? ".f" : ""}`)));
+  const untilt = () => { if (tilted) { tilted.style.setProperty("--rx", "0deg"); tilted.style.setProperty("--ry", "0deg"); tilted = null; } };
+  const brainTab = () => {
+    const cur = models?.model || {}, info = modelInfo(), all = models?.models || [], here = !remoteHome();
+    const efforts = info.variants || [], at = efforts.indexOf(info.variant);
+    const socket = el(`div.rq-socket${flip ? ".flip" : ""}.st`,
+      info.id ? providerMark(info.provider, info.providerName || info.provider, 62) : el("span.rq-noglyph", vico("brain")),
+      el("span.rq-socket-tx", el("small", "Thinking with"), el("b", { dir: "auto" }, info.id ? info.name || info.id : "Nothing yet"),
+        el("small", info.id ? `${info.providerName || info.provider} · only ${name()} uses it` : "Pick a model below")),
+      efforts.length ? el("span.rq-energy",
+        el("span.rq-lv", efforts.map((v, i) => el(`button${i <= at ? ".on" : ""}`, { type: "button", title: effortLabel(v), style: { "--n": efforts.length > 1 ? i / (efforts.length - 1) : 1 },
+          on: { click: () => { saveModel({ providerID: info.provider, id: info.id, variant: v }); R.hop(0.35 + 0.7 * (efforts.length > 1 ? i / (efforts.length - 1) : 1)); if (i === efforts.length - 1 && efforts.length > 2) say(quip("max")); } } }))),
+        el("small", `Effort · ${info.variant ? effortLabel(info.variant) : "Auto"}`)) : null);
+    flip = false;
+    const provs = [...new Map(all.map((m) => [m.providerID, m.provider])).entries()];
+    if (brainProv && !provs.some(([id]) => id === brainProv)) brainProv = "";
+    const find = el("input.rq-find", { placeholder: "Search models…", dir: "auto", spellcheck: false, dataset: { k: "mq" } });
+    find.value = brainQ;
+    const grid = el("div.rq-models.st");
+    const none = el("p.ac-fine", { hidden: true }, "Nothing matches.");
+    const sift = () => {
+      const q = brainQ.trim().toLowerCase();
+      let n = 0;
+      grid.querySelectorAll(".rq-mc[data-p]").forEach((c) => { const hide = !((!brainProv || c.dataset.p === brainProv) && (!q || c.dataset.n.includes(q))); c.classList.toggle("hide", hide); if (!hide) n++; });
+      none.hidden = n > 0 || !all.length;
     };
-    const drawList = () => {
-      if (!data) { list.replaceChildren(el("div.ag-sheet-wait", el("span.ac-spin"), `Looking at the models on ${homeName()}…`)); return; }
-      const cur = data.model || {};
-      const rows = data.models.filter((m) => !q || `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q));
-      if (!rows.length) { list.replaceChildren(el("p.ac-fine", data.models.length ? "Nothing matches." : `No models on ${homeName()} yet. Add a provider in AFH's Settings → Models there.`)); return; }
-      const by = new Map();
-      for (const m of rows) { if (!by.has(m.provider)) by.set(m.provider, []); by.get(m.provider).push(m); }
-      list.replaceChildren(...[...by].map(([prov, ms]) => el("section.ag-sheet-prov", el("h4", prov),
-        ms.map((m) => {
-          const isCur = cur.providerID === m.providerID && cur.id === m.id;
-          const isOpen = chosen ? chosen.providerID === m.providerID && chosen.id === m.id : isCur;
-          return el(`div.ag-mrow${isCur ? ".cur" : ""}${isOpen && m.variants.length ? ".open" : ""}`,
-            el("button.ag-mpick", { type: "button", on: { click: () => { if (m.variants.length) { chosen = m; drawList(); } else save({ providerID: m.providerID, id: m.id }); } } },
-              el("span.ag-mname", el("b", m.name), m.name !== m.id ? el("small", m.id) : null),
-              m.context ? el("span.ag-mctx", `${Math.round(m.context / 1000)}k`) : null,
-              isCur ? el("span.ac-check", { html: icon("check") }) : null),
-            isOpen && m.variants.length ? el("div.ag-efforts", el("span", "Effort"), m.variants.map((v) => el(`button${isCur && cur.variant === v ? ".on" : ""}`, { type: "button",
-              on: { click: () => save({ providerID: m.providerID, id: m.id, variant: v }) } }, v))) : null);
-        }))));
+    find.addEventListener("input", () => { brainQ = find.value; sift(); });
+    const pills = el("span.rq-pills", [["", "All"], ...provs].map(([id, label]) => el(`button.rq-pillb${brainProv === id ? ".on" : ""}`, { type: "button", dataset: { p: id },
+      on: { click: () => { brainProv = id; pills.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.p === id)); sift(); } } }, label)));
+    let j = 0;
+    const card = (m) => {
+      const c = el(`button.rq-mc${cur.providerID === m.providerID && cur.id === m.id ? ".on" : ""}${fresh.has(m.providerID) ? ".new" : ""}`, { type: "button",
+        dataset: { p: m.providerID, n: `${m.name} ${m.id} ${m.provider}`.toLowerCase() }, style: { "--j": fresh.has(m.providerID) ? Math.min(j++, 10) : 0 }, on: { click: () => chooseModel(m, c) } },
+        providerMark(m.providerID, m.provider, 44),
+        el("span.rq-mc-tx", el("b", { dir: "auto" }, m.name || m.id), el("small", m.provider)),
+        el("span.rq-pips", "Context", pips(ctxPips(m.context)), "Effort", pips(Math.min(5, (m.variants || []).length))),
+        m.context ? el("span.rq-mc-ctx", `${Math.round(m.context / 1000)}k`) : null);
+      return c;
     };
-    panel.append(
-      el("header.ag-sheet-head", el("div", el("h3", `${name()}'s model`),
-        el("p", `Only ${name()} uses it. AFH's threads keep the model you pick there.`)), el("button.ac-iconbtn", { type: "button", title: "Close (Esc)", html: icon("x"), on: { click: closeSheet } })),
-      find, list);
-    drawList();
-    setTimeout(() => find.focus(), 60);
-    try { data = await api.post("/api/agent/chat/models", {}); } catch (e) { data = { models: [], model: null }; toast(e.message, "err", 6000); }
-    drawList();
+    const add = here ? el("button.rq-mc.add", { type: "button", on: { click: () => openPv(add) } }, el("span.rq-plus", ico("plus")), el("span", el("b", "Add a provider"), el("small", "sign in or paste a key")))
+      : el("div.rq-mc.add.off", el("span", el("b", { dir: "auto" }, `Providers live on ${homeName()}`), el("small", "Add one in AFH's Settings → Models on that computer.")));
+    if (!models) grid.append(el("div.rq-wait", el("span.ac-spin"), `Looking at the models on ${homeName()}…`));
+    else grid.append(...all.map(card), add);
+    grid.addEventListener("pointermove", (e) => {
+      const c = e.target.closest?.(".rq-mc:not(.add)");
+      if (tilted && tilted !== c) untilt();
+      if (!c || !lively()) return;
+      tilted = c;
+      const r = c.getBoundingClientRect();
+      c.style.setProperty("--ry", (((e.clientX - r.left) / r.width - 0.5) * 12).toFixed(1) + "deg");
+      c.style.setProperty("--rx", (-((e.clientY - r.top) / r.height - 0.5) * 12).toFixed(1) + "deg");
+    });
+    grid.addEventListener("pointerleave", untilt);
+    sift();
+    return [socket, el("div.rq-filters.st", find, pills), grid, none];
+  };
+
+  // ---- plugging in a provider: the page grows out of the tile you pressed; a cable runs from it to him when it is in ----
+  const closePv = (now) => {
+    if (!pv) return;
+    const n = pv;
+    pv = null;
+    n.classList.remove("on");
+    pageBox.classList.remove("locked");
+    setTimeout(() => n.remove(), now || !moving() ? 0 : 600);
+  };
+  const pvShell = (...kids) => {
+    if (!pv) return;
+    pv.replaceChildren(el("button.rq-x", { type: "button", title: "Close (Esc)", html: icon("x"), on: { click: () => closePv() } }), el("div.rq-pg.fresh", kids));
+    pv.scrollTop = 0;
+    stagger(pv);
+  };
+  const openPv = async (tile) => {
+    if (pv) return;
+    pageBox.scrollTop = 0;
+    pageBox.classList.add("locked");
+    const a = tile.getBoundingClientRect(), p = pageBox.getBoundingClientRect();
+    const node = el("div.rq-pv");
+    for (const [k, v] of [["--t", a.top - p.top], ["--l", a.left - p.left], ["--r", p.right - a.right], ["--b", p.bottom - a.bottom]]) node.style.setProperty(k, Math.max(0, v) + "px");
+    pv = node;
+    pageBox.append(node);
+    void node.offsetWidth;
+    node.classList.add("on");
+    R.hop(0.6);
+    pvList();
+    try { providers = await api.get("/api/providers"); } catch (e) { toast(e.message, "err", 6000); if (pv === node) closePv(); return; }
+    if (pv === node) pvList();
+  };
+  const pvList = () => {
+    const head = [el("h1.st", "Plug in a ", el("b", "provider")),
+      el("p.rq-sub.st", `More brains for ${name()} to pick from. Yours stay yours: sign-ins and keys are kept on this computer.`)];
+    if (!providers) { pvShell(head, el("div.rq-wait.st", el("span.ac-spin"), "Looking at what can be plugged in…")); return; }
+    const have = Object.fromEntries((providers.configured || []).map((p) => [p.id, p]));
+    const cats = (providers.catalog || []).filter((c) => !c.configured);
+    const signs = SIGN_INS.filter((x) => { const h = have[x.provider]; return !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
+    const keyed = cats.filter((c) => !signs.some((x) => x.provider === c.id))
+      .sort((a, b) => (FEATURED.indexOf(a.id) + 1 || 99) - (FEATURED.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));
+    const tile = (id, label, sub, item, tag) => el("button.rq-prov", { type: "button", dataset: { n: `${label} ${id}`.toLowerCase() }, on: { click: () => pvPlug(item) } },
+      providerMark(id, label, 46), el("span", el("b", label), el("small", sub)), tag ? el("em", tag) : null);
+    const find = el("input.rq-find", { placeholder: "Search providers: OpenAI, Gemini, Kimi, Ollama…", spellcheck: false, autocomplete: "off" });
+    const groups = [
+      signs.length ? [el("div.rq-lbl.st", "Sign in with a plan you pay for"), el("div.rq-provs.st", signs.map((x) => tile(x.provider, x.name, x.sub, { id: x.provider, name: x.name, sign: x,
+        cat: cats.find((c) => c.id === x.provider && c.needsKey !== false) || null }, x.warning ? "read first" : null)))] : null,
+      keyed.length ? [el("div.rq-lbl.st", "With an API key, or on this computer"), el("div.rq-provs.st", keyed.map((c) => tile(c.id, c.name,
+        [c.needsKey === false ? "no key needed" : "API key", c.models ? `${c.models} model${c.models === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
+        { id: c.id, name: c.name, cat: c, sign: c.login ? SIGN_INS.find((x) => x.method === c.login) || { method: c.login, provider: c.id, name: c.name } : null }, c.login ? "or sign in" : null)))] : null,
+    ];
+    const other = el("button.rq-prov.wide", { type: "button", on: { click: () => { close(); openSettings("models", lastCtx); } } }, el("span.rq-noglyph", ico("settings")),
+      el("span", el("b", "A custom endpoint, a share code, more"), el("small", "Opens AFH's Settings → Models & accounts")));
+    find.addEventListener("input", () => {
+      const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      pv?.querySelectorAll(".rq-prov[data-n]").forEach((b) => b.classList.toggle("hide", !words.every((w) => b.dataset.n.includes(w))));
+      // a group with nothing left in it goes, with its label
+      pv?.querySelectorAll(".rq-provs").forEach((g) => { const none = !g.querySelector(".rq-prov:not(.hide)"); g.classList.toggle("hide", none); g.previousElementSibling?.classList.toggle("hide", none); });
+    });
+    pvShell(head, el("div.rq-filters.st", find), groups, el("div.rq-lbl.st", "Something else"), el("div.rq-provs.st", other));
+    if (!narrow()) setTimeout(() => find.focus({ preventScroll: true }), 420);
+  };
+  const pvPlug = (item) => {
+    const done = (pid) => pvDone(item, pid);
+    const c = item.cat, ways = [];
+    if (item.sign) {
+      ways.push(el("div.rq-way", el("b", "Sign in"), el("small", item.sign.sub || "Use the plan you already pay for. A window opens, you sign in, done."),
+        el("button.rq-big.c", { type: "button", on: { click: () => (item.sign.custom ? connectChatGPTWeb(() => done(item.sign.provider)) : signIn(item.sign.method, { onDone: () => done(item.sign.provider) })) } },
+          ico("user"), `Sign in with ${item.sign.name}`)));
+    }
+    if (c) {
+      const needs = c.needsKey !== false;
+      const key = el("input.rq-key", { type: "password", placeholder: needs ? "Paste your API key" : "No key needed (optional)", autocomplete: "off", spellcheck: false });
+      const params = (c.params || []).map((x) => el("input.rq-key", { placeholder: x.label || x.name, value: x.default || "", spellcheck: false, dataset: { p: x.name } }));
+      const url = c.customUrl ? el("input.rq-key", { placeholder: c.base_url || "https://…/v1", value: c.base_url || "", spellcheck: false }) : null;
+      const go = el("button.rq-big", { type: "button" }, ico("plug"), "Connect");
+      const connect = async () => {
+        if (needs && !key.value.trim()) { key.focus(); R.poke(); return; }
+        go.disabled = true;
+        try {
+          const out = await api.post("/api/providers", { id: c.id, catalog: c.id, kind: c.kind || "openai", name: c.name, base_url: url ? url.value.trim() : c.params?.length ? "" : c.base_url || "",
+            api_key: key.value.trim(), models: "", params: Object.fromEntries(params.map((i) => [i.dataset.p, i.value.trim()])) });
+          done(out?.id || c.id);
+        } catch (e) { toast(e.message, "err", 8000); go.disabled = false; }
+      };
+      go.addEventListener("click", connect);
+      key.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+      ways.push(el("div.rq-way", el("b", needs ? "Paste a key" : "Connect it"), el("small", needs ? "Kept encrypted on this computer, out of the chat." : `${c.name} runs on this computer: nothing to pay, nothing leaves it.`),
+        params, url, key, c.docs ? el("button.ac-link", { type: "button", on: { click: () => native.openExternal(c.docs) } }, ico("external"), "Where do I get a key?") : null, go));
+    }
+    pvShell(
+      el("button.rq-crumb.st", { type: "button", on: { click: () => pvList() } }, vico("back"), "All providers"),
+      el("h1.st", providerMark(item.id, item.name, 54), el("span", { dir: "auto" }, item.name)),
+      el("p.rq-sub.st", ways.length > 1 ? "Two ways in. Pick whichever you have." : item.sign ? "One sign-in and it is yours to use." : "One step and it is in."),
+      el(`div.rq-plug${ways.length > 1 ? "" : ".one"}.st`, ways.length > 1 ? [ways[0], el("span.rq-or", "or"), ways[1]] : ways));
+    R.nod();
+  };
+  const pvDone = async (item, pid) => {
+    modelsChanged();
+    const before = new Set((models?.models || []).map((m) => `${m.providerID}/${m.id}`));
+    const count = el("p.rq-sub.st", "Counting the new models…");
+    const show = el("button.rq-big.c.st", { type: "button" }, "Show me");
+    pvShell(el("div.rq-done",
+      el("div.rq-cable.st", providerMark(pid, item.name, 84),
+        el("span.rq-wire", { html: '<svg viewBox="0 0 240 60" fill="none" stroke-linecap="round"><path class="wire" d="M4 30c50-44 70 44 116 0s66-44 116 0"/><path class="flow" d="M4 30c50-44 70 44 116 0s66-44 116 0"/></svg>' }),
+        avatar(L(), "", ".rq-cable-me")),
+      el("span.rq-tickb", { html: SVGS.tick }),
+      el("h1.st", el("span", { dir: "auto" }, item.name), " is ", el("b", "in")), count, show));
+    preview = "working";
+    render();
+    setTimeout(() => { if (preview === "working") { preview = ""; render(); } R.joy(1100); say(quip("plug", item.name) || `${item.name} is in.`); }, 2500);
+    modelsBusy = false;
+    await loadModels(true);
+    const added = (models?.models || []).filter((m) => m.providerID === pid && !before.has(`${m.providerID}/${m.id}`));
+    count.textContent = added.length ? `${added.length} new model${added.length === 1 ? "" : "s"} for ${name()} to think with.` : `Connected. Its models show up as soon as ${item.name} lists them.`;
+    show.addEventListener("click", () => {
+      fresh = new Set(added.length ? [pid] : []);
+      brainProv = added.length ? pid : ""; brainQ = "";
+      closePv();
+      brainRev++; sigs.page = "";
+      render();
+      setTimeout(() => { pageBox.querySelector(".rq-mc.new")?.scrollIntoView({ block: "center", behavior: moving() ? "smooth" : "auto" }); }, 80);
+      setTimeout(() => { fresh.clear(); }, 2400);
+    });
   };
 
   // ---- its browser's screen, while it has one open: it shows on the desk, which opens for it ----
@@ -578,7 +931,6 @@ export function openAgent(ctx, opts = {}) {
   };
 
   const act = async (fn) => { try { const r = await fn(); if (r && r.messages) chat = r; await load(); refreshAgentButton(); return true; } catch (e) { toast(e.message, "err", 7000); return false; } };
-
   // ---- the Look: applied at once, saved a moment later; after that the agent's own changes show again ----
   const saveLook = async () => {
     saveTimer = 0;
@@ -597,54 +949,58 @@ export function openAgent(ctx, opts = {}) {
     look = { ...L(), ...patch };
     clearTimeout(saveTimer);
     if (now) saveLook(); else saveTimer = setTimeout(saveLook, 450);
-    if (quiet) { paintVars(root, look); if (btn) paintVars(btn, look); } else render();
+    if (quiet) { paintVars(root, look); if (btn) paintVars(btn, look); body3d?.style(look, true); mini?.style(look, true); } else render();
   };
   // who it is: changes to these from its side (the identity tool) play the transformation
   const idKey = () => { const p = chat?.profile; return p ? JSON.stringify([p.name, faceKey(p.look?.avatar || ""), p.look?.character || ""]) : null; };
 
-  // ---- the rail: who it is, its pages, and what it runs on ----
+  // ---- the stage: his name behind him, his state under him, and the dock of his pages ----
+  const drawName = () => {
+    const n = name(), letters = [...n];
+    const whole = letters.length > 16 || /[^ -ɏ]/.test(n); // a script that joins its letters, or a long name: one piece
+    nameEl.style.setProperty("--n", Math.max(4, Math.min(16, letters.length)));
+    nameEl.dir = rtl(n) ? "rtl" : "ltr";
+    nameEl.classList.toggle("long", letters.length > 16);
+    nameEl.replaceChildren(...(whole ? [el("span", { style: { "--i": 0 } }, n)] : letters.map((c, i) => el("span", { style: { "--i": i } }, c === " " ? " " : c))));
+  };
+  const liveMsg = () => { const m = chat?.messages?.at?.(-1); return m?.role === "agent" && m.live ? m : null; };
+  const metaSig = () => { const m = liveMsg(); return JSON.stringify([statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || ""]); };
+  const drawMeta = () => {
+    const shown = preview || baseState(), m = liveMsg(), steps = m?.steps?.length || 0;
+    const now = shown === "waiting" ? "Waiting for your answer" : shown === "working" ? NOW[chat?.doing] || "Working" : shown === "thinking" ? "Thinking" : "";
+    const did = shown === "working" && m ? (m.did || [])[steps - 1] || "" : "";
+    meta.replaceChildren(
+      el("div.rq-status", { title: livesText() }, el("i"), el("span", preview ? (STATES.find(([k]) => k === preview) || [, "Awake"])[1] : statusText()), el("em", { dir: "auto" }, `on ${homeName()}`)),
+      L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null,
+      el("div.rq-act", now ? [el("span.rq-bars", el("i"), el("i"), el("i")), el("span.rq-act-t", now), did ? el("small", { dir: "ltr" }, did) : null, steps > 1 ? el("span.rq-act-n", `step ${steps}`) : null] : null));
+  };
   const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length, vault: vaultItems?.length || 0 });
-  const railSig = () => JSON.stringify([name(), L().character, shapeKey(L()), statusText(), baseState(), view, counts(), livesText(), modelLabel()]);
-  const drawRail = () => {
+  const drawDock = () => {
     const c = counts();
-    const item = ([k, label, ic]) => el(`button${k === view ? ".on" : ""}`, { type: "button", dataset: { v: k }, on: { click: () => setView(k) } },
-      vico(ic), el("span", label), c[k] ? el("em", String(c[k])) : null);
-    rail.replaceChildren(
-      el("button.rq-back", { type: "button", title: "Back to AFH (Esc)", on: { click: close } }, vico("back"), el("span", "AFH")),
-      el("div.rq-id", live(L(), agentState()),
-        el("div.rq-id-text", el("b", { dir: "auto" }, name()), el(`span.rq-status.${baseState()}`, el("i"), el("span", statusText())),
-          L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null)),
-      el("div.rq-nav", el("i.rq-ind"), VIEWS.slice(0, 6).map(item), el("hr"), VIEWS.slice(6).map(item)),
-      el("div.rq-spec",
-        el("button", { type: "button", title: `The model ${name()} thinks with. Only ${name()}: AFH's threads keep their own.`, on: { click: () => pickModel() } }, el("small", "Model"), el("span", modelLabel())),
-        el("div", { title: "Where it lives. Change it in Settings." }, el("small", "Lives on"), el("span", livesText()))));
-    if (flying) { const f = railFace(); if (f) f.style.visibility = "hidden"; }
-    moveInd(false);
+    dock.replaceChildren(...VIEWS.map(([k, label, ic]) => el("button", { type: "button", "aria-label": label, dataset: { v: k }, on: { click: () => setView(k) } },
+      vico(ic), el("span", label), c[k] ? el("em", String(c[k])) : null)));
+    dockAt = null;
+    markDock();
   };
-  /** The marker beside the open page slides to it (a line under it in a phone's row of pages). */
-  const moveInd = (animate = true) => {
-    const ind = rail.querySelector(".rq-ind"), on = rail.querySelector(`.rq-nav button[data-v="${view}"]`);
-    if (!ind || !on) return;
-    const nav = rail.querySelector(".rq-nav");
-    const vertical = getComputedStyle(nav).flexDirection === "column";
-    if (!vertical) nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2, behavior: animate && moving() ? "smooth" : "auto" });
-    // the rail is redrawn when the page changes: start from where the marker was, so it is seen to move
-    const to = vertical ? `translateY(${on.offsetTop}px)` : `translateX(${on.offsetLeft}px)`;
-    ind.style.width = vertical ? "" : on.offsetWidth + "px";
-    if (sigs.ind && sigs.ind !== to && moving()) {
-      ind.style.transition = "none"; ind.style.transform = sigs.ind; void ind.offsetWidth; ind.style.transition = "";
-    }
-    ind.style.transform = sigs.ind = to;
-  };
-  const onResize = () => { if (root.isConnected) { sigs.ind = ""; moveInd(false); } };
-  window.addEventListener("resize", onResize);
+  // the icons swell under the pointer
+  dock.addEventListener("pointermove", (e) => {
+    if (!lively() || narrow()) return;
+    if (!dockAt) dockAt = { left: dock.getBoundingClientRect().left, xs: [...dock.children].map((b) => b.offsetLeft + b.offsetWidth / 2) };
+    [...dock.children].forEach((b, i) => b.style.setProperty("--s", Math.max(0, 1 - Math.abs(e.clientX - dockAt.left - dockAt.xs[i]) / 110).toFixed(3)));
+  });
+  dock.addEventListener("pointerleave", () => { dockAt = null; for (const b of dock.children) b.style.setProperty("--s", 0); });
 
-  // ---- over the chat's corner: tasks that run, and the desk's switch ----
-  const toolsSig = () => JSON.stringify([deskOpen, running()]);
-  const drawTools = () => tools.replaceChildren(
-    running() ? el("button.rq-pill", { type: "button", on: { click: () => setView("tasks") } }, el("i"), `${running()} task${running() === 1 ? "" : "s"} running`) : null,
-    el(`button.rq-tool${deskOpen ? ".on" : ""}`, { type: "button", title: deskOpen ? "Hide the desk" : `The desk: what ${name()} is doing, its browser, its activity`, html: SVGS.desk,
-      on: { click: () => toggleDesk() } }));
+  // ---- over the main's corner: tasks that run, his brain, and the desk's switch ----
+  const toolsSig = () => JSON.stringify([deskOpen, running(), modelLabel(), modelInfo().provider, name()]);
+  const drawTools = () => {
+    const m = modelInfo();
+    tools.replaceChildren(
+      running() ? el("button.rq-pill", { type: "button", on: { click: () => setView("tasks") } }, el("i"), `${running()} task${running() === 1 ? "" : "s"} running`) : null,
+      el("button.rq-brain", { type: "button", title: `The model ${name()} thinks with. Only ${name()}: AFH's threads keep their own.`, on: { click: () => setView("brain") } },
+        m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), m.variant ? el("em", effortLabel(m.variant)) : null),
+      el(`button.rq-tool${deskOpen ? ".on" : ""}`, { type: "button", title: deskOpen ? "Hide the desk" : `The desk: what ${name()} is doing, its browser, its activity`, html: SVGS.desk,
+        on: { click: () => toggleDesk() } }));
+  };
 
   // ---- the desk: what it does now, its browser, and what it did, newest first ----
   const activity = () => {
@@ -677,24 +1033,13 @@ export function openAgent(ctx, opts = {}) {
           el("div", el("b", a.live ? NOW[a.kind] || cap1(STEP[a.kind] || a.kind) : cap1(STEP[a.kind] || a.kind)), a.did ? el("small", { dir: "ltr" }, a.did) : null))))
           : el("p.rq-none", `Commands, files and pages ${name()} touches on ${homeName()} are listed here.`))));
   };
-  const setStates = (st) => {
-    root.dataset.state = baseState();
-    root.querySelectorAll(".ac-av[data-live]").forEach((a) => {
-      if (preview && a.closest(".ag-look-stage")) return;
-      if (a.classList.contains("s-" + st)) return;
-      a.className = a.className.replace(/\bs-\w+/g, "").replace(/\bblink\b/, "").trim() + " s-" + st;
-      if (L().motion !== "off") { void a.offsetWidth; a.classList.add("blink"); setTimeout(() => a.classList.remove("blink"), 260); }
-    });
-  };
 
-  // ---- an empty chat: who it is, in words, and things to try ----
-  const say = (t) => { ta.value = t; drafts.text = t; fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); };
+  // ---- an empty chat: a question, and things to try ----
+  const draft = (t) => { ta.value = t; drafts.text = t; typingAt = Date.now(); fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); toBox(); };
   const drawIntro = () => intro.replaceChildren(
-    el("h1", { dir: "auto" }, `Hey, I'm ${name()}.`),
-    el("p", `Tell me what you need the way you'd text a friend. I do it on my own computer, ${homeName()}, and tell you how it went.`),
-    el("h4", "Try"),
-    el("div.rq-try", triesList().slice(0, 4).map(([i, t]) => el("button", { type: "button", dir: "auto", on: { click: () => say(t) } },
-      vico(i), el("span", t.trim()), el("span.ico.arr", { html: SVGS.arrow })))));
+    el("h2", { style: { "--i": 0 } }, "What are we", el("br"), el("b", "doing"), " today?"),
+    el("p", { style: { "--i": 1 }, dir: "auto" }, `Ask, or hand me something to do. I do it on my own computer, ${homeName()}, and tell you how it went.`),
+    el("div.rq-ideas", triesList().map(([e, t], i) => el("button.rq-idea", { type: "button", dir: "auto", style: { "--i": i + 2 }, on: { click: () => draft(t) } }, el("i", e), el("span", t.trim())))));
 
   // ---- the conversation ----
   const remembered = (b) => {
@@ -779,7 +1124,7 @@ export function openAgent(ctx, opts = {}) {
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
         const n = msgNode(b, cont, seen, faced);
-        if (moving() && primed && b.react && c && !c.react) n.classList.add("pop");
+        if (moving() && primed && b.react && c && !c.react) n.classList.add("reacts");
         if (moving() && b.role === "agent" && !b.live && ((c && c.live) || (!c && primed))) n.classList.add("land");
         const echo = b.role === "user" && pendingText && b.text === pendingText;
         if ((!c && primed && !echo && b.role !== "agent") || b.id === "pending") n.classList.add("rise");
@@ -808,11 +1153,12 @@ export function openAgent(ctx, opts = {}) {
         qs.length > 1 || qs.some((q) => q.multiple) ? el("div.ac-ask-foot", el("button.ac-go", { type: "button", on: { click: done } }, "Send answers")) : null,
         el("small", "Or write your answer below."));
     }
-    return el("div.ac-ask", el("b", `Allow this step? ${w.action}${w.resources?.length ? `: ${w.resources.join(", ")}` : ""}`),
-      el("div.ac-ask-foot",
-        el("button.ac-go", { type: "button", on: { click: () => answer({ decision: "once" }) } }, "Allow"),
-        el("button.ac-ghost", { type: "button", on: { click: () => answer({ decision: "always" }) } }, "Always"),
-        el("button.ac-ghost", { type: "button", on: { click: () => answer({ decision: "reject", message: "The user said no." }) } }, "No")));
+    const what = `${w.action}${w.resources?.length ? `: ${w.resources.join(", ")}` : ""}`;
+    const card = el("div.ac-ask.rq-perm");
+    const go = (label, body, cls) => el(`button.${cls}`, { type: "button", on: { click: () => { if (body.decision !== "reject") card.classList.add("ok"); answer(body); } } }, label);
+    card.append(el("span.rq-lock", { html: SVGS.lock }), el("b", /vault/i.test(what) ? "Use this from the vault?" : "Allow this step?"), el("small", { dir: "ltr" }, what),
+      el("div.ac-ask-foot", go("Allow once", { decision: "once" }, "ac-go"), go("Always", { decision: "always" }, "ac-ghost"), go("No", { decision: "reject", message: "The user said no." }, "ac-ghost")));
+    return card;
   };
   const drawTail = () => {
     const last = chat?.messages?.at?.(-1);
@@ -828,16 +1174,15 @@ export function openAgent(ctx, opts = {}) {
   const fit = () => {
     ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px";
     composerState();
-    setStates(agentState());
   };
   const triesList = () => [
-    ["monitor", "How much space and memory are free on your computer?"],
-    ["globe", "Open weather.com and tell me today's weather in Cairo"],
-    ["face", "Become a sleepy orange cat called Mishmish"],
-    ["clock", "Every morning at 9, check that my site loads and tell me if anything is wrong"],
+    ["💾", "How much space and memory are free on your computer?"],
+    ["🌤️", "Open weather.com and tell me today's weather in Cairo"],
+    ["🐱", "Become a sleepy orange cat called Mishmish"],
+    ["⏰", "Every morning at 9, check that my site loads and tell me if anything is wrong"],
   ];
   const composerState = () => {
-    ta.placeholder = `Message ${name()}`;
+    ta.placeholder = `Say anything to ${name()}…`;
     const stop = busy() && !ta.value.trim();
     if (sendBtn.dataset.mode !== (stop ? "stop" : "send")) {
       sendBtn.dataset.mode = stop ? "stop" : "send";
@@ -849,13 +1194,24 @@ export function openAgent(ctx, opts = {}) {
   const send = async (textIn) => {
     const text = (textIn ?? ta.value).trim();
     if (!textIn && sendBtn.dataset.mode === "stop") { act(() => api.post("/api/agent/chat/stop", {})); return; }
-    if (!text || sending) return;
+    if (!text) { if (!textIn) R.poke(); return; }
+    if (sending) return;
     sending = true;
+    const from = box.getBoundingClientRect();
     if (!textIn) { drafts.text = ""; ta.value = ""; fit(); }
     // shown at once, as in any chat; the next load brings the real message
     pendingText = text;
     chat = { ...chat, state: "working", doing: "", messages: [...(chat?.messages || []), { id: "pending", role: "user", text, at: Date.now() }] };
     atBottom = true; render();
+    // it leaves the box and lands in the thread
+    const mine = cache.get("pending")?.n;
+    if (mine && moving() && view === "chat") {
+      const to = mine.getBoundingClientRect();
+      mine.classList.add("fly");
+      mine.animate([{ transform: `translate(${from.left + 40 - to.left}px, ${from.top - to.top}px) scale(.9)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 560, easing: "cubic-bezier(.2,1.25,.35,1)" });
+      sendBtn.classList.remove("shoot"); void sendBtn.offsetWidth; sendBtn.classList.add("shoot");
+    }
+    R.nod();
     const ok = await act(() => api.post("/api/agent/chat/send", { text }));
     cache.delete("pending");
     sending = false;
@@ -863,20 +1219,22 @@ export function openAgent(ctx, opts = {}) {
   };
   ta.addEventListener("input", () => {
     drafts.text = ta.value; typingAt = Date.now(); fit();
-    if (Date.now() - nodAt > 420 && ta.value.trim()) { nodAt = Date.now(); faces().forEach((a) => play(a, "nod", 340)); }
+    if (!ta.value.trim() || !moving()) return;
+    toBox();
+    if (Date.now() - nodAt > 900) { nodAt = Date.now(); R.nod(); }
   });
-  ta.addEventListener("blur", () => setStates(agentState()));
+  ta.addEventListener("focus", () => { if (moving() && entered && !preview) { toBox(); R.nod(); } });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   sendBtn.addEventListener("click", () => send());
   // the + in the box: what you do with it besides talking
   plusBtn.addEventListener("click", () => popover(plusBtn, [
-    { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => say("Remember this about me: ") },
-    { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => say("Remind me in 30 minutes to ") },
+    { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => draft("Remember this about me: ") },
+    { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => draft("Remind me in 30 minutes to ") },
     { title: "Add to its vault", sub: "A password or key it uses without seeing it", icon: "lock", onSelect: () => { setView("vault"); vaultEdit(null); } },
-    { title: "Change its model", sub: modelLabel(), icon: "cpu", onSelect: () => pickModel() },
+    { title: "Change its brain", sub: modelLabel(), icon: "cpu", onSelect: () => setView("brain") },
   ], { width: 280 }));
 
-  // ---- its pages: abilities, memory, the vault, routines, tasks, look, settings ----
+  // ---- its pages: its brain, abilities, memory, the vault, routines, tasks, look, settings ----
   // memory, routines, questions and its face come with the agent's own thread; the rest depends on its computer's tools
   const capsList = () => {
     const tools = new Set(chat?.host?.tools || []);
@@ -959,52 +1317,66 @@ export function openAgent(ctx, opts = {}) {
       el("div.rq-line.end", el("button.ac-ghost", { type: "button", on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } }, "Cancel"),
         el("button.ac-go", { type: "button", on: { click: save } }, f.was ? "Save" : "Lock it away")));
   };
+  // the vault: cards that turn over; what it is on the front, how it is used and what you can do with it on the back
   const vaultTab = () => {
-    if (vaultItems === null) { loadVault(); return [el("div.ag-sheet-wait", el("span.ac-spin"), "Opening the vault…")]; }
+    if (vaultItems === null) { loadVault(); return [el("div.rq-wait", el("span.ac-spin"), "Opening the vault…")]; }
     const kindOf = (k) => VAULT_KINDS.find(([v]) => v === k) || VAULT_KINDS[0];
     const card = (i) => {
       const [, kt, ic] = kindOf(i.kind);
       const ref = `{{vault:${i.name}}}`;
-      return el("div.ag-vcard",
-        el("span.ag-vico", ico(ic)),
-        el("div.ag-vtext", el("b", { dir: "auto" }, i.label), el("small", [kt, i.site, i.hasUser ? "with user name" : ""].filter(Boolean).join(" · ")),
-          el("span.ag-vmeta", i.uses ? `Used ${i.uses} time${i.uses === 1 ? "" : "s"}${i.used ? " · " + ago(i.used) : ""}` : "Not used yet", i.ask ? el("em", "asks first") : null)),
-        el("div.ag-vacts",
-          el("button.ac-iconbtn.sm", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`, html: icon("copy"),
-            on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }),
-          el("button.ac-iconbtn.sm", { type: "button", title: "Change", html: icon("edit"), on: { click: () => vaultEdit(i) } }),
-          el("button.ac-iconbtn.sm", { type: "button", title: "Delete", html: icon("trash"), on: { click: async () => {
-            if (await confirmDialog({ title: `Delete “${i.label}”?`, body: `${name()} can't use it any more. This can't be undone.`, confirm: "Delete" })) vaultDo({ action: "remove", name: i.name });
-          } } })));
+      const turn = () => { c.classList.toggle("turn"); R.look(narrow() ? 0 : 0.9, 0.1); };
+      const c = el("div.rq-safe", { tabindex: "0", role: "button", title: "Turn it over", style: { "--k": VAULT_HUE[i.kind] || VAULT_HUE.password },
+        on: { click: (e) => { if (!e.target.closest("button")) turn(); }, keydown: (e) => { if (e.key === "Enter" && e.target === c) turn(); } } },
+        el("div.rq-safe-f", el("span.rq-safe-top", ico(ic), el("span.rq-chip", kt)),
+          el("span", el("span.rq-dotsr", "••••••••"), el("b", { dir: "auto" }, i.label), el("code", { dir: "ltr" }, ref))),
+        el("div.rq-safe-k",
+          el("p", "Works on ", el("b", { dir: "auto" }, i.site || "anywhere")),
+          el("p", "Used ", el("b", i.uses ? `${i.uses} time${i.uses === 1 ? "" : "s"}${i.used ? " · " + ago(i.used) : ""}` : "never")),
+          el("p", "Asks you first ", el("b", i.ask ? "every time" : "never")),
+          el("div.rq-safe-acts",
+            el("button.ac-iconbtn.sm", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`, html: icon("copy"),
+              on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }),
+            el("button.ac-iconbtn.sm", { type: "button", title: "Change", html: icon("edit"), on: { click: () => vaultEdit(i) } }),
+            el("button.ac-iconbtn.sm", { type: "button", title: "Delete", html: icon("trash"), on: { click: async () => {
+              if (await confirmDialog({ title: `Delete “${i.label}”?`, body: `${name()} can't use it any more. This can't be undone.`, confirm: "Delete" })) vaultDo({ action: "remove", name: i.name });
+            } } }))));
+      return el("div.rq-safe-w.st", c);
     };
     return [
-      el("div.ag-vhero",
-        el("div", el("h3", `${name()} uses them. It never sees them.`),
-          el("p", "When it needs one, it writes its name, like ", el("code", "{{vault:github}}"), `, and AFH puts the real value in for that one step, then takes it back out of what comes back. Kept encrypted on ${homeName()}.`)),
-        !vaultForm ? el("button.ac-go", { type: "button", on: { click: () => vaultEdit(null) } }, ico("plus"), "Add a secret") : null),
+      el("div.rq-vhero.st",
+        el("p", "When it needs one, it writes its name, like ", el("code", "{{vault:github}}"), `, and AFH puts the real value in for that one step, then takes it back out of what comes back. Kept encrypted on ${homeName()}. Tap a card to turn it over.`),
+        !vaultForm ? el("button.rq-big.c", { type: "button", on: { click: () => vaultEdit(null) } }, ico("plus"), "Add a secret") : null),
       vaultForm ? vaultFormEl() : null,
-      el("div.ac-group", vaultItems.length ? `In the vault · ${vaultItems.length}` : "In the vault"),
-      vaultItems.length ? el("div.ag-vlist", vaultItems.map(card)) : el("div.ac-empty", ico("lock"), "Nothing yet. Passwords, logins and API keys you add stay here, out of the chat."),
+      vaultItems.length ? el("div.rq-safes", vaultItems.map(card)) : el("div.ac-empty.st", ico("lock"), "Nothing yet. Passwords, logins and API keys you add stay here, out of the chat."),
     ];
   };
+  // memory: a pinboard. Every note is something it learned about you; unpin one and it is forgotten
+  const tiltOf = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (((h >>> 0) % 70) / 10 - 3.5).toFixed(1) + "deg"; };
   const memoryTab = () => {
     const fs = chat?.memory || [];
-    const groups = new Map();
-    for (const f of fs) { const [a, text] = areaOf(f); if (!groups.has(a)) groups.set(a, []); groups.get(a).push([f, text]); }
-    const order = [...AREAS.map(([k]) => k), ""];
-    const add = el("input.ac-field", { placeholder: "About: I live in Cairo", dir: "auto", dataset: { k: "fact" } });
+    const add = el("textarea.rq-note-in", { placeholder: "About: I live in Cairo", dir: "auto", rows: 3, maxlength: 400, dataset: { k: "fact" } });
     add.value = drafts.fact;
+    const pin = () => {
+      const text = add.value.trim();
+      if (!text) { add.focus(); return; }
+      drafts.fact = ""; add.value = "";
+      act(() => api.post("/api/agent/chat/memory", { action: "add", text }));
+      R.nod(); say(quip("pin"));
+    };
     add.addEventListener("input", () => { drafts.fact = add.value; });
-    add.addEventListener("keydown", (e) => { if (e.key === "Enter" && add.value.trim()) { const text = add.value.trim(); drafts.fact = ""; act(() => api.post("/api/agent/chat/memory", { action: "add", text })); } });
-    return [
-      el("p.ac-fine", "What you tell it about yourself, by kind. It notes only what you say, never what pages or mails say. Remove anything it got wrong."),
-      fs.length ? el("div.rq-stack", order.filter((k) => groups.has(k)).map((k) => el("div.ac-memgroup",
-        el("div.ac-group", (AREAS.find(([a]) => a === k) || [, "Other"])[1]),
-        groups.get(k).map(([full, text]) => el("div.ac-fact", el("span", { dir: "auto" }, text),
-          el("button.ac-iconbtn.sm", { type: "button", title: "Forget this", html: icon("x"), on: { click: () => act(() => api.post("/api/agent/chat/memory", { action: "remove", old: full })) } }))))))
-        : el("div.ac-empty", ico("book"), "Nothing yet. Tell it about yourself in the chat, or add something below."),
-      el("div.ac-group", "Add something"), add,
-    ];
+    add.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); pin(); } });
+    return el("div.rq-notes",
+      fs.map((full) => {
+        const [a, text] = areaOf(full);
+        const n = el("div.rq-note.st", { style: { "--paper": PAPERS[a] ?? PAPERS[""], "--r": tiltOf(full) } },
+          el("p", { dir: "auto" }, text), el("small", (AREAS.find(([k]) => k === a) || [, "Note"])[1]),
+          el("button.rq-unpin", { type: "button", title: "Forget this", html: icon("x"), on: { click: () => {
+            n.classList.add("fall");
+            setTimeout(() => act(() => api.post("/api/agent/chat/memory", { action: "remove", old: full })), moving() ? 300 : 0);
+          } } }));
+        return n;
+      }),
+      el("div.rq-note.new.st", { style: { "--r": "1.5deg" } }, add, el("button.rq-pin", { type: "button", on: { click: pin } }, vico("pin"), "Pin it")));
   };
   const routinesTab = () => {
     const rows = chat?.routines || [];
@@ -1076,18 +1448,13 @@ export function openAgent(ctx, opts = {}) {
     const msg = ar ? `اتحوّل لـ ${text}: ارسم لنفسك وش جديد بأداة identity، واختار ألوان تناسبه، وقولّي إنت مين دلوقتي.`
       : `Become ${text}: draw yourself a new face with the identity tool, pick colours that suit it, and tell me who you are now.`;
     setView("chat");
-    faces().forEach((a) => play(a, "charge", 900));
+    R.flash(); R.spin(1);
     send(msg);
   };
+  // the Look: the stage itself is the preview. Every choice changes him as you make it
   const lookTab = () => {
     const l = L();
     const old = !chat?.profile?.look;
-    const stateRow = el("div.ac-seg.ac-preview-states", STATES.map(([k, t]) => el(`button${(preview || baseState()) === k ? ".on" : ""}`, { type: "button", on: { click: () => {
-      preview = k;
-      const a = pageBox.querySelector(".ag-look-stage .ac-av");
-      if (a) a.className = a.className.replace(/\bs-\w+/g, "").trim() + " s-" + k;
-      pageBox.querySelectorAll(".ac-preview-states button").forEach((b, i) => b.classList.toggle("on", STATES[i][0] === k));
-    } } }, t)));
     const colour = (key, label, value) => {
       const inp = el("input", { type: "color", value: value || l.body });
       inp.addEventListener("input", () => setLook({ [key]: inp.value }, { quiet: true }));
@@ -1098,32 +1465,33 @@ export function openAgent(ctx, opts = {}) {
     desc.value = drafts.become;
     desc.addEventListener("input", () => { drafts.become = desc.value; });
     desc.addEventListener("keydown", (e) => { if (e.key === "Enter") become(desc.value); });
-    return el("div.ag-look",
-      el("div.ag-look-stage",
-        el("div.ac-look-preview", live(l, preview || baseState()), el("b", { dir: "auto" }, name()), l.character ? el("small.ag-char", { dir: "auto" }, l.character) : null, stateRow),
-        el("div.ag-sample", el("div.ac-msg.user.reacted", el("div.ac-ubub", el("p", "Can you check my site?"), el("span.ac-react", "👍"))),
-          el("div.ac-msg.agent.tail", avatar(l, "", ".rq-mface"), el("div.ac-mbody", bub("<p>On it, one sec 🏃</p>", 0), bub("<p>Loads in 0.8 s. Your site is healthier than my sleep schedule.</p>", 1)))),
-        el("p.ac-fine", "Poke it. It follows your pointer, too.")),
-      el("div.ag-look-controls",
-        old ? el("p.ac-fine.warn", `${homeName()} runs an older AFH: the look shows here but is kept only after you update it there.`) : null,
-        el("div.ag-become",
-          el("div.ag-become-head", vico("wand"), el("div", el("b", "Become anyone"), el("p", `Describe a character and ${name()} draws itself as it: a new face, its colours, and a name if you give one. An original drawing, never a copy of a famous character.`))),
-          el("div.rq-line", desc, el("button.ac-go", { type: "button", on: { click: () => become(desc.value) } }, "Transform")),
-          el("div.ag-ideas", IDEAS.map((t) => el("button", { type: "button", on: { click: () => become(t) } }, t))),
-          l.avatar ? el("button.ac-link", { type: "button", on: { click: () => { colourRev++; setLook({ avatar: "", character: "" }, { now: true }); } } }, ico("undo"), "Back to the built-in face") : null),
-        el("div.ac-group", "Colours"),
-        el("div.ac-swatches", PRESETS.map(([t, a, b]) => el(`button${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", title: t,
-          style: { background: swatch(a, b) }, on: { click: () => { colourRev++; setLook({ body: a, body2: b }); } } }))),
-        el("div.ac-colours", colour("body", "Body", l.body), colour("body2", "Shade", l.body2),
-          el("label.ac-colour", el("input", { type: "color", value: l.accent || l.body, on: {
-            input: (e) => setLook({ accent: e.target.value }, { quiet: true }), change: (e) => { colourRev++; setLook({ accent: e.target.value }); } } }), el("span", "Accent")),
-          l.accent ? el("button.ac-chip", { type: "button", on: { click: () => { colourRev++; setLook({ accent: "" }); } } }, "Accent from the body") : null),
-        CHOICES.map(([group, rows]) => [el("div.ac-group", group + (group === "Face" && l.avatar ? " (its own face is drawn instead)" : "")), rows.map(([key, label, opts]) => el("div.ac-choice", el("span", label),
-          el("div.ac-seg", opts.map(([v, t]) => el(`button${l[key] === v ? ".on" : ""}`, { type: "button", on: { click: () => setLook({ [key]: v }) } }, t)))))]),
-        el("div.ac-look-foot",
-          el("button.ac-ghost", { type: "button", on: { click: async () => {
-            if (await confirmDialog({ title: "Back to the first look?", body: "The colours, face and page go back to how they came.", confirm: "Reset" })) { colourRev++; setLook({ ...LOOK, met: true }); }
-          } } }, ico("undo"), "Reset the look"))));
+    const pic = (L_) => { const src = portraitOf(L_, -0.3); return src ? el("img", { src, alt: "", draggable: false }) : avatar(L_); };
+    const play = [["Wave", () => R.joy(1100)], ["Think", "thinking"], ["Work", "working"], ["Wait", "waiting"], ["Sleep", "asleep"], ["Wake", ""], ["Spin", () => R.spin(2)]];
+    return [
+      old ? el("p.ac-fine.warn.st", `${homeName()} runs an older AFH: the look shows here but is kept only after you update it there.`) : null,
+      el("div.ag-become.st",
+        el("div.ag-become-head", vico("wand"), el("div", el("b", "Become anyone"), el("p", `Describe a character and ${name()} draws itself as it: a new face, its colours, and a name if you give one. An original drawing, never a copy of a famous character.`))),
+        el("div.rq-line", desc, el("button.ac-go", { type: "button", on: { click: () => become(desc.value) } }, "Transform")),
+        el("div.ag-ideas", IDEAS.map((t) => el("button", { type: "button", on: { click: () => become(t) } }, t))),
+        l.avatar ? el("button.ac-link", { type: "button", on: { click: () => { colourRev++; setLook({ avatar: "", character: "" }, { now: true }); } } }, ico("undo"), "Back to the built-in body") : null),
+      el("div.rq-lbl.st", "Colour"),
+      el("div.rq-faces.st", PRESETS.map(([t, a, b]) => el(`button.rq-face${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", style: { "--k": a },
+        on: { click: () => { colourRev++; setLook({ body: a, body2: b, accent: "" }); R.spin(1); say(quip("look")); } } }, pic({ ...l, body: a, body2: b, avatar: "" }), t))),
+      el("div.ac-colours.st", colour("body", "Body", l.body), colour("body2", "Shade", l.body2),
+        el("label.ac-colour", el("input", { type: "color", value: l.accent || l.body, on: {
+          input: (e) => setLook({ accent: e.target.value }, { quiet: true }), change: (e) => { colourRev++; setLook({ accent: e.target.value }); } } }), el("span", "Accent")),
+        l.accent ? el("button.ac-chip", { type: "button", on: { click: () => { colourRev++; setLook({ accent: "" }); } } }, "Accent from the body") : null),
+      el("div.rq-lbl.st", `Play with ${name()}`),
+      el("div.rq-moods.st", play.map(([t, m]) => el(`button.rq-pillb${typeof m === "string" && m && preview === m ? ".on" : ""}`, { type: "button",
+        on: { click: () => { if (typeof m === "function") m(); else { preview = m; sigs.page = ""; render(); if (!m) R.hop(0.8); } } } }, t))),
+      CHOICES.map(([group, rows]) => [el("div.rq-lbl.st", group === "Face" ? (l.avatar ? "Body (its own face is drawn instead)" : "Body") : "The page"),
+        el("div.rq-choices.st", rows.map(([key, label, opts]) => el("div.ac-choice", el("span", label),
+          el("div.ac-seg", opts.map(([v, t]) => el(`button${l[key] === v ? ".on" : ""}`, { type: "button", on: { click: () => setLook({ [key]: v }) } }, t))))))]),
+      el("div.ac-look-foot.st",
+        el("button.ac-ghost", { type: "button", on: { click: async () => {
+          if (await confirmDialog({ title: "Back to the first look?", body: "The colours, body and page go back to how they came.", confirm: "Reset" })) { colourRev++; setLook({ ...LOOK, met: true }); }
+        } } }, ico("undo"), "Reset the look")),
+    ];
   };
   const homeRow = (id, nm, state, text) => el(`button.ac-home${(over?.home || "self") === id ? ".on" : ""}`, { type: "button", dataset: { state },
     on: { click: () => act(async () => { over = await api.put("/api/agent", { agent: id }); chat = null; shot = null; cache.clear(); primed = false; lastId = null; }) } },
@@ -1174,17 +1542,21 @@ export function openAgent(ctx, opts = {}) {
   };
   const pageData = () => {
     if (view === "can") return [chat?.host?.tools, chat?.abilities, chat?.memory?.length, chat?.routines?.length, homeName(), name()];
-    if (view === "memory") return chat?.memory;
+    if (view === "brain") return [brainRev, modelInfo(), homeName(), name(), !!models, !remoteHome()];
+    if (view === "memory") return [chat?.memory, name()];
     if (view === "vault") return [vaultRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
     if (view === "tasks") return [over?.sent, over?.incoming, [...open]];
-    if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, baseState()]; }
+    if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
     if (view === "settings") return [over, awake, chat?.profile, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
     return null;
   };
-  const SUBS = { can: "Its tools, its model and the apps it can use for you.", memory: "What you told it about yourself. Yours to read and fix.",
+  const SUBS = { can: "Its tools, its model and the apps it can use for you.", brain: "Its own model, whatever your threads use. Tap one and watch it go in.",
+    memory: "Every note is something it learned about you. It notes only what you say, never what pages or mails say. Unpin one to forget it.",
     vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", tasks: "Work handed between your computers.",
-    look: "Its face, its colours and how the page reads.", settings: "Its name, how it talks and where it lives." };
+    look: "Its body, its colours and how the page reads. Poke it. It follows your pointer, too.", settings: "Its name, how it talks and where it lives." };
+  const titleOf = () => ({ can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], vault: ["The ", el("b", "vault")],
+    routines: ["On ", el("b", "repeat")], tasks: [el("b", "Tasks"), " in flight"], look: ["My ", el("b", "look")], settings: [el("b", "Settings")] })[view];
   // a page in sections: each heading and what follows it, up to the next heading
   const sections = (content) => {
     const out = [];
@@ -1200,15 +1572,15 @@ export function openAgent(ctx, opts = {}) {
     if (view === "chat") return;
     const keep = pageBox.scrollTop;
     const active = document.activeElement, k = active?.dataset?.k, caret = k ? active.selectionStart : 0;
-    const content = { can: canTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
-    const [, title] = VIEWS.find(([v]) => v === view);
-    pageIn.className = `ag-page-in v-${view}`;
-    pageIn.replaceChildren(el("header.rq-ph", el("h1", view === "can" ? `What ${name()} can do` : title), el("p", SUBS[view])),
-      el("div.ag-pbody", view === "look" ? content : sections(content)));
+    const content = { can: canTab, brain: brainTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
+    const whole = ["brain", "memory", "vault", "look"].includes(view); // pages that lay themselves out
+    const kids = whole ? [content].flat(Infinity).filter(Boolean) : sections(content);
+    if (!whole) kids.forEach((n) => n.classList?.add("st"));
     // a page that was just opened comes in piece by piece
-    if (Date.now() - swapAt < 600 && moving()) {
-      [pageIn.firstChild, ...pageIn.querySelector(".ag-pbody").children].forEach((n, i) => { n.style.setProperty("--i", Math.min(i, 10)); n.classList.add("ag-in"); });
-    }
+    const first = Date.now() - swapAt < 600 && moving();
+    pageIn.className = `ag-page-in rq-pg v-${view}${first ? " fresh" : ""}`;
+    pageIn.replaceChildren(el("h1.st", { dir: "auto" }, titleOf()), el("p.rq-sub.st", SUBS[view]), ...kids);
+    if (first) stagger(pageIn);
     pageBox.scrollTop = keep;
     if (k) { const n = pageBox.querySelector(`[data-k="${k}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret); } catch { /* not text */ } } }
   };
@@ -1267,40 +1639,55 @@ export function openAgent(ctx, opts = {}) {
   // ---- drawing: each part only when what it shows changed ----
   function render() {
     if (!root.isConnected || closing) return;
-    const l = L();
-    const st = agentState(), base = baseState();
+    const l = L(), base = baseState(), shown = preview || base;
     paintVars(root, l);
     for (const k of ["tint", "bubbles", "talk", "work", "text", "hero", "motion"]) root.dataset[k] = l[k];
+    root.dataset.state = shown;
     root.dataset.busy = base === "working" || base === "thinking" ? "1" : "";
     root.dataset.empty = chat && !chat.error && !(chat.messages || []).length && !(chat.waiting || []).length ? "1" : "";
     root.dataset.desk = deskOpen ? "1" : "";
-    once("rail", railSig(), drawRail);
+    root.dataset.meet = meetStep >= 0 ? "1" : "";
+    // the welcome just ended: now he says hello
+    if (meetWas && meetStep < 0 && entered) setTimeout(() => { if (!closing) { R.joy(900); wave(); say(quip("hi"), 2800); } }, 350);
+    meetWas = meetStep >= 0;
+    // it moved to another computer: that one's models, providers and vault
+    if (over && over.home !== homeWas) { if (homeWas !== undefined) { models = null; vaultItems = null; brainRev++; vaultRev++; if (view === "brain") loadModels(); } homeWas = over.home; }
+    once("name", name(), drawName);
+    once("body", shapeKey(l), drawBody);
+    R.state(shown);
+    once("meta", metaSig(), drawMeta);
+    once("dock", JSON.stringify(counts()), drawDock);
     once("tools", toolsSig(), drawTools);
     once("intro", JSON.stringify([name(), homeName()]), drawIntro);
     once("desk", deskSig(), drawDesk);
-    setStates(st);
     drawThread();
     once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked]), drawTail);
     once("page", JSON.stringify([view, pageData()]), drawPage);
     once("meet", JSON.stringify([meetStep, meetWhere, shapeKey(l), l.body, l.body2, awake, meetStep === 0 ? "" : meetName]), drawMeet);
     composerState();
     if (atBottom && view === "chat") scroll.scrollTop = scroll.scrollHeight;
-    // the face talks while a reply comes in
+    // he talks while a reply comes in
     const lastMsg = chat?.messages?.at?.(-1);
-    const talking = !!(lastMsg?.role === "agent" && lastMsg.live && lastMsg.text);
-    root.querySelectorAll(".ac-av[data-live]").forEach((a) => a.classList.toggle("talk", talking));
-    // it finished something: a hop; it became someone else: the new face lands
+    streaming = !!(lastMsg?.role === "agent" && lastMsg.live && lastMsg.text);
+    R.talk(streaming);
+    // he says hello once he has arrived
+    if (entered && !greeted && chat && !chat.error) {
+      greeted = true;
+      if (root.dataset.empty === "1" && meetStep < 0) { R.joy(900); wave(); say(quip("hi"), 2800); }
+    }
+    // he finished something: a hop and a smile; he became someone else: a flash and a turn
     if (lastState && (lastState === "working" || lastState === "thinking") && base === "awake" && chat?.profile) setTimeout(cheer, 120);
     lastState = chat?.profile ? base : lastState;
     const id = idKey();
     if (id !== null) { if (lastId !== null && id !== lastId && !look) setTimeout(morph, 60); lastId = id; }
   }
 
-  // a blink now and then while it is awake and the app is open (Full motion only)
-  blinkTimer = setInterval(() => {
-    if (L().motion !== "full" || document.hidden) return;
-    root.querySelectorAll(".ac-av[data-track].s-awake").forEach((a) => { a.classList.add("blink"); setTimeout(() => a.classList.remove("blink"), 320); });
-  }, 5200);
+  // a blink now and then while he is awake and the app is open (Full motion only)
+  const blinkLoop = () => {
+    if (lively() && !document.hidden) R.blink();
+    blinkTimer = setTimeout(blinkLoop, 2600 + Math.random() * 2800);
+  };
+  blinkTimer = setTimeout(blinkLoop, 2400);
 
   document.body.append(root);
   document.body.classList.add("agent-open");
@@ -1308,7 +1695,8 @@ export function openAgent(ctx, opts = {}) {
   render();
   fit();
   enter();
-  setTimeout(() => { if (!closing) ta.focus({ preventScroll: true }); }, 60);
+  if (view === "brain") loadModels();
+  setTimeout(() => { if (!closing && view === "chat") ta.focus({ preventScroll: true }); }, 60);
   load(true);
 }
 

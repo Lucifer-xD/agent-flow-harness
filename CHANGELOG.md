@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.46.0 (2026-12-04)
+
+**Rafiq on stage: a 3D body, a page that moves, and providers you plug in beside it**
+
+- **The stage:** Rafiq's app was rebuilt around Rafiq. It stands on the left under its name written large, lit in its own colour, and the chat or the page you open sits beside it. A dock under its feet holds the nine pages, and the message box floats on its own island.
+- **A body in 3D:** Rafiq is drawn live now: a glossy body with a glass visor, in the colours and shape you pick. It follows your pointer, looks down at the box while you type, blinks, shows three dots on its visor while it thinks, hops when it finishes and dims when it sleeps. Poke it. Where 3D is not available it falls back to the flat face.
+- **The button in AFH's sidebar:** its head, live, in its colours. It turns to your pointer, hops when a reply lands, and says the first words of that reply in a small speech bubble above the button.
+- **In and out:** the app opens as a ring that grows from the button while Rafiq rises onto the stage, and closes back into it.
+- **The chat:** your message flies from the box to its place, its dots show on its face and in the thread, its bubbles pop in one after another and it reacts to what you say. An empty chat asks what you are doing today, with four things to try.
+- **Its brain:** the model picker is a page of cards with each model's context and effort. Tap one and its logo flies into Rafiq's head. Search, or filter by provider.
+- **Plug in a provider:** add a provider without leaving Rafiq: every sign-in and every provider in the catalog with a search, one step to sign in or paste a key, then a cable runs from the provider to Rafiq and the new models drop into the page.
+- **Memory and the vault:** what it remembers is a pinboard of notes you can add to and unpin. The vault is a row of cards that turn over to show where a secret works, how often it was used and whether it asks first.
+- **The look:** eight colours shown as portraits of it, any colours of your own, its shape, visor, eyes, mouth and what sits on top, and buttons to play with it: wave, think, work, wait, sleep, wake, spin. Become anyone still draws a character of its own, now on the stage and in the sidebar button.
+- **Motion you choose:** Full, Calm or Off under Look. Nothing loops while it is idle: the 3D only draws when something moves.
+- **Fixed:** a reaction to your message no longer drew a frame around it or blocked Esc; the provider search hides groups with nothing left in them.
+
 ## 1.45.0 (2026-12-04)
 
 **Rafiq, rebuilt: a new design from nothing, a model of its own, and a vault**
