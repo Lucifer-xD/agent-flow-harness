@@ -349,6 +349,69 @@ def test_the_agent_is_one_conversation_with_a_name_and_a_persona(account, tmp_pa
     assert "personal agent" not in e.system_prompt_for(other, e.agent_for(other))
 
 
+def test_a_voice_call_is_marked_for_the_model_and_clean_for_the_user(account):
+    provider = FakeProvider(["أيوه معاك.", "تمام."])
+    e = make_engine(provider)
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        await peers.chat_send(e, "الجو عامل ايه", voice=True)
+        await settle(e)
+        await peers.agent_call(e, "send", {"text": "شكرا", "voice": True})
+        await settle(e)
+        await peers.chat_send(e, "كتابة عادية")
+        await settle(e)
+        return peers.chat_view(e)
+
+    view = asyncio.run(go())
+    mine = [m for m in view["messages"] if m["role"] == "user"]
+    assert [m["text"] for m in mine] == ["الجو عامل ايه", "شكرا", "كتابة عادية"]  # the user never sees the mark
+    assert [bool(m.get("voice")) for m in mine] == [True, True, False]
+    stored = [m["text"] for m in e.store.recent_messages(view["thread"], 20) if m.get("type") == "user"]
+    assert stored[0] == peers.VOICE_MARK + "الجو عامل ايه" and stored[2] == "كتابة عادية"  # the model does
+    assert "[On a call]" in peers.persona(e)
+
+
+def test_the_agent_takes_photos_and_files(account, tmp_path):
+    import base64
+    import json
+    from pathlib import Path
+
+    e = make_engine(FakeProvider(["شفت الصورة.", "قريت الملف."]))
+    png = tmp_path / "20261204-101010-abc123-cat.png"  # as /api/uploads names what a phone sends
+    png.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        await peers.chat_send(e, "", files=[str(png), str(tmp_path / "gone.pdf")])  # a photo alone is a message
+        await settle(e)
+        # from another of the user's computers the file comes inside the message
+        await peers.chat_send(e, "اقرا ده", attach=[{"name": "../notes.txt", "data": base64.b64encode(b"hello").decode()}])
+        await settle(e)
+        with pytest.raises(ValueError, match="empty"):
+            await peers.chat_send(e, "  ", files=[str(tmp_path / "gone.pdf")])
+        with pytest.raises(ValueError, match="did not arrive whole"):
+            await peers.chat_send(e, "x", attach=[{"name": "a.txt", "data": "not base64 !"}])
+        with pytest.raises(ValueError, match="over 12 MB"):
+            await peers.chat_send(e, "x", attach=[{"name": "big.bin", "data": base64.b64encode(b"0" * (peers.ATTACH_LIMIT + 1)).decode()}])
+
+    asyncio.run(go())
+    v = peers.chat_view(e)
+    mine = [m for m in v["messages"] if m["role"] == "user"]
+    assert mine[0]["text"] == "" and mine[0]["files"] == [{"name": "cat.png", "mime": "image/png", "path": str(png.resolve())}]
+    kept = Path(mine[1]["files"][0]["path"])
+    assert mine[1]["files"][0]["name"] == "notes.txt" and kept.read_bytes() == b"hello" and kept.parent == peers.store.AFH_DIR / "uploads"
+    assert "base64," not in json.dumps(v)  # the picture itself does not ride in every look at the chat
+    shown = peers.chat_file(e, str(png.resolve()))
+    assert shown["name"] == "cat.png" and shown["mime"] == "image/png" and base64.b64decode(shown["data"]) == png.read_bytes()
+    for other in (str(kept), str(tmp_path / "gone.pdf"), "", str(Path(__file__))):  # only a picture of this conversation
+        with pytest.raises(ValueError, match="not in this conversation"):
+            peers.chat_file(e, other)
+    first, second = (r.messages[-1] for r in e.providers["fake"].requests)
+    assert first.images and first.images[0].startswith("data:image/png;base64,") and f"[Attached file: {png.resolve()}]" in first.text
+    assert second.text.startswith("اقرا ده") and f"[Attached file: {kept}]" in second.text and not second.images
+
+
 def test_the_agent_asks_with_options_and_the_page_answers(account, tmp_path):
     q = {"questions": [{"question": "Move the old newsletters too?", "header": "Newsletters", "options": [{"label": "Move them", "description": "to the bin"},
                                                                                                          {"label": "Leave them", "description": "as they are"}]}]}
@@ -387,7 +450,7 @@ def test_the_page_talks_to_the_agent_wherever_it_lives(account, tmp_path, monkey
             if rest == "chat":
                 return peers.chat_view(server)
             if rest == "chat/message":
-                return await peers.chat_send(server, (body or {}).get("text"))
+                return await peers.chat_send(server, (body or {}).get("text"), attach=(body or {}).get("attach"), voice=bool((body or {}).get("voice")))
             if rest == "chat/stop":
                 return peers.chat_stop(server)
             if rest == "profile":

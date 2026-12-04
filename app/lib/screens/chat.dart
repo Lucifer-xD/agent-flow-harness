@@ -324,7 +324,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
               chips: [
                 CChip(
-                  !_ready ? t('Choose a model') : prettyModel(c.model),
+                  !_ready ? t('Choose a model') : modelLabel(c.provider, c.model),
                   lead: _ready ? Logo(c.provider, name: provider?.name ?? '', model: c.model, size: 15, family: true) : null,
                   icon: _ready ? null : LucideIcons.keyRound,
                   onTap: _model,
@@ -558,7 +558,7 @@ class _Reply extends StatelessWidget {
                     Expanded(
                       child: Text(
                         textAlign: TextAlign.end,
-                        [prettyModel(m.model!), if (m.tookMs != null) took(m.tookMs!)].join(' · '),
+                        [modelLabel(provider, m.model!), if (m.tookMs != null) took(m.tookMs!)].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: T.tiny.copyWith(color: p.text3),

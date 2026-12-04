@@ -155,3 +155,31 @@ def test_never_through_remote_control(client, monkeypatch):
     assert r.status_code == 403 and "AFH-PROVIDER" not in r.text
     assert client.post("/api/provider-share/read", json={"code": code}, headers=h).status_code == 403
     assert client.post("/api/provider-share/apply", json={"code": code}, headers=h).status_code == 403
+
+
+def test_a_provider_goes_to_the_phone_and_back_sealed(client, monkeypatch):
+    """Through remote control (the phone app) a plain code stays refused. A sealed one goes: both ends agree on a key,
+    so the AFH server in between passes on something it can't open."""
+    make_remote()
+    client.headers["x-afh-via"] = "relay"  # as every request of the phone app arrives, down the AFH server's line
+    assert client.post("/api/providers/lucifer/share", json={}).status_code == 403
+    assert client.post("/api/providers/lucifer/key", json={}).status_code == 403
+    assert client.post("/api/provider-share/apply", json={"code": "AFH-PROVIDER-1:x"}).status_code == 403
+    # computer -> phone
+    phone_private, phone_public = share._pair()
+    got = client.post("/api/providers/lucifer/share", json={"to": share._b64(phone_public)}).json()
+    assert got["code"].startswith(share.LOCKED) and got["accountCount"] == 2
+    with pytest.raises(share.NeedsPassword):
+        share.decode(got["code"], "guess")
+    data = share.decode(got["code"], share._agree(phone_private, got["key"]))
+    assert data["provider"]["api_key"] == "sk-remote-key-2366d" and len(data["provider"]["accounts"]) == 2
+    assert client.post("/api/providers/lucifer/share", json={"to": "short"}).status_code == 400
+    # phone -> computer: the computer offers a key, the phone seals to it
+    wipe()
+    key = client.post("/api/provider-share/offer").json()["key"]
+    sealed = share.encode(data, share._agree(phone_private, key))
+    out = client.post("/api/provider-share/apply", json={"code": sealed, "key": key, "from": share._b64(phone_public)}).json()
+    assert out["providerID"] == "lucifer" and out["mode"] == "new" and provcfg.provider_config("lucifer").api_key == "sk-remote-key-2366d"
+    # an offer opens one code, once
+    assert client.post("/api/provider-share/apply", json={"code": sealed, "key": key, "from": share._b64(phone_public)}).status_code == 400
+    wipe()

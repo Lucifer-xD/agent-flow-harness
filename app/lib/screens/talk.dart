@@ -78,7 +78,7 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
     if (text.trim().isEmpty) {
       if (Voice.i.error == null && ++_silent < 3) {
         // the phone gives up early on silence: keep listening a little longer
-        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await Future<void>.delayed(const Duration(milliseconds: 750));
         if (!_over && mounted && _s == _S.listening) return _listen();
         return;
       }
@@ -153,7 +153,7 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
                 children: [
                   const BackBtn(icon: LucideIcons.x),
                   Expanded(
-                    child: Text(c.model.isEmpty ? '' : prettyModel(c.model), textAlign: TextAlign.center, style: T.label.copyWith(color: p.text2)),
+                    child: Text(c.model.isEmpty ? '' : modelLabel(c.provider, c.model), textAlign: TextAlign.center, style: T.label.copyWith(color: p.text2)),
                   ),
                   const SizedBox(width: 40),
                 ],

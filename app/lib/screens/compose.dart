@@ -253,7 +253,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final provider = providers.where((x) => x.id == _chat.provider).firstOrNull;
     return [
       CChip(
-        _ready ? prettyModel(_chat.model) : t('Choose a model'),
+        _ready ? modelLabel(_chat.provider, _chat.model) : t('Choose a model'),
         lead: _ready ? Logo(_chat.provider, name: provider?.name ?? '', model: _chat.model, size: 15, family: true) : null,
         icon: _ready ? null : LucideIcons.keyRound,
         max: 170,

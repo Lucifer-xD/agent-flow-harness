@@ -285,6 +285,8 @@ body.electron.agent-open .titlebar > :not(.win-controls) { visibility: hidden; }
 .ac-msg.user.reacted { margin-bottom: 16px; }
 .ac-ubub { position: relative; padding: 10px 16px; border-radius: 22px 22px 7px 22px; background: var(--ac); color: var(--ac-ink); font-size: var(--fs); line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
 .ac-ubub p { margin: 0; white-space: pre-wrap; }
+.ac-call { display: inline-flex; vertical-align: -2px; margin-inline-end: 6px; opacity: 0.72; }
+.ac-call svg { width: 14px; height: 14px; }
 .ag-app[data-bubbles="square"] .ac-ubub { border-radius: 10px 10px 3px 10px; }
 .ac-react { position: absolute; left: -10px; bottom: -13px; z-index: 2; padding: 4px 6px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); font-size: 15px; line-height: 1; }
 .ac-msg.reacts .ac-react { animation: rq-react 0.6s var(--spring) both; }
@@ -388,6 +390,34 @@ body.electron.agent-open .titlebar > :not(.win-controls) { visibility: hidden; }
 .ag-app.in .rq-island { animation: rq-up 0.7s var(--out) both 0.6s; }
 .ag-app:not([data-view="chat"]) .rq-island { transform: translateY(140%); opacity: 0; pointer-events: none; visibility: hidden; transition: transform 0.5s var(--out), opacity 0.3s, visibility 0s 0.5s; }
 .ac-box { display: flex; align-items: flex-end; gap: 8px; padding: 8px; }
+/* photos and files waiting in the box, and the ones that went with a message */
+.ac-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 2px; }
+.ac-chips[hidden] { display: none; }
+.ac-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; padding: 6px 6px 6px 10px; border-radius: 16px; background: var(--card2); border: 1px solid var(--line); font-size: 13px;
+  animation: rq-chip 0.5s var(--spring) both; animation-delay: calc(var(--d, 0) * 40ms); }
+.ac-chip.pic { padding-left: 6px; }
+.ac-chip img { width: 40px; height: 40px; border-radius: 11px; object-fit: cover; flex: none; }
+.ac-chip .fi { width: 18px; height: 18px; flex: none; }
+.ac-chip > span:not(.fi) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-chip button { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--mut); transition: transform 0.25s var(--spring), background 0.2s; }
+.ac-chip button:hover { background: var(--bg); color: var(--fg); transform: rotate(90deg); }
+.ac-chip button svg { width: 13px; height: 13px; }
+.rq-island.drop { border-color: var(--ac); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ac) 22%, transparent); }
+.ac-sent { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.ac-pic { display: block; max-width: min(320px, 100%); max-height: 300px; min-width: 64px; min-height: 64px; border-radius: 22px 22px 7px 22px; object-fit: cover; background: var(--card2); cursor: zoom-in;
+  box-shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.55); transition: transform 0.35s var(--spring); }
+.ac-pic:hover { transform: scale(1.02) rotate(-0.6deg); }
+.ac-pic.gone { min-width: 120px; min-height: 84px; cursor: default; }
+.ac-sent.many .ac-pic { width: 150px; height: 150px; border-radius: 18px; }
+.ac-file { display: inline-flex; align-items: center; gap: 8px; max-width: 280px; padding: 9px 14px 9px 11px; border-radius: 18px; background: var(--card2); border: 1px solid var(--line); font-size: 13.5px; }
+.ac-file .fi { width: 18px; height: 18px; flex: none; }
+.ac-file > span:not(.fi) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-msg.rise .ac-sent > * { animation: rq-chip 0.55s var(--spring) both; animation-delay: calc(var(--d, 0) * 60ms); }
+.ac-view { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; padding: 40px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px); cursor: zoom-out;
+  animation: rq-view 0.25s var(--out) both; }
+.ac-view img { max-width: 100%; max-height: 100%; border-radius: 18px; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7); animation: rq-chip 0.45s var(--spring) both; }
+@keyframes rq-chip { from { opacity: 0; transform: scale(0.7) translateY(8px); } }
+@keyframes rq-view { from { opacity: 0; } }
 .ac-input { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; padding: 11px 4px; background: none; border: 0; outline: 0; resize: none; font: 16px/1.4 var(--txt); scrollbar-width: none; }
 .ac-input::placeholder { color: var(--mut); }
 .ac-plus, .ac-send { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; transition: transform 0.3s var(--spring), background 0.2s; }

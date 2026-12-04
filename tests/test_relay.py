@@ -463,7 +463,7 @@ def test_the_relay_lets_through_every_request_one_afh_answers_another(relay):
     (the model page and the vault of an agent on another computer did, until 1.47)."""
     from afh import cloud
 
-    for p in ("info", "profile", "screen", "pulse", "chat", "chat/message", "chat/stop", "chat/memory", "chat/routine", "chat/models", "chat/model",
+    for p in ("info", "profile", "screen", "pulse", "chat", "chat/message", "chat/file", "chat/stop", "chat/memory", "chat/routine", "chat/models", "chat/model",
               "chat/vault", "chat/apps", "chat/answer/q_1", "tasks", "tasks/ses_1", "tasks/ses_1/message", "tasks/ses_1/stop"):
         assert cloud.PEER_PATH.fullmatch("/api/peer/" + p), p
         assert relay.PEER_PATH.fullmatch(p), p

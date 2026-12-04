@@ -1448,7 +1448,7 @@ def provider_copy_key(pid: str, request: Request, body: dict = Body(default={}))
     Only on this computer: never through remote control (the phone app or the website)."""
     from .engine.providers.catalog import env_key
 
-    if _through_remote(request):
+    if _away(request):
         return JSONResponse({"error": "API keys can only be copied on the computer AFH runs on"}, status_code=403)
     p = provcfg.entry(pid)
     if not p:
@@ -1485,11 +1485,24 @@ def provider_share(pid: str, request: Request, body: dict = Body(default={})):
     and, with secrets, every account's key or sign-in. Only on this computer, like Copy key."""
     from .engine import share
 
-    if _through_remote(request):
+    if body.get("to"):
+        # for the user's own phone (or another computer of theirs): sealed to the key it sent, so the AFH server
+        # in between only passes it on
+        out = share.export_sealed(pid, str(body["to"]), include_secrets=bool(body.get("secrets", True)), default_model=engine.settings().get("defaultModel"))
+        return JSONResponse(out, headers={"Cache-Control": "no-store"})
+    if _away(request):
         return JSONResponse({"error": "A provider can only be shared on the computer AFH runs on"}, status_code=403)
     out = share.export(pid, include_secrets=bool(body.get("secrets", True)), password=str(body.get("password") or ""),
                        default_model=engine.settings().get("defaultModel"))
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/provider-share/offer")
+def provider_share_offer():
+    """A key for the user's phone to seal a provider to, before it sends it here (see /api/provider-share/apply)."""
+    from .engine import share
+
+    return JSONResponse({"key": share.offer()}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/provider-share/read")
@@ -1497,7 +1510,7 @@ def provider_share_read(request: Request, body: dict = Body(...)):
     """What a share code holds, without applying it (no key or token comes back)."""
     from .engine import share
 
-    if _through_remote(request):
+    if _away(request):
         return JSONResponse({"error": "A shared provider can only be added on the computer AFH runs on"}, status_code=403)
     return share.preview(str(body.get("code") or ""), str(body.get("password") or ""))
 
@@ -1507,9 +1520,11 @@ async def provider_share_apply(request: Request, body: dict = Body(...)):
     """Add the shared provider (mode: replace / accounts / copy when one of that id is here)."""
     from .engine import share
 
-    if _through_remote(request):
-        return JSONResponse({"error": "A shared provider can only be added on the computer AFH runs on"}, status_code=403)
     code, password = str(body.get("code") or ""), str(body.get("password") or "")
+    if body.get("key"):  # sealed by the user's phone to the key this AFH offered it
+        password = share.unseal(str(body["key"]), str(body.get("from") or ""))
+    elif _away(request):
+        return JSONResponse({"error": "A shared provider can only be added on the computer AFH runs on"}, status_code=403)
     out = share.apply(code, password, str(body.get("mode") or "replace"))
     pid = out["providerID"]
     engine.reload_providers()
@@ -2146,6 +2161,20 @@ async def agent_chat_do(what: str, request: Request, body: dict = Body(default={
         return _peer_error(exc)
 
 
+@app.get("/api/agent/file")
+async def agent_file(path: str, full: bool = False):
+    """A picture that was sent to the agent, as its chat shows it, wherever the agent lives."""
+    import base64
+
+    from .engine import peers
+
+    try:
+        got = await peers.agent_call(engine, "file", {"path": path, "full": full})
+        return FastResponse(base64.b64decode(got["data"]), media_type=str(got["mime"]), headers={"cache-control": "private, max-age=604800"})
+    except (peers.PeerError, ValueError, KeyError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+
+
 @app.get("/api/agent/screen")
 async def agent_screen():
     """What the agent's browser shows right now (a small JPEG), wherever the agent lives."""
@@ -2199,7 +2228,7 @@ def agent_install_state():
 async def agent_install_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import agent_install
 
-    if _through_remote(request):
+    if _away(request):
         return JSONResponse({"error": "The agent is installed from the computer AFH runs on"}, status_code=403)
     if what == "key":
         return agent_install.make_key()
@@ -2326,7 +2355,9 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
     except PermissionError as exc:
         return JSONResponse({"error": str(exc)}, status_code=403)
     if what == "message":
-        return await peers.chat_send(engine, str(body.get("text") or ""))
+        return await peers.chat_send(engine, str(body.get("text") or ""), attach=body.get("attach"), voice=bool(body.get("voice")))
+    if what == "file":
+        return peers.chat_file(engine, str(body.get("path") or ""), bool(body.get("full")))
     if what == "stop":
         return peers.chat_stop(engine)
     if what == "memory":

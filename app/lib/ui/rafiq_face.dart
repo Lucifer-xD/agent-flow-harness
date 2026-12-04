@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -13,7 +14,7 @@ import 'motion.dart';
 Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
 
 class RafiqFace extends StatefulWidget {
-  const RafiqFace(this.look, {super.key, this.size = 120, this.state = 'awake', this.alive = true, this.joy = 0, this.floor = true, this.touch = false});
+  const RafiqFace(this.look, {super.key, this.size = 120, this.state = 'awake', this.alive = true, this.joy = 0, this.floor = true, this.touch = false, this.talk});
   final RafiqLook look;
   final double size;
 
@@ -26,6 +27,9 @@ class RafiqFace extends StatefulWidget {
   /// Hops each time this number changes.
   final int joy;
   final bool floor, touch;
+
+  /// How far its mouth is open while it speaks aloud (0..1), on a call.
+  final ValueListenable<double>? talk;
 
   @override
   State<RafiqFace> createState() => _RafiqFaceState();
@@ -122,7 +126,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
     final own = widget.look.avatar.isNotEmpty;
     Widget body = RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge([_blink, _hop, _think]),
+        animation: Listenable.merge([_blink, _hop, _think, ?widget.talk]),
         builder: (_, _) {
           final hop = _hop.isAnimating ? _hop.value : 0.0;
           // a hop: down a little, up high, land, settle
@@ -130,6 +134,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
           final squash = hop == 0 ? 0.0 : math.sin(hop * math.pi * 4) * (1 - hop) * .07;
           final think = _think.isAnimating ? _think.value : 0.0;
           final glance = widget.state == 'working' ? Offset(math.sin(think * math.pi * 2) * .55, math.sin(think * math.pi * 4) * .12 - .1) : Offset.zero;
+          final talk = widget.talk?.value ?? 0.0;
           return Transform.translate(
             offset: Offset(0, -up * s * .2),
             child: Transform(
@@ -137,7 +142,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
               transform: Matrix4.diagonal3Values(1 + squash, 1 - squash, 1),
               child: own
                   ? Padding(
-                      padding: EdgeInsets.all(s * .04),
+                      padding: EdgeInsets.all(s * (.04 - .012 * talk)), // a face it drew itself has no mouth to move: it swells a little with each word
                       child: SvgPicture.string(widget.look.avatar, width: s, height: s, fit: BoxFit.contain, placeholderBuilder: (_) => SizedBox(width: s, height: s)),
                     )
                   : CustomPaint(
@@ -147,6 +152,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
                         state: widget.state,
                         blink: _blink.value,
                         happy: hop > 0 && hop < .8,
+                        talk: talk,
                         look: _look + glance,
                         floor: widget.floor,
                         dark: Theme.of(context).brightness == Brightness.dark,
@@ -295,10 +301,10 @@ class _ZzzState extends State<_Zzz> with SingleTickerProviderStateMixin {
 
 /// The character, on a 120 × 120 sheet (the same sheet the desktop draws its flat face on).
 class _BodyPainter extends CustomPainter {
-  _BodyPainter(this.l, {required this.state, required this.blink, required this.happy, required this.look, required this.floor, required this.dark});
+  _BodyPainter(this.l, {required this.state, required this.blink, required this.happy, required this.look, required this.floor, required this.dark, this.talk = 0});
   final RafiqLook l;
   final String state;
-  final double blink;
+  final double blink, talk;
   final bool happy, floor, dark;
   final Offset look;
 
@@ -491,6 +497,9 @@ class _BodyPainter extends CustomPainter {
     final m = Offset(60 + ex * .9, 80 + ey * .9);
     if (asleep) {
       canvas.drawCircle(m.translate(0, 1), 2.1, ink);
+    } else if (talk > .01) {
+      // speaking aloud: its mouth opens and shuts with the words
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: m.translate(0, .6), width: 10.5 - talk * 2.2, height: 2.6 + talk * 7.4), const Radius.circular(5)), ink);
     } else if (happy) {
       canvas.drawPath(
         Path()
@@ -518,7 +527,7 @@ class _BodyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BodyPainter o) => o.blink != blink || o.happy != happy || o.look != look || o.state != state || o.l.key != l.key || o.dark != dark || o.floor != floor;
+  bool shouldRepaint(_BodyPainter o) => o.blink != blink || o.talk != talk || o.happy != happy || o.look != look || o.state != state || o.l.key != l.key || o.dark != dark || o.floor != floor;
 }
 
 /// Its name, drawn as an outline behind it on the stage.

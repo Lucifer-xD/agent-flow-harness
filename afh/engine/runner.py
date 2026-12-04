@@ -202,6 +202,11 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
             text = m.get("text", "")
             if m.get("steer"):  # a note the user sent mid-run: say so, or a model may treat it as a brand-new task
                 text = STEER_NOTE + text
+            # a picture is shown to the model; any other file (and a picture kept on disk) is named by where it is,
+            # so the model can open it with its tools
+            where = [w for w in (_attached_at(f) for f in m.get("files", []) if isinstance(f, dict)) if w]
+            if where:
+                text = (text + "\n\n" if text else "") + "\n".join(f"[Attached file: {w}]" for w in where)
             out.append(ChatMessage("user", text, images=[f.get("uri", "") for f in m.get("files", []) if str(f.get("uri", "")).startswith("data:")]))
         elif t in ("synthetic", "system"):
             if m.get("text"):
@@ -237,6 +242,22 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
                 out.append(ChatMessage("user", "(Screenshot from the browser tool above.)", images=shots))
     return out
 
+
+
+def _attached_at(f: dict) -> str:
+    """Where a file the user attached is on this computer ("" for a picture that came with no place on disk)."""
+    if f.get("path"):
+        return str(f["path"])
+    uri = str(f.get("uri") or "")
+    if not uri.startswith("file:"):
+        return ""
+    from urllib.parse import urlsplit
+    from urllib.request import url2pathname
+
+    try:
+        return url2pathname(urlsplit(uri).path)
+    except (ValueError, OSError):
+        return ""
 
 class Run:
     def __init__(self, engine: "Engine", session: dict):

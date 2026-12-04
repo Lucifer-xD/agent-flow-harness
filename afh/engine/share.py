@@ -85,6 +85,67 @@ def export(pid: str, include_secrets: bool = True, password: str = "", default_m
     return {"code": code, "chars": len(code), "locked": bool(password), "secrets": data["secrets"], **_summary(data["provider"])}
 
 
+# ---- sealed: for one device of the user's, through the AFH server -------------------------------
+#
+# The phone app (or another computer) reaches this AFH through the AFH server. So that the server only
+# passes the provider on, the two ends agree on a key with X25519 and the code is locked with it:
+# each side sends the other a public key, the password is made from what both then know.
+
+SEAL_INFO = b"afh-provider-share-1"
+SEAL_TTL = 10 * 60
+_offers: dict[str, tuple[bytes, float]] = {}  # our public key (as sent) -> (its private half, when)
+
+
+def _pair() -> tuple[bytes, bytes]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+    key = X25519PrivateKey.generate()
+    raw = serialization.Encoding.Raw
+    return (key.private_bytes(raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()),
+            key.public_key().public_bytes(raw, serialization.PublicFormat.Raw))
+
+
+def _agree(private: bytes, theirs: str) -> str:
+    """The password both ends arrive at from our private key and their public one."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+
+    try:
+        point = _unb64(str(theirs or ""))
+        if len(point) != 32:
+            raise ValueError
+        shared = X25519PrivateKey.from_private_bytes(private).exchange(X25519PublicKey.from_public_bytes(point))
+    except (ValueError, TypeError):
+        raise ValueError("That request has no usable key. Update the AFH app and try again.") from None
+    return _b64(hashlib.sha256(shared + SEAL_INFO).digest())
+
+
+def export_sealed(pid: str, to: str, include_secrets: bool = True, default_model: dict | None = None) -> dict:
+    """The provider as a code only the holder of ``to``'s private key can open, and our public key for it."""
+    private, public = _pair()
+    out = export(pid, include_secrets, _agree(private, to), default_model)
+    return {**out, "key": _b64(public)}
+
+
+def offer() -> str:
+    """A public key for a device that wants to send a provider here; good for ten minutes, used once."""
+    now = time.time()
+    for k in [k for k, (_, at) in _offers.items() if now - at > SEAL_TTL]:
+        _offers.pop(k, None)
+    private, public = _pair()
+    name = _b64(public)
+    _offers[name] = (private, now)
+    return name
+
+
+def unseal(key: str, sender: str) -> str:
+    """The password of a code that was sealed to the key we offered."""
+    got = _offers.pop(str(key or ""), None)
+    if not got or time.time() - got[1] > SEAL_TTL:
+        raise ValueError("That took too long. Send the provider again.")
+    return _agree(got[0], sender)
+
+
 # ---- reading a code -----------------------------------------------------------------------------
 
 

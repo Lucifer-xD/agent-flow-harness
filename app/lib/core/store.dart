@@ -26,7 +26,9 @@ class Settings extends ChangeNotifier {
   late SharedPreferences _p;
   final Map<String, String> keys = {}; // provider id → API key
   final Map<String, List<String>> models = {}; // provider id → models fetched with the key
-  final Map<String, Map<String, dynamic>> auth = {}; // provider id → sign-in tokens (ChatGPT, Copilot)
+  final Map<String, Map<String, dynamic>> auth = {}; // provider id → sign-in tokens (ChatGPT, Copilot, Google…)
+  final Map<String, Map<String, dynamic>> info = {}; // provider id → model → {name, variants, ids}: what its list said
+  final Map<String, Map<String, dynamic>> shared = {}; // provider id → the provider as a computer shared it
   String? relayToken;
   String? relayEmail;
 
@@ -37,6 +39,7 @@ class Settings extends ChangeNotifier {
       for (final e in all.entries) {
         if (e.key.startsWith('key.')) keys[e.key.substring(4)] = e.value;
         if (e.key.startsWith('auth.')) auth[e.key.substring(5)] = jsonDecode(e.value) as Map<String, dynamic>;
+        if (e.key.startsWith('share.')) shared[e.key.substring(6)] = jsonDecode(e.value) as Map<String, dynamic>;
       }
       relayToken = all['relay.token'];
     } catch (_) {
@@ -48,6 +51,9 @@ class Settings extends ChangeNotifier {
     if (m != null) {
       (jsonDecode(m) as Map<String, dynamic>).forEach((k, v) => models[k] = List<String>.from(v as List));
     }
+    try {
+      (jsonDecode(_p.getString('models.info') ?? '{}') as Map<String, dynamic>).forEach((k, v) => info[k] = Map<String, dynamic>.from(v as Map));
+    } catch (_) {}
   }
 
   bool get onboarded => _p.getBool('onboarded') ?? false;
@@ -128,6 +134,7 @@ class Settings extends ChangeNotifier {
     if (key == null || key.isEmpty) {
       keys.remove(provider);
       models.remove(provider);
+      info.remove(provider);
       await _secure.delete(key: 'key.$provider');
     } else {
       keys[provider] = key;
@@ -142,6 +149,7 @@ class Settings extends ChangeNotifier {
     if (value == null) {
       auth.remove(provider);
       models.remove(provider);
+      info.remove(provider);
       await _secure.delete(key: 'auth.$provider');
       await _saveModels();
     } else {
@@ -165,13 +173,40 @@ class Settings extends ChangeNotifier {
     value == null || value.isEmpty ? _p.remove('param.$provider.$name') : _p.setString('param.$provider.$name', value);
   }
 
-  Future<void> setModels(String provider, List<String> list) async {
+  /// The models a provider can use; [about] is what its list said of each (its name, its effort levels).
+  Future<void> setModels(String provider, List<String> list, {Map<String, dynamic>? about}) async {
     models[provider] = list;
+    about == null || about.isEmpty ? info.remove(provider) : info[provider] = about;
     await _saveModels();
     notifyListeners();
   }
 
-  Future<void> _saveModels() => _p.setString('models', jsonEncode(models));
+  Future<void> _saveModels() async {
+    await _p.setString('models', jsonEncode(models));
+    await _p.setString('models.info', jsonEncode(info));
+  }
+
+  /// Providers that are not in the built-in list: shared from a computer or another phone.
+  List<Map<String, dynamic>> get ownProviders {
+    try {
+      return [for (final x in jsonDecode(_p.getString('providers.own') ?? '[]') as List) Map<String, dynamic>.from(x as Map)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> setOwnProviders(List<Map<String, dynamic>> v) => _p.setString('providers.own', jsonEncode(v));
+
+  /// The provider as a computer shared it, kept whole so that sharing it on loses nothing; null forgets it.
+  Future<void> setShared(String provider, Map<String, dynamic>? entry) async {
+    if (entry == null) {
+      shared.remove(provider);
+      await _secure.delete(key: 'share.$provider');
+    } else {
+      shared[provider] = entry;
+      await _secure.write(key: 'share.$provider', value: jsonEncode(entry));
+    }
+  }
 
   Future<void> setRelay(String? token, String? email) async {
     relayToken = token;

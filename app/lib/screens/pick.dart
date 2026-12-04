@@ -24,7 +24,7 @@ class MRow {
 
 List<MRow> phoneModels() => [
   for (final p in providers.where((p) => p.ready))
-    for (final m in p.models) MRow(pid: p.id, pname: p.name, id: m, name: prettyModel(m), sub: m, efforts: effortsFor(p, m)),
+    for (final m in p.models) MRow(pid: p.id, pname: p.name, id: m, name: modelLabel(p.id, m), sub: m, efforts: effortsFor(p, m), images: p.wire != Wire.chatgptWeb),
 ];
 
 List<MRow> hubModels(Hub h) => [
@@ -44,6 +44,7 @@ List<MRow> hubModels(Hub h) => [
 String effortName(String? e) => switch (e) {
   null || '' || 'default' => t('Default'),
   'xhigh' => t('Extra high'),
+  'min' => t('Lightest'), // ChatGPT's own name for its lightest thinking
   _ => t(e[0].toUpperCase() + e.substring(1)),
 };
 

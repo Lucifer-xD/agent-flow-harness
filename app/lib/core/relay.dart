@@ -164,6 +164,9 @@ class Pc {
   Map<String, String> get headers => {'authorization': 'Bearer ${Settings.i.relayToken}'};
   String imageUrl(String path) => url('/api/image?path=${Uri.encodeQueryComponent(path)}');
 
+  /// A picture that was sent to the agent, from wherever the agent lives (small for the chat, `full` to look at it).
+  String agentFileUrl(String path, {bool full = false}) => url('/api/agent/file?path=${Uri.encodeQueryComponent(path)}${full ? '&full=1' : ''}');
+
   Future<Uint8List> bytes(String path, {Duration timeout = const Duration(seconds: 40)}) async {
     final res = await http.get(Uri.parse(url(path)), headers: headers).timeout(timeout);
     if (res.statusCode >= 400) {

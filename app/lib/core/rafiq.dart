@@ -55,7 +55,7 @@ class Rafiq extends ChangeNotifier {
   String? error;
 
   /// Messages on their way, shown at once.
-  final List<(String, String)> sending = [];
+  final List<(String, String, List<Att>)> sending = [];
 
   /// Goes up by one each time it has something new to say: its body hops.
   final joy = ValueNotifier<int>(0);
@@ -179,7 +179,7 @@ class Rafiq extends ChangeNotifier {
     }
     _waitingSeen = waiting.length;
     final have = {for (final m in messages) if (m['role'] == 'user') '${m['text']}'.trim()};
-    sending.removeWhere((s) => have.contains(s.$2.trim()));
+    sending.removeWhere((s) => s.$3.isEmpty && have.contains(s.$2.trim()));
     Settings.i.put('rafiq.name', name, quiet: true);
     if ('${v['thread'] ?? ''}'.isNotEmpty) Settings.i.put('rafiq.thread', '${v['thread']}', quiet: true);
     Settings.i.put('rafiq.look', jsonEncode(asMap(profile['look'])), quiet: true);
@@ -193,6 +193,19 @@ class Rafiq extends ChangeNotifier {
       }
     }
   }
+
+  /// Its finished words that came after the message with this id (all of them when it is empty): what a call reads aloud.
+  List<J> saidAfter(String id) {
+    final all = messages;
+    final at = id.isEmpty ? -1 : all.lastIndexWhere((m) => '${m['id']}' == id);
+    return [
+      for (final m in all.skip(at + 1))
+        if (m['role'] == 'agent' && m['live'] != true && '${m['text'] ?? ''}'.trim().isNotEmpty) m,
+    ];
+  }
+
+  /// The id of the newest message of any kind.
+  String get lastId => messages.isEmpty ? '' : '${messages.last['id']}';
 
   /// The id of its newest finished words.
   String _newest(J v) {
@@ -235,20 +248,31 @@ class Rafiq extends ChangeNotifier {
     return got;
   }
 
-  Future<void> send(String text) async {
+  /// Words, photos and files for it. The files go to its computer first, then the message names them.
+  /// [voice]: said on a call, so its answer comes back short and made for the ear.
+  Future<void> send(String text, {List<Att> files = const [], bool voice = false}) async {
     text = text.trim();
-    if (text.isEmpty) return;
-    final mine = (newId(), text);
+    if (text.isEmpty && files.isEmpty) return;
+    final p = pc;
+    if (files.isNotEmpty && p != null && !p.computer.atLeast(1, 50)) {
+      throw ApiError(t('Update AFH on {} to 1.50 to send photos and files to {}.', p.computer.name, name), 0);
+    }
+    final mine = (newId(), text, List<Att>.of(files));
     sending.add(mine);
     notifyListeners();
     _soon(200);
     try {
-      await _do('send', {'text': text});
+      final paths = <String>[];
+      for (final f in files) {
+        paths.add(await p!.upload(f.label, await f.file.readAsBytes(), f.mime));
+      }
+      await _do('send', {'text': text, if (paths.isNotEmpty) 'files': paths, if (voice) 'voice': true});
     } catch (_) {
       sending.remove(mine);
       notifyListeners();
       rethrow;
     }
+    if (sending.remove(mine)) notifyListeners(); // the answer already holds the message
     _soon(500);
   }
 

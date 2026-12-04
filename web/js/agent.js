@@ -24,6 +24,7 @@
 
 import { api, native } from "./api.js";
 import { createDevice } from "./device.js";
+import { fileIcon } from "./fileicons.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { createRafiq } from "./rafiq3d.js";
 import { SIGN_INS, connectChatGPTWeb, signIn } from "./settings-models.js";
@@ -468,7 +469,7 @@ export function openAgent(ctx, opts = {}) {
   if (ctx) lastCtx = ctx;
   if (page) { if (opts.view) page.show(opts.view); if (opts.device) page.device(); return; }
   hidePsst();
-  const open = new Set(), trails = new Set(), drafts = { text: "", replies: {}, fact: "", name: null, instr: null, become: "" };
+  const open = new Set(), trails = new Set(), drafts = { text: "", files: [], replies: {}, fact: "", name: null, instr: null, become: "" };
   const cache = new Map(), sigs = {};
   let timer = 0, shotTimer = 0, blinkTimer = 0, saveTimer = 0, sayTimer = 0, atBottom = true, sending = false, picked = {}, shot = null, awake = null;
   let view = opts.view || "chat", swapAt = 0, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
@@ -501,7 +502,9 @@ export function openAgent(ctx, opts = {}) {
   const sendBtn = el("button.ac-send", { type: "button" });
   const plusBtn = el("button.ac-plus", { type: "button", title: "More", html: icon("plus") });
   const box = el("div.ac-box", plusBtn, ta, sendBtn);
-  const island = el("div.rq-island", box);
+  const chips = el("div.ac-chips", { hidden: true });
+  const pick = el("input", { type: "file", multiple: true, hidden: true, tabIndex: -1 });
+  const island = el("div.rq-island", chips, box, pick);
   const pageIn = el("div.ag-page-in");
   const pageBox = el("section.ag-page", pageIn);
   const meet = el("div.ac-meet");
@@ -682,7 +685,8 @@ export function openAgent(ctx, opts = {}) {
     }
     if (e.key !== "Escape" || document.querySelector(".scrim") || document.querySelector(".pop")) return;
     e.stopImmediatePropagation();
-    if (pv) closePv();
+    if (root.querySelector(".ac-view")) root.querySelector(".ac-view").remove();
+    else if (pv) closePv();
     else if (meetStep >= 0) finishMeet(false);
     else if (view !== "chat") setView("chat");
     else if (deskOpen && innerWidth <= 1180) toggleDesk(false);
@@ -1447,6 +1451,44 @@ export function openAgent(ctx, opts = {}) {
           : el("p.rq-none", `Commands, files and pages ${name()} touches on ${homeName()} are listed here.`))));
   };
 
+  // ---- photos and files for it: picked, pasted or dropped. One with no place on disk (a screenshot) is saved first ----
+  const IMG = /\.(png|jpe?g|gif|webp)$/i, SAVED = /^\d{8}-\d{6}-[0-9a-f]{6}-/;
+  const thumbs = new Map(); // path -> object URL of a picture added in this window
+  const fname = (p) => String(p || "").split(/[\\/]/).pop().replace(SAVED, "");
+  const picOf = (path, full) => thumbs.get(path) || api.url("/api/agent/file", full ? { path, full: 1 } : { path });
+  const seePic = (src) => { const v = el("div.ac-view", { on: { click: () => v.remove() } }, el("img", { src, alt: "" })); root.append(v); };
+  const drawChips = () => {
+    chips.replaceChildren(...drafts.files.map((f, i) => {
+      const n = el(`span.ac-chip${IMG.test(f) ? ".pic" : ""}`, { title: f },
+        IMG.test(f) ? el("img", { src: thumbs.get(f) || api.url("/api/image", { path: f }), alt: "" }) : fileIcon(f), el("span", { dir: "auto" }, fname(f)),
+        el("button", { type: "button", title: "Remove", html: icon("x"), on: { click: () => { drafts.files.splice(i, 1); drawChips(); composerState(); } } }));
+      n.style.setProperty("--d", i);
+      return n;
+    }));
+    chips.hidden = !drafts.files.length;
+  };
+  const addFiles = async (list) => {
+    for (const f of list) {
+      if (drafts.files.length >= 10) { toast("Ten files at a time", "info"); break; }
+      let path = window.afh?.pathForFile?.(f) || f.pywebviewFullPath || f.path || "";
+      if (!path) {
+        try {
+          path = (await api.raw(api.q("/api/uploads", { name: f.name || null }), f, { "x-filename": encodeURIComponent(f.name || "pasted.png") })).path;
+        } catch (e) { toast(e.message, "err"); continue; }
+      }
+      if (f.type?.startsWith("image/")) thumbs.set(path, URL.createObjectURL(f));
+      if (!drafts.files.includes(path)) drafts.files.push(path);
+    }
+    drawChips(); composerState(); ta.focus();
+    if (moving()) R.nod();
+  };
+  pick.addEventListener("change", () => { addFiles([...pick.files]); pick.value = ""; });
+  ta.addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+  const dragged = (e) => view === "chat" && [...(e.dataTransfer?.types || [])].includes("Files");
+  root.addEventListener("dragover", (e) => { if (dragged(e)) { e.preventDefault(); island.classList.add("drop"); } });
+  root.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !root.contains(e.relatedTarget)) island.classList.remove("drop"); });
+  root.addEventListener("drop", (e) => { island.classList.remove("drop"); if (dragged(e)) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
+
   // ---- an empty chat: a question, and things to try ----
   const draft = (t) => { ta.value = t; drafts.text = t; typingAt = Date.now(); fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); toBox(); };
   const drawIntro = () => intro.replaceChildren(
@@ -1497,8 +1539,18 @@ export function openAgent(ctx, opts = {}) {
   const msgNode = (b, cont, seen, faced) => {
     if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", ico(b.kind === "checkin" ? "sun" : b.kind === "routine" ? "clock" : "info"), b.text));
     if (b.role === "user") {
-      return el(`div.ac-msg.user${b.react ? ".reacted" : ""}`,
-        el("div.ac-ubub", el("p", { dir: "auto" }, b.text), b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null),
+      const files = (b.files || []).filter((f) => f && (f.path || f.name));
+      const react = b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null;
+      // what went with the words: a picture is shown (a click opens it whole), any other file by its name
+      const sent = files.length ? el(`div.ac-sent${files.length > 1 ? ".many" : ""}`, ...files.map((f, i) => {
+        const n = f.path && IMG.test(f.path)
+          ? el("img.ac-pic", { src: picOf(f.path), alt: f.name || "", title: f.name || "", on: { click: () => seePic(picOf(f.path, true)), error: (e) => e.target.classList.add("gone") } })
+          : el("span.ac-file", fileIcon(f.name || f.path), el("span", { dir: "auto" }, f.name || fname(f.path)));
+        n.style.setProperty("--d", i);
+        return n;
+      }), b.text ? null : react) : null;
+      return el(`div.ac-msg.user${b.react ? ".reacted" : ""}`, sent,
+        b.text || !sent ? el("div.ac-ubub", el("p", { dir: "auto" }, b.voice ? el("span.ac-call", { title: "Said on a call", html: icon("phone") }) : null, b.text), react) : null,
         seen ? el("small.ac-seen", "Seen") : null);
     }
     const work = L().work === "show";
@@ -1539,7 +1591,7 @@ export function openAgent(ctx, opts = {}) {
         const n = msgNode(b, cont, seen, faced);
         if (moving() && primed && b.react && c && !c.react) n.classList.add("reacts");
         if (moving() && b.role === "agent" && !b.live && ((c && c.live) || (!c && primed))) n.classList.add("land");
-        const echo = b.role === "user" && pendingText && b.text === pendingText;
+        const echo = b.role === "user" && pendingText && (b.text === pendingText || (pendingText === ONLY_FILES && !b.text));
         if ((!c && primed && !echo && b.role !== "agent") || b.id === "pending") n.classList.add("rise");
         if (echo) pendingText = "";
         c = { sig, n, react: b.react || "", live: !!b.live };
@@ -1596,25 +1648,27 @@ export function openAgent(ctx, opts = {}) {
   ];
   const composerState = () => {
     ta.placeholder = `Say anything to ${name()}…`;
-    const stop = busy() && !ta.value.trim();
+    const stop = busy() && !ta.value.trim() && !drafts.files.length;
     if (sendBtn.dataset.mode !== (stop ? "stop" : "send")) {
       sendBtn.dataset.mode = stop ? "stop" : "send";
       sendBtn.innerHTML = icon(stop ? "stop" : "arrow-up");
       sendBtn.title = stop ? "Stop" : "Send (Enter)";
     }
-    box.dataset.empty = ta.value.trim() ? "" : "1";
+    box.dataset.empty = ta.value.trim() || drafts.files.length ? "" : "1";
   };
+  const ONLY_FILES = "\u200b"; // a message that is only a photo or a file has no words to know it by
   const send = async (textIn) => {
     const text = (textIn ?? ta.value).trim();
+    const files = textIn ? [] : [...drafts.files];
     if (!textIn && sendBtn.dataset.mode === "stop") { act(() => api.post("/api/agent/chat/stop", {})); return; }
-    if (!text) { if (!textIn) R.poke(); return; }
+    if (!text && !files.length) { if (!textIn) R.poke(); return; }
     if (sending) return;
     sending = true;
     const from = box.getBoundingClientRect();
-    if (!textIn) { drafts.text = ""; ta.value = ""; fit(); }
+    if (!textIn) { drafts.text = ""; drafts.files = []; ta.value = ""; drawChips(); fit(); }
     // shown at once, as in any chat; the next load brings the real message
-    pendingText = text;
-    chat = { ...chat, state: "working", doing: "", messages: [...(chat?.messages || []), { id: "pending", role: "user", text, at: Date.now() }] };
+    pendingText = text || ONLY_FILES;
+    chat = { ...chat, state: "working", doing: "", messages: [...(chat?.messages || []), { id: "pending", role: "user", text, at: Date.now(), ...(files.length ? { files: files.map((p) => ({ name: fname(p), path: p })) } : {}) }] };
     atBottom = true; render();
     // it leaves the box and lands in the thread
     const mine = cache.get("pending")?.n;
@@ -1625,10 +1679,10 @@ export function openAgent(ctx, opts = {}) {
       sendBtn.classList.remove("shoot"); void sendBtn.offsetWidth; sendBtn.classList.add("shoot");
     }
     R.nod();
-    const ok = await act(() => api.post("/api/agent/chat/send", { text }));
+    const ok = await act(() => api.post("/api/agent/chat/send", files.length ? { text, files } : { text }));
     cache.delete("pending");
     sending = false;
-    if (!ok) { if (!textIn) { ta.value = text; fit(); } pendingText = ""; await load(); }
+    if (!ok) { if (!textIn) { ta.value = text; drafts.text = text; drafts.files = files; drawChips(); fit(); } pendingText = ""; await load(); }
   };
   ta.addEventListener("input", () => {
     drafts.text = ta.value; typingAt = Date.now(); fit();
@@ -1641,6 +1695,7 @@ export function openAgent(ctx, opts = {}) {
   sendBtn.addEventListener("click", () => send());
   // the + in the box: what you do with it besides talking
   plusBtn.addEventListener("click", () => popover(plusBtn, [
+    { title: "Photo or file", sub: "It looks at it, reads it or works on it", icon: "paperclip", onSelect: () => pick.click() },
     { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => draft("Remember this about me: ") },
     { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => draft("Remind me in 30 minutes to ") },
     { title: "Add to its vault", sub: "A password or key it uses without seeing it", icon: "lock", onSelect: () => { setView("vault"); vaultEdit(null); } },
@@ -2107,6 +2162,7 @@ export function openAgent(ctx, opts = {}) {
   document.body.append(root);
   document.body.classList.add("agent-open");
   ta.value = drafts.text;
+  drawChips();
   render();
   fit();
   enter();

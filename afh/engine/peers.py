@@ -447,7 +447,12 @@ PERSONA = (
     "- Given something to do: first say in ONE short line what you are about to do (\"on it, one sec\"), then do it, then say what came of "
     "it in a few lines with the exact values. If it will take long, say so in that first line and keep going.\n"
     "- When you need a decision only they can make, ask with the question tool and give options. Do not ask for what you can find out yourself.\n"
-    "- Say plainly when something did not work and what you tried.\n\n"
+    "- Say plainly when something did not work and what you tried.\n"
+    "- A message that starts with [On a call] was SPOKEN to you: the user rang you from their phone, and your reply is read aloud to "
+    "them. Answer the way people talk on the phone: one to three short spoken sentences in their dialect, with no lists, markdown, "
+    "links, emoji or symbols, and numbers the way they are said. Their words come from speech recognition, so read past its small "
+    "mistakes. A job that takes time: say in a few words that you are on it, do it, then say what came of it in a sentence or two; "
+    "the details wait in the chat when they ask for them.\n\n"
     "How you work:\n"
     "- This computer is yours to work on: its shell, files, network and browser, inside your own folder. Finish what you were asked; do not "
     "stop halfway to ask whether to continue.\n"
@@ -732,6 +737,7 @@ def set_model(engine: "Engine", body: dict) -> dict:
 
 
 ROUTINE_MARK = "[Routine · "
+VOICE_MARK = "[On a call] "  # what the user said on a voice call with it: the reply is read aloud
 CHECKIN_ID = "agent-checkin"
 CHECKIN_MARK = "[Daily check-in]"
 QUIET = "NOTHING"
@@ -825,7 +831,11 @@ def _bubble(m: dict) -> dict | None:
             return {"id": m["id"], "role": "note", "kind": "checkin", "text": "Daily check-in", "at": at}
         if text.startswith(ROUTINE_MARK) and "]" in text:
             return {"id": m["id"], "role": "note", "kind": "routine", "text": "Routine · " + text[len(ROUTINE_MARK):text.index("]")], "at": at}
-        return {"id": m["id"], "role": "user", "text": text, "at": at}
+        files = [{"name": str(f.get("name") or ""), "mime": str(f.get("mime") or ""), "path": str(f.get("path") or "")}
+                 for f in m.get("files") or [] if isinstance(f, dict)]
+        voice = text.startswith(VOICE_MARK)
+        return {"id": m["id"], "role": "user", "text": text[len(VOICE_MARK):] if voice else text, "at": at,
+                **({"files": files} if files else {}), **({"voice": True} if voice else {})}
     if kind == "assistant":
         text = "\n\n".join(p.get("text", "").strip() for p in m.get("content") or [] if p.get("type") == "text" and p.get("text", "").strip())
         tools = [p for p in m.get("content") or [] if p.get("type") == "tool"]
@@ -950,11 +960,117 @@ def pulse(engine: "Engine") -> dict:
     return out
 
 
-async def chat_send(engine: "Engine", text: str) -> dict:
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+ATTACH_LIMIT = 12 * 1024 * 1024  # what travels inside one message from another computer, all files together
+
+
+def file_entries(paths: list) -> list[dict]:
+    """Files on this computer as a message carries them: a picture goes in whole (the model sees it), anything else by
+    its address. `path` stays on each so a chat can show the picture again without the whole of it in every answer."""
+    import base64
+    from pathlib import Path
+
+    out = []
+    for p in list(paths or [])[:10]:
+        path = Path(str(p))
+        if not path.is_file():
+            continue
+        entry: dict[str, Any] = {"uri": path.resolve().as_uri(), "name": re.sub(r"^\d{8}-\d{6}-[0-9a-f]{6}-", "", path.name), "path": str(path.resolve())}
+        mime = IMAGE_TYPES.get(path.suffix.lower())
+        if mime and path.stat().st_size < 8_000_000:
+            entry["uri"] = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode()
+            entry["mime"] = mime
+        out.append(entry)
+    return out
+
+
+def _keep_attached(items: list) -> list[str]:
+    """Files that came inside the message are saved with this computer's uploads; their paths."""
+    import base64
+    import secrets
+
+    folder = store.AFH_DIR / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    paths, total = [], 0
+    for item in list(items or [])[:10]:
+        if not isinstance(item, dict) or not item.get("data"):
+            continue
+        try:
+            data = base64.b64decode(str(item["data"]), validate=True)
+        except ValueError:
+            raise ValueError("One of the files did not arrive whole. Send it again.") from None
+        total += len(data)
+        if total > ATTACH_LIMIT:
+            raise ValueError("Those files are over 12 MB together")
+        name = re.sub(r"[^\w.\- ]+", "_", re.split(r"[\\/]", str(item.get("name") or "file"))[-1]).strip(" .")[:80] or "file"
+        path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}-{name}"
+        path.write_bytes(data)
+        paths.append(str(path))
+    return paths
+
+
+def _to_attach(paths: list) -> list[dict]:
+    """Files on this computer, packed to go inside a message to the computer the agent lives on."""
+    import base64
+    from pathlib import Path
+
+    out, total = [], 0
+    for p in list(paths or [])[:10]:
+        path = Path(str(p))
+        if not path.is_file():
+            continue
+        total += path.stat().st_size
+        if total > ATTACH_LIMIT:
+            raise PeerError("Those files are over 12 MB together")
+        out.append({"name": re.sub(r"^\d{8}-\d{6}-[0-9a-f]{6}-", "", path.name), "data": base64.b64encode(path.read_bytes()).decode()})
+    return out
+
+
+def chat_file(engine: "Engine", path: str, full: bool = False) -> dict:
+    """A picture the user sent the agent, for a chat that shows it: only one that is in the conversation, and made
+    small (a chat on a phone asks for many of them through the AFH server)."""
+    import base64
+    import io
+    from pathlib import Path
+
+    path = str(path or "")
+    sid = main_thread(engine, create=False)
+    known = {str(f.get("path") or "") for m in (engine.store.list_messages(sid) if sid else []) if m.get("type") == "user"
+             for f in m.get("files") or [] if isinstance(f, dict)}
+    p = Path(path)
+    mime = IMAGE_TYPES.get(p.suffix.lower())
+    if not path or path not in known or not mime or not p.is_file():
+        raise ValueError("That picture is not in this conversation")
+    data = p.read_bytes()
+    try:
+        from PIL import Image, ImageOps
+
+        side = 2000 if full else 720
+        with Image.open(io.BytesIO(data)) as im:
+            if max(im.size) > side or len(data) > (3_000_000 if full else 200_000):
+                im = ImageOps.exif_transpose(im)  # a phone's photo stands the way it was taken
+                im.thumbnail((side, side))
+                if im.mode not in ("RGB", "L"):
+                    flat = Image.new("RGB", im.size, (255, 255, 255))
+                    rgba = im.convert("RGBA")
+                    flat.paste(rgba, mask=rgba.split()[3])
+                    im = flat
+                out = io.BytesIO()
+                im.save(out, "JPEG", quality=86 if full else 80)
+                data, mime = out.getvalue(), "image/jpeg"
+    except Exception:  # noqa: BLE001 - a picture Pillow can't read goes as it is
+        pass
+    return {"name": re.sub(r"^\d{8}-\d{6}-[0-9a-f]{6}-", "", p.name), "mime": mime, "data": base64.b64encode(data).decode()}
+
+
+async def chat_send(engine: "Engine", text: str, files: list | None = None, attach: list | None = None, voice: bool = False) -> dict:
     text = str(text or "").strip()
-    if not text:
+    if voice and text and not text.startswith(VOICE_MARK):
+        text = VOICE_MARK + text
+    entries = file_entries([*(files or []), *_keep_attached(attach or [])])
+    if not text and not entries:
         raise ValueError("The message is empty")
-    await engine.prompt(main_thread(engine), text)
+    await engine.prompt(main_thread(engine), text, entries or None)
     return chat_view(engine)
 
 
@@ -1107,7 +1223,9 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
     body = body or {}
     if where == HOME_SELF:
         if what == "send":
-            return await chat_send(engine, body.get("text"))
+            return await chat_send(engine, body.get("text"), body.get("files"), body.get("attach"), voice=bool(body.get("voice")))
+        if what == "file":
+            return chat_file(engine, body.get("path"), bool(body.get("full")))
         if what == "stop":
             return chat_stop(engine)
         if what == "answer":
@@ -1141,7 +1259,12 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
         return await apps_call(engine, body)
     base = f"/relay/api/peer/{where}/"
     if what == "send":
-        return await call("POST", base + "chat/message", {"text": body.get("text")})
+        # files picked here travel inside the message: the agent's computer keeps its own copy
+        attach = [*(body.get("attach") or []), *_to_attach(body.get("files") or [])]
+        return await call("POST", base + "chat/message", {"text": body.get("text"), **({"attach": attach} if attach else {}),
+                                                          **({"voice": True} if body.get("voice") else {})}, timeout=120 if attach else 25)
+    if what == "file":
+        return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
     if what in ("stop", "memory", "routine", "models", "model", "vault"):
         return await call("POST", base + "chat/" + what, body)
     if what == "device":

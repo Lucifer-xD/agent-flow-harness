@@ -180,7 +180,7 @@ class SentFiles extends StatelessWidget {
             children: [
               for (final (i, s) in imgs.indexed)
                 Press(
-                  onTap: () => viewImages(context, [for (final x in imgs) x.image!], i),
+                  onTap: () => viewImages(context, [for (final x in imgs) x.full ?? x.image!], i),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(18),
                     child: Image(
@@ -210,10 +210,11 @@ class SentFiles extends StatelessWidget {
 
 /// One thing in a message: a picture, or a file's name.
 class Shot {
-  Shot(this.name, {this.image, this.size = 0});
+  Shot(this.name, {this.image, this.full, this.size = 0});
   final String name;
   final int size;
   final ImageProvider? image;
+  final ImageProvider? full; // a larger copy for the full-screen look, when the chat shows a small one
 
   factory Shot.local(Att a) => Shot(a.label, size: a.size, image: a.isImage ? FileImage(a.file) : null);
 

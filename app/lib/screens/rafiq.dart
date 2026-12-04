@@ -10,13 +10,16 @@ import '../core/l10n.dart';
 import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
+import '../core/store.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/md.dart';
+import '../ui/media.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_face.dart';
 import 'account.dart';
 import 'asks.dart';
+import 'rafiq_call.dart';
 import 'rafiq_device.dart';
 import 'rafiq_pages.dart';
 
@@ -187,19 +190,36 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     _settle();
   }
 
+  final List<Att> _files = [];
+
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty) return;
+    final files = List<Att>.of(_files);
+    if (text.isEmpty && files.isEmpty) return;
     _text.clear();
     Tap.light();
-    setState(() => _peek = false);
+    setState(() {
+      _peek = false;
+      _files.clear();
+    });
     try {
-      await r.send(text);
+      await r.send(text, files: files);
     } catch (e) {
       if (!mounted) return;
       _text.text = text;
+      setState(() => _files.addAll(files));
       toast(context, e is ApiError ? e.message : '$e', bad: true);
     }
+  }
+
+  /// Photos, the camera, files or what is on the clipboard: they wait in the box until the message goes.
+  Future<void> _attach() async {
+    _focus.unfocus();
+    final got = await addSheet(context);
+    if (!mounted || got.isEmpty) return;
+    final room = 10 - _files.length;
+    if (got.length > room) toast(context, t('Ten files at a time'));
+    setState(() => _files.addAll(got.take(room < 0 ? 0 : room)));
   }
 
   @override
@@ -281,8 +301,15 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                 hint: ready ? t('Say anything to {}…', r.name) : t('{} is asleep', r.name),
                 working: r.state == 'working' || r.state == 'waiting',
                 enabled: ready,
+                files: _files,
+                onAdd: _attach,
+                onRemove: (a) => setState(() => _files.remove(a)),
                 onSend: _send,
                 onStop: () => r.stop().catchError((_) {}),
+                onCall: (from) {
+                  _focus.unfocus();
+                  callRafiq(context, from: from);
+                },
               ),
           ],
         ),
@@ -703,7 +730,7 @@ class _Chat extends StatelessWidget {
       final next = i + 1 < msgs.length ? msgs[i + 1] : null;
       final role = '${m['role']}';
       if (role == 'user') {
-        items.add(_Mine('${m['text'] ?? ''}', accent: accent, react: '${m['react'] ?? ''}', key: ValueKey('u${m['id']}')));
+        items.add(_Mine('${m['text'] ?? ''}', accent: accent, react: '${m['react'] ?? ''}', files: _shots(m['files']), voice: m['voice'] == true, key: ValueKey('u${m['id']}')));
       } else if (role == 'note') {
         items.add(_NoteLine('${m['text'] ?? ''}', kind: '${m['kind'] ?? ''}', key: ValueKey('n${m['id']}')));
       } else {
@@ -711,8 +738,8 @@ class _Chat extends StatelessWidget {
         items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, key: ValueKey('a${m['id']}')));
       }
     }
-    for (final (id, text) in r.sending) {
-      items.add(_Mine(text, accent: accent, waiting: true, key: ValueKey('s$id')));
+    for (final (id, text, files) in r.sending) {
+      items.add(_Mine(text, accent: accent, waiting: true, files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
     }
     final lastLive = msgs.isNotEmpty && msgs.last['live'] == true && '${msgs.last['text'] ?? ''}'.isNotEmpty;
     if ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting')) {
@@ -813,18 +840,79 @@ class _Hello extends StatelessWidget {
   }
 }
 
+/// What went with a message of the user's: a picture is asked from the agent's computer (small in the chat, larger
+/// when opened), any other file is shown by its name.
+List<Shot> _shots(dynamic files) {
+  final pc = Rafiq.i.pc;
+  final out = <Shot>[];
+  for (final f in asList(files)) {
+    final m = asMap(f);
+    final path = '${m['path'] ?? ''}';
+    final name = '${m['name'] ?? ''}'.isEmpty ? baseName(path) : '${m['name']}';
+    final pic = pc != null && path.isNotEmpty && RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(path);
+    out.add(pic
+        ? Shot(name, image: NetworkImage(pc.agentFileUrl(path), headers: pc.headers), full: NetworkImage(pc.agentFileUrl(path, full: true), headers: pc.headers))
+        : Shot(name));
+  }
+  return out;
+}
+
 class _Mine extends StatelessWidget {
-  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false});
+  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false, this.files = const [], this.voice = false});
   final String text, react;
   final Color accent;
-  final bool waiting;
+
+  /// [voice]: said on a call.
+  final bool waiting, voice;
+  final List<Shot> files;
   @override
   Widget build(BuildContext context) {
+    final p = context.p;
+    if (files.isNotEmpty) {
+      // photos and files stand above the words, in the same corner; a message that is only a photo has no bubble
+      return Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedOpacity(duration: med, opacity: waiting ? .6 : 1, child: _Pop(child: SentFiles(files))),
+                if (text.isEmpty && react.isNotEmpty)
+                  PositionedDirectional(
+                    start: -8,
+                    bottom: -13,
+                    child: _Pop(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.bg, width: 2)),
+                        child: Text(react, style: const TextStyle(fontSize: 14, height: 1.15)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (text.isNotEmpty)
+              Transform.translate(
+                offset: const Offset(0, -1),
+                child: _bubble(context, flush: true),
+              )
+            else
+              SizedBox(height: react.isEmpty ? 5 : 15),
+          ],
+        ),
+      );
+    }
+    return _bubble(context);
+  }
+
+  Widget _bubble(BuildContext context, {bool flush = false}) {
     final p = context.p;
     final on = onRafiq(accent);
     final w = MediaQuery.sizeOf(context).width;
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, react.isEmpty ? 5 : 15),
+      padding: flush ? EdgeInsetsDirectional.fromSTEB(0, 6, 0, react.isEmpty ? 5 : 15) : EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, react.isEmpty ? 5 : 15),
       child: Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Press(
@@ -846,11 +934,21 @@ class _Mine extends StatelessWidget {
                     borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(7)),
                     boxShadow: [BoxShadow(color: accent.withValues(alpha: p.dark ? .22 : .3), blurRadius: 18, offset: const Offset(0, 6))],
                   ),
-                  child: Text(
-                    text,
-                    textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
-                    style: T.body.copyWith(color: on, height: 1.42, fontSize: 15.5),
-                  ),
+                  child: () {
+                    final dir = isRtl(text) ? TextDirection.rtl : TextDirection.ltr;
+                    final words = Text(text, textDirection: dir, style: T.body.copyWith(color: on, height: 1.42, fontSize: 15.5));
+                    if (!voice) return words;
+                    // said on a call: a small phone before the words, on the side they start from
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      textDirection: dir,
+                      children: [
+                        Icon(LucideIcons.phone, size: 14, color: on.withValues(alpha: .72)),
+                        const SizedBox(width: 7),
+                        Flexible(child: words),
+                      ],
+                    );
+                  }(),
                 ),
               ),
               if (react.isNotEmpty)
@@ -1199,13 +1297,18 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
 
 /// Where you write to it: an island with its colour around the edge.
 class _Island extends StatefulWidget {
-  const _Island({required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.onSend, required this.onStop});
+  const _Island({required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.files, required this.onAdd, required this.onRemove, required this.onSend, required this.onStop, required this.onCall});
   final TextEditingController controller;
   final FocusNode focus;
   final Color accent;
   final String hint;
   final bool working, enabled;
-  final VoidCallback onSend, onStop;
+  final List<Att> files;
+  final void Function(Att) onRemove;
+  final VoidCallback onAdd, onSend, onStop;
+
+  /// Rings it; gets where the button is, so the call opens out of it.
+  final void Function(Offset from) onCall;
   @override
   State<_Island> createState() => _IslandState();
 }
@@ -1229,25 +1332,51 @@ class _IslandState extends State<_Island> {
   Widget build(BuildContext context) {
     final p = context.p;
     final a = widget.accent;
-    final has = widget.controller.text.trim().isNotEmpty;
+    final has = widget.controller.text.trim().isNotEmpty || widget.files.isNotEmpty;
     final focused = widget.focus.hasFocus;
     final kb = MediaQuery.viewInsetsOf(context).bottom;
     final stop = widget.working && !has;
+    final call = !has && !stop; // nothing written: the button rings it instead
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 4, 12, (kb > 0 ? 8 : MediaQuery.paddingOf(context).bottom + 10)),
       child: AnimatedContainer(
         duration: med,
         curve: Curves.easeOut,
-        padding: const EdgeInsetsDirectional.fromSTEB(18, 3, 6, 3),
+        padding: const EdgeInsetsDirectional.fromSTEB(6, 3, 6, 3),
         decoration: BoxDecoration(
           color: p.surface,
           borderRadius: BorderRadius.circular(28),
           border: Border.all(color: a.withValues(alpha: focused ? .95 : .5), width: 1.4),
           boxShadow: [BoxShadow(color: a.withValues(alpha: focused ? .32 : .14), blurRadius: focused ? 26 : 16, spreadRadius: focused ? 1 : 0)],
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.files.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 2), child: AttStrip(widget.files, onRemove: widget.onRemove)),
+            Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Press(
+                onTap: widget.enabled ? widget.onAdd : null,
+                scale: .86,
+                label: t('Add a photo or a file'),
+                child: AnimatedContainer(
+                  duration: med,
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: widget.files.isEmpty ? Colors.transparent : a.withValues(alpha: .16), shape: BoxShape.circle),
+                  child: AnimatedRotation(
+                    turns: widget.files.isEmpty ? 0 : .125,
+                    duration: med,
+                    curve: Curves.easeOutBack,
+                    child: Icon(LucideIcons.plus, size: 22, color: widget.files.isEmpty ? p.text2 : a),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
             Expanded(
               child: TextField(
                 controller: widget.controller,
@@ -1272,25 +1401,38 @@ class _IslandState extends State<_Island> {
             const SizedBox(width: 6),
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
-              child: Press(
-                onTap: !widget.enabled ? null : (stop ? widget.onStop : (has ? widget.onSend : null)),
-                scale: .88,
-                label: stop ? t('Stop') : t('Send'),
-                child: AnimatedContainer(
-                  duration: med,
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: has || stop ? a : p.fill2, shape: BoxShape.circle),
-                  child: Swap(
-                    child: Icon(
-                      stop ? LucideIcons.square : LucideIcons.arrowUp,
-                      key: ValueKey(stop),
-                      size: stop ? 15 : 20,
-                      color: has || stop ? onRafiq(a) : p.text3,
+              child: Builder(
+                builder: (here) => Press(
+                  onTap: !widget.enabled
+                      ? null
+                      : (stop
+                            ? widget.onStop
+                            : (has
+                                  ? widget.onSend
+                                  : () {
+                                      final box = here.findRenderObject() as RenderBox?;
+                                      widget.onCall(box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
+                                    })),
+                  scale: .88,
+                  label: stop ? t('Stop') : (call ? t('Call {}', Rafiq.i.name) : t('Send')),
+                  child: AnimatedContainer(
+                    duration: med,
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(color: has || stop ? a : (widget.enabled ? a.withValues(alpha: .16) : p.fill2), shape: BoxShape.circle),
+                    child: Swap(
+                      child: Icon(
+                        stop ? LucideIcons.square : (call ? LucideIcons.phone : LucideIcons.arrowUp),
+                        key: ValueKey(stop ? 0 : (call ? 1 : 2)),
+                        size: stop ? 15 : (call ? 18 : 20),
+                        color: has || stop ? onRafiq(a) : (widget.enabled ? rafiqInk(a, p) : p.text3),
+                      ),
                     ),
                   ),
                 ),
               ),
+            ),
+          ],
             ),
           ],
         ),

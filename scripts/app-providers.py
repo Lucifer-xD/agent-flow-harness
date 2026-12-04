@@ -19,7 +19,8 @@ from afh.engine import modelsdev  # noqa: E402
 from afh.engine.providers import catalog  # noqa: E402
 
 LOCAL = ("localhost", "127.0.0.1")
-WIRES = {"openai", "anthropic", "gemini", "responses"}
+# the wire formats the phone speaks (app/lib/core/ai.dart): the last two are sign-in only
+WIRES = {"openai", "anthropic", "gemini", "responses", "antigravity", "chatgpt-web"}
 out = []
 for pid, e in catalog.entries().items():
     if e.get("shadow"):  # shown under a better-known name (Alibaba is listed as Qwen)

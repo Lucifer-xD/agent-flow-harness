@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.50.0 and phone app 2.2.0 (2026-12-04)
+
+**Your models on the phone, and a call with Rafiq**
+
+- **Every sign-in, on the phone (2.2.0):** ChatGPT (chat) with your own chatgpt.com account, Google Antigravity (Gemini and Claude), xAI, MiniMax, Poe and DigitalOcean sign in on the phone itself, next to ChatGPT (Codex), GitHub Copilot and OpenRouter. Models show with their real names and effort levels, as on Windows.
+- **Share a provider between your phone and your computers:** "From my computer" lists the providers on any of your computers and brings one over in a tap, with its key or sign-in, its models and their effort levels. Share on a provider sends it to a computer, or makes one code (with a password if you like) that opens in AFH on Windows, Mac and other phones. Between your own devices it travels locked from end to end: the AFH server in between cannot open it.
+- **Paste a code:** a share code made on Windows opens on the phone, and one made on the phone opens on Windows.
+- **Call Rafiq:** the phone button in Rafiq's chat rings it. It picks up, you talk, it answers out loud and listens again. Tap it to cut in, mute yourself, or hang up. What was said stays in the chat, marked with a small phone, and on a call Rafiq answers in short spoken sentences.
+- **Photos and files for Rafiq:** the + in Rafiq's chat on the phone, and paste or drop in its window on the computer. A photo is shown to the model; any other file is kept in Rafiq's folder for it to open.
+- **Safer sharing:** asked from the website or a phone, a computer hands over a provider's keys only sealed for the device that asked. Plain codes and Copy key stay on the computer itself.
+- **Arabic, light and dark:** every new screen.
+
 ## 1.49.0 and phone app 2.1.0 (2026-12-04)
 
 **Rafiq on your phone**

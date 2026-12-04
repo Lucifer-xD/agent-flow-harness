@@ -177,7 +177,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             title: t('Model'),
             children: [
               Tile(
-                _model == null ? t('The one used last') : prettyModel(_model!.substring(slash + 1)),
+                _model == null ? t('The one used last') : modelLabel(_model!.substring(0, slash), _model!.substring(slash + 1)),
                 lead: _model == null ? const Square(LucideIcons.shuffle) : LogoBox(_model!.substring(0, slash), model: _model!),
                 arrow: true,
                 onTap: () async {

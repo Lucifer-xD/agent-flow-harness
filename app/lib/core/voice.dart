@@ -32,10 +32,15 @@ class Voice extends ChangeNotifier {
       try {
         _sttReady = await _stt.initialize(
           onStatus: (s) {
-            if ((s == 'done' || s == 'notListening') && listening) _ended();
+            // the end of the session before this one can arrive after this one was asked for: only a session that
+            // has really begun can end
+            if (s == 'listening') _begun = true;
+            if ((s == 'done' || s == 'notListening') && listening && _begun) _ended();
           },
           onError: (e) {
-            if (e.errorMsg != 'error_no_match' && e.errorMsg != 'error_speech_timeout') error = e.errorMsg;
+            final quiet = e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout';
+            if (quiet && !_begun) return; // "nothing was said" from the session before this one
+            if (!quiet) error = e.errorMsg;
             if (listening) _ended();
           },
         );
@@ -48,11 +53,22 @@ class Voice extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+    if (_stt.isListening) {
+      try {
+        await _stt.stop();
+      } catch (_) {}
+    }
     heard = '';
     listening = true;
+    _begun = false;
     _done = onDone;
     notifyListeners();
     final lang = Settings.i.str('voice.lang');
+    // a phone that never says it began still gets its ending heard
+    final mine = ++_session;
+    Timer(const Duration(milliseconds: 1500), () {
+      if (_session == mine) _begun = true;
+    });
     await _stt.listen(
       onResult: (r) {
         heard = r.recognizedWords;
@@ -75,6 +91,8 @@ class Voice extends ChangeNotifier {
   }
 
   void Function(String)? _done;
+  bool _begun = false;
+  int _session = 0;
   void _ended() {
     listening = false;
     level = 0;
@@ -164,6 +182,8 @@ class Voice extends ChangeNotifier {
       .replaceAll(RegExp(r'^\s*\|?[-:| ]+\|\s*$', multiLine: true), '')
       .replaceAll(RegExp(r'[*_`#>|~]+'), ' ')
       .replaceAll(RegExp(r'https?://\S+'), t('a link'))
+      // emoji are not read out
+      .replaceAll(RegExp(r'[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]', unicode: true), '')
       .replaceAll(RegExp(r'[ \t]+'), ' ')
       .trim();
 }

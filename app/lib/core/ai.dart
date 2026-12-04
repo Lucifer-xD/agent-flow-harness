@@ -1,7 +1,8 @@
 // Direct chat: the phone talks to the model provider itself with the user's own key or sign-in.
 // The provider list is the desktop's (assets/providers.json, written by scripts/app-providers.py);
-// four wire formats cover everyone: OpenAI-compatible chat completions, OpenAI Responses (ChatGPT
-// sign-in), Anthropic messages and Gemini.
+// six wire formats cover everyone: OpenAI-compatible chat completions, OpenAI Responses (ChatGPT
+// sign-in), Anthropic messages, Gemini, Google Antigravity (Gemini bodies wrapped for Google's Cloud
+// Code backend) and the ChatGPT web chat (chatgpt_web.dart).
 import 'dart:async';
 import 'dart:convert';
 
@@ -9,13 +10,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'chatgpt_web.dart';
+import 'crypt.dart' show uuid4;
 import 'relay.dart' show ApiError;
 import 'signin.dart';
 import 'l10n.dart';
 import 'store.dart';
 import 'tools.dart';
 
-enum Wire { openai, anthropic, gemini, responses }
+enum Wire { openai, anthropic, gemini, responses, antigravity, chatgptWeb }
+
+/// The desktop's name for a wire format ("kind" in its providers.json); null for one the phone can't speak.
+Wire? wireOf(String kind) => switch (kind) {
+  'openai' => Wire.openai,
+  'anthropic' => Wire.anthropic,
+  'gemini' => Wire.gemini,
+  'responses' => Wire.responses,
+  'antigravity' => Wire.antigravity,
+  'chatgpt-web' => Wire.chatgptWeb,
+  _ => null,
+};
+
+String wireName(Wire w) => w == Wire.chatgptWeb ? 'chatgpt-web' : w.name;
 
 /// A field the provider's address is built from, like Azure's resource name.
 class Param {
@@ -42,12 +58,13 @@ class Provider {
     this.headers = const {},
     this.authHeader = 'authorization',
     this.authPrefix = 'Bearer ',
+    this.own = false,
   });
 
   factory Provider.fromJson(Map<String, dynamic> j) => Provider(
     id: j['id'] as String,
     name: j['name'] as String,
-    wire: Wire.values.byName(j['wire'] as String),
+    wire: wireOf(j['wire'] as String) ?? Wire.openai,
     base: j['base'] as String? ?? '',
     docs: j['docs'] as String? ?? '',
     featured: j['featured'] == true,
@@ -62,7 +79,25 @@ class Provider {
     headers: Map<String, String>.from(j['headers'] as Map? ?? const {}),
     authHeader: (j['authHeader'] as String? ?? 'authorization').toLowerCase(),
     authPrefix: j['authPrefix'] as String? ?? 'Bearer ',
+    own: j['own'] == true,
   );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'wire': wireName(wire),
+    'base': base,
+    'docs': docs,
+    'models': fallback,
+    'login': ?login,
+    if (loginOnly) 'loginOnly': true,
+    if (noKey) 'noKey': true,
+    if (noFetch) 'noFetch': true,
+    if (headers.isNotEmpty) 'headers': headers,
+    'authHeader': authHeader,
+    'authPrefix': authPrefix,
+    if (own) 'own': true,
+  };
 
   final String id;
   final String name;
@@ -71,7 +106,7 @@ class Provider {
   final String docs;
   final bool featured;
   final List<String> fallback; // shown before the model list has been fetched
-  final String? login; // 'chatgpt' | 'copilot' | 'openrouter': sign in with the browser
+  final String? login; // 'chatgpt' | 'copilot' | 'openrouter' | 'antigravity'…: the sign-in it takes (signin.dart)
   final bool loginOnly; // a subscription pays, there's no key to paste
   final bool noKey; // local servers that take any key, or none
   final bool local; // the default address is the desktop's own machine: the phone needs a LAN address
@@ -80,6 +115,7 @@ class Provider {
   final String hint;
   final Map<String, String> headers;
   final String authHeader, authPrefix;
+  final bool own; // not in the built-in list: shared from a computer or another phone
 
   _Look get _look => _looks[id] ?? _Look(_hashColor(id), _defaultBlurb);
   Color get color => _look.color;
@@ -98,12 +134,15 @@ class Provider {
   }
 
   bool get custom => id == 'custom';
-  bool get needsAddress => custom || local;
-  bool get signedIn => Settings.i.auth[id] != null;
+  bool get needsAddress => custom || local || own;
+
+  /// Signed in with tokens that are refreshed (a sign-in that ends in an ordinary key counts as a key).
+  bool get signedIn => signedTypes.contains(Settings.i.auth[id]?['type']);
 
   /// Something the user set up: a key, a sign-in, or (for local servers) an address.
   bool get ready {
-    if (loginOnly) return signedIn;
+    if (signedIn) return true;
+    if (loginOnly) return false;
     if ((Settings.i.keys[id] ?? '').isNotEmpty) return true;
     return needsAddress && (Settings.i.baseUrl(id) ?? '').isNotEmpty;
   }
@@ -145,6 +184,8 @@ const _looks = <String, _Look>{
   'anthropic': _Look(Color(0xFFD97757), 'Claude Opus, Sonnet and Haiku', keys: 'https://console.anthropic.com/settings/keys', keyHint: 'sk-ant-…'),
   'gemini': _Look(Color(0xFF4F8DF7), 'Gemini Pro and Flash', keys: 'https://aistudio.google.com/apikey', keyHint: 'AIza…'),
   'chatgpt': _Look(Color(0xFF10A37F), 'Use your ChatGPT Plus, Pro or Team plan'),
+  'chatgpt-chat': _Look(Color(0xFF10A37F), 'The normal ChatGPT chat, on your own account'),
+  'antigravity': _Look(Color(0xFF4F8DF7), 'Gemini and Claude on your Google account'),
   'github-copilot': _Look(Color(0xFF8B949E), 'Use your GitHub Copilot plan'),
   'openrouter': _Look(Color(0xFF8B7CF6), 'Hundreds of models with one account', keys: 'https://openrouter.ai/keys', keyHint: 'sk-or-…'),
   'kimi': _Look(Color(0xFF3B82F6), 'Kimi coding plan', keys: 'https://platform.kimi.ai'),
@@ -181,7 +222,25 @@ Future<void> loadProviders() async {
   final list = [for (final p in (j['providers'] as List)) Provider.fromJson(p as Map<String, dynamic>)];
   final cut = list.lastIndexWhere((p) => p.featured) + 1;
   list.insert(cut, Provider(id: 'custom', name: 'Custom server', wire: Wire.openai, base: '', featured: true, noKey: true));
+  for (final o in Settings.i.ownProviders) {
+    try {
+      final p = Provider.fromJson(o);
+      if (!list.any((x) => x.id == p.id)) list.add(p);
+    } catch (_) {}
+  }
   providers = list;
+}
+
+/// Adds (or replaces) a provider that is not in the built-in list.
+Future<void> saveOwnProvider(Provider p) async {
+  final at = providers.indexWhere((x) => x.id == p.id);
+  at < 0 ? providers.add(p) : providers[at] = p;
+  await Settings.i.setOwnProviders([for (final x in providers) if (x.own) x.toJson()]);
+}
+
+Future<void> removeOwnProvider(String id) async {
+  providers.removeWhere((x) => x.own && x.id == id);
+  await Settings.i.setOwnProviders([for (final x in providers) if (x.own) x.toJson()]);
 }
 
 Provider providerById(String id) => providers.firstWhere((p) => p.id == id, orElse: () => providers.first);
@@ -203,7 +262,13 @@ class Delta {
 
 /// Address and headers for one request; signed-in providers refresh their token first.
 Future<(String, Map<String, String>)> _prepare(Provider p, {bool force = false}) async {
-  if (p.loginOnly) return signedRequest(p, force: force);
+  if (p.signedIn) return signedRequest(p, force: force);
+  if (p.loginOnly) throw AiError(t('Sign in to {} first: You → Models.', p.name));
+  final auth = Settings.i.auth[p.id];
+  final ends = (auth?['expires'] as num?) ?? 0;
+  if (auth != null && keyLogins.containsKey(auth['type']) && ends > 0 && ends < DateTime.now().millisecondsSinceEpoch / 1000) {
+    throw AiError(t('Your {} sign-in expired. Sign in again in You → Models.', keyLogins[auth['type']]));
+  }
   final key = Settings.i.keys[p.id] ?? '';
   final h = <String, String>{'content-type': 'application/json', ...p.headers};
   switch (p.wire) {
@@ -211,11 +276,91 @@ Future<(String, Map<String, String>)> _prepare(Provider p, {bool force = false})
       h.addAll({'x-api-key': key, 'anthropic-version': '2023-06-01'});
     case Wire.gemini:
       h['x-goog-api-key'] = key;
-    case Wire.openai || Wire.responses:
+    case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb:
       if (key.isNotEmpty) h[p.authHeader] = '${p.authPrefix}$key';
       if (p.id == 'openrouter') h['HTTP-Referer'] = 'https://agentflowharness.com';
   }
   return (p.baseUrl(), h);
+}
+
+/// A provider's models, and what its list said about each: {name, variants (the effort levels to offer),
+/// ids (Antigravity: the efforts that are part of the id Google knows)}.
+class Listed {
+  Listed(this.ids, [this.about = const {}]);
+  final List<String> ids;
+  final Map<String, dynamic> about;
+}
+
+/// Fetches the models this key or sign-in can use, with their names and effort levels where the list has them.
+Future<Listed> listModels(Provider p) async {
+  if (p.wire == Wire.chatgptWeb) return chatgptWebModels(p);
+  if (p.wire == Wire.antigravity) return _antigravityModels(p);
+  return Listed(await fetchModels(p));
+}
+
+const _agEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']; // weakest first
+final _agEffortId = RegExp(r'^(.+)-(none|minimal|low|medium|high|xhigh|max)$');
+final _agEffortName = RegExp(r'\s*\((none|minimal|low|medium|high|x-?high|extra[ -]high|max|maximum)\)\s*$', caseSensitive: false);
+
+/// Google lists some models once per effort (gemini-4-hydrogen-low / -high): shown as one model whose
+/// effort levels are those endings, the way the desktop does (afh/engine/providers/antigravity.py).
+Future<Listed> _antigravityModels(Provider p) async {
+  Future<http.Response> ask(bool force) async {
+    final (base, headers) = await _prepare(p, force: force);
+    final project = '${Settings.i.auth[p.id]?['project'] ?? ''}';
+    return http
+        .post(Uri.parse('$base/v1internal:fetchAvailableModels'), headers: headers, body: jsonEncode(project.isEmpty ? {} : {'project': project}))
+        .timeout(const Duration(seconds: 30));
+  }
+
+  http.Response res;
+  try {
+    res = await ask(false);
+    if (res.statusCode == 401) res = await ask(true);
+  } on AiError {
+    rethrow;
+  } on TimeoutException {
+    throw AiError(t('The provider didn\'t answer in time.'));
+  } catch (_) {
+    throw AiError(t('Couldn\'t reach {}. Check your connection.', p.name));
+  }
+  if (res.statusCode != 200) throw AiError(_errorText(res.statusCode, res.body));
+  final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  final visible = <String>{
+    for (final s in (data['agentModelSorts'] as List? ?? const []))
+      for (final g in ((s as Map)['groups'] as List? ?? const []))
+        for (final i in ((g as Map)['modelIds'] as List? ?? const [])) '$i',
+    for (final ids in ((data['tieredModelIds'] as Map?) ?? const {}).values)
+      for (final i in (ids as List? ?? const [])) '$i',
+  };
+  final ids = <String>[];
+  final about = <String, dynamic>{};
+  final groups = <String, Map<String, String>>{}; // the id without its effort → effort → the name Google shows
+  for (final e in ((data['models'] as Map?) ?? const {}).entries) {
+    final mid = '${e.key}';
+    final m = e.value;
+    if (m is! Map || m['disabled'] == true) continue;
+    if (!const ['gemini-', 'claude-', 'gpt-oss-'].any(mid.startsWith) || const ['image', 'imagen', '-disabled', '-tiered', 'chat_', 'tab_'].any(mid.contains)) continue;
+    if (visible.isNotEmpty && !visible.contains(mid)) continue;
+    final name = '${m['displayName'] ?? ''}'.trim();
+    // the older Claude ids end in "-thinking" and take a thinking budget; the newer ones are listed per effort
+    final budgeted = mid.toLowerCase().contains('claude') && mid.contains('thinking');
+    final match = budgeted ? null : _agEffortId.firstMatch(mid);
+    if (match != null) {
+      (groups[match[1]!] ??= {})[match[2]!] = name;
+    } else {
+      ids.add(mid);
+      about[mid] = {'name': name.isEmpty ? prettyModel(mid) : name, 'variants': budgeted ? ['low', 'high', 'max'] : <String>[]};
+    }
+  }
+  groups.forEach((base, members) {
+    final efforts = [for (final e in _agEfforts) if (members.containsKey(e)) e];
+    final name = (members[members.containsKey('high') ? 'high' : efforts.last] ?? '').replaceFirst(_agEffortName, '');
+    ids.add(base);
+    about[base] = {'name': name.isEmpty ? prettyModel(base) : name, 'variants': efforts.length > 1 ? efforts : <String>[], 'ids': efforts};
+  });
+  if (ids.isEmpty) throw AiError(t('Google listed no models for this account.'));
+  return Listed(ids, about);
 }
 
 String _errorText(int status, String body) {
@@ -241,14 +386,14 @@ Future<List<String>> fetchModels(Provider p) async {
   final Uri url = switch (p.wire) {
     Wire.gemini => Uri.parse('$base/models?pageSize=200'),
     Wire.anthropic => Uri.parse('$base/models?limit=100'),
-    _ when p.id == 'chatgpt' => Uri.parse('$base/models?client_version=99.0.0'),
+    _ when p.login == 'chatgpt' => Uri.parse('$base/models?client_version=99.0.0'),
     _ => Uri.parse('$base/models'),
   };
   http.Response res;
   try {
     res = await http.get(url, headers: {...headers, 'accept': 'application/json'}).timeout(const Duration(seconds: 20));
-    if (res.statusCode == 401 && p.signedIn) {
-      (base, headers) = await _prepare(p, force: true);
+    if ((res.statusCode == 401 && p.signedIn) || await noteGrokVersion(p, res.statusCode, res.body)) {
+      (base, headers) = await _prepare(p, force: res.statusCode == 401);
       res = await http.get(url, headers: {...headers, 'accept': 'application/json'}).timeout(const Duration(seconds: 20));
     }
   } on AiError {
@@ -271,7 +416,7 @@ Future<List<String>> fetchModels(Provider p) async {
         if ((m['supportedGenerationMethods'] as List? ?? []).contains('generateContent')) (m['name'] as String).replaceFirst('models/', ''),
     ];
     ids.removeWhere((id) => RegExp(r'embedding|aqa|imagen|tts|image-generation|learnlm').hasMatch(id));
-  } else if (p.id == 'chatgpt') {
+  } else if (p.login == 'chatgpt') {
     ids = [
       for (final m in (j['models'] as List? ?? []))
         if (m is Map && m['slug'] != null && m['visibility'] != 'hide' && m['supported_in_api'] != false) m['slug'] as String,
@@ -306,7 +451,7 @@ Future<List<String>> fetchModels(Provider p) async {
     ids = ids.toSet().toList();
   }
   if (ids.isEmpty && p.fallback.isNotEmpty) return p.fallback;
-  if (p.id != 'openrouter' && p.id != 'github-copilot' && p.wire != Wire.anthropic) ids.sort((a, b) => b.compareTo(a));
+  if (p.id != 'openrouter' && p.login != 'copilot' && p.wire != Wire.anthropic) ids.sort((a, b) => b.compareTo(a));
   return ids;
 }
 
@@ -335,6 +480,8 @@ class Run {
   List<Tool> _tools = const [];
   late String? _effort = effort;
   final List<Map<String, dynamic>> _items = []; // the conversation in this wire's own shape
+  bool _rechecked = false; // Antigravity: Google was asked once more which project holds the account's quota
+  bool get _claude => provider.wire == Wire.antigravity && model.toLowerCase().contains('claude');
 
   String get _system => [system.trim(), if (env != null) toolContext()].where((s) => s.isNotEmpty).join('\n\n');
 
@@ -415,7 +562,9 @@ class Run {
               {'type': 'text', 'text': text},
             ],
           });
-        case Wire.gemini:
+        case Wire.chatgptWeb: // its own request and stream: chatgpt_web.dart
+          break;
+        case Wire.gemini || Wire.antigravity:
           _items.add({
             'role': m.role == 'assistant' ? 'model' : 'user',
             'parts': [
@@ -458,13 +607,20 @@ class Run {
     Wire.anthropic => [
       for (final t in _tools) {'name': t.name, 'description': t.description, 'input_schema': t.schema},
     ],
-    Wire.gemini => [
+    Wire.gemini || Wire.antigravity => [
       {
         'functionDeclarations': [
-          for (final t in _tools) {'name': t.name, 'description': t.description, if (t.properties.isNotEmpty) 'parameters': t.schema},
+          for (final t in _tools)
+            {
+              'name': t.name,
+              'description': t.description,
+              // Claude behind Antigravity wants a schema on every tool, even one that takes nothing
+              if (t.properties.isNotEmpty || _claude) 'parameters': t.properties.isEmpty ? {'type': 'object', 'properties': <String, dynamic>{}} : t.schema,
+            },
         ],
       },
     ],
+    Wire.chatgptWeb => const [],
   };
 
   http.Request _request(String base, Map<String, String> headers, int round) {
@@ -512,11 +668,53 @@ class Run {
                 'thinkingConfig': {'thinkingLevel': _effort == 'max' ? 'high' : _effort, 'includeThoughts': true},
               },
           });
+      case Wire.antigravity:
+        final about = Settings.i.info[provider.id]?[model];
+        final ids = about is Map ? List<String>.from(about['ids'] as List? ?? const []) : const <String>[];
+        // a model Google lists once per effort: the effort is the end of the id it knows
+        final sent = ids.isEmpty ? model : '$model-${ids.contains(_effort) ? _effort : (ids.contains('high') ? 'high' : ids.last)}';
+        final gen = <String, dynamic>{};
+        if (_claude) {
+          if (model.toLowerCase().contains('thinking')) {
+            final budget = const {'low': 1024, 'medium': 4096, 'high': 8192, 'xhigh': 16384, 'max': 24576}[_effort ?? 'high'] ?? 8192;
+            gen['thinkingConfig'] = {'include_thoughts': true, 'thinking_budget': budget};
+            gen['maxOutputTokens'] = budget + 8192;
+          }
+        } else if (ids.isNotEmpty) {
+          gen['thinkingConfig'] = {'includeThoughts': true};
+        } else if (_effort != null) {
+          gen['thinkingConfig'] = {'thinkingLevel': _effort == 'max' ? 'high' : _effort, 'includeThoughts': true};
+        }
+        req = http.Request('POST', Uri.parse('$base/v1internal:streamGenerateContent?alt=sse'))
+          ..body = jsonEncode({
+            'project': '${Settings.i.auth[provider.id]?['project'] ?? ''}',
+            'model': sent,
+            'request': {
+              if (_system.isNotEmpty)
+                'systemInstruction': {
+                  'parts': [
+                    {'text': _system},
+                  ],
+                },
+              'contents': _items,
+              'tools': ?tools,
+              if (tools != null && _claude)
+                'toolConfig': {
+                  'functionCallingConfig': {'mode': 'VALIDATED'},
+                },
+              if (gen.isNotEmpty) 'generationConfig': gen,
+            },
+            'requestType': 'agent',
+            'userAgent': 'antigravity',
+            'requestId': 'agent-${uuid4()}',
+          });
+      case Wire.chatgptWeb:
+        throw StateError('the ChatGPT web chat has its own request');
     }
     req.headers.addAll(headers);
     req.headers['accept'] = 'text/event-stream';
     // Copilot: only the user's own turn counts as a premium request
-    if (provider.id == 'github-copilot') req.headers['x-initiator'] = round == 0 ? 'user' : 'agent';
+    if (provider.login == 'copilot') req.headers['x-initiator'] = round == 0 ? 'user' : 'agent';
     return req;
   }
 
@@ -525,6 +723,19 @@ class Run {
   Stream<Delta> start() async* {
     final p = provider;
     final msgs = history.where((m) => (m.text.trim().isNotEmpty || m.files.isNotEmpty) && m.error == null).toList();
+    if (p.wire == Wire.chatgptWeb) {
+      // the chat on chatgpt.com has no function calling: it answers in words (no phone tools on this lane)
+      try {
+        yield* chatgptWebReply(p, model, effort, system, msgs, _client, () => _cancelled);
+      } catch (e) {
+        if (_cancelled) return;
+        if (e is AiError) rethrow;
+        throw AiError(t('The connection to {} dropped.', p.name));
+      } finally {
+        _client.close();
+      }
+      return;
+    }
     _tools = env != null && Settings.i.tools ? phoneTools() : const [];
     await _build(msgs);
     var wroteText = false;
@@ -608,11 +819,13 @@ class Run {
   /// the model turns out not to support them.
   Future<http.StreamedResponse?> _send(int round) async {
     final p = provider;
-    for (var attempt = 0; attempt < 4; attempt++) {
+    var refresh = false;
+    for (var attempt = 0; attempt < 5; attempt++) {
       final String base;
       final Map<String, String> headers;
       try {
-        (base, headers) = await _prepare(p, force: attempt > 0 && p.signedIn);
+        (base, headers) = await _prepare(p, force: refresh);
+        refresh = false;
       } on AiError {
         rethrow;
       } catch (_) {
@@ -628,7 +841,18 @@ class Run {
       }
       if (res.statusCode == 200) return res;
       final body = await res.stream.bytesToString();
-      if (res.statusCode == 401 && p.signedIn && attempt == 0) continue; // a revoked token: refresh once
+      if (res.statusCode == 401 && p.signedIn && attempt == 0) {
+        refresh = true; // a revoked token: refresh once
+        continue;
+      }
+      if (await noteGrokVersion(p, res.statusCode, body)) continue; // Grok wants a newer client version: now it has it
+      if (res.statusCode == 404 && p.wire == Wire.antigravity) {
+        if (!_rechecked && await recheckAntigravityProject(p)) {
+          _rechecked = true; // Google moved the account's quota to another project: try there once
+          continue;
+        }
+        throw AiError(t('Google says this account can\'t use {}. Pick another model.', modelLabel(p.id, model)));
+      }
       if (_effort != null && const {400, 404, 422}.contains(res.statusCode) && RegExp(r'effort|thinking|reasoning', caseSensitive: false).hasMatch(body)) {
         _effort = null; // this model has no effort setting: use its default
         continue;
@@ -690,7 +914,9 @@ class Run {
             for (final (i, c) in t.calls.indexed) {'type': 'tool_result', 'tool_use_id': c.id, 'content': results[i]},
           ],
         });
-      case Wire.gemini:
+      case Wire.chatgptWeb:
+        break;
+      case Wire.gemini || Wire.antigravity:
         // the model's parts go back as they came: Gemini checks their thought signatures
         _items.add({
           'role': 'model',
@@ -794,8 +1020,11 @@ class Run {
           default:
             return null;
         }
-      case Wire.gemini:
-        if (j['error'] != null) throw AiError('${(j['error'] as Map)['message'] ?? j['error']}');
+      case Wire.chatgptWeb:
+        return null;
+      case Wire.gemini || Wire.antigravity:
+        if (j['response'] is Map) j = Map<String, dynamic>.from(j['response'] as Map); // Antigravity wraps each chunk
+        if (j['error'] != null) throw AiError('${j['error'] is Map ? ((j['error'] as Map)['message'] ?? j['error']) : j['error']}');
         final cands = j['candidates'] as List?;
         if (cands == null || cands.isEmpty) return null;
         final parts = ((cands.first as Map)['content'] as Map?)?['parts'] as List? ?? [];
@@ -803,7 +1032,11 @@ class Run {
         for (final part in parts) {
           final pt = Map<String, dynamic>.from(part as Map);
           if (pt['functionCall'] is Map) {
-            final f = pt['functionCall'] as Map;
+            final f = Map<String, dynamic>.from(pt['functionCall'] as Map);
+            if (provider.wire == Wire.antigravity && f['id'] == null) {
+              f['id'] = 'tool_${uuid4()}'; // Claude behind Antigravity wants an id on both halves of a call
+              pt['functionCall'] = f;
+            }
             turn.calls.add(_Call('${f['id'] ?? 'call_${turn.calls.length}'}', '${f['name']}')..args = Map<String, dynamic>.from(f['args'] as Map? ?? {}));
             turn.rawParts.add(pt);
             continue;
@@ -850,12 +1083,22 @@ String titleFrom(String text) {
 
 /// The effort levels this model takes; empty when it has none (or we can't tell).
 List<String> effortsFor(Provider p, String model) {
+  final about = Settings.i.info[p.id]?[model];
+  final listed = about is Map ? List<String>.from(about['variants'] as List? ?? const []) : const <String>[];
+  if (listed.isNotEmpty || p.wire == Wire.antigravity || p.wire == Wire.chatgptWeb) return listed;
   final m = model.toLowerCase();
   if (RegExp(r'claude.*(opus|sonnet|fable|haiku-[5-9])').hasMatch(m) && RegExp(r'(4-[5-9]|-5|-6)').hasMatch(m)) return const ['low', 'medium', 'high', 'max'];
   if (RegExp(r'gemini-(3|4)').hasMatch(m)) return const ['low', 'high'];
-  if (RegExp(r'(^|/)(gpt-[5-9]|o[1-9])').hasMatch(m) || p.id == 'chatgpt') return const ['low', 'medium', 'high'];
+  if (RegExp(r'(^|/)(gpt-[5-9]|o[1-9])').hasMatch(m) || p.login == 'chatgpt') return const ['low', 'medium', 'high'];
   if (RegExp(r'grok-[4-9]|gpt-oss|deepseek-(r|v[4-9])|qwen-?[4-9]|kimi-k[3-9]|glm-[5-9]').hasMatch(m)) return const ['low', 'medium', 'high'];
   return const [];
+}
+
+/// The name to show for a model: the one its provider's list gave, else one made from the id.
+String modelLabel(String providerId, String model) {
+  final about = Settings.i.info[providerId]?[model];
+  final name = about is Map ? '${about['name'] ?? ''}'.trim() : '';
+  return name.isNotEmpty ? name : prettyModel(model);
 }
 
 /// "claude-opus-5-5" → "Claude Opus 5.5", "openai/gpt-6-mini" → "GPT 6 mini".

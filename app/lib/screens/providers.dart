@@ -1,23 +1,32 @@
-// Model providers for chats on the phone: sign in or paste a key; the models it can use are fetched at
-// once. Keys stay in the phone's secure storage and chats go straight to the provider.
+// Model providers for chats on the phone: sign in, paste a key, or bring a provider that is already
+// set up (from one of your computers in one tap, or from a share code). The models it can use are
+// fetched at once. Keys stay in the phone's secure storage and chats go straight to the provider.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ai.dart';
 import '../core/l10n.dart';
+import '../core/provshare.dart';
+import '../core/relay.dart';
 import '../core/signin.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
+import 'account.dart';
+import 'chatgpt_signin.dart';
 
 class ProvidersScreen extends StatefulWidget {
   const ProvidersScreen({super.key});
   @override
   State<ProvidersScreen> createState() => _ProvidersScreenState();
 }
+
+/// The two ChatGPT sign-ins are told apart by what they are for.
+String providerTitle(Provider p) => p.id == 'chatgpt' ? 'ChatGPT (Codex)' : p.name;
 
 class _ProvidersScreenState extends State<ProvidersScreen> {
   final _q = TextEditingController();
@@ -30,7 +39,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
   }
 
   Widget _tile(Provider p) => Tile(
-    p.name.startsWith('ChatGPT (') ? 'ChatGPT' : p.name,
+    providerTitle(p),
     sub: p.ready ? connectedText(p) : p.blurb,
     subMax: 2,
     titleMax: 2,
@@ -47,9 +56,15 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
       final q = _q.text.trim().toLowerCase();
       final found = [for (final p in providers) if ('${p.name} ${p.id}'.toLowerCase().contains(q)) p];
       final ready = [for (final p in providers) if (p.ready) p];
-      int rank(Provider p) => p.id == 'chatgpt' ? 3 : (p.id == 'openrouter' ? 2 : (p.login != null ? 1 : 0));
+      int rank(Provider p) => switch (p.id) {
+        'chatgpt-chat' => 6,
+        'chatgpt' => 5,
+        'antigravity' => 4,
+        'openrouter' => 3,
+        _ => p.loginOnly ? 2 : (p.login != null ? 1 : 0),
+      };
       final popular = [for (final p in providers) if (p.featured && !p.ready) p]..sort((a, b) => rank(b) - rank(a));
-      final more = [for (final p in providers) if (!p.featured && !p.ready) p];
+      final more = [for (final p in providers) if (!p.featured && !p.ready && !p.own) p];
       return AppPage(
         title: t('Models'),
         sub: t('Sign in or paste a key. Keys stay on this phone and chats go straight to the provider.'),
@@ -64,6 +79,18 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                 Group(children: [for (final p in found.take(40)) _tile(p)]),
               ],
             ] else ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Btn(t('From my computer'), icon: LucideIcons.monitorDown, kind: Kind.soft, small: true, onTap: () => bringProviders(context)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Btn(t('Paste a code'), icon: LucideIcons.clipboardPaste, kind: Kind.soft, small: true, onTap: () => addFromCode(context)),
+                  ),
+                ],
+              ),
               if (ready.isNotEmpty) Group(title: t('Connected'), children: [for (final p in ready) _tile(p)]),
               Group(title: t('Popular'), children: [for (final p in popular) _tile(p)]),
               if (_all)
@@ -81,11 +108,436 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
 }
 
 String connectedText(Provider p) {
-  final account = p.loginOnly ? '${Settings.i.auth[p.id]?['account'] ?? ''}' : '';
+  final account = '${Settings.i.auth[p.id]?['account'] ?? ''}';
   final n = (Settings.i.models[p.id] ?? const []).length;
   final parts = [if (account.isNotEmpty) account, if (n > 0) n == 1 ? t('1 model') : t('{} models', n)];
   return parts.isEmpty ? t('Connected') : parts.join(' · ');
 }
+
+/// Fetches the provider's models and keeps them, with their names and effort levels.
+Future<void> refreshModels(Provider p) async {
+  final got = await listModels(p);
+  await Settings.i.setModels(p.id, got.ids, about: got.about);
+  Settings.i.lastModel ??= got.ids.isEmpty ? null : '${p.id}/${got.ids.first}';
+}
+
+// ---- bringing a provider in -----------------------------------------------------------------
+
+/// Reads a share code (the one on the clipboard, else one the user pastes) and offers to add it.
+Future<void> addFromCode(BuildContext context) async {
+  var code = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+  if (!context.mounted) return;
+  if (!looksLikeShare(code)) {
+    code = await askText(context, t('Paste a share code'), hint: 'AFH-PROVIDER-1:…', action: t('Continue'), lines: 4) ?? '';
+    if (code.trim().isEmpty || !context.mounted) return;
+  }
+  var password = '';
+  while (true) {
+    try {
+      final shared = await readShare(code, password: password);
+      if (!context.mounted) return;
+      await sheet<void>(context, (c) => _SharedSheet(shared), title: t('Add this provider?'));
+      return;
+    } on NeedsPassword catch (e) {
+      if (!context.mounted) return;
+      final got = await askText(context, e.wrong ? t('Wrong password. Try again') : t('This code is locked with a password'), hint: t('Password'), action: t('Open'));
+      if (got == null || got.isEmpty || !context.mounted) return;
+      password = got;
+    } on ShareError catch (e) {
+      if (context.mounted) toast(context, t(e.message), bad: true);
+      return;
+    }
+  }
+}
+
+/// Adds what a code holds, then makes sure its models are known.
+Future<Provider> _take(Shared shared) async {
+  final p = await applyShared(shared);
+  if ((Settings.i.models[p.id] ?? const []).isEmpty && p.ready) {
+    try {
+      await refreshModels(p);
+    } catch (_) {} // it is added; the list can be fetched from its page
+  }
+  return p;
+}
+
+const _signInNote = 'Sign-ins are shared as they are. Some services end the older copy when the other one renews its sign-in, so one of you may have to sign in again.';
+
+class _SharedSheet extends StatefulWidget {
+  const _SharedSheet(this.shared);
+  final Shared shared;
+  @override
+  State<_SharedSheet> createState() => _SharedSheetState();
+}
+
+class _SharedSheetState extends State<_SharedSheet> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _add() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final p = await _take(widget.shared);
+      Tap.mid();
+      if (!mounted) return;
+      Navigator.pop(context);
+      toast(context, t('{} is connected', p.name));
+    } catch (e) {
+      Tap.heavy();
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e is ShareError ? t(e.message) : (e is AiError ? e.message : '$e');
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.p;
+    final sh = widget.shared;
+    final k = sh.taken;
+    final n = k.models.length;
+    final what = [
+      if (n > 0) n == 1 ? t('1 model') : t('{} models', n),
+      if (sh.signIn) t('Sign-in') else if (k.key.isNotEmpty) t('API key'),
+      if ('${k.auth?['account'] ?? ''}'.isNotEmpty) '${k.auth!['account']}',
+    ].join(' · ');
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 16 + MediaQuery.paddingOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Group(
+            children: [Tile(k.name, sub: what.isEmpty ? k.base : what, subMax: 2, titleMax: 2, lead: LogoBox(k.catalog ?? k.id, name: k.name))],
+          ),
+          if (sh.wire == null) ...[
+            const SizedBox(height: 12),
+            Note(t('{} can\'t run on the phone yet.', k.name), icon: LucideIcons.circleAlert, color: pal.bad),
+          ],
+          if (sh.replaces) ...[
+            const SizedBox(height: 12),
+            Note(t('{} is already set up on this phone. Adding this puts the shared key or sign-in in its place.', k.name), icon: LucideIcons.replace, color: pal.warn),
+          ],
+          if (sh.signIn) ...[const SizedBox(height: 12), Note(t(_signInNote))],
+          if (sh.local) ...[
+            const SizedBox(height: 12),
+            Note(t('Its address is on the computer it came from. After adding, change it to that computer\'s address on your network.'), color: pal.warn),
+          ],
+          if (!sh.hasSecrets) ...[const SizedBox(height: 12), Note(t('This code has no key or sign-in in it. You add your own after.'))],
+          Fold(
+            open: _error != null,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Note(_error ?? '', icon: LucideIcons.circleAlert, color: pal.bad),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (sh.wire != null) Btn(t('Add to this phone'), icon: LucideIcons.plus, busy: _busy, onTap: _add),
+        ],
+      ),
+    );
+  }
+}
+
+/// Providers from the user's own computers: one tap brings one over, with its key or sign-in.
+Future<void> bringProviders(BuildContext context) => sheet<void>(context, (c) => const _BringSheet(), full: true, title: t('From my computer'));
+
+class _BringSheet extends StatefulWidget {
+  const _BringSheet();
+  @override
+  State<_BringSheet> createState() => _BringSheetState();
+}
+
+class _BringSheetState extends State<_BringSheet> {
+  Computer? _pc;
+  List<Map<String, dynamic>>? _list;
+  String? _error, _busy;
+  final _done = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    if (!Account.i.signedIn) return;
+    if (!Account.i.loaded) await Account.i.refresh();
+    final on = [for (final c in Account.i.computers) if (c.online) c];
+    if (on.length == 1 && mounted) _open(on.first);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _open(Computer c) async {
+    setState(() {
+      _pc = c;
+      _list = null;
+      _error = null;
+    });
+    try {
+      final got = await computerProviders(Pc(c));
+      if (mounted && _pc == c) setState(() => _list = got);
+    } on ApiError catch (e) {
+      if (mounted && _pc == c) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _bring(Map<String, dynamic> x) async {
+    final id = '${x['id']}';
+    if (_busy != null) return;
+    setState(() {
+      _busy = id;
+      _error = null;
+    });
+    try {
+      final p = await _take(await bringFrom(Pc(_pc!), id));
+      Tap.mid();
+      if (mounted) {
+        setState(() => _done.add(id));
+        toast(context, t('{} is connected', p.name));
+      }
+    } catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e is ShareError ? t(e.message) : (e is ApiError ? e.message : (e is AiError ? e.message : '$e')));
+    }
+    if (mounted) setState(() => _busy = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.p;
+    final on = [for (final c in Account.i.computers) if (c.online) c];
+    final Widget body;
+    if (!Account.i.signedIn) {
+      body = Empty(
+        LucideIcons.monitor,
+        t('Sign in to AFH first'),
+        t('Sign in with the AFH account you use on your computers. Then every provider on them comes here in one tap.'),
+        action: t('Sign in'),
+        onTap: () {
+          Navigator.pop(context);
+          go(context, const SignInScreen());
+        },
+      );
+    } else if (on.isEmpty) {
+      body = Empty(LucideIcons.monitorOff, t('No computer is online'), t('Open AFH on a computer that is signed in to your account, then try again.'), action: t('Try again'), onTap: () async {
+        await Account.i.refresh();
+        _start();
+      });
+    } else if (_pc == null) {
+      body = Group(
+        title: t('Which computer?'),
+        children: [for (final c in on) Tile(c.name, icon: LucideIcons.monitor, arrow: true, onTap: () => _open(c))],
+      );
+    } else if (_list == null && _error == null) {
+      body = const Padding(padding: EdgeInsets.all(40), child: Center(child: Pulse(size: 22)));
+    } else {
+      final list = _list ?? const <Map<String, dynamic>>[];
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Fold(
+            open: _error != null,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Note(_error ?? '', icon: LucideIcons.circleAlert, color: pal.bad),
+            ),
+          ),
+          if (list.isEmpty && _error == null)
+            Empty(LucideIcons.box, t('Nothing set up there yet'), t('Add a provider in AFH on {} first.', _pc!.name))
+          else if (list.isNotEmpty)
+            Group(
+              title: t('On {}', _pc!.name),
+              trailing: on.length > 1
+                  ? Press(
+                      onTap: () => setState(() => _pc = null),
+                      child: Text(t('Change'), style: T.label.copyWith(color: pal.accent)),
+                    )
+                  : null,
+              children: [
+                for (final x in list)
+                  () {
+                    final id = '${x['id']}';
+                    final n = [for (final m in (x['models'] as List? ?? const [])) if (m is Map && m['hidden'] != true) m].length;
+                    final here = providers.any((p) => p.id == id && p.ready);
+                    final account = '${x['account'] ?? ''}';
+                    return Tile(
+                      '${x['name'] ?? id}',
+                      sub: [if (account.isNotEmpty) account, n == 1 ? t('1 model') : t('{} models', n), if (here && !_done.contains(id)) t('already on this phone')].join(' · '),
+                      subMax: 2,
+                      lead: LogoBox('${x['catalog'] ?? id}', name: '${x['name'] ?? id}'),
+                      trail: _busy == id
+                          ? const Pulse()
+                          : Icon(_done.contains(id) ? LucideIcons.circleCheck : LucideIcons.download, size: 19, color: _done.contains(id) ? pal.good : pal.accent),
+                      onTap: () => _bring(x),
+                    );
+                  }(),
+              ],
+            ),
+          const SizedBox(height: 14),
+          Note(t('Keys and sign-ins travel locked between that computer and this phone. The AFH server in between can\'t open them.'), icon: LucideIcons.lock),
+        ],
+      );
+    }
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 16 + MediaQuery.paddingOf(context).bottom),
+      child: body,
+    );
+  }
+}
+
+// ---- sending a provider out -----------------------------------------------------------------
+
+class _ShareSheet extends StatefulWidget {
+  const _ShareSheet(this.p);
+  final Provider p;
+  @override
+  State<_ShareSheet> createState() => _ShareSheetState();
+}
+
+class _ShareSheetState extends State<_ShareSheet> {
+  Provider get p => widget.p;
+  final _pw = TextEditingController();
+  bool _lock = false, _busy = false;
+  String? _sending, _error;
+  final _sent = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    if (Account.i.signedIn && !Account.i.loaded) Account.i.refresh().then((_) => mounted ? setState(() {}) : null);
+  }
+
+  @override
+  void dispose() {
+    _pw.dispose();
+    super.dispose();
+  }
+
+  Future<String?> _code() async {
+    final pw = _lock ? _pw.text : '';
+    if (_lock && pw.isEmpty) {
+      setState(() => _error = t('Type the password to lock the code with.'));
+      return null;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      return await makeShare(p, password: pw);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copy() async {
+    final code = await _code();
+    if (code != null && mounted) copyText(context, code, t('Code copied'));
+  }
+
+  Future<void> _send() async {
+    final code = await _code();
+    if (code != null) await SharePlus.instance.share(ShareParams(text: code, subject: t('{} for AFH', p.name)));
+  }
+
+  Future<void> _to(Computer c) async {
+    if (_sending != null) return;
+    setState(() {
+      _sending = c.id;
+      _error = null;
+    });
+    try {
+      await sendTo(Pc(c), p);
+      Tap.mid();
+      if (mounted) {
+        setState(() => _sent.add(c.id));
+        toast(context, t('{} is on {} now', p.name, c.name));
+      }
+    } catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e is ShareError ? t(e.message) : (e is ApiError ? e.message : '$e'));
+    }
+    if (mounted) setState(() => _sending = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.p;
+    final on = [for (final c in Account.i.computers) if (c.online) c];
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 16 + MediaQuery.paddingOf(context).bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (on.isNotEmpty)
+            Group(
+              title: t('Send to a computer'),
+              children: [
+                for (final c in on)
+                  Tile(
+                    c.name,
+                    sub: _sent.contains(c.id) ? t('Sent') : t('One tap. Its key or sign-in goes locked.'),
+                    icon: LucideIcons.monitor,
+                    trail: _sending == c.id
+                        ? const Pulse()
+                        : Icon(_sent.contains(c.id) ? LucideIcons.circleCheck : LucideIcons.send, size: 18, color: _sent.contains(c.id) ? pal.good : pal.accent),
+                    onTap: () => _to(c),
+                  ),
+              ],
+            ),
+          Head(t('Or as a code'), top: on.isEmpty ? 6 : 26),
+          Text(
+            t('One code holds this provider with its key or sign-in, its models and their effort levels. It opens in AFH on Windows, Mac and other phones.'),
+            style: T.sub.copyWith(color: pal.text2),
+          ),
+          const SizedBox(height: 12),
+          Group(
+            children: [ToggleTile(t('Lock with a password'), _lock, (v) => setState(() => _lock = v), sub: t('Only someone who knows it can open the code'), icon: LucideIcons.lock)],
+          ),
+          Fold(
+            open: _lock,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Field(_pw, hint: t('Password'), secret: true, code: true),
+            ),
+          ),
+          Fold(
+            open: _error != null,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Note(_error ?? '', icon: LucideIcons.circleAlert, color: pal.bad),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(child: Btn(t('Copy the code'), icon: LucideIcons.copy, busy: _busy, onTap: _copy)),
+              const SizedBox(width: 10),
+              Expanded(child: Btn(t('Send…'), icon: LucideIcons.share2, kind: Kind.soft, onTap: _busy ? null : _send)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Note(
+            p.signedIn
+                ? '${t('Whoever has the code can use your account. Send it only to people you trust.')} ${t(_signInNote)}'
+                : t('Whoever has the code can use your account. Send it only to people you trust.'),
+            icon: LucideIcons.shieldAlert,
+            color: pal.warn,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---- one provider ---------------------------------------------------------------------------
 
 class ProviderScreen extends StatefulWidget {
   const ProviderScreen(this.p, {super.key});
@@ -93,6 +545,9 @@ class ProviderScreen extends StatefulWidget {
   @override
   State<ProviderScreen> createState() => _ProviderScreenState();
 }
+
+/// Sign-ins where the service shows a code to type on its own page.
+const _codeSites = {'copilot': 'GitHub', 'xai': 'xAI', 'minimax': 'MiniMax', 'minimax-cn': 'MiniMax'};
 
 class _ProviderScreenState extends State<ProviderScreen> {
   Provider get p => widget.p;
@@ -115,9 +570,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
   }
 
   Future<void> _check() async {
-    final models = await fetchModels(p);
-    await Settings.i.setModels(p.id, models);
-    Settings.i.lastModel ??= models.isEmpty ? null : '${p.id}/${models.first}';
+    await refreshModels(p);
     Tap.mid();
     if (mounted) toast(context, t('{} is connected', p.name));
   }
@@ -169,6 +622,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
 
   Future<void> _signIn() async {
     FocusScope.of(context).unfocus();
+    if (p.login == 'chatgpt-web') return _signInOnSite();
     final s = SignIn(p)..onCode = () => mounted ? setState(() {}) : null;
     setState(() {
       _signin = s;
@@ -177,6 +631,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     try {
       final account = await s.run();
       if (account == null || !mounted) return;
+      _key.text = Settings.i.keys[p.id] ?? '';
       setState(() => _busy = true);
       await _check();
     } on AiError catch (e) {
@@ -192,25 +647,49 @@ class _ProviderScreenState extends State<ProviderScreen> {
     }
   }
 
+  /// The normal ChatGPT chat: the user signs in on chatgpt.com, inside the app.
+  Future<void> _signInOnSite() async {
+    setState(() => _error = null);
+    final account = await go<String>(context, ChatgptSignInScreen(p));
+    if (account == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _check();
+    } on AiError catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _remove() async {
-    if (!await confirm(context, t('Disconnect {}?', p.name), t('Its key is removed from this phone. Your chats stay.'), t('Disconnect'), danger: true)) return;
-    if (p.login != null) await Settings.i.setAuth(p.id, null);
+    final gone = p.own ? t('It is removed from this phone. Your chats stay.') : t('Its key is removed from this phone. Your chats stay.');
+    if (!await confirm(context, t('Disconnect {}?', p.name), gone, p.own ? t('Remove') : t('Disconnect'), danger: true)) return;
+    await Settings.i.setAuth(p.id, null);
     await Settings.i.setKey(p.id, null);
+    await Settings.i.setShared(p.id, null);
     if (p.needsAddress) Settings.i.setBaseUrl(p.id, null);
+    if (p.login == 'chatgpt-web') await ChatgptSignInScreen.forget();
     _key.clear();
     _base.clear();
+    if (p.own) {
+      await removeOwnProvider(p.id);
+      if (mounted) Navigator.of(context).maybePop();
+      return;
+    }
     if (mounted) setState(() => _error = null);
   }
 
   Widget _signing() {
     final s = _signin!;
     final pal = context.p;
+    final site = s.code != null ? s.codeSite : (_codeSites[p.login] ?? '');
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (s.code != null) ...[
-            Text(t('Enter this code on GitHub'), style: T.sub.copyWith(color: pal.text2)),
+            Text(t('Enter this code on {}', site), style: T.sub.copyWith(color: pal.text2)),
             const SizedBox(height: 10),
             Press(
               onTap: () => copyText(context, s.code!, t('Code copied')),
@@ -222,11 +701,11 @@ class _ProviderScreenState extends State<ProviderScreen> {
             ),
             const SizedBox(height: 16),
             Btn(
-              t('Copy code and open GitHub'),
+              t('Copy code and open {}', site),
               icon: LucideIcons.externalLink,
               onTap: () {
                 Clipboard.setData(ClipboardData(text: s.code!));
-                launchUrl(Uri.parse(s.codeUrl ?? 'https://github.com/login/device'), mode: LaunchMode.externalApplication);
+                launchUrl(Uri.parse(s.codeUrl!), mode: LaunchMode.externalApplication);
               },
             ),
             const SizedBox(height: 14),
@@ -237,7 +716,9 @@ class _ProviderScreenState extends State<ProviderScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  s.code != null ? t('Waiting for you to approve AFH on GitHub…') : (p.login == 'copilot' ? t('Asking GitHub for a code…') : t('Finish signing in in the browser, then come back here.')),
+                  s.code != null
+                      ? t('Waiting for you to approve AFH on {}…', site)
+                      : (site.isNotEmpty ? t('Asking {} for a code…', site) : t('Finish signing in in the browser, then come back here.')),
                   style: T.sub.copyWith(color: pal.text2),
                 ),
               ),
@@ -257,6 +738,26 @@ class _ProviderScreenState extends State<ProviderScreen> {
     );
   }
 
+  String get _signInText => switch (p.login) {
+    'chatgpt' => t('Chat on your ChatGPT plan. No API key and no extra cost.'),
+    'chatgpt-web' => t('The normal ChatGPT chat with your own account, the one on chatgpt.com. Not Codex.'),
+    'copilot' => t('Sign in with the GitHub account that has Copilot, and chat on that plan.'),
+    'antigravity' => t('Sign in with Google and use Gemini and Claude on your Antigravity plan. No API key.'),
+    'xai' => t('Sign in with your SuperGrok or X Premium+ plan, or paste an API key below.'),
+    'minimax' || 'minimax-cn' => t('Sign in with your MiniMax Token Plan, or paste an API key below.'),
+    _ => t('Sign in and {} makes a key for AFH by itself.', p.name),
+  };
+
+  String get _signInLabel => switch (p.login) {
+    'chatgpt' => t('Sign in with ChatGPT'),
+    'chatgpt-web' => t('Sign in to ChatGPT'),
+    'copilot' => t('Sign in with GitHub'),
+    'antigravity' => t('Sign in with Google'),
+    'xai' => t('Sign in with xAI'),
+    'minimax' || 'minimax-cn' => t('Sign in with MiniMax'),
+    _ => t('Sign in with {}', p.name),
+  };
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Settings.i,
@@ -264,46 +765,52 @@ class _ProviderScreenState extends State<ProviderScreen> {
       final pal = context.p;
       final account = Settings.i.auth[p.id];
       final models = Settings.i.models[p.id] ?? const <String>[];
+      // signed in with tokens: the key fields have nothing to add
+      final signed = p.signedIn;
+      final keyed = account != null && keyLogins.containsKey(account['type']) && (Settings.i.keys[p.id] ?? '').isNotEmpty;
+      final keyFields = !p.loginOnly && !signed && _signin == null;
       return AppPage(
-        title: p.name,
-        sub: p.ready ? connectedText(p) : p.blurb,
+        title: providerTitle(p),
+        // a provider you sign in to says what the sign-in gives you just below: the short line would say it twice
+        sub: p.ready ? connectedText(p) : (p.login != null ? null : p.blurb),
         actions: [Logo(p.id, name: p.name, size: 22), const SizedBox(width: 10)],
         slivers: [
           pad([
             if (p.login != null && _signin != null)
               _signing()
-            else if (p.login != null && !(p.loginOnly && account != null)) ...[
-              Text(
-                switch (p.login) {
-                  'chatgpt' => t('Chat on your ChatGPT plan. No API key and no extra cost.'),
-                  'copilot' => t('Sign in with the GitHub account that has Copilot, and chat on that plan.'),
-                  _ => t('Sign in and {} makes a key for AFH by itself.', p.name),
-                },
-                style: T.sub.copyWith(color: pal.text2),
-              ),
-              const SizedBox(height: 14),
-              Btn(
-                switch (p.login) {
-                  'chatgpt' => t('Sign in with ChatGPT'),
-                  'copilot' => t('Sign in with GitHub'),
-                  _ => t('Sign in with {}', p.name),
-                },
-                icon: LucideIcons.logIn,
-                busy: _busy,
-                onTap: _signIn,
-              ),
-            ] else if (p.loginOnly && account != null)
+            else if (signed || keyed)
               Group(
                 children: [
                   Tile(
                     t('Signed in'),
-                    sub: [if ('${account['account'] ?? ''}'.isNotEmpty) account['account'], if ('${account['plan'] ?? ''}'.isNotEmpty) '${account['plan']}'].join(' · '),
+                    sub: [if ('${account?['account'] ?? ''}'.isNotEmpty) '${account!['account']}', if ('${account?['plan'] ?? ''}'.isNotEmpty) '${account!['plan']}'].join(' · '),
                     icon: LucideIcons.circleCheck,
                     color: pal.good,
                   ),
                 ],
-              ),
-            if (!p.loginOnly && _signin == null) ...[
+              )
+            else if (p.login != null) ...[
+              Text(_signInText, style: T.sub.copyWith(color: pal.text2)),
+              const SizedBox(height: 14),
+              Btn(_signInLabel, icon: LucideIcons.logIn, busy: _busy, onTap: _signIn),
+              if (p.loginOnly) ...[
+                const SizedBox(height: 12),
+                Press(
+                  onTap: () => bringProviders(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.monitorDown, size: 15, color: pal.accent),
+                        const SizedBox(width: 7),
+                        Flexible(child: Text(t('Already signed in on your computer? Bring it from there'), style: T.label.copyWith(color: pal.accent))),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+            if (keyFields) ...[
               if (p.login != null) Head(t('Or paste an API key')),
               if (p.needsAddress) ...[
                 Field(
@@ -318,7 +825,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
                   child: Text(
                     p.custom
                         ? t('Any server that speaks the OpenAI chat API: Ollama, LM Studio, vLLM, LiteLLM…')
-                        : t('Use the address of the computer running it on your network, not localhost.'),
+                        : (p.own ? t('The address this provider answers at.') : t('Use the address of the computer running it on your network, not localhost.')),
                     style: T.small.copyWith(color: pal.text3),
                   ),
                 ),
@@ -380,12 +887,12 @@ class _ProviderScreenState extends State<ProviderScreen> {
                   _error ?? '',
                   icon: LucideIcons.circleAlert,
                   color: pal.bad,
-                  action: !p.loginOnly && (_key.text.trim().isNotEmpty || p.needsAddress) ? t('Save anyway') : null,
+                  action: keyFields && (_key.text.trim().isNotEmpty || p.needsAddress) ? t('Save anyway') : null,
                   onTap: () => _save(force: true),
                 ),
               ),
             ),
-            if (!p.loginOnly && _signin == null) ...[
+            if (keyFields) ...[
               const SizedBox(height: 18),
               Btn(p.ready ? t('Save and check again') : t('Connect'), kind: p.login != null ? Kind.soft : Kind.main, busy: _busy, onTap: _save),
             ] else if (p.ready && _signin == null) ...[
@@ -402,13 +909,15 @@ class _ProviderScreenState extends State<ProviderScreen> {
                       )
                     : null,
                 children: [
-                  for (final m in _every ? models : models.take(6)) Tile(prettyModel(m), sub: m, subMax: 1, lead: LogoBox(p.id, name: p.name, model: m, size: 32)),
+                  for (final m in _every ? models : models.take(6)) Tile(modelLabel(p.id, m), sub: m, subMax: 1, lead: LogoBox(p.id, name: p.name, model: m, size: 32)),
                 ],
               ),
             ],
-            if (p.ready) ...[
+            if (p.ready && _signin == null) ...[
               const SizedBox(height: 22),
-              Btn(p.loginOnly ? t('Sign out') : t('Disconnect'), kind: Kind.danger, onTap: _remove),
+              Btn(t('Share'), icon: LucideIcons.share2, kind: Kind.soft, onTap: () => sheet<void>(context, (c) => _ShareSheet(p), title: t('Share {}', p.name))),
+              const SizedBox(height: 10),
+              Btn(signed || keyed || p.loginOnly ? t('Sign out') : (p.own ? t('Remove') : t('Disconnect')), kind: Kind.danger, onTap: _remove),
             ],
           ]),
         ],
