@@ -31,6 +31,7 @@ import httpx
 
 from .. import __version__, cloud, store
 from . import memory as memmod
+from . import vault as vaultmod
 from . import permissions as perm
 from . import schedules
 from .types import PermissionDenied, ToolContext, ToolResult, ToolSpec, event, new_id, now_ms
@@ -447,7 +448,7 @@ PERSONA = (
     "right away (for \"in 10 minutes\" use every \"once\" with in_minutes 10). It is the only way anything happens later: do not look up the "
     "time first, and never say a reminder is set until the tool said Saved. When it comes due, its words arrive in this conversation as a "
     "message marked [Routine · name]; do it then and tell the user what came of it.\n"
-    "- Your browser is a real one on this computer; the user can watch its screen beside this conversation while you use it.\n"
+    "- Your browser is a real one on this computer; the user can watch its screen beside this conversation while you use it.{vault}\n"
     "- You have a face: the user sees you as a small animated character with your name. When the user asks you to become, look like or be "
     "called anything (\"be a sleepy cat\", \"اتحول لقطة\", \"call yourself Nova\", \"make yourself blue\"), call the identity tool right away, "
     "drawing the new face as an SVG in that call; it is the only way your look or name changes. Never say you changed until the tool said "
@@ -473,30 +474,31 @@ REACT = re.compile(r"\[react:\s*([^\]\w\s]{1,12})\s*\]\s*")
 # How the agent looks on its page: the avatar and the page around it. Every key is the user's to change (Look, on the
 # Agent page); kept with the profile so it moves with the agent to a server and every computer shows the same face.
 LOOK = {
-    "body": "#8b7bff", "body2": "#ff8fc8",     # the avatar's two colours (a gradient)
-    "face": "plate",                            # plate (a light visor) | bare (eyes on the colour)
+    "body": "#3fcf8e", "body2": "#1f9d6b",     # the avatar's two flat tones: its body, and the shade down its side
+    "face": "plate",                            # plate (a dark visor) | bare (eyes on the colour)
     "eyes": "pill",                             # pill | round | dot | happy
     "mouth": "smile",                           # smile | open | none
-    "extra": "spark",                           # spark (the AFH star) | antenna | halo | none
+    "extra": "tuft",                            # tuft (a curl of its colour) | antenna | halo | none
     "shape": "pebble",                          # pebble | round | square
     "accent": "",                               # the page's accent colour; "" = the avatar's colour
-    "tint": "soft",                             # the page's background: none | soft | strong
+    "tint": "soft",                             # its colour in the page's paper: none | soft (a little) | strong
     "bubbles": "round",                         # your messages: round | square
     "talk": "bubbles",                          # its messages: bubbles (a chat app) | plain (no bubble) | cards
     "work": "hide",                             # what it did (commands, pages) under its messages: hide | show
     "text": "m",                                # text size: s | m | l
     "hero": "big",                              # the head of the page: big | small
-    "window": "right",                          # its browser window: right | bottom
+    "window": "right",                          # unused since 1.45 (its browser is on the desk); kept for older apps
     "motion": "full",                           # full | calm (no idle movement) | off
     "met": False,                               # the first-time Meet card was done or skipped
     "avatar": "",                               # a face of its own: an SVG it drew (identity tool), "" = the built-in one
     "character": "",                            # a few words on who it is now ("a sleepy orange cat"), shown under its name
 }
 LOOK_CHOICES = {"face": ("plate", "bare"), "eyes": ("pill", "round", "dot", "happy"), "mouth": ("smile", "open", "none"),
-                "extra": ("spark", "antenna", "halo", "none"), "shape": ("pebble", "round", "square"), "tint": ("none", "soft", "strong"),
+                "extra": ("tuft", "antenna", "halo", "none"), "shape": ("pebble", "round", "square"), "tint": ("none", "soft", "strong"),
                 "bubbles": ("round", "square"), "talk": ("bubbles", "plain", "cards"), "work": ("hide", "show"), "text": ("s", "m", "l"), "hero": ("big", "small"),
                 "window": ("right", "bottom"), "motion": ("full", "calm", "off")}
 _COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+_FIRST_LOOK = ("#8b7bff", "#ff8fc8")  # the colours it came with before 1.45, when its face was redrawn flat
 
 
 def clean_look(raw: Any, base: dict | None = None) -> dict:
@@ -517,6 +519,11 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
             out[k] = clean_svg(v) if v.strip() else ""
         elif k == "character" and isinstance(v, str):
             out[k] = " ".join(v.split())[:120]
+    # a look kept by an older AFH: the star on top is gone, and colours nobody chose become today's
+    if out.get("extra") not in LOOK_CHOICES["extra"]:
+        out["extra"] = LOOK["extra"]
+    if (out.get("body"), out.get("body2")) == _FIRST_LOOK:
+        out["body"], out["body2"] = LOOK["body"], LOOK["body2"]
     return out
 
 
@@ -604,7 +611,17 @@ def profile() -> dict:
     mood = data.get("personality")
     return {"name": DEFAULT_NAME if name == OLD_DEFAULT else name, "instructions": str(data.get("instructions") or "")[:6000],
             "thread": str(data.get("thread") or ""), "born": data.get("born"), "look": clean_look(data.get("look")),
-            "personality": mood if mood in PERSONALITIES else DEFAULT_PERSONALITY}
+            "personality": mood if mood in PERSONALITIES else DEFAULT_PERSONALITY, "model": _model_ref(data.get("model"))}
+
+
+def _model_ref(raw: Any) -> dict | None:
+    """A model as the agent keeps it: provider, id and effort, nothing else."""
+    if not isinstance(raw, dict) or not raw.get("providerID") or not raw.get("id"):
+        return None
+    ref = {"providerID": str(raw["providerID"])[:80], "id": str(raw["id"])[:160]}
+    if raw.get("variant"):
+        ref["variant"] = str(raw["variant"])[:40]
+    return ref
 
 
 def set_profile(**fields: Any) -> dict:
@@ -612,6 +629,8 @@ def set_profile(**fields: Any) -> dict:
     if fields.get("personality") not in PERSONALITIES:
         fields.pop("personality", None)
     data = {**old, **{k: v for k, v in fields.items() if k in ("name", "instructions", "thread", "born", "personality") and v is not None}}
+    if fields.get("model") is not None:
+        data["model"] = _model_ref(fields["model"])
     if fields.get("look") is not None:
         data["look"] = clean_look(fields["look"], old["look"])
     store.AFH_DIR.mkdir(parents=True, exist_ok=True)
@@ -626,20 +645,55 @@ def persona(engine: "Engine") -> str:
     character = (f" Right now you are {who} (you chose this look with the user): talk the way that character would, while staying "
                  "yourself.") if who else ""
     return PERSONA.format(name=p["name"], host=(cloud.load().get("computer") or {}).get("name") or platform.node(), more=more,
-                          now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"), personality=PERSONALITIES[p["personality"]], character=character)
+                          now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"), personality=PERSONALITIES[p["personality"]], character=character,
+                          vault=vaultmod.prompt_lines())
 
 
 def main_thread(engine: "Engine", create: bool = True) -> str:
     """The id of the agent's one conversation on this computer."""
     p = profile()
-    if p["thread"] and engine.store.get_session(p["thread"]):
+    s = engine.store.get_session(p["thread"]) if p["thread"] else None
+    if s:
+        _pin_model(engine, s, p)
         return p["thread"]
     if not create:
         return ""
     workspace().mkdir(parents=True, exist_ok=True)
-    s = engine.create_session(str(workspace()), title=p["name"], mode="full", origin="agent")
-    set_profile(thread=s["id"], born=p["born"] or now_ms())
+    ref = p["model"] or engine.default_model()
+    s = engine.create_session(str(workspace()), title=p["name"], mode="full", origin="agent", model=ref)
+    set_profile(thread=s["id"], born=p["born"] or now_ms(), model=ref)
     return s["id"]
+
+
+def _pin_model(engine: "Engine", session: dict, p: dict) -> None:
+    """The agent thinks with its own model, apart from the one AFH's threads use: chosen on its page, kept in its profile, and
+    set on its thread. An agent from before it had one keeps the model it was using, from now on its own."""
+    ref = p["model"]
+    if not ref:
+        ref = _model_ref(session.get("model") or engine.default_model())
+        if not ref:
+            return
+        set_profile(model=ref)
+    if _model_ref(session.get("model")) != ref:
+        engine.store.update_session(session["id"], model=ref)
+        session["model"] = ref
+
+
+def models(engine: "Engine") -> dict:
+    """The models the agent's computer can use, for its picker, and the one it uses."""
+    names = {pid: getattr(getattr(prov, "config", None), "name", "") or pid for pid, prov in engine.providers.items()}
+    listed = [{"providerID": m["providerID"], "provider": names.get(m["providerID"], m["providerID"]), "id": m["id"], "name": m.get("name") or m["id"],
+               "variants": m.get("variants") or [], "context": m.get("context")} for m in engine.list_models()]
+    return {"models": listed, "model": profile()["model"], "computer": info(engine)["name"]}
+
+
+def set_model(engine: "Engine", body: dict) -> dict:
+    ref = _model_ref(body)
+    if not ref or not engine.model_available(ref):
+        raise ValueError("That model is not available on this computer")
+    set_profile(model=ref)
+    main_thread(engine)  # puts it on the thread
+    return chat_view(engine)
 
 
 ROUTINE_MARK = "[Routine · "
@@ -754,7 +808,7 @@ def _put_reactions(bubbles: list[dict]) -> None:
     bubbles[:] = [b for b in bubbles if not (b["role"] == "agent" and not b["text"] and not b["steps"] and not b["error"] and not b.get("stopped") and not b.get("live"))]
 
 
-def abilities() -> dict:
+def abilities(engine: "Engine | None" = None) -> dict:
     """What the agent's computer gives it beyond the built-in tools: its model and the apps (connectors) signed in there."""
     apps: list[dict] = []
     try:
@@ -764,8 +818,12 @@ def abilities() -> dict:
                 for c in connectors.public()["connectors"] if c.get("state") not in (None, "off")]
     except Exception as exc:  # the catalog is optional here
         log.debug("connectors for the agent: %s", exc)
-    dm = store.load_settings().get("defaultModel") or {}
-    return {"apps": apps, "model": {"provider": dm.get("providerID") or "", "id": dm.get("id") or ""}}
+    dm = profile()["model"] or store.load_settings().get("defaultModel") or {}
+    prov = (engine.providers.get(dm.get("providerID") or "") if engine else None)
+    found = engine.find_model(dm) if engine and dm else None
+    return {"apps": apps, "model": {"provider": dm.get("providerID") or "", "providerName": getattr(getattr(prov, "config", None), "name", "") or "",
+                                    "id": dm.get("id") or "", "name": found.name if found else dm.get("id") or "", "variant": dm.get("variant") or "",
+                                    "variants": list(found.variants) if found else []}}
 
 
 def chat_view(engine: "Engine") -> dict:
@@ -775,7 +833,7 @@ def chat_view(engine: "Engine") -> dict:
     out: dict[str, Any] = {"profile": {"name": p["name"], "instructions": p["instructions"], "born": p["born"], "look": p["look"], "personality": p["personality"]}, "host": info(engine),
                            "state": "idle", "doing": "", "messages": [], "waiting": [], "thread": sid,
                            "memory": memory_facts(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
-                           "abilities": abilities()}
+                           "abilities": abilities(engine)}
     if not sid:
         return out
     bubbles = [b for b in (_bubble(m) for m in engine.store.recent_messages(sid, CHAT_KEEP * 6)) if b]
@@ -869,13 +927,21 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             return await screen(engine)
         if what == "pulse":
             return pulse(engine)
+        if what == "models":
+            return models(engine)
+        if what == "model":
+            return set_model(engine, body)
+        if what == "vault":
+            from . import vault
+
+            return vault.change(body)
         if what == "profile":
             set_profile(name=body.get("name"), instructions=body.get("instructions"), look=body.get("look"), personality=body.get("personality"))
         return chat_view(engine)
     base = f"/relay/api/peer/{where}/"
     if what == "send":
         return await call("POST", base + "chat/message", {"text": body.get("text")})
-    if what in ("stop", "memory", "routine"):
+    if what in ("stop", "memory", "routine", "models", "model", "vault"):
         return await call("POST", base + "chat/" + what, body)
     if what == "answer":
         return await call("POST", base + f"chat/answer/{rid}", body)
@@ -1104,7 +1170,7 @@ IDENTITY_RULES = (
     "Drawing a face (avatar): one <svg viewBox=\"0 0 120 120\"> of a friendly character that fills most of the box, facing the user. "
     "Mark its parts with these classes so it comes alive on the page (blinks, looks around, breathes, talks): the whole character in "
     "<g class=\"body\">, its two eyes each with class=\"eye\" inside <g class=\"eyes\">, its mouth with class=\"mouth\". Flat shapes "
-    "(path, circle, ellipse, rect, polygon) with fills and linear or radial gradients; keep the top-right corner (x > 85, y < 35) free for "
+    "(path, circle, ellipse, rect, polygon) in solid fills, two or three tones, no gradients, gloss or shadows; keep the top-right corner (x > 85, y < 35) free for "
     "the badges the page draws. No text, images, scripts, styles or links. Use colours that suit the character and set body / body2 to "
     "its two main colours so the page around it matches."
 )

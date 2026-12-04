@@ -2104,7 +2104,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile", "memory", "routine"):
+    if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault"):
         raise KeyError(what)
     try:
         return {**(await peers.agent_call(engine, what, body)), "home": peers.home()}
@@ -2280,6 +2280,14 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return peers.memory_change(engine, body)
     if what == "routine":
         return await peers.routine_change(engine, body)
+    if what == "models":
+        return peers.models(engine)
+    if what == "model":
+        return peers.set_model(engine, body)
+    if what == "vault":
+        from .engine import vault
+
+        return vault.change(body)
     raise KeyError(what)
 
 

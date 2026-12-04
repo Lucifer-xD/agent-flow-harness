@@ -18,6 +18,7 @@ from . import hooks as hookmod
 from . import limits as limitsmod
 from . import state as statemod
 from . import toolfix
+from . import vault as vaultmod
 from .loopguard import LoopGuard
 from .plugins import HOST as PLUGINS
 from .stall import Stalls
@@ -720,11 +721,30 @@ class Run:
             if blocked:
                 result = ToolResult(text=f"Blocked by the user's hook '{blocked['name']}': {blocked['output'] or 'no reason given'}", is_error=True, metadata={"blockedBy": blocked["name"]})
             else:
+                # Rafiq's vault: {{vault:name}} in the input becomes the value only for the tool, and the value never comes back
+                secrets: dict = {}
+                names = vaultmod.refs(call.input) if (self.session.get("metadata") or {}).get("afh", {}).get("origin") == "agent" else set()
                 ctx = ToolContext(session_id=self.sid, message_id=msg["id"], directory=directory, permissions=gate,
-                                  snapshots=self.engine.snapshots_for(self.sid, msg["id"]), emit=lambda t, d: self.emit(t, assistantMessageID=msg["id"], id=call.id, **d),
+                                  snapshots=self.engine.snapshots_for(self.sid, msg["id"]),
+                                  emit=lambda t, d: self.emit(t, assistantMessageID=msg["id"], id=call.id, **(vaultmod.scrub(d, secrets) if secrets else d)),
                                   settings=settings, read_only=self.engine.is_read_only(self.session, agent), jobs=self.engine.jobs, engine=self.engine)
                 try:
-                    result = await tool.run(ctx, call.input)
+                    run_input = call.input
+                    if names:
+                        for item in vaultmod.asks(names):
+                            decision, _, answers = await gate.ask_user("question", {"title": "Use a vault item?", "questions": [{
+                                "question": f"Use “{item['label']}” from your vault{' on ' + item['site'] if item['site'] else ''} ({call.name})?",
+                                "header": "Vault", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
+                            picked = ((answers or [{}])[0] or {}).get("selected") or []
+                            if decision == "reject" or "Allow" not in picked:
+                                raise PermissionDenied(f"The user did not allow using {item['label']} from the vault.")
+                        secrets.update(vaultmod._values(names))
+                        missing = names - set(secrets)
+                        if missing:
+                            raise ValueError(f"Not in the vault: {', '.join(sorted(missing))}. Ask the user to add it on your Vault page.")
+                        run_input = vaultmod.fill(call.input, secrets)
+                        vaultmod.used(names)
+                    result = await tool.run(ctx, run_input)
                 except PermissionDenied as err:
                     result = ToolResult(text=f"The user did not allow this action. {err.message}".strip(), is_error=True, metadata={"rejected": True})
                 except asyncio.CancelledError:
@@ -747,6 +767,9 @@ class Run:
                             result.text = result.text + "\n\n" + "\n\n".join(notes)
                 if PLUGINS.has("tool_after"):
                     result = await PLUGINS.tool_after(result, {"tool": call.name, "input": call.input}, self._plugin_info(agent, None, call_id=call.id))
+                if secrets:
+                    result.text = vaultmod.scrub(result.text, secrets)
+                    result.metadata = vaultmod.scrub(result.metadata, secrets)
         meta = dict(result.metadata)
         if tool is not None and tool.spec.name not in toolfix.UNCAPPED:
             result.text, saved = toolfix.cap(result.text, call.id)

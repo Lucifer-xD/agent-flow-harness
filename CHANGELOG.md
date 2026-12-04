@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.45.0 (2026-12-04)
+
+**Rafiq, rebuilt: a new design from nothing, a model of its own, and a vault**
+
+- **A new design:** Rafiq's app was rebuilt from nothing. Three columns: a rail with who it is and its pages, the chat in the middle, and a desk that opens on the right. Plain surfaces that follow your AFH theme in light and dark, one flat colour (its own) only where it or you are talking, and type that does the work. No gradients, no glow, no sparkles.
+- **The desk:** what it is doing now, its browser (live) and what it did, newest first, in one panel on the right. It opens by itself when Rafiq opens a site and stays out of the way otherwise, so the chat stays a chat.
+- **A new face:** Rafiq is drawn flat now: one shape in its colour with a shade down its side, a dark visor with two eyes, and a curl on top. Eight two-tone colours to pick from, or any two of your own. A look you never changed moves to the new green; colours you picked stay.
+- **A model of its own:** Rafiq thinks with its own model, whatever your threads use. Pick it from the rail, from Settings or from the + in the message box, with its effort. AFH's own model picker is untouched.
+- **A vault:** passwords, logins, API keys, cards and notes Rafiq can use without ever seeing them. It writes a name like {{vault:github}}; AFH puts the real value in for that one step and takes it back out of whatever comes back. Kept encrypted on its computer, and by default it asks you before each use.
+- **An empty chat introduces it:** a few words on who it is and four things to try, in place of filler messages.
+- **Motion that says something:** a marker slides to the page you pick, your message rises from the box, its bubbles land one after another, and its face travels in a straight line between AFH's sidebar and its app. Nothing loops while it is idle.
+- **Phones and narrow windows:** the rail becomes a top bar with a row of pages, and the desk opens over the chat.
+
 ## 1.44.0 (2026-12-04)
 
 **Meet Rafiq: your agent gets its own app, and can become anyone**

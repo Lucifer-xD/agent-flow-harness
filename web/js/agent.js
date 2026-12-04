@@ -1,25 +1,25 @@
-// Rafiq: the user's own always-on AFH, as a companion to talk to ("Companion", 1.43; its own app and any face, 1.44).
+// Rafiq: the user's own always-on AFH, as someone to talk to (its own app since 1.44; rebuilt from nothing in 1.45).
 //
-// One conversation with a character that has a face, a name and a state, the way every product of this kind works:
-// you write in your own words, it says in a line what it is about to do, does it on its own computer (a line under
-// its answer says what it is doing right now, and its browser comes in as a small window you can watch) and tells
-// you what came of it; the steps behind an answer fold into one quiet line that opens into a timeline. It lives on
-// this computer (which can stay awake in the tray and start with Windows) or on a server it was put on with one
-// button (engine/agent_install.py); its app is the same either way and talks to it through /api/agent/*.
-// It is an app of its own that takes over the window (not a dialog): a rail with its face and its pages, the chat,
-// what it can do (its tools, model and apps), what it remembers (yours to fix), its routines and daily check-in,
-// the tasks threads sent to other computers, its Look and its settings. Every part of
-// the Look is the user's: the avatar's colours, shape, face, eyes, mouth and crest, and the page's accent, tint,
-// bubbles, text size, head, browser window and motion (peers.LOOK, kept with the agent so every computer shows the
-// same face), and the agent can be anyone: told "become a sleepy cat", it draws itself an original face as an SVG
-// (the identity tool; peers.clean_svg on the way in, DOMPurify again here) that blinks and looks around like the
-// built-in one. It is called Rafiq until the user names it. The first time, a Meet card introduces it. While its
-// app is closed, the sidebar button wears its face and lights up with a new message, which also comes as a notification.
+// One conversation with a character that has a face, a name and a state: you write in your own words, it does the
+// work on its own computer and tells you what came of it, like a person in a messenger (no steps or thinking in the
+// chat). It lives on this computer (which can stay awake in the tray and start with Windows) or on a server it was
+// put on with one button (engine/agent_install.py); its app is the same either way and talks to it through
+// /api/agent/*.
+// The app takes over the window, in three columns (web/agent.css holds the design and its rules):
+//   the rail   who it is (its face, name and state), its pages, and what it runs on (its own model, where it lives)
+//   the stage  the chat, or one page in its place: Abilities, Memory, Vault, Routines, Tasks, Look, Settings
+//   the desk   opens on the right: what it is doing now, its browser (live), and what it did, newest first
+// Its model is its own (peers: profile.model), whatever AFH's threads use. The Vault holds passwords and keys it can
+// use without ever seeing them (engine/vault.py). Every part of the Look is the user's (peers.LOOK, kept with the
+// agent so every computer shows the same face), and it can be anyone: told "become a sleepy cat", it draws itself an
+// original face as an SVG (the identity tool; peers.clean_svg on the way in, DOMPurify again here). It is called
+// Rafiq until the user names it. The first time, a welcome introduces it. While its app is closed, the sidebar button
+// wears its face and lights up with a new message, which also comes as a notification.
 
 import { api } from "./api.js";
 import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
-import { ago, confirmDialog, el, ico, icon, markdownDone, modal, toast } from "./ui.js";
+import { ago, confirmDialog, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
 
 const ENDED = ["done", "failed", "stopped"];
 const WORD = { working: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", stopped: "Stopped" };
@@ -35,28 +35,29 @@ const MOODS = [["funny", "Funny", "Jokes, teases you kindly, plays along"], ["wa
 const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["Person", "People"], ["Routine", "Routines"], ["Lesson", "Lessons"]];
 
 // ---- the Look (the same keys and defaults as peers.LOOK) ----
-const LOOK = { body: "#8b7bff", body2: "#ff8fc8", face: "plate", eyes: "pill", mouth: "smile", extra: "spark", shape: "pebble", accent: "", tint: "soft",
+const LOOK = { body: "#3fcf8e", body2: "#1f9d6b", face: "plate", eyes: "pill", mouth: "smile", extra: "tuft", shape: "pebble", accent: "", tint: "soft",
   bubbles: "round", talk: "bubbles", work: "hide", text: "m", hero: "big", window: "right", motion: "full", met: false, avatar: "", character: "" };
 const DEFAULT_NAME = "Rafiq"; // peers.DEFAULT_NAME: Arabic for a companion on the road
-const PRESETS = [["Violet", "#8b7bff", "#ff8fc8"], ["Ember", "#ff6a2a", "#ff3d71"], ["Sky", "#3aa0ff", "#5ce1e6"], ["Mint", "#22c08a", "#b8f171"],
-  ["Sun", "#ff8a3d", "#ffcf5c"], ["Rose", "#ff5f7e", "#ffb38a"], ["Ocean", "#2f6bff", "#7b5cff"], ["Graphite", "#5b5f6b", "#a3a8b5"]];
+// two flat tones each: the body and the shade down its side
+const PRESETS = [["Leaf", "#3fcf8e", "#1f9d6b"], ["Sky", "#5aa9ff", "#2f7de0"], ["Coral", "#ff7a59", "#e0522f"], ["Sun", "#ffc53d", "#f09a1a"],
+  ["Lilac", "#a58bff", "#7b5fe0"], ["Rose", "#ff6f91", "#e04a70"], ["Sand", "#d9c7a8", "#b8a37f"], ["Graphite", "#8a8f9c", "#5b5f6b"]];
+const swatch = (a, b) => `linear-gradient(135deg, ${a} 50%, ${b} 50%)`;
 const CHOICES = [
-  ["Avatar", [
+  ["Face", [
     ["shape", "Shape", [["pebble", "Pebble"], ["round", "Round"], ["square", "Square"]]],
-    ["face", "Face", [["plate", "Visor"], ["bare", "Bare"]]],
+    ["face", "Visor", [["plate", "On"], ["bare", "Off"]]],
     ["eyes", "Eyes", [["pill", "Pill"], ["round", "Round"], ["dot", "Dot"], ["happy", "Happy"]]],
     ["mouth", "Mouth", [["smile", "Smile"], ["open", "Open"], ["none", "None"]]],
-    ["extra", "On top", [["spark", "Spark"], ["antenna", "Antenna"], ["halo", "Halo"], ["none", "Nothing"]]]]],
+    ["extra", "On top", [["tuft", "Tuft"], ["antenna", "Antenna"], ["halo", "Halo"], ["none", "Nothing"]]]]],
   ["Page", [
-    ["tint", "Background", [["none", "Plain"], ["soft", "Soft glow"], ["strong", "Strong glow"]]],
+    ["tint", "Paper", [["none", "Plain"], ["soft", "A little of its colour"], ["strong", "More"]]],
     ["bubbles", "Your messages", [["round", "Round"], ["square", "Square"]]],
-    ["talk", "Its messages", [["bubbles", "Bubbles"], ["plain", "Plain text"], ["cards", "Cards"]]],
-    ["work", "What it did", [["hide", "Hidden"], ["show", "Under its messages"]]],
+    ["talk", "Its messages", [["bubbles", "Bubbles"], ["plain", "Plain text"], ["cards", "Outlined"]]],
+    ["work", "What it did", [["hide", "On the desk only"], ["show", "Under its messages too"]]],
     ["text", "Text size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]]],
-    ["hero", "Top of the page", [["big", "Big portrait"], ["small", "Compact"]]],
-    ["window", "Its browser window", [["right", "On the right"], ["bottom", "At the bottom"]]],
+    ["hero", "Its portrait", [["big", "Large"], ["small", "Compact"]]],
     ["motion", "Motion", [["full", "Full"], ["calm", "Calm"], ["off", "Off"]]]]]];
-const STATES = [["awake", "Awake"], ["thinking", "Typing"], ["working", "Working"], ["waiting", "Needs you"], ["asleep", "Asleep"]];
+const STATES = [["awake", "Awake"], ["thinking", "Typing"], ["working", "Working"], ["waiting", "Waiting"], ["asleep", "Asleep"]];
 
 let over = null; // /api/agent: the account's computers, where the agent lives, sent tasks
 let chat = null; // /api/agent/chat: the agent's conversation
@@ -85,7 +86,7 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 function inkOn(hex) {
   const n = parseInt(String(hex || "#000000").slice(1), 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? "#17162a" : "#ffffff";
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? "#0e1311" : "#ffffff";
 }
 
 /** The page's colours from the Look, as custom properties on `node` (everything inside follows them). */
@@ -97,7 +98,8 @@ function paintVars(node, L) {
   node.style.setProperty("--ac-ink", inkOn(accent));
 }
 
-// ---- the avatar: a soft body in two colours with a face, and the AFH spark on top --------------------------------
+// ---- the face: one flat shape in its colour, a second tone down one side, and a dark visor with two eyes ----
+// No gradients and no shine: it has to read at 24 px beside a message and at 128 px on the Look page alike.
 let avSeq = 0;
 const BADGES = `<g class="dots"><circle cx="14" cy="22" r="3"/><circle cx="24" cy="14" r="3.6"/><circle cx="36" cy="9" r="4.2"/></g>
       <text class="zz" x="96" y="26">z<tspan dx="1" dy="-7" font-size="10">z</tspan></text>
@@ -118,35 +120,35 @@ function ownFace(svg, n) {
   return s.replace(/\bid="([^"]+)"/g, `id="o${n}-$1"`).replace(/url\(#([^)"']+)\)/g, `url(#o${n}-$1)`)
     .replace(/^<svg\b/i, '<svg class="own" x="0" y="0" width="120" height="120"');
 }
+const VISOR = "#101214";
 function avatarSvg(L) {
   if (L.avatar) {
     const own = ownFace(L.avatar, ++avSeq);
     if (own) return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole">${own}${BADGES}</g></svg>`;
   }
-  const g = "acg" + (++avSeq), h = "ach" + avSeq;
-  const [x, y, w, hh, r] = { round: [14, 20, 92, 90, 45], square: [14, 24, 92, 86, 24] }[L.shape] || [12, 24, 96, 86, 40];
-  const plate = L.face === "plate";
-  const ink = "#17162a";
+  const clip = "rqc" + (++avSeq);
+  const [x, y, w, h, r] = { round: [14, 20, 92, 90, 45], square: [16, 26, 88, 84, 22] }[L.shape] || [12, 26, 96, 84, 38];
+  const plate = L.face !== "bare";
+  const fg = plate ? "#ffffff" : VISOR;
   const eyes = {
-    round: `<circle class="eye" cx="47" cy="63" r="6.5" fill="${ink}"/><circle class="eye" cx="73" cy="63" r="6.5" fill="${ink}"/>`,
-    dot: `<circle class="eye" cx="47" cy="63" r="4.2" fill="${ink}"/><circle class="eye" cx="73" cy="63" r="4.2" fill="${ink}"/>`,
-    happy: `<path class="eye" d="M41 66 q6 -8 12 0" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round"/><path class="eye" d="M67 66 q6 -8 12 0" stroke="${ink}" stroke-width="3.4" fill="none" stroke-linecap="round"/>`,
-  }[L.eyes] || `<rect class="eye" x="42" y="55" width="10" height="16" rx="5" fill="${ink}"/><rect class="eye" x="68" y="55" width="10" height="16" rx="5" fill="${ink}"/>`;
-  const mouth = { open: `<ellipse class="mouth" cx="60" cy="80" rx="4.6" ry="3.8" fill="${ink}"/>`, none: "" }[L.mouth]
-    ?? `<path class="mouth" d="M54 79 q6 4.5 12 0" stroke="${ink}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+    round: `<circle class="eye" cx="47" cy="64" r="6.2" fill="${fg}"/><circle class="eye" cx="73" cy="64" r="6.2" fill="${fg}"/>`,
+    dot: `<circle class="eye" cx="47" cy="64" r="4.2" fill="${fg}"/><circle class="eye" cx="73" cy="64" r="4.2" fill="${fg}"/>`,
+    happy: `<path class="eye" d="M41 67 q6 -8 12 0" stroke="${fg}" stroke-width="3.6" fill="none" stroke-linecap="round"/><path class="eye" d="M67 67 q6 -8 12 0" stroke="${fg}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
+  }[L.eyes] || `<rect class="eye" x="42.5" y="56" width="9" height="16" rx="4.5" fill="${fg}"/><rect class="eye" x="68.5" y="56" width="9" height="16" rx="4.5" fill="${fg}"/>`;
+  const mouth = { open: `<ellipse class="mouth" cx="60" cy="80" rx="4" ry="3.2" fill="${fg}"/>`, none: "" }[L.mouth]
+    ?? `<path class="mouth" d="M55 79 q5 3.6 10 0" stroke="${fg}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
   const extra = {
-    antenna: `<g class="x-antenna"><line x1="60" y1="${y + 4}" x2="60" y2="10" stroke="url(#${g})" stroke-width="3.2" stroke-linecap="round"/><circle cx="60" cy="8" r="5.6" fill="url(#${g})"/></g>`,
-    halo: `<ellipse class="x-halo" cx="60" cy="${y - 9}" rx="25" ry="6" fill="none" stroke="url(#${g})" stroke-width="3.6"/>`,
+    antenna: `<g class="x-antenna"><line x1="60" y1="${y + 4}" x2="60" y2="13" stroke-width="4" stroke-linecap="round" style="stroke:var(--c1)"/><circle cx="60" cy="10" r="6" style="fill:var(--c2)"/></g>`,
+    halo: `<ellipse class="x-halo" cx="60" cy="${y - 9}" rx="24" ry="6" fill="none" stroke-width="4" style="stroke:var(--c2)"/>`,
     none: "",
-  }[L.extra] ?? `<path class="x-spark" d="M98 6 C99.2 15.5 101.5 17.8 111 19 C101.5 20.2 99.2 22.5 98 32 C96.8 22.5 94.5 20.2 85 19 C94.5 17.8 96.8 15.5 98 6Z" fill="url(#${g})"/>`;
-  return `<svg viewBox="0 0 120 120" aria-hidden="true"><defs>
-    <linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--c1)"/><stop offset="1" style="stop-color:var(--c2)"/></linearGradient>
-    <radialGradient id="${h}" cx=".32" cy=".2" r=".65"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
-    <g class="whole">${L.extra === "antenna" || L.extra === "halo" ? extra : ""}
-      <g class="body"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${r}" fill="url(#${g})"/><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="${r}" fill="url(#${h})"/>
-        ${plate ? `<rect x="27" y="45" width="66" height="44" rx="22" fill="#fff" opacity=".93"/>` : ""}
+  }[L.extra] ?? `<path class="x-tuft" d="M58 ${y + 5} C55 ${y - 7} 61 ${y - 15} 73 ${y - 14}" fill="none" stroke-width="7" stroke-linecap="round" style="stroke:var(--c1)"/>`;
+  const body = `x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"`;
+  return `<svg viewBox="0 0 120 120" aria-hidden="true"><defs><clipPath id="${clip}"><rect ${body}/></clipPath></defs>
+    <g class="whole">${extra}
+      <g class="body"><rect ${body} style="fill:var(--c2)"/>
+        <circle cx="${x + w * 0.4}" cy="${y + h * 0.36}" r="${w * 0.57}" clip-path="url(#${clip})" style="fill:var(--c1)"/>
+        ${plate ? `<rect x="27" y="47" width="66" height="42" rx="21" fill="${VISOR}"/>` : ""}
         <g class="eyes">${eyes}</g>${mouth}</g>
-      ${L.extra === "antenna" || L.extra === "halo" ? "" : extra}
       ${BADGES}
     </g></svg>`;
 }
@@ -265,22 +267,25 @@ const dayLabel = (at) => {
 const logoOf = (a) => (/^(https?:|data:|\/)/.test(a.logo || "") ? el("img", { src: a.logo, alt: "" }) : ico("plug"));
 
 // ---- the agent's own app: it takes over the window, with a way back to AFH ----------------------------------------
-// Opening it grows a circle in the agent's colours out of the sidebar button while its face flies from the button to
-// its place in the new app, and AFH sinks back behind it; closing runs the same way back. Inside, a rail holds its face,
-// its name and its pages (Chat, Can do, Memory, Routines, Tasks, Look, Settings), and the page changes in place.
-// The face is alive: its eyes follow the pointer, it leans in while you type, its mouth moves while a reply comes in,
-// sparks circle it while it works, it hops when it finishes, it squashes when you poke it, and when it takes on a new
-// identity (the identity tool) the old face spins away in a burst and the new one lands. No endless animation runs
-// while it is idle (the aura drifts and the sparks circle only while it works), and Motion: Off or the system's
-// reduced motion turns all of it off.
-const VIEWS = [["chat", "Chat", "chat"], ["can", "Can do", "zap"], ["memory", "Memory", "book"], ["routines", "Routines", "clock"],
-  ["tasks", "Tasks", "list"], ["look", "Look", "sparkle"], ["settings", "Settings", "settings"]];
+// Opening it fades the app in over AFH while its face travels in a straight line from the sidebar button to its place
+// in the rail and the three columns settle one after another; closing runs the same way back. Motion is short and
+// says what moved where: a marker slides to the page you pick, your message rises from the box, its bubbles land one
+// after another, its reaction pops once. The face is alive: its eyes follow the pointer, it leans in while you type,
+// its mouth moves while a reply comes in, it hops when it finishes, it squashes when you poke it. Nothing loops while
+// it is idle, and Motion: Off or the system's reduced motion turns all of it off.
+const VIEWS = [["chat", "Chat", "chat"], ["can", "Abilities", "zap"], ["memory", "Memory", "book"], ["vault", "Vault", "lock"], ["routines", "Routines", "clock"],
+  ["tasks", "Tasks", "list"], ["look", "Look", "face"], ["settings", "Settings", "settings"]];
+const STROKE = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const SVGS = {
-  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.6a8.2 8.2 0 0 1-12 7.3L4 20l1.2-4.1a8.2 8.2 0 1 1 15.3-4.3z"/></svg>',
-  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>',
-  wand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 21 11-11M14 4v2M18 8h2M16.5 5.5 18 4M12.5 7.5l4 4"/></svg>',
+  chat: `<svg ${STROKE}><path d="M20.5 11.6a8.2 8.2 0 0 1-12 7.3L4 20l1.2-4.1a8.2 8.2 0 1 1 15.3-4.3z"/></svg>`,
+  back: `<svg ${STROKE}><path d="M19 12H5M11 18l-6-6 6-6"/></svg>`,
+  arrow: `<svg ${STROKE}><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
+  wand: `<svg ${STROKE}><path d="m3 21 11-11M14 4v2M18 8h2M16.5 5.5 18 4M12.5 7.5l4 4"/></svg>`,
+  face: `<svg ${STROKE}><rect x="3.5" y="6" width="17" height="14.5" rx="6"/><path d="M9.5 12v2.2M14.5 12v2.2M11.5 6c0-1.6.9-2.7 2.6-2.9"/></svg>`,
+  desk: `<svg ${STROKE}><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.5v15"/></svg>`,
 };
 const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
+const VAULT_KINDS = [["password", "Password", "lock"], ["login", "Login", "user"], ["key", "API key", "key"], ["card", "Card", "shield"], ["note", "Secure note", "book"]];
 const IDEAS = ["a sleepy orange cat", "a tiny robot with a big antenna", "a friendly ghost", "a cactus in sunglasses", "a wise old owl", "a little green dragon",
   "a fluffy cloud", "a space astronaut fox"];
 
@@ -290,33 +295,35 @@ export function openAgent(ctx, opts = {}) {
   const open = new Set(), trails = new Set(), drafts = { text: "", replies: {}, fact: "", name: null, instr: null, become: "" };
   const cache = new Map(), sigs = {};
   let timer = 0, shotTimer = 0, blinkTimer = 0, saveTimer = 0, atBottom = true, sending = false, picked = {}, shot = null, awake = null;
-  let view = opts.view || "chat", swapAt = 0, winHidden = false, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
+  let view = opts.view || "chat", swapAt = 0, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
   let meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
-  let px = -1, py = -1, trackRaf = 0, pokes = [], appAnim = null;
+  let px = -1, py = -1, trackRaf = 0, pokes = [], appAnim = null, flying = false;
+  let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0, sheet = null;
+  // the desk opens by itself while its browser is open (deskAuto), or stays as you left it
+  let deskOpen = local("afh-agent-desk") === "1" && innerWidth > 1180, deskAuto = false;
   const once = (k, sig, fn) => { if (sigs[k] !== sig) { sigs[k] = sig; fn(); } };
   const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  const root = el("div.ac.ag-app#agent-app", { dataset: { view } });
-  const aura = el("div.ag-aura", el("i.a1"), el("i.a2"), el("i.a3"));
-  const wash = el("div.ag-wash");
-  const fx = el("div.ag-fx");
-  const rail = el("nav.ag-rail");
-  const top = el("div.ac-top");
-  const hero = el("div.ac-hero");
+  const root = el("div.ac.ag-app#agent-app", { dataset: { view, desk: deskOpen ? "1" : "" } });
+  const rail = el("nav.rq-rail");
+  const tools = el("div.rq-tools");
+  const intro = el("div.rq-intro");
   const thread = el("div.ac-thread");
   const tail = el("div.ac-tail");
-  const scroll = el("div.ac-scroll", el("div.ac-col", hero, thread, tail));
+  const scroll = el("div.ac-scroll", el("div.ac-col", intro, thread, tail));
   const ta = el("textarea.ac-input", { rows: 1, dir: "auto" });
   const sendBtn = el("button.ac-send", { type: "button" });
-  const tries = el("div.ac-tries");
-  const composer = el("div.ac-composer", el("div.ac-box", ta, sendBtn), tries);
-  const win = el("section.ac-win");
-  const main = el("div.ac-main", top, scroll, composer, win);
+  const plusBtn = el("button.ac-plus", { type: "button", title: "More", html: icon("plus") });
+  const box = el("div.ac-box", plusBtn, ta, sendBtn);
+  const composer = el("div.ac-composer", box,
+    el("div.rq-hint", el("span", el("kbd", "Enter"), " to send"), el("span", el("kbd", "Shift"), " ", el("kbd", "Enter"), " for a new line")));
+  const main = el("section.rq-chat", tools, scroll, composer);
   const pageIn = el("div.ag-page-in");
   const pageBox = el("section.ag-page", pageIn);
-  const stage = el("div.ag-stage", main, pageBox);
+  const stage = el("div.rq-stage", main, pageBox);
+  const desk = el("aside.rq-desk");
   const meet = el("div.ac-meet");
-  root.append(aura, el("div.ag-drag"), rail, stage, meet, fx, wash);
+  root.append(el("div.ag-drag"), rail, stage, desk, meet);
   const appEl = document.getElementById("app");
   const btn = document.getElementById("btn-agent");
   if (btn) { btn.dataset.unread = ""; paintButton(); }
@@ -341,78 +348,60 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.error) return chat.error;
     if (remote && !remote.online) return `Asleep: ${remote.name} is offline`;
     if (chat?.state === "waiting") return "Needs you";
-    if (chat?.state === "working") return "typing…"; // like a person in a chat app; what it does is on the Settings page
+    if (chat?.state === "working") return "typing…"; // like a person in a chat app; what it does is on the desk
     return "Awake";
   };
-  const livesText = () => {
-    const remote = remoteHome();
-    return remote ? `Lives on ${remote.name} · always on` : awake ? `Lives on ${homeName()} · stays awake` : `Lives on ${homeName()} · while AFH is open`;
-  };
+  const modelInfo = () => chat?.abilities?.model || {};
+  const modelLabel = () => { const m = modelInfo(); return m.id ? `${m.name || m.id}${m.variant ? " · " + m.variant : ""}` : "Pick a model"; };
+  const livesText = () => { const remote = remoteHome(); return remote ? `${remote.name} · always on` : `${homeName()} · ${awake ? "stays awake" : "while AFH is open"}`; };
   const live = (look_, st, cls = "") => { const a = avatar(look_, st, cls); a.dataset.track = "1"; return a; };
+  const clock = (at, short) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(short ? { hour12: false } : {}) });
 
-  // ---- coming in and going back ----
+  // ---- coming in and going back: the app fades over AFH while its face travels from the sidebar button to its place ----
   const btnRect = () => {
     const r = document.querySelector("#btn-agent .ag-ico")?.getBoundingClientRect();
     return r && r.width && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight ? r : null;
   };
-  const circle = (r) => {
-    const cx = r ? r.left + r.width / 2 : innerWidth / 2, cy = r ? r.top + r.height / 2 : innerHeight / 2;
-    return [cx, cy, Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy)) + 30];
-  };
-  const SINK = { transform: "scale(0.93)", filter: "blur(7px) brightness(0.75)" };
-  /** A copy of its face that flies between two places on the screen, over everything, on a little arc. */
+  const SINK = { opacity: 0, transform: "scale(0.985)" };
   const fly = (from, to, done) => {
     if (!from || !to?.width) { done?.(); return; }
     const f = avatar(L(), "awake", ".ag-flyer");
     paintVars(f, L());
     Object.assign(f.style, { left: to.left + "px", top: to.top + "px", width: to.width + "px", height: to.height + "px" });
     document.body.append(f);
-    const dx = from.left - to.left, dy = from.top - to.top, s = from.width / to.width;
-    const a = f.animate([
-      { transform: `translate(${dx}px, ${dy}px) scale(${s})` },
-      { transform: `translate(${dx * 0.42}px, ${dy * 0.42 - Math.min(90, Math.abs(dx) * 0.25 + 40)}px) scale(${(s + 1) / 2 * 1.08}) rotate(${dx > 0 ? 10 : -10}deg)`, offset: 0.55 },
-      { transform: "none" }], { duration: 820, easing: "cubic-bezier(.45,0,.15,1)" });
+    const a = f.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` }, { transform: "none" }],
+      { duration: 380, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
     a.onfinish = a.oncancel = () => { f.remove(); done?.(); };
   };
-  const railFace = () => rail.querySelector(".ag-me .ac-av");
+  const railFace = () => rail.querySelector(".rq-id > .ac-av");
   const enter = () => {
-    if (!moving()) { appEl && (appEl.style.visibility = "hidden"); return; }
-    const r = btnRect();
-    const [cx, cy, R] = circle(r);
+    if (!moving()) { if (appEl) appEl.style.visibility = "hidden"; return; }
     root.classList.add("entering");
-    root.animate([{ clipPath: `circle(0px at ${cx}px ${cy}px)` }, { clipPath: `circle(${R}px at ${cx}px ${cy}px)` }], { duration: 780, easing: "cubic-bezier(.76,0,.24,1)" });
-    wash.animate([{ opacity: 1 }, { opacity: 1, offset: 0.42 }, { opacity: 0 }], { duration: 1150, easing: "ease-out", fill: "forwards" });
-    appAnim = appEl?.animate([{ transform: "none", filter: "none" }, SINK], { duration: 780, easing: "cubic-bezier(.76,0,.24,1)", fill: "forwards" });
+    appAnim = appEl?.animate([{ opacity: 1, transform: "none" }, SINK], { duration: 240, easing: "ease-out", fill: "forwards" });
     if (appAnim) appAnim.onfinish = () => { if (!closing && appEl) appEl.style.visibility = "hidden"; };
-    const face = railFace(), icoBox = document.querySelector("#btn-agent .ag-ico");
-    if (face && r) {
+    const r = btnRect(), face = railFace();
+    if (face && r && face.getBoundingClientRect().width) {
+      flying = true; // the rail may be redrawn while it travels: the face there stays hidden until it lands
       face.style.visibility = "hidden";
-      if (icoBox) icoBox.style.visibility = "hidden";
-      requestAnimationFrame(() => fly(r, face.getBoundingClientRect(), () => {
-        face.style.visibility = ""; if (icoBox) icoBox.style.visibility = "";
-        poke(face, true);
-      }));
+      fly(r, face.getBoundingClientRect(), () => { flying = false; const f = railFace(); if (f) f.style.visibility = ""; });
     }
-    setTimeout(() => root.classList.remove("entering"), 1700);
+    setTimeout(() => root.classList.remove("entering"), 800);
   };
   const leave = () => new Promise((done) => {
     if (appEl) appEl.style.visibility = "";
-    if (!moving()) { appAnim?.cancel(); done(); return; }
-    const r = btnRect();
-    const [cx, cy, R] = circle(r);
-    root.classList.add("leaving");
     appAnim?.cancel();
-    appEl?.animate([SINK, { transform: "none", filter: "none" }], { duration: 600, easing: "cubic-bezier(.7,0,.25,1)" });
-    const face = railFace(), icoBox = document.querySelector("#btn-agent .ag-ico");
-    if (face && r && icoBox) {
-      const from = face.getBoundingClientRect();
+    if (!moving()) { done(); return; }
+    root.classList.add("leaving");
+    appEl?.animate([SINK, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+    const r = btnRect(), face = railFace(), icoBox = document.querySelector("#btn-agent .ag-ico");
+    const from = face?.getBoundingClientRect();
+    if (r && icoBox && from?.width) {
       face.style.visibility = "hidden";
       icoBox.style.visibility = "hidden";
       fly(from, r, () => { icoBox.style.visibility = ""; });
     }
-    const a = root.animate([{ clipPath: `circle(${R}px at ${cx}px ${cy}px)` }, { clipPath: `circle(0px at ${cx}px ${cy}px)` }], { duration: 600, easing: "cubic-bezier(.7,0,.25,1)", fill: "forwards" });
-    a.onfinish = () => done();
-    setTimeout(done, 900); // never stuck on a lost animation
+    root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" }).onfinish = () => done();
+    setTimeout(done, 500); // never stuck on a lost animation
   });
   const close = async () => {
     if (closing) return;
@@ -420,6 +409,7 @@ export function openAgent(ctx, opts = {}) {
     clearTimeout(timer); clearTimeout(shotTimer); clearInterval(blinkTimer);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("resize", onResize);
     if (saveTimer) { clearTimeout(saveTimer); saveLook(); }
     page = null;
     await leave();
@@ -428,7 +418,7 @@ export function openAgent(ctx, opts = {}) {
     refreshAgentButton();
   };
 
-  // ---- the face reacts ----
+  // ---- the face reacts: its eyes follow the pointer, it squashes when poked, hops when it finishes ----
   const track = () => {
     trackRaf = 0;
     if (!moving() || px < 0) return;
@@ -436,86 +426,44 @@ export function openAgent(ctx, opts = {}) {
       const r = a.getBoundingClientRect();
       if (!r.width) return;
       const dx = px - (r.left + r.width / 2), dy = py - (r.top + r.height / 2);
-      const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 240);
-      a.style.setProperty("--ex", (dx / d * 4.6 * k).toFixed(2) + "px");
-      a.style.setProperty("--ey", (dy / d * 3.6 * k).toFixed(2) + "px");
-      a.style.setProperty("--hr", (dx / d * 5 * k).toFixed(2) + "deg");
+      const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
+      a.style.setProperty("--ex", (dx / d * 4.2 * k).toFixed(2) + "px");
+      a.style.setProperty("--ey", (dy / d * 3.2 * k).toFixed(2) + "px");
+      a.style.setProperty("--hr", (dx / d * 3.5 * k).toFixed(2) + "deg");
     });
   };
   const onMove = (e) => { px = e.clientX; py = e.clientY; if (!trackRaf) trackRaf = requestAnimationFrame(track); };
   window.addEventListener("pointermove", onMove, { passive: true });
-  /** Little things that fly off its face: dots, stars or hearts in its colours. */
-  const burst = (node, n = 12, kind = "dot", spread = 1) => {
-    if (!moving() || !node?.isConnected) return;
-    const r = node.getBoundingClientRect();
-    if (!r.width) return;
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    for (let i = 0; i < n; i++) {
-      const p = el(`i.ag-p.${kind}`, kind === "star" ? "✦" : kind === "heart" ? "♥" : "");
-      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.6, dist = (r.width * 0.55 + Math.random() * r.width * 0.5) * spread;
-      p.style.left = cx + "px"; p.style.top = cy + "px";
-      p.style.color = i % 2 ? "var(--c2)" : "var(--c1)";
-      p.style.fontSize = Math.round(10 + Math.random() * 10) + "px";
-      fx.append(p);
-      const x = Math.cos(ang) * dist, y = Math.sin(ang) * dist - (kind === "heart" ? 30 : 0);
-      p.animate([
-        { transform: "translate(-50%, -50%) scale(0)", opacity: 1 },
-        { transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(1) rotate(${Math.random() * 90 - 45}deg)`, opacity: 1, offset: 0.55 },
-        { transform: `translate(calc(-50% + ${x * 1.2}px), calc(-50% + ${y * 1.2 + 14}px)) scale(0.3)`, opacity: 0 }],
-      { duration: 800 + Math.random() * 400, easing: "cubic-bezier(.2,.8,.3,1)" }).onfinish = () => p.remove();
-    }
-  };
-  const ring = (node) => {
-    if (!moving() || !node?.isConnected) return;
-    const r = node.getBoundingClientRect();
-    const o = el("i.ag-ring");
-    Object.assign(o.style, { left: r.left + r.width / 2 + "px", top: r.top + r.height / 2 + "px", width: r.width + "px", height: r.width + "px" });
-    fx.append(o);
-    o.animate([{ transform: "translate(-50%, -50%) scale(0.4)", opacity: 0.9 }, { transform: "translate(-50%, -50%) scale(2.6)", opacity: 0 }], { duration: 900, easing: "cubic-bezier(.2,.8,.3,1)" }).onfinish = () => o.remove();
-  };
   const play = (a, cls, ms) => { if (!moving() || !a) return; a.classList.remove(cls); void a.offsetWidth; a.classList.add(cls); setTimeout(() => a.classList.remove(cls), ms); };
-  /** You poked it: a squash and a heart; five quick pokes make it dizzy. */
-  const poke = (a, quiet = false) => {
-    play(a, "boop", 620);
-    if (quiet) return;
+  /** You poked it: a squash; five quick pokes make it dizzy. */
+  const poke = (a) => {
     const now = Date.now();
     pokes = [...pokes.filter((t) => now - t < 1600), now];
-    if (pokes.length >= 5) { pokes = []; play(a, "dizzy", 1300); burst(a, 9, "star", 0.9); } else burst(a, 4, "heart", 0.8);
+    if (pokes.length >= 5) { pokes = []; play(a, "dizzy", 1150); } else play(a, "boop", 420);
   };
   root.addEventListener("click", (e) => { const a = e.target.closest(".ac-av[data-track]"); if (a) poke(a); });
-  // the cards light up where the pointer is
-  stage.addEventListener("pointermove", (e) => {
-    const c = e.target.closest?.(".ag-grid > *");
-    if (!c) return;
-    const r = c.getBoundingClientRect();
-    c.style.setProperty("--mx", e.clientX - r.left + "px");
-    c.style.setProperty("--my", e.clientY - r.top + "px");
-  }, { passive: true });
-  const faces = () => [railFace(), hero.querySelector(".ag-podium > .ac-av"), pageBox.querySelector(".ag-look-stage .ac-av")].filter((a) => a?.isConnected && a.getBoundingClientRect().width);
-  /** It finished something: a hop and a few sparks. */
-  const cheer = () => { faces().forEach((a) => { play(a, "joy", 1500); }); burst(railFace(), 8, "star", 0.8); };
-  /** It took on a new identity: the old face spins away in a burst and the new one lands; a ribbon says who it is now. */
+  const faces = () => [railFace(), pageBox.querySelector(".ag-look-stage .ac-av")].filter((a) => a?.isConnected && a.getBoundingClientRect().width);
+  const cheer = () => faces().forEach((a) => play(a, "joy", 520));
+  /** It took on a new identity (the identity tool): the new face lands, and a note says who it is now. */
   const morph = () => {
-    const fs = faces();
-    fs.forEach((a) => { play(a, "morph", 1100); ring(a); burst(a, 16, "star", 1.2); });
-    if (moving()) aura.animate([{ opacity: 1, filter: "saturate(1.9) brightness(1.25)" }, { opacity: 1, filter: "none" }], { duration: 1200, easing: "ease-out" });
-    const ch = L().character;
-    const rib = el("div.ag-ribbon", avatar(L(), "awake"), el("span", el("b", name()), ch ? el("small", ch) : el("small", "has a new look")));
+    faces().forEach((a) => play(a, "morph", 720));
+    const rib = el("div.ag-ribbon", avatar(L(), "awake"), el("span", el("b", { dir: "auto" }, name()), el("small", { dir: "auto" }, L().character || "has a new look")));
     root.append(rib);
-    setTimeout(() => { rib.classList.add("out"); setTimeout(() => rib.remove(), 500); }, 3600);
+    setTimeout(() => { rib.classList.add("out"); setTimeout(() => rib.remove(), 260); }, 3400);
   };
 
-  // Esc: the welcome, then another page, then back to AFH
+  // Esc: the picker, the welcome, a page, the desk over a narrow window, then back to AFH
   const onKey = (e) => {
     if (e.key !== "Escape" || document.querySelector(".scrim") || document.querySelector(".pop")) return;
     e.stopImmediatePropagation();
-    if (meetStep >= 0) finishMeet(false);
+    if (sheet) closeSheet();
+    else if (meetStep >= 0) finishMeet(false);
     else if (view !== "chat") setView("chat");
+    else if (deskOpen && innerWidth <= 1180) toggleDesk(false);
     else close();
   };
   window.addEventListener("keydown", onKey, true);
-  scroll.addEventListener("scroll", () => { atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 60; });
-  new IntersectionObserver(([e]) => top.classList.toggle("stuck", !e.isIntersecting), { root: scroll, rootMargin: "-56px 0px 0px 0px" }).observe(hero);
+  scroll.addEventListener("scroll", () => { atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 60; }, { passive: true });
 
   const load = async (fresh = false) => {
     clearTimeout(timer);
@@ -541,21 +489,92 @@ export function openAgent(ctx, opts = {}) {
     sigs.page = "";
     pageBox.scrollTop = 0;
     render();
-    if (v === "chat") { ta.focus(); if (atBottom) scroll.scrollTop = scroll.scrollHeight; }
+    if (v === "chat") { if (innerWidth > 820) ta.focus(); if (atBottom) scroll.scrollTop = scroll.scrollHeight; }
   };
-  const openSheet = (t) => setView(view === t ? "chat" : t);
+  const toggleDesk = (on = !deskOpen) => {
+    deskOpen = on; deskAuto = false;
+    root.dataset.desk = on ? "1" : "";
+    local("afh-agent-desk", on ? "1" : "0");
+    render();
+  };
   page = { load, close, show: setView };
 
-  // ---- its browser's screen, while it has one open ----
+  // ---- its model: its own, whatever AFH's threads use ----
+  const closeSheet = () => {
+    if (!sheet) return;
+    const n = sheet; sheet = null;
+    n.classList.remove("show");
+    setTimeout(() => n.remove(), moving() ? 240 : 0);
+  };
+  const pickModel = async () => {
+    if (sheet) return;
+    const wrap = el("div.ag-sheet-wrap", { on: { click: (e) => { if (e.target === wrap) closeSheet(); } } });
+    const panel = el("div.ag-sheet");
+    wrap.append(panel);
+    root.append(wrap);
+    sheet = wrap;
+    requestAnimationFrame(() => wrap.classList.add("show"));
+    let data = null, q = "", chosen = null;
+    const find = el("input.ac-field.ag-sheet-find", { placeholder: "Search models", dir: "auto" });
+    find.addEventListener("input", () => { q = find.value.trim().toLowerCase(); drawList(); });
+    const list = el("div.ag-sheet-list");
+    const save = async (ref) => {
+      try {
+        const r = await api.post("/api/agent/chat/model", ref);
+        if (r?.messages) chat = r;
+        closeSheet(); render();
+        toast(`${name()} thinks with ${modelLabel()} now`, "ok", 2600);
+      } catch (e) { toast(e.message, "err", 6000); }
+    };
+    const drawList = () => {
+      if (!data) { list.replaceChildren(el("div.ag-sheet-wait", el("span.ac-spin"), `Looking at the models on ${homeName()}…`)); return; }
+      const cur = data.model || {};
+      const rows = data.models.filter((m) => !q || `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q));
+      if (!rows.length) { list.replaceChildren(el("p.ac-fine", data.models.length ? "Nothing matches." : `No models on ${homeName()} yet. Add a provider in AFH's Settings → Models there.`)); return; }
+      const by = new Map();
+      for (const m of rows) { if (!by.has(m.provider)) by.set(m.provider, []); by.get(m.provider).push(m); }
+      list.replaceChildren(...[...by].map(([prov, ms]) => el("section.ag-sheet-prov", el("h4", prov),
+        ms.map((m) => {
+          const isCur = cur.providerID === m.providerID && cur.id === m.id;
+          const isOpen = chosen ? chosen.providerID === m.providerID && chosen.id === m.id : isCur;
+          return el(`div.ag-mrow${isCur ? ".cur" : ""}${isOpen && m.variants.length ? ".open" : ""}`,
+            el("button.ag-mpick", { type: "button", on: { click: () => { if (m.variants.length) { chosen = m; drawList(); } else save({ providerID: m.providerID, id: m.id }); } } },
+              el("span.ag-mname", el("b", m.name), m.name !== m.id ? el("small", m.id) : null),
+              m.context ? el("span.ag-mctx", `${Math.round(m.context / 1000)}k`) : null,
+              isCur ? el("span.ac-check", { html: icon("check") }) : null),
+            isOpen && m.variants.length ? el("div.ag-efforts", el("span", "Effort"), m.variants.map((v) => el(`button${isCur && cur.variant === v ? ".on" : ""}`, { type: "button",
+              on: { click: () => save({ providerID: m.providerID, id: m.id, variant: v }) } }, v))) : null);
+        }))));
+    };
+    panel.append(
+      el("header.ag-sheet-head", el("div", el("h3", `${name()}'s model`),
+        el("p", `Only ${name()} uses it. AFH's threads keep the model you pick there.`)), el("button.ac-iconbtn", { type: "button", title: "Close (Esc)", html: icon("x"), on: { click: closeSheet } })),
+      find, list);
+    drawList();
+    setTimeout(() => find.focus(), 60);
+    try { data = await api.post("/api/agent/chat/models", {}); } catch (e) { data = { models: [], model: null }; toast(e.message, "err", 6000); }
+    drawList();
+  };
+
+  // ---- its browser's screen, while it has one open: it shows on the desk, which opens for it ----
   const watchScreen = async () => {
     clearTimeout(shotTimer);
     if (!root.isConnected) return;
     const was = !!shot?.open;
     try { shot = await api.get("/api/agent/screen"); } catch { shot = null; }
-    if (shot?.open && !was) winHidden = false; // a new browser comes in on its own
-    drawWin();
-    once("top", topSig(), drawTop);
+    if (shot?.open && !was && !deskOpen && innerWidth > 820) { deskOpen = deskAuto = true; root.dataset.desk = "1"; }
+    if (!shot?.open && was && deskAuto) { deskOpen = deskAuto = false; root.dataset.desk = ""; }
+    once("desk", deskSig(), drawDesk);
+    once("tools", toolsSig(), drawTools);
+    const img = desk.querySelector(".rq-shot img");
+    if (img && shot?.image && img.getAttribute("src") !== shot.image) img.src = shot.image;
     shotTimer = shot?.open ? setTimeout(watchScreen, chat?.state === "working" ? 1800 : 6000) : 0;
+  };
+  const bigger = () => {
+    const big = el("img", { src: shot?.image || "", alt: "" });
+    const d = modal(el("div.m-body.ag-screen-big", el("div.ag-screen-bar", el("small", shot?.url || ""), el("button.icon-btn", { html: icon("x"), on: { click: () => d.close() } })), big), { small: true });
+    d.box.classList.add("ag-screen-modal");
+    const again = setInterval(async () => { if (!big.isConnected) return clearInterval(again); try { const s = await api.get("/api/agent/screen"); if (s.image) big.src = s.image; } catch { /* next time */ } }, 1500);
   };
 
   const act = async (fn) => { try { const r = await fn(); if (r && r.messages) chat = r; await load(); refreshAgentButton(); return true; } catch (e) { toast(e.message, "err", 7000); return false; } };
@@ -583,63 +602,80 @@ export function openAgent(ctx, opts = {}) {
   // who it is: changes to these from its side (the identity tool) play the transformation
   const idKey = () => { const p = chat?.profile; return p ? JSON.stringify([p.name, faceKey(p.look?.avatar || ""), p.look?.character || ""]) : null; };
 
-  // ---- the rail: its face and name, and its pages ----
-  const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length });
-  const railSig = () => JSON.stringify([name(), L().character, faceKey(L().avatar), shapeKey(L()), statusText(), baseState(), view, counts(), livesText(), chat?.abilities?.model?.id]);
+  // ---- the rail: who it is, its pages, and what it runs on ----
+  const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length, vault: vaultItems?.length || 0 });
+  const railSig = () => JSON.stringify([name(), L().character, shapeKey(L()), statusText(), baseState(), view, counts(), livesText(), modelLabel()]);
   const drawRail = () => {
-    const st = agentState(), c = counts();
+    const c = counts();
+    const item = ([k, label, ic]) => el(`button${k === view ? ".on" : ""}`, { type: "button", dataset: { v: k }, on: { click: () => setView(k) } },
+      vico(ic), el("span", label), c[k] ? el("em", String(c[k])) : null);
     rail.replaceChildren(
-      el("button.ag-back", { type: "button", title: "Back to AFH (Esc)", on: { click: close } }, vico("back"), el("span", "AFH"), el("kbd", "Esc")),
-      el("div.ag-me", live(L(), st),
-        el("div.ag-me-text", el("b", { dir: "auto" }, name()), L().character ? el("small.ag-char", { dir: "auto" }, L().character) : null,
-          el(`span.ac-status.${baseState()}`, el("i"), el("span", statusText())))),
-      el("div.ag-nav", el("i.ag-ind"), VIEWS.map(([k, label, ic]) => el(`button${k === view ? ".on" : ""}`, { type: "button", dataset: { v: k }, on: { click: () => setView(k) } },
-        vico(ic), el("span", k === "can" ? "What it can do" : label), c[k] ? el("em", String(c[k])) : null))),
-      el("div.ag-rail-foot", ico("monitor"), el("span", livesText())));
-    requestAnimationFrame(moveInd);
+      el("button.rq-back", { type: "button", title: "Back to AFH (Esc)", on: { click: close } }, vico("back"), el("span", "AFH")),
+      el("div.rq-id", live(L(), agentState()),
+        el("div.rq-id-text", el("b", { dir: "auto" }, name()), el(`span.rq-status.${baseState()}`, el("i"), el("span", statusText())),
+          L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null)),
+      el("div.rq-nav", el("i.rq-ind"), VIEWS.slice(0, 6).map(item), el("hr"), VIEWS.slice(6).map(item)),
+      el("div.rq-spec",
+        el("button", { type: "button", title: `The model ${name()} thinks with. Only ${name()}: AFH's threads keep their own.`, on: { click: () => pickModel() } }, el("small", "Model"), el("span", modelLabel())),
+        el("div", { title: "Where it lives. Change it in Settings." }, el("small", "Lives on"), el("span", livesText()))));
+    if (flying) { const f = railFace(); if (f) f.style.visibility = "hidden"; }
+    moveInd(false);
   };
-  /** The highlight under the open page slides to it. */
-  const moveInd = () => {
-    const ind = rail.querySelector(".ag-ind"), on = rail.querySelector(`.ag-nav button[data-v="${view}"]`);
+  /** The marker beside the open page slides to it (a line under it in a phone's row of pages). */
+  const moveInd = (animate = true) => {
+    const ind = rail.querySelector(".rq-ind"), on = rail.querySelector(`.rq-nav button[data-v="${view}"]`);
     if (!ind || !on) return;
-    const nav = rail.querySelector(".ag-nav");
+    const nav = rail.querySelector(".rq-nav");
     const vertical = getComputedStyle(nav).flexDirection === "column";
-    if (!vertical) nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2, behavior: moving() ? "smooth" : "auto" }); // a phone's row of pages
-    ind.style.transform = vertical ? `translateY(${on.offsetTop}px)` : `translateX(${on.offsetLeft}px)`;
-    ind.style.height = on.offsetHeight + "px";
+    if (!vertical) nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2, behavior: animate && moving() ? "smooth" : "auto" });
+    // the rail is redrawn when the page changes: start from where the marker was, so it is seen to move
+    const to = vertical ? `translateY(${on.offsetTop}px)` : `translateX(${on.offsetLeft}px)`;
     ind.style.width = vertical ? "" : on.offsetWidth + "px";
+    if (sigs.ind && sigs.ind !== to && moving()) {
+      ind.style.transition = "none"; ind.style.transform = sigs.ind; void ind.offsetWidth; ind.style.transition = "";
+    }
+    ind.style.transform = sigs.ind = to;
   };
-  window.addEventListener("resize", () => { if (root.isConnected) moveInd(); });
+  const onResize = () => { if (root.isConnected) { sigs.ind = ""; moveInd(false); } };
+  window.addEventListener("resize", onResize);
 
-  // ---- the head of the chat: a bar that shows who it is once the portrait scrolls away ----
-  const statusDot = (st) => el(`span.ac-status.${st}`, el("i"), el("span", statusText()));
-  const pill = (iconName, text, onClick, cls = "") => el(`button.ac-pill${cls}`, { type: "button", on: { click: onClick }, title: text }, iconName ? ico(iconName) : null, el("span", text));
-  const topSig = () => JSON.stringify([name(), statusText(), agentState(), shapeKey(L()), !!shot?.open, winHidden, (over?.sent || []).length, running()]);
-  const drawTop = () => {
-    top.replaceChildren(
-      el("div.ac-who", avatar(L(), agentState()), el("div", el("b", name()), el("small", statusText()))),
-      el("div.ac-acts",
-        shot?.open && winHidden ? pill("globe", "Its browser", () => { winHidden = false; drawWin(); once("top", topSig(), drawTop); }) : null,
-        running() ? pill("list", `Tasks · ${running()} running`, () => setView("tasks")) : null));
+  // ---- over the chat's corner: tasks that run, and the desk's switch ----
+  const toolsSig = () => JSON.stringify([deskOpen, running()]);
+  const drawTools = () => tools.replaceChildren(
+    running() ? el("button.rq-pill", { type: "button", on: { click: () => setView("tasks") } }, el("i"), `${running()} task${running() === 1 ? "" : "s"} running`) : null,
+    el(`button.rq-tool${deskOpen ? ".on" : ""}`, { type: "button", title: deskOpen ? "Hide the desk" : `The desk: what ${name()} is doing, its browser, its activity`, html: SVGS.desk,
+      on: { click: () => toggleDesk() } }));
+
+  // ---- the desk: what it does now, its browser, and what it did, newest first ----
+  const activity = () => {
+    const out = [];
+    for (const b of [...(chat?.messages || [])].reverse()) {
+      if (b.role !== "agent" || !(b.steps || []).length) continue;
+      for (let i = b.steps.length - 1; i >= 0 && out.length < 12; i--) out.push({ kind: b.steps[i], did: (b.did || [])[i] || "", at: b.at, live: !!b.live && i === b.steps.length - 1 });
+      if (out.length >= 12) break;
+    }
+    return out;
   };
-  const facts = () => {
-    const mem = (chat?.memory || []).length, rts = (chat?.routines || []).filter((r) => r.enabled).length;
-    const model = chat?.abilities?.model?.id;
-    return [
-      ["monitor", livesText(), "settings"],
-      model ? ["cpu", model, "can"] : null,
-      ["book", mem ? `Remembers ${mem} thing${mem === 1 ? "" : "s"} about you` : "Remembers what you tell it", "memory"],
-      rts ? ["clock", `${rts} routine${rts === 1 ? "" : "s"}${chat?.checkin ? " · check-in " + chat.checkin : ""}`, "routines"] : chat?.checkin ? ["sun", `Daily check-in · ${chat.checkin}`, "routines"] : null,
-      (chat?.abilities?.apps || []).length ? ["plug", `${chat.abilities.apps.length} app${chat.abilities.apps.length === 1 ? "" : "s"}`, "can"] : null,
-    ].filter(Boolean);
-  };
-  const drawHero = () => {
-    const st = agentState();
-    hero.className = `ac-hero ${L().hero}`;
-    hero.replaceChildren(
-      el("div.ag-podium", live(L(), st), el("i.ag-floor"), el("div.ag-orbit", el("i"), el("i"), el("i"))),
-      el("div.ac-hero-text", el("h1", { dir: "auto" }, name()), L().character ? el("p.ag-char", { dir: "auto" }, L().character) : null, statusDot(st),
-        el("div.ac-facts", facts().map(([i, t, tab]) => el("button", { type: "button", on: { click: () => setView(tab) } }, ico(i), el("span", t))))));
+  const cap1 = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
+  const deskSig = () => JSON.stringify([deskOpen, chat?.state, chat?.doing, baseState(), activity(), !!shot?.open, !!shot?.image, shot?.url, shot?.error, name(), homeName()]);
+  const drawDesk = () => {
+    if (!deskOpen) return; // what it showed stays while it slides away
+    const working = chat?.state === "working", base = baseState(), acts = activity();
+    const now = base === "asleep" ? "Asleep" : base === "waiting" ? "Waiting for your answer" : working ? NOW[chat.doing] || "Writing to you" : "Nothing right now";
+    desk.replaceChildren(el("div.rq-desk-in",
+      el("header.rq-desk-head", el("b", "Desk"), el("button.ac-iconbtn.sm", { type: "button", title: "Hide the desk", html: icon("x"), on: { click: () => toggleDesk(false) } })),
+      el(`section.rq-now.${base}`, el("h4", "Now"), el("b", now),
+        working && acts[0]?.live && acts[0].did ? el("small", { dir: "ltr" }, acts[0].did) : null,
+        working ? el("div.rq-progress", el("i")) : null),
+      el("section", el("h4", "Browser", shot?.open ? el(`span.rq-live${working ? ".on" : ""}`, el("i"), working ? "Live" : "Idle") : null),
+        shot?.open ? [el("button.rq-shot", { type: "button", title: "Watch it bigger", on: { click: bigger } },
+          shot.image ? el("img", { src: shot.image, alt: "" }) : el("span", shot.error || "Opening…")),
+        shot.url ? el("div.rq-url", { dir: "ltr" }, shot.url) : null]
+          : el("p.rq-none", `Closed. When ${name()} opens a site, you watch it here.`)),
+      el("section.rq-acts", el("h4", "Activity"),
+        acts.length ? el("ol", acts.map((a) => el(`li${a.live ? ".live" : ""}`, el("time", a.live ? "now" : a.at ? clock(a.at, true) : ""),
+          el("div", el("b", a.live ? NOW[a.kind] || cap1(STEP[a.kind] || a.kind) : cap1(STEP[a.kind] || a.kind)), a.did ? el("small", { dir: "ltr" }, a.did) : null))))
+          : el("p.rq-none", `Commands, files and pages ${name()} touches on ${homeName()} are listed here.`))));
   };
   const setStates = (st) => {
     root.dataset.state = baseState();
@@ -647,9 +683,18 @@ export function openAgent(ctx, opts = {}) {
       if (preview && a.closest(".ag-look-stage")) return;
       if (a.classList.contains("s-" + st)) return;
       a.className = a.className.replace(/\bs-\w+/g, "").replace(/\bblink\b/, "").trim() + " s-" + st;
-      if (L().motion !== "off") { void a.offsetWidth; a.classList.add("blink"); setTimeout(() => a.classList.remove("blink"), 320); }
+      if (L().motion !== "off") { void a.offsetWidth; a.classList.add("blink"); setTimeout(() => a.classList.remove("blink"), 260); }
     });
   };
+
+  // ---- an empty chat: who it is, in words, and things to try ----
+  const say = (t) => { ta.value = t; drafts.text = t; fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); };
+  const drawIntro = () => intro.replaceChildren(
+    el("h1", { dir: "auto" }, `Hey, I'm ${name()}.`),
+    el("p", `Tell me what you need the way you'd text a friend. I do it on my own computer, ${homeName()}, and tell you how it went.`),
+    el("h4", "Try"),
+    el("div.rq-try", triesList().slice(0, 4).map(([i, t]) => el("button", { type: "button", dir: "auto", on: { click: () => say(t) } },
+      vico(i), el("span", t.trim()), el("span.ico.arr", { html: SVGS.arrow })))));
 
   // ---- the conversation ----
   const remembered = (b) => {
@@ -660,19 +705,12 @@ export function openAgent(ctx, opts = {}) {
     const steps = b.steps || [];
     if (!steps.length) return null;
     const kinds = [...new Set(steps)];
-    const box = el(`div.ac-trail${trails.has(b.id) ? ".open" : ""}`, { dir: "ltr" });
-    box.append(
-      el("button", { type: "button", on: { click: () => { trails.has(b.id) ? trails.delete(b.id) : trails.add(b.id); box.classList.toggle("open"); } } },
+    const node = el(`div.ac-trail${trails.has(b.id) ? ".open" : ""}`, { dir: "ltr" });
+    node.append(
+      el("button", { type: "button", on: { click: () => { trails.has(b.id) ? trails.delete(b.id) : trails.add(b.id); node.classList.toggle("open"); } } },
         ico("chev"), `${steps.length} step${steps.length === 1 ? "" : "s"} · ${kinds.slice(0, 3).map((s) => STEP[s] || s).join(", ")}${kinds.length > 3 ? "…" : ""}`),
-      el("ol", el("div", steps.map((s, i) => el("li", el("span", STEP[s] || s), (b.did || [])[i] ? el("small", { dir: "auto" }, b.did[i]) : null)))));
-    return box;
-  };
-  // the caret of a reply being written: at the end of its last line of text, wherever that is
-  const withCaret = (md, isLive) => {
-    if (!isLive) return md;
-    const last = [...md.querySelectorAll("p, li, h1, h2, h3, h4, td")].reverse().find((n) => n.textContent.trim());
-    (last || md).append(el("span.ac-caret"));
-    return md;
+      el("ol", steps.map((s, i) => el("li", el("span", STEP[s] || s), (b.did || [])[i] ? el("small", { dir: "auto" }, b.did[i]) : null))));
+    return node;
   };
   // its text as a few chat bubbles: a blank line starts a new one; code, and a list that goes on, stay in one
   const chunks = (text) => {
@@ -696,68 +734,55 @@ export function openAgent(ctx, opts = {}) {
   };
   const bub = (html, i) => { const n = el("div.ac-bub", el("div.ac-md", { html, dir: "auto" })); n.style.setProperty("--d", i); return n; };
   const typing = () => el("div.ac-typing", { title: `${name()} is typing` }, el("i"), el("i"), el("i"));
-  const msgNode = (b, cont, seen) => {
+  const mface = () => avatar(L(), "", ".rq-mface");
+  /** One message. `faced`: its small face stands beside it (the last of its messages in a row, as in any messenger). */
+  const msgNode = (b, cont, seen, faced) => {
     if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", ico(b.kind === "checkin" ? "sun" : b.kind === "routine" ? "clock" : "info"), b.text));
-    if (b.role === "user") { // yours stay on the right in any language, with its reaction on the corner
-      return el(`div.ac-msg.user${rtl(b.text) ? ".rtl" : ""}${b.react ? ".reacted" : ""}`,
+    if (b.role === "user") {
+      return el(`div.ac-msg.user${b.react ? ".reacted" : ""}`,
         el("div.ac-ubub", el("p", { dir: "auto" }, b.text), b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null),
         seen ? el("small.ac-seen", "Seen") : null);
     }
     const work = L().work === "show";
     // while its first words are still coming it shows dots, like a person typing, never half a sentence
-    const parts = b.live && !(b.steps || []).length ? [] : chunks(b.text);
-    // its face stays on the left in any language, as yours stay on the right; each bubble takes its own direction
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}`,
-      avatar(L()),
-      el("div.ac-mbody",
-        parts.map((t) => markdownDone(t)).filter((h) => /<(img|pre|code|table|hr)\b/.test(h) || h.replace(/<[^>]*>/g, "").trim()).map((h, i) => bub(h, i)),
-        b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null,
-        b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
-        work ? remembered(b) : null,
-        b.live ? (chat?.state === "waiting" ? null : typing()) : work ? trail(b) : null));
-  };
-  const hello = () => {
-    const say = (t) => { ta.value = t; fit(); ta.focus(); };
-    return [
-      el("div.ac-msg.agent", avatar(L()), el("div.ac-mbody",
-        bub(`<p>Hey! I'm <b>${esc(name())}</b> 👋 your sidekick on ${esc(homeName())}.</p>`, 0),
-        bub("<p>Tell me what you need like you'd text a friend. I do it on my own computer (files, commands, browser, the works) and tell you how it went. I remember what you tell me, and I can nag you about things every day. Lovingly.</p>", 1),
-        bub("<p>Bored of my face? Say “become a sleepy cat” and I'll draw myself a new one 🐱 So, what's up?</p>", 2),
-        el("div.ac-starts", triesList().slice(0, 4).map(([i, t]) => el("button", { type: "button", dir: "auto", on: { click: () => say(t) } }, ico(i), t))))),
-    ];
+    const parts = (b.live && !(b.steps || []).length ? [] : chunks(b.text)).map((t) => markdownDone(t))
+      .filter((h) => /<(img|pre|code|table|hr)\b/.test(h) || h.replace(/<[^>]*>/g, "").trim());
+    const dots = b.live && chat?.state !== "waiting";
+    const extras = [b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
+      work ? remembered(b) : null, dots ? typing() : work && !b.live ? trail(b) : null].filter(Boolean);
+    if (!parts.length && !extras.length) return el("div.ac-msg.agent", { hidden: true }); // steps with no words yet: nothing to show
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), extras));
   };
   const drawThread = () => {
     const msgs = chat?.messages || [];
-    if (!msgs.length) {
-      once("thread", "hello:" + name() + shapeKey(L()) + homeName(), () => thread.replaceChildren(...hello()));
-      return;
-    }
-    sigs.thread = "";
     const lk = shapeKey(L());
     const kids = [];
-    let prevDay = "", prevRole = "";
-    let lastUser = -1;
+    let prevDay = "", prevRole = "", prevAt = 0, lastUser = -1;
     msgs.forEach((b, i) => { if (b.role === "user") lastUser = i; });
+    const last = msgs[msgs.length - 1];
+    const tailBusy = !!(chat?.waiting || []).length || (chat?.state === "working" && !(last?.role === "agent" && last.live));
     const seenNow = busy() && !msgs.slice(lastUser + 1).some((b) => b.role === "agent" && b.text && !(b.live && !(b.steps || []).length));
     for (const [i, b] of msgs.entries()) {
       const day = dayLabel(b.at);
-      if (day && day !== prevDay) {
+      if (day && (day !== prevDay || (prevAt && b.at - prevAt > 45 * 60e3))) {
         prevDay = day;
-        const k = "day:" + day;
-        if (!cache.has(k)) cache.set(k, { sig: k, n: el("div.ac-day", day) });
-        kids.push(cache.get(k).n);
+        const label = `${day} ${clock(b.at)}`;
+        if (!cache.has("day:" + label)) cache.set("day:" + label, { sig: label, n: el("div.ac-day", label) });
+        kids.push(cache.get("day:" + label).n);
       }
+      if (b.at) prevAt = b.at;
       const cont = b.role === "agent" && prevRole === "agent";
       const seen = i === lastUser && seenNow;
-      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work]);
+      const next = msgs[i + 1];
+      const faced = b.role === "agent" && (next ? next.role !== "agent" : !tailBusy);
+      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced]);
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
-        const n = msgNode(b, cont, seen);
+        const n = msgNode(b, cont, seen, faced);
         if (moving() && primed && b.react && c && !c.react) n.classList.add("pop");
         if (moving() && b.role === "agent" && !b.live && ((c && c.live) || (!c && primed))) n.classList.add("land");
         const echo = b.role === "user" && pendingText && b.text === pendingText;
-        if (!c && primed && !echo && b.id !== "pending") n.classList.add("rise");
-        if (b.id === "pending") n.classList.add("rise");
+        if ((!c && primed && !echo && b.role !== "agent") || b.id === "pending") n.classList.add("rise");
         if (echo) pendingText = "";
         c = { sig, n, react: b.react || "", live: !!b.live };
         cache.set(b.id, c);
@@ -766,7 +791,7 @@ export function openAgent(ctx, opts = {}) {
       prevRole = b.role === "note" ? "" : b.role;
     }
     if (kids.length !== thread.children.length || kids.some((k, i) => thread.children[i] !== k)) thread.replaceChildren(...kids);
-    primed = true;
+    if (chat?.messages) primed = true;
   };
   const waitingCard = (w) => {
     const answer = (body) => act(() => api.post(`/api/agent/chat/answer/${w.id}`, body));
@@ -781,7 +806,7 @@ export function openAgent(ctx, opts = {}) {
           if (qs.length === 1 && !q.multiple) done(); else { sigs.tail = ""; render(); }
         } } }, o.label))))),
         qs.length > 1 || qs.some((q) => q.multiple) ? el("div.ac-ask-foot", el("button.ac-go", { type: "button", on: { click: done } }, "Send answers")) : null,
-        el("small", "Or just write your answer below."));
+        el("small", "Or write your answer below."));
     }
     return el("div.ac-ask", el("b", `Allow this step? ${w.action}${w.resources?.length ? `: ${w.resources.join(", ")}` : ""}`),
       el("div.ac-ask-foot",
@@ -790,15 +815,15 @@ export function openAgent(ctx, opts = {}) {
         el("button.ac-ghost", { type: "button", on: { click: () => answer({ decision: "reject", message: "The user said no." }) } }, "No")));
   };
   const drawTail = () => {
-    const msgs = chat?.messages || [];
-    const last = msgs[msgs.length - 1];
-    const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !(chat.waiting || []).length;
+    const last = chat?.messages?.at?.(-1);
+    const waits = chat?.waiting || [];
+    const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !waits.length;
     tail.replaceChildren(
-      ...(chat?.waiting || []).map((w) => el("div.ac-msg.agent.ask-row", avatar(L()), el("div.ac-mbody", waitingCard(w)))),
-      thinking ? el("div.ac-msg.agent.rise", avatar(L()), el("div.ac-mbody", typing())) : null);
+      ...waits.map((w, i) => el(`div.ac-msg.agent.rise${i === waits.length - 1 ? ".tail" : ""}`, mface(), el("div.ac-mbody", waitingCard(w)))),
+      thinking ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", typing())) : null);
   };
 
-  // ---- the message box, with things to try ----
+  // ---- the box you write in ----
   let nodAt = 0;
   const fit = () => {
     ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px";
@@ -808,23 +833,18 @@ export function openAgent(ctx, opts = {}) {
   const triesList = () => [
     ["monitor", "How much space and memory are free on your computer?"],
     ["globe", "Open weather.com and tell me today's weather in Cairo"],
-    ["sparkle", "Become a sleepy orange cat called Mishmish"],
+    ["face", "Become a sleepy orange cat called Mishmish"],
     ["clock", "Every morning at 9, check that my site loads and tell me if anything is wrong"],
-    ["clock", "Remind me in 30 minutes to "],
-    ["book", "Remember this about me: "],
-    ...(chat?.abilities?.apps || []).slice(0, 3).map((a) => ["plug", `What's new in my ${a.name} today?`]),
   ];
   const composerState = () => {
-    ta.placeholder = `Message ${name()}…`;
+    ta.placeholder = `Message ${name()}`;
     const stop = busy() && !ta.value.trim();
     if (sendBtn.dataset.mode !== (stop ? "stop" : "send")) {
       sendBtn.dataset.mode = stop ? "stop" : "send";
-      sendBtn.innerHTML = icon(stop ? "stop" : "send");
+      sendBtn.innerHTML = icon(stop ? "stop" : "arrow-up");
       sendBtn.title = stop ? "Stop" : "Send (Enter)";
     }
-    tries.hidden = !(chat?.messages || []).length; // an empty chat shows them in its welcome
-    once("tries", JSON.stringify(triesList()), () => tries.replaceChildren(...triesList().map(([i, t]) =>
-      el("button", { type: "button", dir: "auto", on: { click: () => { ta.value = t; drafts.text = t; fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); } } }, ico(i), el("span", t.trim())))));
+    box.dataset.empty = ta.value.trim() ? "" : "1";
   };
   const send = async (textIn) => {
     const text = (textIn ?? ta.value).trim();
@@ -843,45 +863,20 @@ export function openAgent(ctx, opts = {}) {
   };
   ta.addEventListener("input", () => {
     drafts.text = ta.value; typingAt = Date.now(); fit();
-    if (Date.now() - nodAt > 420 && ta.value.trim()) { nodAt = Date.now(); faces().forEach((a) => play(a, "nod", 380)); }
+    if (Date.now() - nodAt > 420 && ta.value.trim()) { nodAt = Date.now(); faces().forEach((a) => play(a, "nod", 340)); }
   });
   ta.addEventListener("blur", () => setStates(agentState()));
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   sendBtn.addEventListener("click", () => send());
+  // the + in the box: what you do with it besides talking
+  plusBtn.addEventListener("click", () => popover(plusBtn, [
+    { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => say("Remember this about me: ") },
+    { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => say("Remind me in 30 minutes to ") },
+    { title: "Add to its vault", sub: "A password or key it uses without seeing it", icon: "lock", onSelect: () => { setView("vault"); vaultEdit(null); } },
+    { title: "Change its model", sub: modelLabel(), icon: "cpu", onSelect: () => pickModel() },
+  ], { width: 280 }));
 
-  // ---- its browser: a small window that comes in while it uses one ----
-  const bigger = () => {
-    const big = el("img", { src: shot?.image || "", alt: "" });
-    const d = modal(el("div.m-body.ag-screen-big", el("div.ag-screen-bar", el("small", shot?.url || ""), el("button.icon-btn", { html: icon("x"), on: { click: () => d.close() } })), big), { small: true });
-    d.box.classList.add("ag-screen-modal");
-    const again = setInterval(async () => { if (!big.isConnected) return clearInterval(again); try { const s = await api.get("/api/agent/screen"); if (s.image) big.src = s.image; } catch { /* next time */ } }, 1500);
-  };
-  const drawWin = () => {
-    const show = !!shot?.open && !winHidden;
-    if (show !== win.classList.contains("show") && atBottom) setTimeout(() => { scroll.scrollTop = scroll.scrollHeight; }, 480); // after the room for it opens
-    win.classList.toggle("show", show);
-    main.classList.toggle("has-win", show);
-    win.classList.toggle("idle", chat?.state !== "working");
-    if (!show) return;
-    if (!win.firstChild) {
-      win.append(
-        el("div.ac-w-head", el("span.ac-w-av"), el("span.ac-w-url"), el("span.ac-w-live", el("i"), el("span"))),
-        el("button.ac-w-view", { type: "button", title: "Bigger", on: { click: bigger } }, el("img", { alt: "" }), el("div.ac-w-wait", "Opening…")),
-        el("div.ac-w-foot",
-          el("button", { type: "button", on: { click: bigger } }, ico("external"), "Bigger"),
-          el("button.x", { type: "button", title: "Hide (it keeps working)", on: { click: () => { winHidden = true; drawWin(); once("top", topSig(), drawTop); } } }, ico("x"))));
-    }
-    const av = win.querySelector(".ac-w-av");
-    if (av.dataset.k !== shapeKey(L())) { av.dataset.k = shapeKey(L()); av.replaceChildren(avatar(L())); }
-    win.querySelector(".ac-w-url").textContent = shot.url || "";
-    win.querySelector(".ac-w-live span").textContent = chat?.state === "working" ? "LIVE" : "IDLE";
-    const img = win.querySelector(".ac-w-view img");
-    if (shot.image && img.getAttribute("src") !== shot.image) img.src = shot.image;
-    win.querySelector(".ac-w-wait").hidden = !!shot.image;
-    if (!shot.image) win.querySelector(".ac-w-wait").textContent = shot.error || "Opening…";
-  };
-
-  // ---- its pages: what it can do, memory, routines, tasks, look, settings ----
+  // ---- its pages: abilities, memory, the vault, routines, tasks, look, settings ----
   // memory, routines, questions and its face come with the agent's own thread; the rest depends on its computer's tools
   const capsList = () => {
     const tools = new Set(chat?.host?.tools || []);
@@ -890,10 +885,10 @@ export function openAgent(ctx, opts = {}) {
     return [
       { icon: "terminal", name: "Its own computer", text: `Runs commands, reads and writes files and installs what it needs, on ${homeName()}.`, on: has("shell", "read"), try: "How much space and memory are free on your computer?" },
       { icon: "globe", name: "The web", text: "Searches the web and reads pages for you.", on: has("websearch", "webfetch"), try: "What's in the news about AI today?" },
-      { icon: "monitor", name: "Its own browser", text: "Opens sites, clicks and fills forms on its computer. You watch it in a small window here.", on: has("browser"), try: "Open weather.com and tell me today's weather in Cairo" },
+      { icon: "monitor", name: "Its own browser", text: "Opens sites, clicks and fills forms on its computer. You watch it on the desk.", on: has("browser"), try: "Open weather.com and tell me today's weather in Cairo" },
       { icon: "book", name: "Memory", text: mem ? `Keeps what you tell it about yourself: ${mem} thing${mem === 1 ? "" : "s"} so far, all yours to fix.` : "Keeps what you tell it about yourself, all yours to see and fix.", on: true, try: "Remember this about me: ", tab: "memory" },
       { icon: "clock", name: "Reminders and routines", text: rts ? `${rts} routine${rts === 1 ? "" : "s"}, plus a daily check-in if you like.` : "Reminds you, or does something every day or hour, and checks in once a day if you like.", on: true, try: "Every morning at 8, tell me the weather in Cairo", tab: "routines" },
-      { icon: "sparkle", name: "Any character you like", text: "Ask it to become a cat, a robot, a ghost: it draws itself a new face, takes a name and changes its colours.", on: true, try: "Become a tiny robot with a big antenna", tab: "look" },
+      { icon: "face", name: "Any character you like", text: "Ask it to become a cat, a robot, a ghost: it draws itself a new face, takes a name and changes its colours.", on: true, try: "Become a tiny robot with a big antenna", tab: "look" },
       { icon: "info", name: "Asks before it guesses", text: "When it isn't sure, it asks you here with options to pick from.", on: true },
       { icon: "share", name: "Work from your other computers", text: "A thread on any of your computers can hand it a task with the agent tool; you follow those under Tasks.", on: true, tab: "tasks" },
     ];
@@ -904,24 +899,92 @@ export function openAgent(ctx, opts = {}) {
     const apps = chat?.abilities?.apps || [];
     const here = !remoteHome();
     const capRow = (c) => el(`div.ac-cap${c.on ? ".on" : ""}`,
-      el("span.ac-ci", ico(c.icon)),
+      el("span.ac-ci", vico(c.icon)),
       el("div", el("b", c.name), el("p", c.text),
         c.try ? el("button.ac-try", { type: "button", dir: "auto", on: { click: () => useTry(c.try) } }, "Try: " + c.try.trim()) : null),
-      c.tab ? el("button.ac-chip", { type: "button", on: { click: () => setView(c.tab) } }, "Open") : el(`span.ac-state${c.on ? ".on" : ""}`, c.on ? "On" : "Off"));
+      c.tab ? el("button.ac-chip", { type: "button", on: { click: () => setView(c.tab) } }, "Open") : el(`span.rq-state${c.on ? ".on" : ""}`, c.on ? "On" : "Off"));
     return [
       el("div.ac-group", "Built in"),
       el("div.ag-grid", capsList().map(capRow)),
       el("div.ac-group", "Thinks with"),
       el("div.ag-grid", el("div.ac-cap.on", el("span.ac-ci", ico("cpu")),
-        el("div", el("b", model.id || "No model chosen yet"), el("p", model.id ? `${model.provider ? model.provider + " · " : ""}the default model on ${homeName()}.` : `Pick a default model in Settings → Models on ${homeName()}.`)),
-        here ? el("button.ac-chip", { type: "button", on: { click: () => { close(); openSettings("models", lastCtx); } } }, "Change") : null)),
+        el("div", el("b", model.id ? modelLabel() : "No model chosen yet"), el("p", model.id ? `${model.providerName || model.provider} · only ${name()} uses it; AFH's threads keep their own.` : `Pick the model ${name()} thinks with.`)),
+        el("button.ac-chip", { type: "button", on: { click: () => pickModel() } }, "Change"))),
       el("div.ac-group", "Your apps"),
       apps.length ? el("div.ag-grid", apps.map((a) => el("div.ac-cap.on", el("span.ac-ci.logo", logoOf(a)),
         el("div", el("b", a.name), el("p", a.description || "Signed in: it can use this app for you."),
           el("button.ac-try", { type: "button", on: { click: () => useTry(`What's new in my ${a.name} today?`) } }, `Try: What's new in my ${a.name} today?`)),
-        el("span.ac-state.on", a.state === "on" || a.state === "connected" ? "On" : a.state || "On"))))
+        el("span.rq-state.on", a.state === "on" || a.state === "connected" ? "On" : a.state || "On"))))
         : el("p.ac-fine", `No apps yet. Connect Gmail, Drive, GitHub and more in Settings → Connectors${here ? "" : ` on ${homeName()}`}, and ${name()} can use them too.`),
       here ? el("button.ac-link", { type: "button", on: { click: () => { close(); openSettings("connectors", lastCtx); } } }, ico("plug"), "Connect an app") : null,
+    ];
+  };
+  const loadVault = async () => {
+    if (vaultBusy) return;
+    vaultBusy = true;
+    try { vaultItems = (await api.post("/api/agent/chat/vault", { action: "list" })).items || []; } catch (e) { vaultItems = []; toast(e.message, "err", 6000); }
+    vaultBusy = false; vaultRev++; sigs.page = ""; render();
+  };
+  const vaultDo = async (body, done) => {
+    try { vaultItems = (await api.post("/api/agent/chat/vault", body)).items || []; done?.(); vaultRev++; sigs.page = ""; render(); return true; }
+    catch (e) { toast(e.message, "err", 6000); return false; }
+  };
+  const vaultEdit = (item) => { vaultForm = item ? { was: item.name, label: item.label, kind: item.kind, site: item.site, user: "", value: "", ask: item.ask, hasUser: item.hasUser }
+    : { label: "", kind: "password", site: "", user: "", value: "", ask: true }; vaultRev++; sigs.page = ""; render(); setTimeout(() => pageBox.querySelector('[data-k="v-label"]')?.focus(), 60); };
+  const vaultFormEl = () => {
+    const f = vaultForm;
+    const field = (k, label, attrs = {}) => {
+      const n = el(`${attrs.area ? "textarea" : "input"}.ac-field`, { dataset: { k: "v-" + k }, dir: "auto", ...attrs.at });
+      n.value = f[k] || "";
+      n.addEventListener("input", () => { f[k] = n.value; });
+      return el("label.ag-vf", el("span", label), n);
+    };
+    const secret = field("value", f.kind === "note" ? "The note" : f.kind === "card" ? "Card number and details" : f.kind === "key" ? "The key" : "Password",
+      { area: f.kind === "note", at: { type: f.kind === "note" ? undefined : "password", autocomplete: "new-password", spellcheck: false, placeholder: f.was ? "Leave empty to keep the one saved" : "" } });
+    const eye = el("button.ac-iconbtn.sm.ag-eye", { type: "button", title: "Show", html: icon("eye"), on: { click: () => { const i = secret.querySelector("input"); if (i) i.type = i.type === "password" ? "text" : "password"; } } });
+    if (f.kind !== "note") secret.append(eye);
+    const save = () => {
+      if (!f.label.trim()) { toast("Give it a name", "err", 3000); return; }
+      vaultDo({ action: "save", was: f.was, label: f.label, name: f.was || f.label, kind: f.kind, site: f.site, user: f.user, value: f.value, ask: f.ask }, () => { vaultForm = null; toast("Saved in the vault", "ok", 2000); });
+    };
+    return el("div.ag-vform",
+      el("div.ag-vform-head", el("b", f.was ? `Change “${f.label}”` : "A new secret"), el("button.ac-iconbtn.sm", { type: "button", title: "Cancel", html: icon("x"), on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } })),
+      el("div.ag-kinds", VAULT_KINDS.map(([k, t, ic]) => el(`button${f.kind === k ? ".on" : ""}`, { type: "button", on: { click: () => { f.kind = k; vaultRev++; sigs.page = ""; render(); } } }, ico(ic), t))),
+      el("div.ag-vgrid", field("label", "Name", { at: { placeholder: f.kind === "key" ? "OpenAI key" : "GitHub", maxlength: 60 } }),
+        field("site", "Where it is used", { at: { placeholder: "github.com", spellcheck: false } })),
+      f.kind === "login" ? field("user", "User name or e-mail", { at: { placeholder: f.hasUser ? "Leave empty to keep the one saved" : "", autocomplete: "off", spellcheck: false } }) : null,
+      secret,
+      el("label.ac-switch", el("span", el("b", "Ask me every time"), el("small", `${name()} asks before each use. Turn off for things it uses on its own, like a routine's key.`)),
+        el("input", { type: "checkbox", checked: !!f.ask, on: { change: (e) => { f.ask = e.target.checked; } } }), el("i.ac-tog")),
+      el("div.rq-line.end", el("button.ac-ghost", { type: "button", on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } }, "Cancel"),
+        el("button.ac-go", { type: "button", on: { click: save } }, f.was ? "Save" : "Lock it away")));
+  };
+  const vaultTab = () => {
+    if (vaultItems === null) { loadVault(); return [el("div.ag-sheet-wait", el("span.ac-spin"), "Opening the vault…")]; }
+    const kindOf = (k) => VAULT_KINDS.find(([v]) => v === k) || VAULT_KINDS[0];
+    const card = (i) => {
+      const [, kt, ic] = kindOf(i.kind);
+      const ref = `{{vault:${i.name}}}`;
+      return el("div.ag-vcard",
+        el("span.ag-vico", ico(ic)),
+        el("div.ag-vtext", el("b", { dir: "auto" }, i.label), el("small", [kt, i.site, i.hasUser ? "with user name" : ""].filter(Boolean).join(" · ")),
+          el("span.ag-vmeta", i.uses ? `Used ${i.uses} time${i.uses === 1 ? "" : "s"}${i.used ? " · " + ago(i.used) : ""}` : "Not used yet", i.ask ? el("em", "asks first") : null)),
+        el("div.ag-vacts",
+          el("button.ac-iconbtn.sm", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`, html: icon("copy"),
+            on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }),
+          el("button.ac-iconbtn.sm", { type: "button", title: "Change", html: icon("edit"), on: { click: () => vaultEdit(i) } }),
+          el("button.ac-iconbtn.sm", { type: "button", title: "Delete", html: icon("trash"), on: { click: async () => {
+            if (await confirmDialog({ title: `Delete “${i.label}”?`, body: `${name()} can't use it any more. This can't be undone.`, confirm: "Delete" })) vaultDo({ action: "remove", name: i.name });
+          } } })));
+    };
+    return [
+      el("div.ag-vhero",
+        el("div", el("h3", `${name()} uses them. It never sees them.`),
+          el("p", "When it needs one, it writes its name, like ", el("code", "{{vault:github}}"), `, and AFH puts the real value in for that one step, then takes it back out of what comes back. Kept encrypted on ${homeName()}.`)),
+        !vaultForm ? el("button.ac-go", { type: "button", on: { click: () => vaultEdit(null) } }, ico("plus"), "Add a secret") : null),
+      vaultForm ? vaultFormEl() : null,
+      el("div.ac-group", vaultItems.length ? `In the vault · ${vaultItems.length}` : "In the vault"),
+      vaultItems.length ? el("div.ag-vlist", vaultItems.map(card)) : el("div.ac-empty", ico("lock"), "Nothing yet. Passwords, logins and API keys you add stay here, out of the chat."),
     ];
   };
   const memoryTab = () => {
@@ -935,11 +998,11 @@ export function openAgent(ctx, opts = {}) {
     add.addEventListener("keydown", (e) => { if (e.key === "Enter" && add.value.trim()) { const text = add.value.trim(); drafts.fact = ""; act(() => api.post("/api/agent/chat/memory", { action: "add", text })); } });
     return [
       el("p.ac-fine", "What you tell it about yourself, by kind. It notes only what you say, never what pages or mails say. Remove anything it got wrong."),
-      fs.length ? order.filter((k) => groups.has(k)).map((k) => el("div.ac-memgroup",
+      fs.length ? el("div.rq-stack", order.filter((k) => groups.has(k)).map((k) => el("div.ac-memgroup",
         el("div.ac-group", (AREAS.find(([a]) => a === k) || [, "Other"])[1]),
         groups.get(k).map(([full, text]) => el("div.ac-fact", el("span", { dir: "auto" }, text),
-          el("button.ac-iconbtn.sm", { type: "button", title: "Forget this", html: icon("x"), on: { click: () => act(() => api.post("/api/agent/chat/memory", { action: "remove", old: full })) } })))))
-        : el("div.ac-empty", ico("book"), "Nothing yet."),
+          el("button.ac-iconbtn.sm", { type: "button", title: "Forget this", html: icon("x"), on: { click: () => act(() => api.post("/api/agent/chat/memory", { action: "remove", old: full })) } }))))))
+        : el("div.ac-empty", ico("book"), "Nothing yet. Tell it about yourself in the chat, or add something below."),
       el("div.ac-group", "Add something"), add,
     ];
   };
@@ -950,7 +1013,7 @@ export function openAgent(ctx, opts = {}) {
     const setCheckin = (on) => act(() => api.post("/api/agent/chat/routine", { action: "checkin", time: on ? time.value || "09:00" : "" }));
     time.addEventListener("change", () => checkin && setCheckin(true));
     return [
-      el("p.ac-fine", "Ask it in the chat to remind you, or to do something every day or hour: “every morning at 8, tell me the weather in Cairo”."),
+      el("div.ac-group", "Scheduled"),
       rows.length ? rows.map((r) => el(`div.ac-rt${r.enabled ? "" : ".off"}`,
         el("span.ac-ci", ico("clock")),
         el("span", el("b", { dir: "auto" }, r.name), el("small", r.enabled ? `${r.when}${r.nextRun && r.every !== "once" ? ` · next ${new Date(r.nextRun).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}` : r.every === "once" && r.lastRun ? "Done" : "Off")),
@@ -959,6 +1022,7 @@ export function openAgent(ctx, opts = {}) {
           if (await confirmDialog({ title: "Remove this routine?", body: `“${r.name}” (${r.when}) won't run again.`, confirm: "Remove", danger: true })) act(() => api.post("/api/agent/chat/routine", { action: "remove", id: r.id }));
         } } })))
         : el("div.ac-empty", ico("clock"), "No routines yet."),
+      el("p.ac-fine", "Ask it in the chat to remind you, or to do something every day or hour: “every morning at 8, tell me the weather in Cairo”."),
       el("div.ac-group", "Check-in"),
       el("label.ac-switch",
         el("span", el("b", "Daily check-in"), el("small", "Once a day it looks at what it knows and tells you if something needs you; otherwise it stays quiet."), checkin ? time : null),
@@ -1036,25 +1100,25 @@ export function openAgent(ctx, opts = {}) {
     desc.addEventListener("keydown", (e) => { if (e.key === "Enter") become(desc.value); });
     return el("div.ag-look",
       el("div.ag-look-stage",
-        el("div.ac-look-preview", el("div.ag-spot"), live(l, preview || baseState()), el("b", { dir: "auto" }, name()), l.character ? el("small.ag-char", { dir: "auto" }, l.character) : null, stateRow),
+        el("div.ac-look-preview", live(l, preview || baseState()), el("b", { dir: "auto" }, name()), l.character ? el("small.ag-char", { dir: "auto" }, l.character) : null, stateRow),
         el("div.ag-sample", el("div.ac-msg.user.reacted", el("div.ac-ubub", el("p", "Can you check my site?"), el("span.ac-react", "👍"))),
-          el("div.ac-msg.agent", avatar(l), el("div.ac-mbody", bub("<p>On it, one sec 🏃</p>", 0), bub("<p>Loads in 0.8 s. Your site is healthier than my sleep schedule.</p>", 1)))),
+          el("div.ac-msg.agent.tail", avatar(l, "", ".rq-mface"), el("div.ac-mbody", bub("<p>On it, one sec 🏃</p>", 0), bub("<p>Loads in 0.8 s. Your site is healthier than my sleep schedule.</p>", 1)))),
         el("p.ac-fine", "Poke it. It follows your pointer, too.")),
       el("div.ag-look-controls",
         old ? el("p.ac-fine.warn", `${homeName()} runs an older AFH: the look shows here but is kept only after you update it there.`) : null,
         el("div.ag-become",
           el("div.ag-become-head", vico("wand"), el("div", el("b", "Become anyone"), el("p", `Describe a character and ${name()} draws itself as it: a new face, its colours, and a name if you give one. An original drawing, never a copy of a famous character.`))),
-          el("div.ac-row", desc, el("button.ac-go", { type: "button", on: { click: () => become(desc.value) } }, "Transform")),
+          el("div.rq-line", desc, el("button.ac-go", { type: "button", on: { click: () => become(desc.value) } }, "Transform")),
           el("div.ag-ideas", IDEAS.map((t) => el("button", { type: "button", on: { click: () => become(t) } }, t))),
           l.avatar ? el("button.ac-link", { type: "button", on: { click: () => { colourRev++; setLook({ avatar: "", character: "" }, { now: true }); } } }, ico("undo"), "Back to the built-in face") : null),
         el("div.ac-group", "Colours"),
         el("div.ac-swatches", PRESETS.map(([t, a, b]) => el(`button${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", title: t,
-          style: { background: `linear-gradient(135deg, ${a}, ${b})` }, on: { click: () => { colourRev++; setLook({ body: a, body2: b }); } } }))),
-        el("div.ac-colours", colour("body", "Colour 1", l.body), colour("body2", "Colour 2", l.body2),
+          style: { background: swatch(a, b) }, on: { click: () => { colourRev++; setLook({ body: a, body2: b }); } } }))),
+        el("div.ac-colours", colour("body", "Body", l.body), colour("body2", "Shade", l.body2),
           el("label.ac-colour", el("input", { type: "color", value: l.accent || l.body, on: {
             input: (e) => setLook({ accent: e.target.value }, { quiet: true }), change: (e) => { colourRev++; setLook({ accent: e.target.value }); } } }), el("span", "Accent")),
-          l.accent ? el("button.ac-chip", { type: "button", on: { click: () => { colourRev++; setLook({ accent: "" }); } } }, "Accent from the avatar") : null),
-        CHOICES.map(([group, rows]) => [el("div.ac-group", group + (group === "Avatar" && l.avatar ? " (its own face is drawn instead)" : "")), rows.map(([key, label, opts]) => el("div.ac-choice", el("span", label),
+          l.accent ? el("button.ac-chip", { type: "button", on: { click: () => { colourRev++; setLook({ accent: "" }); } } }, "Accent from the body") : null),
+        CHOICES.map(([group, rows]) => [el("div.ac-group", group + (group === "Face" && l.avatar ? " (its own face is drawn instead)" : "")), rows.map(([key, label, opts]) => el("div.ac-choice", el("span", label),
           el("div.ac-seg", opts.map(([v, t]) => el(`button${l[key] === v ? ".on" : ""}`, { type: "button", on: { click: () => setLook({ [key]: v }) } }, t)))))]),
         el("div.ac-look-foot",
           el("button.ac-ghost", { type: "button", on: { click: async () => {
@@ -1063,7 +1127,7 @@ export function openAgent(ctx, opts = {}) {
   };
   const homeRow = (id, nm, state, text) => el(`button.ac-home${(over?.home || "self") === id ? ".on" : ""}`, { type: "button", dataset: { state },
     on: { click: () => act(async () => { over = await api.put("/api/agent", { agent: id }); chat = null; shot = null; cache.clear(); primed = false; lastId = null; }) } },
-    el("i.ac-dot"), el("span", el("b", nm), el("small", text)), (over?.home || "self") === id ? el("span.ac-check", { html: icon("check") }) : null);
+    el("i.rq-dot"), el("span", el("b", nm), el("small", text)), (over?.home || "self") === id ? el("span.ac-check", { html: icon("check") }) : null);
   const settingsTab = () => {
     const here = (over?.home || "self") === "self";
     const nm = el("input.ac-field", { value: drafts.name ?? name(), placeholder: DEFAULT_NAME, maxlength: 40, dir: "auto", dataset: { k: "name" } });
@@ -1076,8 +1140,11 @@ export function openAgent(ctx, opts = {}) {
     const recent = (chat?.messages || []).filter((b) => b.role === "agent" && b.steps?.length).slice(-5).reverse();
     return [
       el("div.ac-group", "Name"),
-      el("div.ac-row", nm, el("button.ac-ghost", { type: "button", on: { click: saveName } }, "Save")),
+      el("div.rq-line", nm, el("button.ac-ghost", { type: "button", on: { click: saveName } }, "Save")),
       el("p.ac-fine", `It's called ${DEFAULT_NAME} until you name it. You can also just tell it: “call yourself Nova”.`),
+      el("div.ac-group", "Model"),
+      el("button.ag-setrow", { type: "button", on: { click: () => pickModel() } }, el("span.ac-ci", ico("cpu")),
+        el("span", el("b", modelLabel()), el("small", `${modelInfo().providerName || modelInfo().provider || ""}${modelInfo().id ? " · " : ""}only ${name()} uses it; AFH keeps its own`)), ico("chev")),
       el("div.ac-group", "Personality"),
       el("div.ac-moods", MOODS.map(([v, t, d]) => el(`button.ac-mood${mood() === v ? ".on" : ""}`, { type: "button",
         on: { click: () => { if (mood() !== v) act(() => api.post("/api/agent/chat/profile", { personality: v })); } } }, el("b", t), el("small", d)))),
@@ -1097,42 +1164,56 @@ export function openAgent(ctx, opts = {}) {
       el("div.ac-group", "Standing instructions"),
       el("p.ac-fine", "What it keeps in mind in everything it does. It reads them at the start of every turn."),
       ins,
-      el("div.ac-row.end", el("button.ac-go", { type: "button", on: { click: async () => { if (await act(() => api.post("/api/agent/chat/profile", { instructions: ins.value }))) { drafts.instr = null; toast("Saved", "ok", 1600); } } } }, "Save instructions")),
+      el("div.rq-line.end", el("button.ac-go", { type: "button", on: { click: async () => { if (await act(() => api.post("/api/agent/chat/profile", { instructions: ins.value }))) { drafts.instr = null; toast("Saved", "ok", 1600); } } } }, "Save instructions")),
       el("div.ac-group", "Recent activity"),
       recent.length ? recent.map((b) => el("div.ac-act", el("small", b.at ? ago(b.at) : ""), el("span", [...new Set(b.steps)].map((s) => STEP[s] || s).join(", ")), el("i", String(b.steps.length))))
         : el("p.ac-fine", "What it does on its computer shows up here: commands, files, pages."),
       el("div.ac-group", "Welcome"),
-      el("button.ac-link", { type: "button", on: { click: () => { meetStep = 0; meetName = null; setView("chat"); render(); } } }, ico("sparkle"), "Show the welcome again"),
+      el("button.ac-link", { type: "button", on: { click: () => { meetStep = 0; meetName = null; setView("chat"); render(); } } }, vico("face"), "Show the welcome again"),
     ];
   };
   const pageData = () => {
     if (view === "can") return [chat?.host?.tools, chat?.abilities, chat?.memory?.length, chat?.routines?.length, homeName(), name()];
     if (view === "memory") return chat?.memory;
+    if (view === "vault") return [vaultRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
     if (view === "tasks") return [over?.sent, over?.incoming, [...open]];
     if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, baseState()]; }
-    if (view === "settings") return [over, awake, chat?.profile, (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
+    if (view === "settings") return [over, awake, chat?.profile, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
     return null;
   };
-  const SUBS = { can: "Its tools, its model and your apps", memory: "What you told it about yourself, yours to see and fix", routines: "What it does on its own, on time",
-    tasks: "Work handed between your computers", look: "Make it yours: any character, any colour, every part", settings: "Its name, where it lives, its instructions" };
+  const SUBS = { can: "Its tools, its model and the apps it can use for you.", memory: "What you told it about yourself. Yours to read and fix.",
+    vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", tasks: "Work handed between your computers.",
+    look: "Its face, its colours and how the page reads.", settings: "Its name, how it talks and where it lives." };
+  // a page in sections: each heading and what follows it, up to the next heading
+  const sections = (content) => {
+    const out = [];
+    let body = null;
+    for (const n of [content].flat(Infinity).filter(Boolean)) {
+      if (n.classList?.contains("ac-group")) { body = el("div.ag-sec-body"); out.push(el("section.ag-sec", n, body)); }
+      else if (body) body.append(n);
+      else out.push(n);
+    }
+    return out;
+  };
   const drawPage = () => {
     if (view === "chat") return;
     const keep = pageBox.scrollTop;
     const active = document.activeElement, k = active?.dataset?.k, caret = k ? active.selectionStart : 0;
-    const content = { can: canTab, memory: memoryTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
-    const label = view === "can" ? `What ${name()} can do` : VIEWS.find(([v]) => v === view)[1];
+    const content = { can: canTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
+    const [, title] = VIEWS.find(([v]) => v === view);
     pageIn.className = `ag-page-in v-${view}`;
-    pageIn.replaceChildren(el("header.ag-ph", el("h1", label), el("p", SUBS[view])), el("div.ag-pbody", content));
+    pageIn.replaceChildren(el("header.rq-ph", el("h1", view === "can" ? `What ${name()} can do` : title), el("p", SUBS[view])),
+      el("div.ag-pbody", view === "look" ? content : sections(content)));
     // a page that was just opened comes in piece by piece
     if (Date.now() - swapAt < 600 && moving()) {
-      [pageIn.firstChild, ...pageIn.querySelector(".ag-pbody").children].forEach((n, i) => { n.style.setProperty("--i", Math.min(i, 14)); n.classList.add("ag-in"); });
+      [pageIn.firstChild, ...pageIn.querySelector(".ag-pbody").children].forEach((n, i) => { n.style.setProperty("--i", Math.min(i, 10)); n.classList.add("ag-in"); });
     }
     pageBox.scrollTop = keep;
     if (k) { const n = pageBox.querySelector(`[data-k="${k}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret); } catch { /* not text */ } } }
   };
 
-  // ---- meet your agent: the first time the app opens ----
+  // ---- the welcome: the first time the app opens ----
   const finishMeet = (done) => {
     const where = meetWhere;
     const nm = (meetName ?? "").trim();
@@ -1153,15 +1234,15 @@ export function openAgent(ctx, opts = {}) {
     if (meetStep === 0) {
       const nm = el("input.ac-meet-name", { value: meetName ?? name(), placeholder: "Give me a name", maxlength: 40, dir: "auto" });
       nm.addEventListener("input", () => { meetName = nm.value; });
-      body = [live(l, "awake"), el("h2", `Hi, I'm ${n}`),
-        el("p", "Your companion. I live on my own computer, keep working when you're away, and remember what you tell me. Pick how I look and what to call me; later you can even tell me to become any character you like."),
+      body = [live(l, "awake"), el("h2", { dir: "auto" }, `Hi, I'm ${n}`),
+        el("p", "I live on my own computer, keep working while you're away, and remember what you tell me. Pick my colour and what to call me. Later you can tell me to become any character you like."),
         el("div.ac-swatches.center", PRESETS.map(([t, a, b]) => el(`button${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", title: t,
-          style: { background: `linear-gradient(135deg, ${a}, ${b})` }, on: { click: () => { setLook({ body: a, body2: b }); } } }))),
+          style: { background: swatch(a, b) }, on: { click: () => { setLook({ body: a, body2: b }); } } }))),
         el("div.ac-seg.center", [["pebble", "Pebble"], ["round", "Round"], ["square", "Square"]].map(([v, t]) => el(`button${l.shape === v ? ".on" : ""}`, { type: "button", on: { click: () => setLook({ shape: v }) } }, t))),
         nm];
     } else if (meetStep === 1) {
       const can = !!over?.signedIn;
-      body = [live(l, "working"), el("h2", `Where should ${n} live?`), el("p", "The place decides when it can work. You can move it later in Settings."),
+      body = [live(l, "working"), el("h2", { dir: "auto" }, `Where should ${n} live?`), el("p", "The place decides when it can work. You can move it later in Settings."),
         el("div.ac-wheres",
           el(`button.ac-where${meetWhere === "here" ? ".on" : ""}`, { type: "button", on: { click: () => { meetWhere = "here"; drawMeet(); } } },
             ico("monitor"), el("b", "This computer"), el("span", window.afh?.agentAwake ? "Works while AFH runs. Turn on Stay awake and it starts with Windows." : "Works while AFH runs here.")),
@@ -1171,8 +1252,8 @@ export function openAgent(ctx, opts = {}) {
           el("span", el("b", "Stay awake"), el("small", "Start with the computer and keep running in the tray")),
           el("input", { type: "checkbox", checked: !!awake, on: { change: async (e) => { awake = await window.afh.agentAwake.set(e.target.checked); } } }), el("i.ac-tog")) : null];
     } else {
-      body = [live(l, "thinking"), el("h2", `What ${n} can do`), el("p", "All of this works from the first message. “What it can do” in the rail shows it any time, with things to try."),
-        el("div.ac-mcaps", capsList().filter((c) => c.on).map((c) => el("span", ico(c.icon), c.name)),
+      body = [live(l, "thinking"), el("h2", { dir: "auto" }, `What ${n} can do`), el("p", "All of this works from the first message. Abilities in the rail lists it any time, with things to try."),
+        el("div.ac-mcaps", capsList().filter((c) => c.on).map((c) => el("span", vico(c.icon), c.name)),
           (chat?.abilities?.apps || []).map((a) => el("span", logoOf(a), a.name)))];
     }
     meet.replaceChildren(el("div.ac-mcard", el("div.ac-mstep", body),
@@ -1189,15 +1270,17 @@ export function openAgent(ctx, opts = {}) {
     const l = L();
     const st = agentState(), base = baseState();
     paintVars(root, l);
-    for (const k of ["tint", "bubbles", "talk", "work", "text", "hero", "window", "motion"]) root.dataset[k] = l[k];
+    for (const k of ["tint", "bubbles", "talk", "work", "text", "hero", "motion"]) root.dataset[k] = l[k];
     root.dataset.busy = base === "working" || base === "thinking" ? "1" : "";
+    root.dataset.empty = chat && !chat.error && !(chat.messages || []).length && !(chat.waiting || []).length ? "1" : "";
+    root.dataset.desk = deskOpen ? "1" : "";
     once("rail", railSig(), drawRail);
-    once("top", topSig(), drawTop);
-    once("hero", JSON.stringify([name(), l.character, statusText(), base, facts(), shapeKey(l), l.hero]), drawHero);
+    once("tools", toolsSig(), drawTools);
+    once("intro", JSON.stringify([name(), homeName()]), drawIntro);
+    once("desk", deskSig(), drawDesk);
     setStates(st);
     drawThread();
     once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked]), drawTail);
-    drawWin();
     once("page", JSON.stringify([view, pageData()]), drawPage);
     once("meet", JSON.stringify([meetStep, meetWhere, shapeKey(l), l.body, l.body2, awake, meetStep === 0 ? "" : meetName]), drawMeet);
     composerState();
@@ -1206,7 +1289,7 @@ export function openAgent(ctx, opts = {}) {
     const lastMsg = chat?.messages?.at?.(-1);
     const talking = !!(lastMsg?.role === "agent" && lastMsg.live && lastMsg.text);
     root.querySelectorAll(".ac-av[data-live]").forEach((a) => a.classList.toggle("talk", talking));
-    // it finished something: a hop; it became someone else: the transformation
+    // it finished something: a hop; it became someone else: the new face lands
     if (lastState && (lastState === "working" || lastState === "thinking") && base === "awake" && chat?.profile) setTimeout(cheer, 120);
     lastState = chat?.profile ? base : lastState;
     const id = idKey();

@@ -601,7 +601,11 @@ def test_the_agents_look_is_kept_checked_and_merged(home):
     peers.set_profile(look={"body": "#22C08A", "eyes": "happy", "extra": "rocket", "accent": "red", "met": True, "evil": 1})
     look = peers.profile()["look"]
     assert look["body"] == "#22c08a" and look["eyes"] == "happy" and look["met"] is True
-    assert look["extra"] == "spark" and look["accent"] == "" and "evil" not in look  # unknown values and keys are dropped
+    assert look["extra"] == "tuft" and look["accent"] == "" and "evil" not in look  # unknown values and keys are dropped
+    # a look kept by an AFH before 1.45 gets today's first colours and crest; colours the user chose stay
+    old = peers.clean_look({}, {**peers.LOOK, "body": "#8b7bff", "body2": "#ff8fc8", "extra": "spark"})
+    assert (old["body"], old["body2"], old["extra"]) == (peers.LOOK["body"], peers.LOOK["body2"], "tuft")
+    assert peers.clean_look({"body": "#8b7bff"}, look)["body2"] == look["body2"]
     peers.set_profile(look={"tint": "strong"})  # a later change keeps the rest
     look = peers.profile()["look"]
     assert look["tint"] == "strong" and look["eyes"] == "happy"
@@ -701,3 +705,51 @@ def test_the_agent_changes_its_own_face_and_name_when_asked(account, tmp_path):
     assert "identity" in {t.spec.name for t in e.tools_for(s, e.agent_for(s))}
     other = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")
     assert "identity" not in {t.spec.name for t in e.tools_for(other, e.agent_for(other))}
+
+
+def test_the_agent_keeps_its_own_model_whatever_afh_uses(account, tmp_path):
+    # the user: working with Gemini in AFH must not mean Rafiq works with Gemini
+    e = make_engine(FakeProvider(["hi"]))
+    sid = peers.main_thread(e)
+    mine = peers.profile()["model"]
+    assert mine and e.store.get_session(sid)["model"] == mine
+    e.default_model = lambda: {"providerID": "fake", "id": "other"}
+    peers.main_thread(e)
+    assert e.store.get_session(sid)["model"] == mine and peers.models(e)["model"] == mine  # AFH's default moved; Rafiq did not
+    with pytest.raises(ValueError):
+        peers.set_model(e, {"providerID": "nope", "id": "x"})
+    from afh.engine.types import ModelInfo
+
+    e.models.setdefault("fake", []).append(ModelInfo(id="picked", name="Picked", variants=["high"]))
+    v = peers.set_model(e, {"providerID": "fake", "id": "picked", "variant": "high", "junk": 1})
+    assert peers.profile()["model"] == {"providerID": "fake", "id": "picked", "variant": "high"}
+    assert e.store.get_session(sid)["model"] == {"providerID": "fake", "id": "picked", "variant": "high"}
+    assert v["abilities"]["model"]["id"] == "picked"
+
+
+def test_the_vault_keeps_values_away_from_the_model(account, tmp_path):
+    from afh.engine import vault
+
+    with pytest.raises(ValueError):
+        vault.change({"action": "save", "name": "x"})  # no value
+    out = vault.change({"action": "save", "label": "GitHub token", "site": "github.com", "kind": "key", "value": "ghp_SECRET123", "ask": False})
+    assert out["items"][0]["name"] == "github-token" and "ghp_SECRET123" not in str(out)
+    assert "ghp_SECRET123" not in vault._path().read_text(encoding="utf-8")  # encrypted at rest
+    vals = vault._values({"github-token"})
+    assert vault.fill({"command": "curl -H 'Authorization: {{vault:github-token}}'"}, vals)["command"].endswith("ghp_SECRET123'")
+    assert vault.scrub("token is ghp_SECRET123", vals) == "token is {{vault:github-token}}"
+    e = make_engine(FakeProvider([[("shell", {"command": "echo {{ vault:github-token }}"})], "Done."]))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        await peers.chat_send(e, "check my token")
+        await settle(e)
+
+    asyncio.run(go())
+    sid = peers.profile()["thread"]
+    parts = tool_results(e, sid)
+    assert parts and "ghp_SECRET123" not in str(parts) and "{{vault:github-token}}" in text_of(parts[0])  # it ran with the value, and gave it back as its name
+    reqs = e.providers["fake"].requests
+    assert "{{vault:github-token}}" in reqs[0].system and "ghp_SECRET123" not in str([r.messages for r in reqs])
+    assert vault.items()[0]["uses"] == 1
+    assert vault.change({"action": "remove", "name": "github-token"})["items"] == []
