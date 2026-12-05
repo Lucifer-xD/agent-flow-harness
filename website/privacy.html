@@ -22,13 +22,13 @@
   <meta property="og:description" content="What Agent Flow Harness keeps, where it keeps it, and what happens with data from apps you connect, such as Gmail and Google Drive.">
   <meta property="og:type" content="website">
   <!-- /seo -->
-  <meta name="theme-color" content="#f6f5f3">
+  <meta name="theme-color" content="#f3f1ec">
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/pages.css">
   <link rel="stylesheet" href="/world.css">
   <script type="importmap">
@@ -102,6 +102,15 @@
           <ul>
             <li>If you connect a Telegram bot, it is a bot you made yourself. Its token is kept on the computer your agent lives on.</li>
             <li>Messages between you and your agent on Telegram travel through Telegram, under Telegram's own privacy policy. Only the chat you paired is answered.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="push" data-reveal>
+          <div class="rel-head"><h2>Phone notifications</h2></div>
+          <ul>
+            <li>If the phone app is signed in, it registers an address for notifications with the AFH server. The address is tied to your account and removed when you sign out or switch notifications off.</li>
+            <li>When your agent writes to you, the computer it lives on sends its name and the first 300 characters of the message (or only its name, if you switch <b>Show the message</b> off) to the AFH server, which passes them to Google's Firebase Cloud Messaging for delivery to your phone. The AFH server keeps no copy.</li>
+            <li>Delivery on Android runs through Google, under Google's own privacy policy. There are no notifications on iPhone yet.</li>
           </ul>
         </article>
 

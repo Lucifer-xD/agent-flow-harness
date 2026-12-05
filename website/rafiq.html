@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="Mostafa Adel">
+  <title>Rafiq, your own agent · Agent Flow Harness</title>
+  <meta name="description" content="Rafiq is the personal agent inside Agent Flow Harness: one chat with a character of its own, always on. It works in your apps, wakes up when something happens, takes a voice call, and notifies your phone with AFH closed.">
+  <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
+  <meta name="agent:method" content="GET">
+  <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
+  <meta name="agent:documentation" content="https://agentflowharness.com/llms.txt">
+  <!-- seo -->
+  <link rel="canonical" href="https://agentflowharness.com/rafiq">
+  <meta property="og:url" content="https://agentflowharness.com/rafiq">
+  <meta property="og:site_name" content="Agent Flow Harness">
+  <meta property="og:image" content="https://agentflowharness.com/assets/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:title" content="Rafiq, your own agent · Agent Flow Harness">
+  <meta property="og:description" content="One chat with a character of its own, always on. It works in your apps, wakes up when something happens, and notifies your phone with AFH closed.">
+  <meta property="og:type" content="website">
+  <!-- /seo -->
+  <meta name="theme-color" content="#f3f1ec">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/pages.css">
+  <link rel="stylesheet" href="/home.css">
+  <link rel="stylesheet" href="/rafiq.css">
+</head>
+<body data-page="rafiq">
+  <header data-nav></header>
+
+  <main>
+    <!-- his stage: he is alive here; pick a character and he becomes it -->
+    <section id="rafiq" class="rq rq-page" aria-label="Rafiq, your own agent">
+      <div class="rq-in wrap">
+        <div class="rq-head">
+          <p class="kicker">Your own agent · inside AFH</p>
+          <h1 class="h2">Meet <em>Rafiq</em>.</h1>
+          <p class="sub">AFH builds your code. Rafiq is the one you talk to about everything else: one chat, a character of his own, always on. He works in your apps, wakes up when something happens, and reaches your phone when AFH is closed.</p>
+          <div class="cta-row"><a class="btn btn-hot" href="/download" data-os-cta>Download AFH</a><a class="btn btn-ghost" href="/docs#rafiq">How he works</a></div>
+        </div>
+        <div class="rq-stage" id="rq-stage">
+          <span class="rq-name" id="rq-name" aria-hidden="true">Rafiq</span>
+          <canvas id="rq-canvas" width="560" height="560" aria-label="Rafiq, a small glossy 3D character, alive: he looks at your pointer and reacts"></canvas>
+          <p class="rq-say" id="rq-say" aria-live="polite">Pick a friend below. Or poke me.</p>
+          <div class="rq-chat" aria-hidden="true">
+            <p class="me" data-rq-step="0">Any mail from Sara? <i>❤️</i></p>
+            <p class="it" data-rq-step="1">She wrote ten minutes ago: lunch at two works. Want me to put it in your calendar?</p>
+            <p class="me" data-rq-step="2">Yes, and remind me at one. <i>👍</i></p>
+            <p class="note" data-rq-step="3"><b>Rafiq</b> It's 1:00. Lunch with Sara in an hour.</p>
+          </div>
+        </div>
+        <div class="rq-cast" id="rq-cast" role="group" aria-label="Rafiq's characters"></div>
+      </div>
+    </section>
+
+    <!-- a day with him -->
+    <section class="section wrap" id="day">
+      <div class="section-head">
+        <p class="kicker">A day with Rafiq</p>
+        <h2 class="h2">He works while you <em>don't</em>.</h2>
+        <p class="sub">You talk to him like a friend. In between, he keeps an eye on what you asked him to watch, and speaks up when it matters.</p>
+      </div>
+      <ol class="day">
+        <li data-reveal><time>08:00</time><div><b>The morning brief</b><p>What is on today, what came in overnight, what he finished. One message, on a schedule you set.</p><span class="tag">Routine</span></div></li>
+        <li data-reveal><time>10:12</time><div><b>“Sara wrote. She wants the quote by Thursday.”</b><p>A trigger woke him: a mail from Sara. He read it and told you what she wants. Triggers only read; nothing that sends or deletes runs by itself.</p><span class="tag">Trigger · Gmail</span></div></li>
+        <li data-reveal><time>13:40</time><div><b>You call him from the car</b><p>A real voice call, on a live voice. He answers as himself, and starts a task while you speak: “draft the quote and leave it in Drive”.</p><span class="tag">Call</span></div></li>
+        <li data-reveal><time>16:30</time><div class="hot"><b>Your phone lights up: “Your build is green.”</b><p>AFH is closed. The coding thread you left running handed Rafiq its result, and he told your phone. A tap opens him.</p><span class="tag new">New · Phone notifications</span></div></li>
+        <li data-reveal><time>21:00</time><div><b>Quiet hours</b><p>What he would say on his own waits for the morning. If you write to him, he still answers.</p><span class="tag">Check-in</span></div></li>
+      </ol>
+    </section>
+
+    <!-- his apps -->
+    <section class="section wrap" id="apps">
+      <div class="section-head">
+        <p class="kicker">His apps</p>
+        <h2 class="h2">He does things, not just <em>talk</em>.</h2>
+        <p class="sub">Connect an app in one click and he can work in it. When a site needs a browser, he has his own, and you can watch it live and take the wheel.</p>
+      </div>
+      <div class="fgrid three">
+        <article class="fcard" data-reveal>
+          <div class="ficon">⧉</div>
+          <h3>One click to connect</h3>
+          <p>Gmail, Drive, Calendar, GitHub, Notion, Slack, Linear and many more. Sign in once in your own browser; on iPhone it opens Safari, where you are already signed in.</p>
+          <div class="chips"><span class="badge">Gmail</span><span class="badge">Drive</span><span class="badge">Calendar</span><span class="badge">GitHub</span><span class="badge">Notion</span><span class="badge">+ many more</span></div>
+        </article>
+        <article class="fcard" data-reveal style="--d:.06s">
+          <div class="ficon">◉</div>
+          <h3>A browser you can watch</h3>
+          <p>See his browser live, with his pointer on the page. Press <b>Take control</b> when you want to do a step yourself, then hand it back. DevTools included.</p>
+        </article>
+        <article class="fcard" data-reveal style="--d:.12s">
+          <div class="ficon">⇄</div>
+          <h3>AFH hands him tasks</h3>
+          <p>A coding thread can give Rafiq a task and get the result back, and Rafiq can start work in AFH. One does the building, the other keeps you posted.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- how he reaches you -->
+    <section class="section wrap" id="reach">
+      <div class="section-head">
+        <p class="kicker">New in 1.60</p>
+        <h2 class="h2">He finds you, with AFH <em>closed</em>.</h2>
+        <p class="sub">An answer that arrives after you left, something he noticed, a question he cannot go on without: your phone tells you.</p>
+      </div>
+      <div class="reach2">
+        <div class="reach2-phone" data-reveal="left">
+          <figure class="ph"><img src="/assets/phone-rafiq.webp" width="600" height="1333" loading="lazy" decoding="async" alt="Rafiq in the AFH phone app">
+            <div class="ph-note" id="ph-note"><span class="ph-ic" data-mark-svg></span><p><b>Rafiq</b><span>Your build is green: 42 tests passed. Want me to open the pull request?</span></p><time>now</time></div>
+          </figure>
+        </div>
+        <div class="reach2-list">
+          <article data-reveal><h3>Phone notifications <span class="badge new">New</span></h3><p>On Android, with the AFH app fully closed. His answers to what you sent from your phone, what he says on his own, and when he needs your go-ahead. A tap opens him.</p></article>
+          <article data-reveal style="--d:.06s"><h3>Your words stay yours</h3><p>Turn <b>Show the message</b> off and the notification only says “Rafiq sent you a message”: no words leave your computer. Nothing is kept on the AFH server either way.</p></article>
+          <article data-reveal style="--d:.12s"><h3>Telegram, on any phone</h3><p>Give him a Telegram bot of your own and he reads and writes there. That is also how an iPhone that got AFH outside the App Store hears from him.</p></article>
+          <article data-reveal style="--d:.18s"><h3>Quiet when you want</h3><p>Quiet hours hold back what he says on his own. One switch turns notifications off, and <b>Send a test</b> shows you how they arrive.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- where he lives, his brain -->
+    <section class="section wrap" id="home">
+      <div class="section-head">
+        <p class="kicker">Where he lives</p>
+        <h2 class="h2">On your PC, or <em>always on</em>.</h2>
+        <p class="sub">He is yours: he runs on a machine of yours, with a model you choose, and a memory you can read.</p>
+      </div>
+      <div class="fgrid">
+        <article class="fcard" data-reveal>
+          <div class="ficon">⌂</div>
+          <h3>On your computer</h3>
+          <p>He lives in AFH, in his own window with a living 3D face in the sidebar. <b>Stay awake</b> keeps the computer on for him.</p>
+        </article>
+        <article class="fcard" data-reveal style="--d:.06s">
+          <div class="ficon">☁</div>
+          <h3>Or on a server of yours</h3>
+          <p>Give AFH <code>root@address</code> and it installs everything and brings him online, so he never sleeps. You can do it from the phone alone, with no computer at all.</p>
+        </article>
+        <article class="fcard" data-reveal>
+          <div class="ficon">✦</div>
+          <h3>A brain of his own</h3>
+          <p>He has his own model, separate from your coding threads: your ChatGPT or Gemini sign-in, a key, or a <b>free model in one tap</b>, with no account.</p>
+        </article>
+        <article class="fcard" data-reveal style="--d:.06s">
+          <div class="ficon">▤</div>
+          <h3>A memory and a vault</h3>
+          <p>What he remembers about you is a board you can read, correct and clear. Secrets he needs sit in a vault on your machine, not in the chat.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- make him yours -->
+    <section class="section wrap" id="make">
+      <div class="section-head">
+        <p class="kicker">Make him yours</p>
+        <h2 class="h2">18 characters. Or <em>your own</em>.</h2>
+        <p class="sub">Each character has a personality: how it moves when nothing is going on, and its own way to react. Or build one: 8 bodies, 5 shapes, ears and horns, and things to wear, in the colours you pick.</p>
+      </div>
+      <div class="alive">
+        <article data-reveal><b>Seen</b><p>Your message shows Sending, Delivered, then Seen with his face beside it.</p></article>
+        <article data-reveal style="--d:.05s"><b>Reading… Typing…</b><p>He takes a moment to read, and you see him write.</p></article>
+        <article data-reveal style="--d:.1s"><b>A reaction on every message</b><p>A laugh makes him jump, love makes him pulse, a cheer makes him spin.</p></article>
+        <article data-reveal style="--d:.15s"><b>He watches you type</b><p>He leans in, and already feels what you are saying before you send it.</p></article>
+      </div>
+      <p class="more-line"><a class="arrow-link" href="#rafiq">Try the characters at the top</a></p>
+    </section>
+
+    <section class="cta-band wrap">
+      <h2 class="display" data-reveal>He comes with <em>AFH</em>.</h2>
+      <p class="lead" data-reveal style="--d:.08s">Free, on your own computer. Install AFH, press the green face in the sidebar, and say hello.</p>
+      <div class="cta-row" data-reveal style="--d:.16s">
+        <a class="btn btn-primary btn-big" href="/download" data-os-cta>Download AFH</a>
+        <a class="btn btn-ghost btn-big" href="/download#phone">Get the phone app</a>
+      </div>
+    </section>
+  </main>
+
+  <footer data-footer></footer>
+  <script src="/js/layout.js"></script>
+  <script type="module" src="/js/home.js"></script>
+</body>
+</html>

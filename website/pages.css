@@ -382,3 +382,91 @@ html:not([data-os="mac"]) .dl-win, html[data-os="mac"] .dl-apple { background: l
 .dl-ways a { white-space: nowrap; }
 @media (max-width: 520px) { .dl-ways { gap: 0; } .dl-ways a { padding: 7px 10px; } .keys-panel { padding: 18px 16px; } }
 @media (min-width: 1000px) { .dl-hero { align-items: start; } .dl-hero .page-stage { position: sticky; top: 140px; margin-top: 60px; } }
+
+/* ==== "Stage" (Dec 2026): the inner pages in the new voice. Everything above keeps its structure; this
+   block gives it the new type, the new cards and the new section heads. ==== */
+.page-hero .display, .dl-hero .display { font-size: clamp(46px, 6.4vw, 92px); }
+.world.w-banner .kicker { color: #ffd9c2; }
+.subnav { top: 70px; background: rgb(var(--glass-rgb) / 0.72); border-color: var(--line-2); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.subnav a { font-size: 13.5px; padding: 7px 14px; }
+
+/* a group: its number as a big serif numeral, the headline, the standfirst on the same baseline */
+.group { padding: 12vh 0 2vh; }
+.group-head { grid-template-columns: minmax(0, 1fr); gap: 10px 40px; padding-top: 30px; border-top: 1px solid var(--line-2); }
+.group-n { grid-row: auto; padding: 0; font: italic 400 clamp(44px, 5vw, 72px)/0.8 var(--serif); letter-spacing: -0.02em; color: transparent; -webkit-text-stroke: 1px var(--orange); }
+.group-head .h2 { font-size: clamp(34px, 4.6vw, 62px); }
+@media (min-width: 901px) {
+  .group-head { grid-template-columns: 96px minmax(0, 1.1fr) minmax(0, 0.9fr); align-items: end; }
+  .group-n { grid-row: 1; padding: 0 0 6px; }
+}
+.fgrid { gap: 14px; }
+.fcard { padding: 30px; border-radius: var(--radius-lg); box-shadow: none; transition: border-color 0.3s, transform 0.5s var(--ease-out); }
+.fcard:hover { transform: translateY(-4px); border-color: var(--line-3); box-shadow: none; }
+.fcard::before { background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 138, 60, 0.14), transparent 60%); }
+.fcard h3 { font: 700 22px/1.2 var(--display); letter-spacing: -0.03em; }
+.fcard p { font-size: 15.5px; line-height: 1.6; }
+.ficon { width: 46px; height: 46px; border-radius: 50%; margin-bottom: 22px; background: none; border: 1px solid var(--line-3); color: var(--accent-ink); transition: transform 0.5s var(--ease-out), background 0.3s, color 0.3s; }
+.fcard:hover .ficon { transform: rotate(-8deg) scale(1.06); background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.ui { border-radius: 18px; }
+.mode { border-radius: var(--radius-lg); box-shadow: none; }
+.mode b { font: italic 400 34px/1 var(--serif); letter-spacing: -0.02em; }
+.mode.red { background: linear-gradient(160deg, #1a0d0f, #33121c); }
+.band { border-radius: clamp(28px, 4vw, 48px); }
+.band .facts li::before { background: var(--ink); color: var(--on-ink); }
+.cta-band .display { font-size: clamp(46px, 7.4vw, 108px); }
+.cta-band .btn-primary { background: var(--grad); color: #fff; box-shadow: var(--glow); }
+/* releases and long-form panels */
+.rel { border-radius: var(--radius-lg); }
+.rel-head h2 { font-family: var(--display); letter-spacing: -0.03em; }
+.rel .title { font: italic 400 24px/1.2 var(--serif); letter-spacing: -0.01em; color: var(--ink); }
+.dl-card { border-radius: var(--radius-lg); }
+.steps3 .fcard::after { font-family: var(--serif); font-style: italic; font-weight: 400; }
+.faq details, .faq .q { border-radius: 18px; }
+
+/* a strip of what is new, used at the top of a page's content */
+.newstrip { display: grid; gap: 1px; margin: 0 0 8vh; border: 1px solid var(--line-2); border-radius: var(--radius-lg); overflow: hidden; background: var(--line-2); }
+.newstrip a { display: grid; gap: 4px; padding: 22px 24px; background: var(--surface); transition: background 0.3s; }
+.newstrip a:hover { background: var(--surface-2); }
+.newstrip b { font: 700 18px var(--display); letter-spacing: -0.02em; }
+.newstrip span { font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
+.newstrip i { font: 500 11.5px var(--mono); font-style: normal; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-ink); }
+@media (min-width: 860px) { .newstrip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---- changelog: the version stays beside its notes as you read (written by scripts/site-changelog.py) ---- */
+.cl { display: grid; }
+.cl-rel { display: grid; gap: 14px 48px; padding: 40px 0; border-top: 1px solid var(--line-2); scroll-margin-top: 90px; }
+.cl-side { display: grid; gap: 4px; align-content: start; justify-items: start; }
+.cl-side h2 { font: 800 clamp(30px, 3.4vw, 46px)/1 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.cl-side h2 a:hover { color: var(--accent-ink); }
+.cl-side span { font-size: 14px; color: var(--ink-2); }
+.cl-side time { font: 500 12.5px var(--mono); letter-spacing: 0.06em; color: var(--ink-3); }
+.cl-side .badge { margin-top: 8px; font-style: normal; }
+.cl-rel.major .cl-side h2 { color: transparent; background: var(--grad); -webkit-background-clip: text; background-clip: text; }
+.cl-body .title { margin-bottom: 16px; font: italic 400 clamp(24px, 2.6vw, 34px)/1.15 var(--serif); letter-spacing: -0.01em; text-wrap: balance; }
+.cl-body ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.cl-body li { position: relative; padding-left: 22px; font-size: 15.5px; line-height: 1.6; color: var(--ink-2); }
+.cl-body li::before { content: ""; position: absolute; left: 2px; top: 0.66em; width: 7px; height: 7px; border-radius: 50%; background: var(--line-3); }
+.cl-rel.latest .cl-body li::before, .cl-rel.major .cl-body li::before { background: var(--orange); }
+.cl-body b { color: var(--ink); font-weight: 600; }
+.cl-body p:not(.title) { margin-top: 12px; font-size: 15.5px; color: var(--ink-2); }
+.cl-body code { padding: 1px 6px; border-radius: 6px; font-size: 13px; background: rgba(255, 106, 42, 0.1); color: var(--t-rust); }
+.cl-body a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--orange); text-underline-offset: 3px; }
+@media (min-width: 900px) {
+  .cl-rel { grid-template-columns: 250px minmax(0, 1fr); }
+  .cl-side { position: sticky; top: 96px; align-self: start; }
+}
+
+/* ---- the phone's screens in a row you can swipe, and small notes under an install line ---- */
+.scr [data-reveal] { opacity: 1; transform: none; transition: none; }
+.scr { margin: 0; flex: none; width: 236px; scroll-snap-align: center; }
+.scr img { display: block; width: 100%; height: auto; border-radius: 30px; border: 1px solid var(--line-2); box-shadow: var(--sh-3); transition: transform 0.5s var(--ease-out); }
+.scr:hover img { transform: translateY(-6px); }
+.scr figcaption { margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--ink-2); text-align: center; }
+.screens { display: flex; gap: 22px; margin: 0 calc(50% - 50vw) 40px; padding: 14px max(24px, calc(50vw - 560px)) 26px; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.screens:focus-visible { outline: 2px solid var(--orange); outline-offset: -2px; }
+@media (max-width: 640px) { .scr { width: 200px; } .scr img { border-radius: 26px; } .screens { gap: 16px; padding-inline: 20px; } }
+.install-note { margin: 8px 0 0; color: var(--ink-3); font-size: 13px; }
+.dl-card .display + .lead { margin-top: 26px; }
+/* the line under the headline's serif word needs air before the lead */
+.page-hero .display + .lead, .page-hero .display + p { margin-top: 30px; }
+.cta-band .display + .lead, .cta-band .h2 + .lead { margin-top: 28px; }

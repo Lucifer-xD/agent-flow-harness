@@ -31,6 +31,16 @@ Every desktop and phone release. The same list is at [agentflowharness.com/chang
 - **Make your own:** 8 bodies (box, ball, egg, pear, ghost, cloud, robot, mushroom), 5 shapes, ears and horns, and things to wear (glasses, shades, a cap, headphones, a bow tie, a crown, a party hat, a flower) in the colour you pick.
 - **Phone:** all of it, drawn by hand on the phone too.
 
+## 1.57.0 – 1.58.2 (2026-12-05)
+
+**Gemini from your Google sign-in**
+
+- **Gemini (web):** a new provider that uses your own gemini.google.com sign-in from your browser, the way ChatGPT (chat) does for ChatGPT. Every request is a temporary chat, so nothing lands in your Gemini history, and Gemini's own sandbox is cut off: the work runs through AFH's tools. It comes with a warning: this is not an official API, and Google may limit an account that is used this way.
+- **Several Google accounts:** a browser can hold up to eight Google accounts. Sign in all of them or only the ones you tick; AFH moves to the next when one reaches its limit.
+- **"Verify your account":** when Google asks you to verify an account before it answers, the error now has a button that opens Google's own page.
+- **Real model names:** Gemini (web) lists its models by the names Google gives them.
+- **Phone:** Gemini (web) chats on the phone too, with a share code from the computer.
+
 ## 1.55.1 and phone app 2.7.1 (2026-12-05)
 
 **A new Rafiq says when it has no model, and gets one in a tap**

@@ -27,7 +27,7 @@ from pathlib import Path
 SITE = "https://agentflowharness.com"
 ROOT = Path(__file__).resolve().parents[1]
 # the public pages, in the order llms.txt lists them (nginx's Markdown rewrite names the same ones)
-PAGES = ["index", "features", "download", "cli", "models", "docs", "api", "changelog"]
+PAGES = ["index", "features", "rafiq", "download", "cli", "models", "docs", "api", "changelog"]
 SKILL = "agents/afh/SKILL.md"
 AGENT_KEYS = ("endpoint", "method", "instructions", "documentation")  # the site search, as each page's <meta name="agent:...">
 

@@ -5,7 +5,8 @@
 // reads), so the version, size, date and checksum shown anywhere are always the real ones.
 (() => {
   const page = document.body.dataset.page || "";
-  const LINKS = [["features", "Product"], ["cli", "Terminal"], ["models", "Models"], ["plugins", "Plugins"], ["docs", "Docs"], ["api", "API"], ["changelog", "Changelog"]];
+  const LINKS = [["features", "Product"], ["rafiq", "Rafiq"], ["models", "Models"], ["plugins", "Plugins"], ["docs", "Docs"], ["changelog", "Changelog"]];
+  const MORE = [["cli", "Terminal"], ["api", "API"]]; // in the phone menu and the footer, not in the bar
   const link = ([id, label]) => `<a href="/${id}"${page === id ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
   // the app's own logo, at work (the animation is in styles.css, the same as AFH's)
   let uid = 0;
@@ -48,10 +49,10 @@
     const menu = document.createElement("div");
     menu.className = "menu";
     menu.id = "menu";
-    menu.innerHTML = `<nav aria-label="Menu">${[["", "Home"], ...LINKS, ["download", "Download"]].map(([id, label], i) =>
+    menu.innerHTML = `<nav aria-label="Menu">${[["", "Home"], ...LINKS, ...MORE, ["download", "Download"]].map(([id, label], i) =>
       `<a href="/${id}" style="--i:${i}"${page === (id || "home") ? ' class="active"' : ""}>${label}</a>`).join("")}</nav>
       <div class="menu-auth" data-auth-menu><a class="btn btn-ghost" href="/account">Sign in</a><a class="btn btn-primary" href="/account?signup">Create account</a></div>
-      <p class="menu-foot">AFH <span data-version>1.54.1</span> · the desktop app for Windows</p>`;
+      <p class="menu-foot">AFH <span data-version>1.60.0</span> · the desktop app for Windows</p>`;
     nav.after(menu);
     nav.querySelector(".theme-btn").addEventListener("click", () => window.afhTheme.set(window.afhTheme.get() === "dark" ? "light" : "dark"));
     const burger = nav.querySelector(".burger");
@@ -94,13 +95,14 @@
       <div class="footer-top">
         <div class="footer-brand">
           <a class="brand" href="/">${markSvg(40)}<span>Agent Flow Harness</span></a>
-          <p>A coding agent that plans, delegates and writes code on your own computer, with the models you choose. A desktop app for Windows, also on Mac.</p>
-          <a class="footer-release" href="/changelog"><span class="dot"></span>Version <span data-version>1.54.1</span> · <span data-date>Dec 5, 2026</span></a>
+          <p>An agent that plans the work, does it on your own computer with the models you choose, and tells you when it is done. A desktop app for Windows, also on Mac and your phone.</p>
+          <a class="footer-release" href="/changelog"><span class="dot"></span>Version <span data-version>1.60.0</span> · <span data-date>Dec 6, 2026</span></a>
         </div>
         <nav class="footer-cols" aria-label="Footer">
-          <div><h4>Product</h4><a href="/features">Features</a><a href="/features#modes">Modes</a><a href="/cli">Terminal</a><a href="/models">Models</a><a href="/plugins">Plugins</a><a href="/plugins#connectors">Connectors</a><a href="/download">Download</a><a href="/changelog">Changelog</a><a href="/privacy">Privacy</a></div>
-          <div><h4>Use it</h4><a href="/docs">Getting started</a><a href="/docs#providers">Add a provider</a><a href="/chat">Web chat</a><a href="/computers">Your computers</a><a href="/account?signup">Create account</a></div>
-          <div><h4>Developers</h4><a href="/api">API reference</a><a href="/sdk/afh_sdk.py" download>Python SDK</a><a href="/sdk/afh.mjs" download>JavaScript SDK</a><a href="/api#events">Live events</a><a href="/docs#faq">FAQ</a></div>
+          <div><h4>Product</h4><a href="/features">Features</a><a href="/features#modes">Modes</a><a href="/models">Models</a><a href="/plugins">Plugins</a><a href="/plugins#connectors">Connectors</a><a href="/download">Download</a><a href="/changelog">Changelog</a></div>
+          <div><h4>Rafiq &amp; phone</h4><a href="/rafiq">Meet Rafiq</a><a href="/rafiq#apps">His apps</a><a href="/rafiq#reach">Notifications</a><a href="/download#phone">Phone app</a><a href="/chat">Web chat</a><a href="/computers">Your computers</a></div>
+          <div><h4>Use it</h4><a href="/docs">Getting started</a><a href="/docs#providers">Add a provider</a><a href="/models#free">Free models</a><a href="/cli">Terminal</a><a href="/docs#faq">FAQ</a><a href="/account?signup">Create account</a></div>
+          <div><h4>Developers</h4><a href="/api">API reference</a><a href="/sdk/afh_sdk.py" download>Python SDK</a><a href="/sdk/afh.mjs" download>JavaScript SDK</a><a href="/api#events">Live events</a><a href="https://github.com/Lucifer-xD/agent-flow-harness" rel="noopener">GitHub</a><a href="/privacy">Privacy</a></div>
         </nav>
       </div>
       <div class="footer-word" aria-hidden="true">Agent Flow Harness</div>
@@ -209,7 +211,7 @@
 
   // cards light up under the pointer
   document.addEventListener("pointermove", (e) => {
-    const card = e.target.closest?.(".fcard, .tile, .glow-edge");
+    const card = e.target.closest?.(".fcard, .tile, .glow-edge, .card");
     if (!card) return;
     const r = card.getBoundingClientRect();
     card.style.setProperty("--mx", `${e.clientX - r.left}px`);
@@ -245,7 +247,7 @@
   const mc = document.modelContext || navigator.modelContext;
   if (!mc || typeof mc.registerTool !== "function") return;
   const site = location.origin;
-  const PAGES = ["index", "features", "download", "cli", "models", "docs", "api", "changelog"];
+  const PAGES = ["index", "features", "rafiq", "download", "cli", "models", "docs", "api", "changelog"];
   const get = async (path) => {
     const r = await fetch(path, { cache: "no-cache" });
     if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);

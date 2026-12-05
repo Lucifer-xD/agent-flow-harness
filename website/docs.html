@@ -22,13 +22,13 @@
   <meta property="og:description" content="Install Agent Flow Harness, connect a model, and run your first thread. Modes, goals, helpers, approvals, undo, worktrees, commands, hooks, shortcuts and more.">
   <meta property="og:type" content="website">
   <!-- /seo -->
-  <meta name="theme-color" content="#f6f5f3">
+  <meta name="theme-color" content="#f3f1ec">
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/docs.css">
   <link rel="stylesheet" href="/world.css">
   <script type="importmap">
@@ -344,6 +344,7 @@ afh race discard &lt;id&gt;</code></pre></div>
           <li>On the computer, click <b>Sign in</b> at the bottom of the sidebar (the account button, next to the settings, language and theme buttons). Your browser opens <a href="/account">agentflowharness.com/account</a>: sign in or create the account there and approve the computer (check the code matches). AFH never sees your password. Turn <b>Reachable from your phone</b> off to hide the computer again.</li>
           <li>In the app, sign in with the same account (<b>Connect your computer</b> on Home). Its threads appear under <b>Threads</b>; press <b>+</b> and choose <b>Computer</b> to start work in any project, with the agent, the model and what it may do.</li>
           <li>While a thread works, the app keeps a quiet line open and notifies you when it needs an answer or is done. On Android you can allow or deny from the notification. Sending files and seeing the screen need AFH 1.36 on the computer; the window says when its screen is viewed.</li>
+          <li><b>Models and accounts on the phone.</b> Under <b>You → Models</b>, open a provider to switch single models off so the picker shows only the ones you use, and to remove one account or key when several are signed in. Sign-ins open in your phone's own browser, where you are already signed in.</li>
           <li>The account is only for remote access; AFH itself needs none. The server keeps your email, a hash of your password and your list of computers — never threads, files or keys. Traffic goes over HTTPS through agentflowharness.com.</li>
           <li>Anyone signed in to the account can use AFH on your computers like you, including running commands. Use a strong password; changing it signs out every phone. Rename or remove computers, change the password or delete the account on <a href="/account">your account page</a>.</li>
           <li>Who can reach the computer is decided only on the computer: remote access settings can't be changed from the phone.</li>
@@ -361,6 +362,8 @@ afh race discard &lt;id&gt;</code></pre></div>
           <li><b>Its browser.</b> A live window shows the browser it is using. <b>Take control</b> makes it yours until you hand it back.</li>
           <li><b>Routines and triggers.</b> A routine runs on time. A trigger waits for something: a new mail or event in a connected app, a page that changes, a file in a folder, or a private link that a shop, a script or a Shortcut can open. Triggers only read.</li>
           <li><b>Telegram.</b> Under <b>Reach you anywhere</b> paste the token of a bot you made with @BotFather, open the bot and press Start. Rafiq then answers you there and writes when a routine or a trigger has something for you, with AFH closed.</li>
+          <li><b>Phone notifications.</b> With the phone app signed in to the same account, what Rafiq writes arrives as a notification even when AFH is closed on the phone: an answer to something you sent from the phone, what a routine or a trigger found, a question he waits on. Tap it and his chat opens. Quiet hours hold back what he says on his own, and <b>Show the message</b> can be switched off so only his name shows. Android for now; on an iPhone his Telegram bot covers it.</li>
+          <li><b>His look.</b> Eighteen ready characters, eight bodies, things to wear and a personality that decides how he moves and answers. A change shows at once, on the computer and on the phone.</li>
           <li><b>A call.</b> With a ChatGPT (chat) sign-in, call Rafiq from its window or from the phone and talk to a live voice.</li>
           <li><b>From a thread.</b> A coding thread can hand a task to your agent, or to another AFH of yours, and get the result back.</li>
         </ul>

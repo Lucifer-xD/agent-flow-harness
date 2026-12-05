@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 SITE = "https://agentflowharness.com"
-PAGES = ["index", "features", "download", "cli", "models", "docs", "api", "changelog"]
+PAGES = ["index", "features", "rafiq", "download", "cli", "models", "docs", "api", "changelog"]
 PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"]  # newest first
 SERVER = {"name": "agentflowharness", "title": "Agent Flow Harness"}
 INSTRUCTIONS = ("Read-only facts about Agent Flow Harness (AFH), the free open-source AI coding agent: its newest release "
@@ -34,7 +34,7 @@ TOOLS = [
                      "required": ["query"]},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "afh_read_page", "title": "Read a page of agentflowharness.com",
-     "description": "One page of agentflowharness.com as Markdown: the home page, features, download, the terminal app, models, "
+     "description": "One page of agentflowharness.com as Markdown: the home page, features, Rafiq (the personal agent), download, the terminal app, models, "
                     "the getting-started docs, the local API reference, or the changelog.",
      "inputSchema": {"type": "object", "properties": {"page": {"type": "string", "enum": PAGES}}, "required": ["page"]},
      "annotations": {"readOnlyHint": True, "openWorldHint": False}},

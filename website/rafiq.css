@@ -1,0 +1,39 @@
+/* Rafiq's own page. His stage is the home page's (.rq in home.css), here as the page's opening. */
+.rq.rq-page { margin-top: 84px; }
+.rq.rq-page .rq-in { padding-bottom: 6px; }
+@media (min-width: 980px) { .rq.rq-page .rq-stage { min-height: 600px; } }
+
+/* a day with him: the hours down the side, what happened beside them */
+.day { display: grid; margin: 0; padding: 0; list-style: none; }
+.day li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 26px; }
+.day time { position: relative; padding-top: 26px; font: 500 14px var(--mono); letter-spacing: 0.04em; color: var(--ink-3); }
+.day time::after { content: ""; position: absolute; right: -19px; top: 32px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--line-3); z-index: 1; }
+.day li > div { position: relative; padding: 22px 26px 24px; margin: 6px 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); transition: border-color 0.3s, transform 0.5s var(--ease-out); }
+.day li > div:hover { border-color: var(--line-3); transform: translateX(6px); }
+.day li > div::before { content: ""; position: absolute; left: -14px; top: -6px; bottom: -6px; width: 1px; background: var(--line-2); }
+.day b { display: block; margin-bottom: 6px; font: 700 clamp(19px, 2vw, 24px)/1.2 var(--display); letter-spacing: -0.03em; }
+.day p { max-width: 640px; font-size: 15.5px; line-height: 1.6; color: var(--ink-2); }
+.day .tag { display: inline-block; margin-top: 14px; padding: 3px 11px; border-radius: 999px; font: 500 12px var(--mono); letter-spacing: 0.04em; color: var(--ink-2); background: rgb(var(--ink-rgb) / 0.07); }
+.day .tag.new { color: #fff; background: var(--grad); }
+.day .hot { border-color: transparent; background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--grad) border-box; }
+.day li.in time::after { border-color: var(--orange); background: var(--orange); transition: background 0.4s 0.3s, border-color 0.4s 0.3s; }
+@media (max-width: 620px) { .day li { grid-template-columns: 1fr; } .day time { padding-top: 14px; } .day time::after, .day li > div::before { display: none; } }
+
+/* how he reaches you: the phone, and what it can do */
+.reach2 { display: grid; gap: 30px 60px; align-items: center; }
+.reach2-phone { display: grid; justify-items: center; }
+.reach2-phone .ph { width: min(300px, 78vw); }
+.reach2-list { display: grid; gap: 1px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); overflow: hidden; background: var(--line-2); }
+.reach2-list article { padding: 24px 26px; background: var(--surface); }
+.reach2-list h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font: 700 20px var(--display); letter-spacing: -0.03em; }
+.reach2-list p { font-size: 15.5px; line-height: 1.6; color: var(--ink-2); }
+.reach2-list p b { color: var(--ink); font-weight: 600; }
+@media (min-width: 900px) { .reach2 { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); } }
+
+/* alive: four small facts in a row */
+.alive { display: grid; gap: 14px; }
+.alive article { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.alive b { display: block; margin-bottom: 8px; font: italic 400 26px/1.1 var(--serif); letter-spacing: -0.01em; }
+.alive p { font-size: 15px; line-height: 1.55; color: var(--ink-2); }
+@media (min-width: 700px) { .alive { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1040px) { .alive { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
