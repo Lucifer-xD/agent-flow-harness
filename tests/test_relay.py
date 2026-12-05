@@ -576,3 +576,52 @@ def test_sync_off_keeps_a_computers_rafiq_off_the_phone(relay):
         assert phone.get(f"/r/{comp['id']}/api/sessions", headers=me).status_code == 503  # the rest of the computer is not Sync's: offline here
         phone.put("/relay/api/prefs", json={"sync": True}, headers=me)
         assert phone.get(f"/r/{comp['id']}/api/agent/chat", headers=me).status_code == 503
+
+
+def test_a_computer_notifies_the_accounts_phones_and_only_those(relay, monkeypatch):
+    phone = TestClient(relay.app)
+    app_token = phone.post("/relay/api/signup", json={"email": "p@example.com", "password": "correct horse", "kind": "app"}).json()["token"]
+    mine = {"authorization": f"Bearer {app_token}"}
+    comp = phone.post("/relay/api/computers", json={"name": "Home"}, headers=mine).json()
+    pc = {"authorization": f"Bearer {comp['token']}"}
+    other = TestClient(relay.app).post("/relay/api/signup", json={"email": "q@example.com", "password": "correct horse", "kind": "app"}).json()["token"]
+
+    # a phone hands over its token (twice is once), someone else's phone its own
+    assert phone.post("/relay/api/push/token", json={"token": "t" * 40}).status_code == 401
+    assert phone.post("/relay/api/push/token", json={"token": "short"}, headers=mine).status_code == 400
+    for _ in range(2):
+        assert phone.post("/relay/api/push/token", json={"token": "a" * 40, "platform": "android"}, headers=mine).json()["ok"]
+    phone.post("/relay/api/push/token", json={"token": "b" * 40, "platform": "ios"}, headers=mine)
+    phone.post("/relay/api/push/token", json={"token": "z" * 40}, headers={"authorization": f"Bearer {other}"})
+    assert phone.get("/relay/api/push", headers=pc).json() == {"ready": False, "phones": 2}
+    assert phone.get("/relay/api/push", headers=mine).status_code == 401  # a computer's question
+
+    # no key on the server: it says so
+    assert phone.post("/relay/api/push", json={"title": "Rafiq", "body": "Done."}, headers=pc).status_code == 503
+
+    took = []
+
+    async def fake(rows, title, body, data=None):
+        took.append((sorted(r["token"][0] + ":" + r["platform"] for r in rows), title, body, data))
+        return 1, ["b" * 40]  # the iPhone's token is no longer known
+
+    monkeypatch.setattr(relay.push, "ready", lambda: True)
+    monkeypatch.setattr(relay.push, "send", fake)
+    assert phone.post("/relay/api/push", json={"title": "Rafiq", "body": "  "}, headers=pc).status_code == 400
+    assert phone.post("/relay/api/push", json={"title": "Rafiq", "body": "Done.", "kind": "nonsense"}, headers=mine).status_code == 401
+    r = phone.post("/relay/api/push", json={"title": "Rafiq", "body": "Done.", "kind": "nonsense"}, headers=pc)
+    assert r.json() == {"sent": 1, "phones": 1}
+    assert took == [(["a:android", "b:ios"], "Rafiq", "Done.", {"kind": "message", "computer": comp["id"]})]
+    assert phone.get("/relay/api/push", headers=pc).json()["phones"] == 1  # the dead token is forgotten
+
+    # signing the phone's notifications off
+    assert phone.post("/relay/api/push/forget", json={"token": "a" * 40}, headers=mine).json()["ok"]
+    assert phone.get("/relay/api/push", headers=pc).json()["phones"] == 0
+
+
+def test_a_push_message_is_shaped_for_each_phone(relay):
+    a = relay.push.message("tok", "android", "Rafiq", "x" * 900, {"kind": "message", "none": None})["message"]
+    assert a["android"]["priority"] == "HIGH" and "notification" not in a  # the app decides whether to show it
+    assert a["data"]["kind"] == "message" and len(a["data"]["body"]) == 500 and "none" not in a["data"]
+    i = relay.push.message("tok", "ios", "Rafiq", "Hi")["message"]
+    assert i["notification"] == {"title": "Rafiq", "body": "Hi"} and "android" not in i

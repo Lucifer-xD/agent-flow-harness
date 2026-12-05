@@ -68,4 +68,8 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Notifications with the app closed. The Firebase project's own values are not in the repository: a build
+    // that has them keeps them in src/main/res/values/push.xml (see docs/push.md); without it nothing is asked of Firebase.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }

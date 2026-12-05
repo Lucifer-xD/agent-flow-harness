@@ -32,6 +32,7 @@ class Settings extends ChangeNotifier {
   final Map<String, Map<String, dynamic>> info = {}; // provider id → model → {name, variants, ids}: what its list said
   final Map<String, Map<String, dynamic>> shared = {}; // provider id → the provider as a computer shared it
   final Map<String, List<Map<String, dynamic>>> accounts = {}; // provider id → its keys and sign-ins; keys/auth hold the one in use
+  final Map<String, Set<String>> modelsOff = {}; // provider id → the models the user switched off: they stay out of the picker
   String? relayToken;
   String? relayEmail;
 
@@ -77,6 +78,9 @@ class Settings extends ChangeNotifier {
     }
     try {
       (jsonDecode(_p.getString('models.info') ?? '{}') as Map<String, dynamic>).forEach((k, v) => info[k] = Map<String, dynamic>.from(v as Map));
+    } catch (_) {}
+    try {
+      (jsonDecode(_p.getString('models.off') ?? '{}') as Map<String, dynamic>).forEach((k, v) => modelsOff[k] = {for (final x in v as List) '$x'});
     } catch (_) {}
   }
 
@@ -186,7 +190,50 @@ class Settings extends ChangeNotifier {
   Map<String, dynamic>? activeAccount(String provider) {
     final list = accounts[provider] ?? const <Map<String, dynamic>>[];
     final id = _p.getString('acct.$provider');
-    return list.where((a) => a['id'] == id).firstOrNull ?? list.firstOrNull;
+    return list.where((a) => a['id'] == id).firstOrNull ?? list.where(accountOn).firstOrNull ?? list.firstOrNull;
+  }
+
+  /// An account the user switched off stays saved but is never used or moved to.
+  bool accountOn(Map account) => account['enabled'] != false;
+
+  /// Switches an account on or off. The one in use hands over to the next one that is on; the last one that
+  /// is on can't be switched off (false).
+  Future<bool> setAccountOn(String provider, String id, bool on) async {
+    final list = accounts[provider] ?? const <Map<String, dynamic>>[];
+    final a = list.where((x) => x['id'] == id).firstOrNull;
+    if (a == null) return false;
+    if (on) {
+      a.remove('enabled');
+    } else {
+      final at = list.indexOf(a);
+      final next = [...list.skip(at + 1), ...list.take(at)].where(accountOn).firstOrNull;
+      if (next == null) return false;
+      a['enabled'] = false;
+      if (activeAccount(provider) == a) await _p.setString('acct.$provider', '${next['id']}');
+    }
+    await _saveAccounts(provider);
+    notifyListeners();
+    return true;
+  }
+
+  // ---- models switched off ----
+
+  bool modelOn(String provider, String model) => !(modelsOff[provider]?.contains(model) ?? false);
+
+  /// Switches models on or off for the picker. The last one that is on stays on (false).
+  Future<bool> setModelsOn(String provider, Iterable<String> which, bool on) async {
+    final off = modelsOff.putIfAbsent(provider, () => {});
+    if (on) {
+      off.removeAll(which);
+    } else {
+      final left = (models[provider] ?? const <String>[]).where((m) => !off.contains(m) && !which.contains(m));
+      if (left.isEmpty) return false;
+      off.addAll(which);
+    }
+    if (off.isEmpty) modelsOff.remove(provider);
+    await _p.setString('models.off', jsonEncode({for (final e in modelsOff.entries) e.key: e.value.toList()}));
+    notifyListeners();
+    return true;
   }
 
   /// What to call an account: its own label, who signed in, or the end of its key.
@@ -318,6 +365,7 @@ class Settings extends ChangeNotifier {
     final a = (accounts[provider] ?? const []).where((x) => x['id'] == id).firstOrNull;
     if (a == null) return;
     a.remove('rest');
+    a.remove('enabled');
     await _p.setString('acct.$provider', id);
     await _saveAccounts(provider);
     notifyListeners();
@@ -358,7 +406,7 @@ class Settings extends ChangeNotifier {
     final at = list.indexOf(cur);
     for (var n = 1; n < list.length; n++) {
       final a = list[(at + n) % list.length];
-      if (((a['rest'] as num?) ?? 0) > now) continue;
+      if (((a['rest'] as num?) ?? 0) > now || !accountOn(a)) continue;
       await _p.setString('acct.$provider', '${a['id']}');
       await _saveAccounts(provider);
       notifyListeners();

@@ -2313,6 +2313,13 @@ async def agent_chat_do(what: str, request: Request, body: dict = Body(default={
         if away and str(body.get("op") or "list") not in ("list", "enabled", "connect", "cancel", "disconnect", "custom"):
             return JSONResponse({"error": "That is set up on the computer AFH runs on"}, status_code=403)
         body = {**body, "back": "relay" if away else ""}
+    if what == "send":
+        # typed on a phone or the website: its answer is told to the phones too, in case the app is closed by then
+        from .engine import push
+
+        away = _away(request)
+        push.sent_from("away" if away else "here")
+        body = {**body, "away": away}
     try:
         return {**(await peers.agent_call(engine, what, body)), "home": peers.home()}
     except peers.PeerError as exc:
@@ -2588,6 +2595,9 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
     except PermissionError as exc:
         return JSONResponse({"error": str(exc)}, status_code=403)
     if what == "message":
+        from .engine import push
+
+        push.sent_from("away" if body.get("away") else "here")
         return await peers.chat_send(engine, str(body.get("text") or ""), attach=body.get("attach"), voice=bool(body.get("voice")))
     if what == "file":
         return peers.chat_file(engine, str(body.get("path") or ""), bool(body.get("full")))

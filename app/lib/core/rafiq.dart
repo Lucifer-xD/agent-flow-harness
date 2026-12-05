@@ -247,6 +247,7 @@ class Rafiq extends ChangeNotifier {
     if (v['messages'] is! List) return;
     final before = _newest(view);
     view = v;
+    _overlay(); // a change of its look still on its way stays on the screen
     loaded = true;
     error = v['error'] == null ? null : '${v['error']}';
     final now = _newest(v);
@@ -402,7 +403,52 @@ class Rafiq extends ChangeNotifier {
       _keeping = false;
     }
   }
-  Future<void> setProfile(J fields) => _do('profile', fields);
+
+  // Its name, look and personality change on the phone at once; its computer hears it behind. Taps that come
+  // while one is on its way are sent together afterwards, and an answer on its way never undoes a newer tap.
+  J _unsent = {}, _flying = {};
+  bool _sendingProfile = false;
+
+  static J _patched(J base, J patch) => {
+    ...base,
+    ...patch,
+    if (patch['look'] is Map) 'look': {...asMap(base['look']), ...asMap(patch['look'])},
+  };
+
+  void _overlay() {
+    if (_flying.isEmpty && _unsent.isEmpty) return;
+    view = {...view, 'profile': _patched(_patched(profile, _flying), _unsent)};
+    Settings.i.put('rafiq.look', jsonEncode(asMap(profile['look'])), quiet: true);
+  }
+
+  Future<void> setProfile(J fields) async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    _unsent = _patched(_unsent, fields);
+    _overlay();
+    notifyListeners();
+    if (_sendingProfile) return;
+    _sendingProfile = true;
+    try {
+      while (_unsent.isNotEmpty) {
+        _flying = _unsent;
+        _unsent = {};
+        try {
+          final got = await p.post('/api/agent/chat/profile', _flying);
+          _flying = {};
+          _take(got);
+        } catch (_) {
+          _flying = {};
+          _unsent = {};
+          unawaited(refresh()); // show what its computer really has
+          rethrow;
+        }
+      }
+    } finally {
+      _sendingProfile = false;
+      notifyListeners();
+    }
+  }
 
   // ---- how it lives with the user (AFH 1.55: companion.py) ----
 

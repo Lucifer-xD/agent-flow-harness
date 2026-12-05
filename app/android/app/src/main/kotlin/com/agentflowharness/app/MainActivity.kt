@@ -18,6 +18,17 @@ import kotlin.concurrent.thread
 class MainActivity : FlutterFragmentActivity() {
     private var channel: MethodChannel? = null
     private var pending: Map<String, Any?>? = null
+    private var opened: String? = null // what a tapped notification wants on screen ("rafiq"), until Flutter asks
+
+    companion object {
+        @Volatile var visible = false // the app is on screen: a push for what is already there stays quiet
+        @Volatile var live: MainActivity? = null
+    }
+
+    /** Firebase gave this phone a new push token: the app hands it to the AFH account. */
+    fun pushToken(token: String) {
+        channel?.invokeMethod("pushToken", token)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -54,6 +65,26 @@ class MainActivity : FlutterFragmentActivity() {
                         stopService(Intent(this@MainActivity, LiveService::class.java))
                         result.success(true)
                     }
+                    "pushToken" -> Push.token { t ->
+                        // a debug build says its token in the log, so a test can ring this phone without an account
+                        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) android.util.Log.d("AFH", "push token: $t")
+                        runOnUiThread { result.success(t) }
+                    }
+                    "pushSetup" -> { // what the service needs with the app closed: on or off, its colour, its words
+                        getSharedPreferences("afh.push", MODE_PRIVATE).edit()
+                            .putBoolean("on", call.argument<Boolean>("on") ?: true)
+                            .putInt("color", (call.argument<Number>("color") ?: 0xFFFF5A3C).toInt())
+                            .putString("needs", call.argument<String>("needs")).apply()
+                        result.success(true)
+                    }
+                    "rafiqNote" -> { // the app itself heard the agent while in the background: the same notification
+                        Push.show(this@MainActivity, call.argument<String>("title") ?: "AFH", call.argument<String>("body") ?: "", call.argument<String>("kind") ?: "message")
+                        result.success(true)
+                    }
+                    "opened" -> {
+                        result.success(opened)
+                        opened = null
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -66,6 +97,17 @@ class MainActivity : FlutterFragmentActivity() {
         plain(window.decorView)
     }
 
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        live = this
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
     /** With a real keyboard attached, Android paints a pale highlight over whichever view has the focus: here that is
      *  the whole app. Flutter draws its own focus, so the system's is switched off. */
     private fun plain(v: View) {
@@ -74,6 +116,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
+        if (live === this) live = null
         if (isFinishing) {
             stopService(Intent(this, LiveService::class.java))
             stopService(Intent(this, CallService::class.java))
@@ -87,6 +130,12 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun take(i: Intent?) {
+        val open = i?.getStringExtra("afh.open")
+        if (i != null && open != null && (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) { // a notification was tapped
+            i.removeExtra("afh.open")
+            opened = open
+            channel?.invokeMethod("openNow", null)
+        }
         if (i == null || (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE)) return
         if (i.getBooleanExtra("afh.taken", false) || (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         i.putExtra("afh.taken", true)

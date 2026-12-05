@@ -43,8 +43,18 @@ class Native {
     if (!Platform.isAndroid) return;
     _channel.setMethodCallHandler((c) async {
       if (c.method == 'sharedNow') unawaited(_take());
+      if (c.method == 'openNow') unawaited(_opened());
+      if (c.method == 'pushToken' && c.arguments is String) unawaited(Push.register(token: c.arguments as String));
     });
     _take();
+    unawaited(_opened());
+    Push.start();
+  }
+
+  /// A notification the phone showed with the app closed was tapped: go where it points.
+  static Future<void> _opened() async {
+    final what = await _channel.invokeMethod<String>('opened').catchError((_) => null);
+    if (what == 'rafiq') Notify.onOpenRafiq?.call();
   }
 
   static const _clip = MethodChannel('afh/clipboard');
@@ -145,6 +155,73 @@ Future<void> onNotificationAction(NotificationResponse r) async {
       body: jsonEncode({'decision': r.actionId == 'allow' ? 'once' : 'reject'}),
     );
   } catch (_) {}
+}
+
+/// Notifications with the app closed (Android): Firebase gives this phone a token, the AFH account keeps it, and
+/// the computer the user's agent lives on asks the AFH server to ring the account's phones (relay/push.py).
+/// An iPhone installed outside the App Store has no push: there the agent's Telegram bot does this.
+class Push {
+  static String? token; // this phone's, once Firebase gave one
+  static String? _sentFor; // the account it was handed to
+  static bool get on => Platform.isAndroid && token != null;
+
+  /// At start, and whenever the account or the notification settings change.
+  static void start() {
+    if (!Platform.isAndroid) return;
+    Settings.i.addListener(_changed);
+    Rafiq.i.addListener(_setup);
+    unawaited(register());
+  }
+
+  static String _was = '';
+  static void _changed() {
+    final now = '${Settings.i.relayToken != null}/${Settings.i.flag('rafiq.notify', true)}';
+    if (now == _was) return;
+    _was = now;
+    unawaited(register());
+  }
+
+  static String _setupWas = '';
+  static void _setup() {
+    final now = '${Settings.i.flag('rafiq.notify', true)}/${Rafiq.i.look.accent}/$arabic';
+    if (now == _setupWas) return;
+    _setupWas = now;
+    _channel.invokeMethod('pushSetup', {'on': Settings.i.flag('rafiq.notify', true), 'color': Rafiq.i.look.accent, 'needs': t('{} needs you to go on.')}).catchError((_) => null);
+  }
+
+  /// Hands this phone's token to the AFH account (or takes it back when notifications are off or signed out).
+  static Future<void> register({String? token}) async {
+    if (!Platform.isAndroid) return;
+    try {
+      Push.token = token ?? Push.token ?? await _channel.invokeMethod<String>('pushToken');
+    } catch (_) {}
+    _setup();
+    final t = Push.token, session = Settings.i.relayToken;
+    if (t == null || session == null) return;
+    final want = Settings.i.flag('rafiq.notify', true);
+    final mark = '$session/$t/$want';
+    if (_sentFor == mark) return;
+    try {
+      final res = await http
+          .post(Uri.parse('$server/relay/api/push/${want ? 'token' : 'forget'}'), headers: {'authorization': 'Bearer $session', 'content-type': 'application/json'}, body: jsonEncode({'token': t, 'platform': 'android'}))
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode < 300) _sentFor = mark;
+    } catch (_) {}
+  }
+
+  /// Before signing out of the account: this phone stops ringing for it.
+  static Future<void> forget() async {
+    final t = token, session = Settings.i.relayToken;
+    if (!Platform.isAndroid || t == null || session == null) return;
+    _sentFor = null;
+    try {
+      await http
+          .post(Uri.parse('$server/relay/api/push/forget'), headers: {'authorization': 'Bearer $session', 'content-type': 'application/json'}, body: jsonEncode({'token': t}))
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
+  }
+
+  static void note(String title, String body, String kind) => _channel.invokeMethod('rafiqNote', {'title': title, 'body': body, 'kind': kind}).catchError((_) => null);
 }
 
 class Notify {
@@ -321,6 +398,8 @@ class Notify {
     if (!Settings.i.flag('rafiq.notify', true) || inFront) return;
     final body = text.trim().replaceAll(RegExp(r'[#*`>]+'), '');
     if (body.isEmpty) return;
+    // Android with push: the phone's own service shows it, so the same words from Firebase are not shown twice
+    if (Push.on) return Push.note(name, body.length > 300 ? '${body.substring(0, 299)}…' : body, 'message');
     _show('rafiq', name, body.length > 240 ? '${body.substring(0, 240)}…' : body, channel: 'rafiq', channelName: name, payload: {'rafiq': 1}, loud: true, color: Color(Rafiq.i.look.accent));
   }
 
@@ -330,6 +409,7 @@ class Notify {
     final h = Rafiq.i.host;
     // the question itself is already on the phone, with its buttons: one notification, not two
     if (h != null && Settings.i.flag('notify.asks', true) && (Hubs.i.of(h.id)?.asks.values.any((a) => a.sid == Rafiq.i.thread) ?? false)) return;
+    if (Push.on) return Push.note(name, t('{} needs you to go on.', name), 'ask');
     _show('rafiq.needs', name, t('{} needs you to go on.', name), channel: 'rafiq', channelName: name, payload: {'rafiq': 1}, loud: true, color: Color(Rafiq.i.look.accent));
   }
 

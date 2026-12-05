@@ -98,13 +98,19 @@ def public() -> dict:
     """What the agent's page shows of its channels: never the token."""
     t = _tg()
     if not t.get("token"):
-        return {"telegram": {"on": False}}
+        return {"telegram": {"on": False}, "push": _push()}
     out = {"on": True, "bot": t.get("bot") or "", "name": t.get("name") or "", "paired": bool(t.get("chat")), "who": t.get("who") or ""}
     if not t.get("chat") and t.get("bot"):
         out["link"] = f"https://t.me/{t['bot']}?start={t.get('code') or ''}"
     if BOT.error:
         out["error"] = BOT.error
-    return {"telegram": out}
+    return {"telegram": out, "push": _push()}
+
+
+def _push() -> dict:
+    from . import push
+
+    return push.public()
 
 
 # ---- Telegram ----------------------------------------------------------------------------------------
@@ -258,6 +264,9 @@ class Telegram:
         if not text and not files:
             return await self.say(skipped or "Here I read text, photos and files.", chat)
         try:
+            from . import push
+
+            push.sent_from("telegram")  # answered there: the phones are not told a second time
             await peers.chat_send(engine, text, files=files)
         except Exception as exc:  # noqa: BLE001 - said to the user where they are
             return await self.say(f"That did not reach me: {exc}", chat)
@@ -477,11 +486,17 @@ BOT = Telegram()
 
 
 def start(engine: "Engine") -> None:
+    from . import push
+
     BOT.start(engine)
+    push.start(engine)
 
 
 def stop() -> None:
+    from . import push
+
     BOT.stop()
+    push.stop()
 
 
 async def connect(engine: "Engine", token: str) -> dict:
@@ -535,6 +550,13 @@ async def change(engine: "Engine", body: dict) -> dict:
         if not _tg().get("chat"):
             raise ChannelError("Open the bot in Telegram with its link first")
         await BOT.say(f"👋 {peers.profile()['name']} here. This is where I reach you when AFH is closed.")
+    elif action in ("push", "push-test"):
+        from . import push
+
+        try:
+            await push.change(engine, body)
+        except peers.PeerError as exc:
+            raise ChannelError(str(exc)) from None
     else:
         raise ValueError("Unknown change")
     return peers.chat_view(engine)

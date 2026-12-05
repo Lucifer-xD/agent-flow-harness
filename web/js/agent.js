@@ -490,6 +490,7 @@ const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["apps", "
 const SVGS = {
   chat: `<svg ${STROKE}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
   back: `<svg ${STROKE}><path d="M15 6l-6 6 6 6"/></svg>`,
+  bell: `<svg ${STROKE}><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>`,
   arrow: `<svg ${STROKE}><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
   brain: `<svg ${STROKE}><path d="M9.5 3a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3.5 3.5 0 0 0 1.5 6 3 3 0 0 0 6 .5v-12A2.5 2.5 0 0 0 9.500 3z"/><path d="M14.5 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3.5 3.5 0 0 1-1.5 6 3 3 0 0 1-6 .5"/></svg>`,
   pin: `<svg ${STROKE}><path d="M12 17v5M8 3h8l-1 6 3 4H6l3-4-1-6z"/></svg>`,
@@ -2201,6 +2202,27 @@ export function openAgent(ctx, opts = {}) {
           if (await confirmDialog({ title: "Disconnect Telegram?", body: `${name()} stops reading and writing there. The bot itself stays yours in Telegram.`, confirm: "Disconnect", danger: true })) post({ action: "telegram-off" });
         } } }, "Disconnect")));
   };
+  // its words on your phones with the AFH app closed (engine/push.py)
+  const pushBox = () => {
+    const pu = chat?.channels?.push;
+    if (!pu) return null;
+    const post = (body, ok) => act(async () => { const r = await api.post("/api/agent/chat/channel", body); if (ok) toast(ok, "ok", 3500); return r; });
+    const phones = pu.phones == null ? "" : pu.phones === 0 ? "No phone takes them yet" : pu.phones === 1 ? "One phone takes them" : `${pu.phones} phones take them`;
+    const sub = !pu.account ? `Sign ${homeName()} in to your AFH account first (the account button at the bottom of the sidebar).`
+      : pu.ready === false ? "The AFH server this account is on does not send notifications yet."
+        : `When ${name()} answers a message you sent from your phone, says something on its own, or needs you, your Android phone rings with the AFH app closed.`;
+    return el(`div.tg-tele.pu${pu.on && pu.account ? ".on" : ""}${pu.on && pu.phones ? ".paired" : ""}`, { style: { "--k": "#ff8a3c" } },
+      el("div.tg-tele-head", el("span.tg-badge", vico("bell")), el("div", el("b", "Phone notifications"), el("small", sub))),
+      pu.error ? el("p.ac-fine.warn", pu.error) : null,
+      pu.account ? [
+        el("label.ac-switch", el("span", el("b", "Notify my phones"), el("small", phones || "For the phones signed in to this account")),
+          el("input", { type: "checkbox", checked: pu.on, on: { change: (e) => post({ action: "push", on: e.target.checked }) } }), el("i.ac-tog")),
+        el("label.ac-switch", el("span", el("b", "Show the message"), el("small", `Off: the notification only says ${name()} sent you a message, and no words leave this computer`)),
+          el("input", { type: "checkbox", checked: pu.preview, disabled: !pu.on, on: { change: (e) => post({ action: "push", preview: e.target.checked }) } }), el("i.ac-tog")),
+        el("div.rq-line", el("button.ac-ghost", { type: "button", disabled: !pu.on, on: { click: () => post({ action: "push-test" }, "Sent: look at your phone") } }, vico("bell"), "Send a test")),
+        el("p.ac-fine", "Android only for now: an iPhone that got AFH outside the App Store can't take notifications with the app closed. Telegram below reaches it instead."),
+      ] : null);
+  };
   const sentRow = (t) => {
     const isOpen = open.has(t.id), going = !ENDED.includes(t.state);
     const row = el(`div.ac-task${isOpen ? ".open" : ""}`, { dataset: { state: t.state || "working" } });
@@ -2392,6 +2414,7 @@ export function openAgent(ctx, opts = {}) {
       el("label.ac-switch", el("span", el("b", "Tell me when something is wrong"), el("small", "A full disk, memory running out, a busy processor, a model that keeps failing: once, in the chat and on Telegram")),
         el("input", { type: "checkbox", checked: cs().health !== false, on: { change: (e) => setCs({ health: e.target.checked }) } }), el("i.ac-tog")),
       el("div.ac-group", "Reach you anywhere"),
+      pushBox(),
       telegramBox(),
       el("div.ac-group", "Standing instructions"),
       el("p.ac-fine", "What it keeps in mind in everything it does. It reads them at the start of every turn."),

@@ -556,6 +556,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
   Provider get p => widget.p;
   late final _key = TextEditingController(text: Settings.i.keys[p.id] ?? '');
   late final _base = TextEditingController(text: Settings.i.baseUrl(p.id) ?? '');
+  final _find = TextEditingController();
   late final _params = {for (final x in p.params) x.name: TextEditingController(text: Settings.i.param(p.id, x.name) ?? x.fallback)};
   bool _hide = true, _busy = false, _every = false, _adding = false;
   String? _error;
@@ -566,6 +567,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     _signin?.cancel();
     _key.dispose();
     _base.dispose();
+    _find.dispose();
     for (final c in _params.values) {
       c.dispose();
     }
@@ -654,16 +656,22 @@ class _ProviderScreenState extends State<ProviderScreen> {
     final s = Settings.i;
     final list = s.accounts[p.id] ?? const <Map<String, dynamic>>[];
     final inUse = s.activeAccount(p.id)?['id'];
+    String state(Map<String, dynamic> a) {
+      if (!s.accountOn(a)) return t('Switched off');
+      if (a['id'] == inUse) return t('In use');
+      return s.resting(a) > 0 ? t('Resting, back in {}', _left(s.resting(a))) : t('Ready');
+    }
+
     return Group(
       title: t('Accounts'),
-      note: t('When the account in use reaches its limit, AFH moves to the next one by itself and carries on.'),
+      note: t('When the account in use reaches its limit, AFH moves to the next one by itself and carries on. Tap one to use it now, switch one off to keep it out, or remove it.'),
       children: [
         for (final a in list)
           Tile(
             s.accountLabel(p.id, a),
-            sub: a['id'] == inUse ? t('In use') : (s.resting(a) > 0 ? t('Resting, back in {}', _left(s.resting(a))) : t('Ready')),
-            icon: a['id'] == inUse ? LucideIcons.circleCheck : (s.resting(a) > 0 ? LucideIcons.moon : LucideIcons.circle),
-            color: a['id'] == inUse ? pal.good : pal.text3,
+            sub: state(a),
+            icon: !s.accountOn(a) ? LucideIcons.circleOff : (a['id'] == inUse ? LucideIcons.circleCheck : (s.resting(a) > 0 ? LucideIcons.moon : LucideIcons.circle)),
+            color: a['id'] == inUse && s.accountOn(a) ? pal.good : pal.text3,
             onTap: a['id'] == inUse
                 ? null
                 : () async {
@@ -671,21 +679,100 @@ class _ProviderScreenState extends State<ProviderScreen> {
                     await s.useAccount(p.id, '${a['id']}');
                     if (mounted) _key.text = s.keys[p.id] ?? '';
                   },
-            trail: list.length < 2
-                ? null
-                : Ic(
-                    LucideIcons.x,
-                    icon_: 16,
-                    color: pal.text3,
-                    tip: t('Remove'),
-                    onTap: () async {
-                      if (!await confirm(context, t('Remove this account?'), t('{} is removed from this phone.', s.accountLabel(p.id, a)), t('Remove'), danger: true)) return;
-                      await s.removeAccount(p.id, '${a['id']}');
+            trail: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (list.length > 1)
+                  Toggle(
+                    s.accountOn(a),
+                    onChanged: (on) async {
+                      if (!await s.setAccountOn(p.id, '${a['id']}', on)) {
+                        if (mounted) toast(context, t('Keep at least one account switched on.'), bad: true);
+                        return;
+                      }
                       if (mounted) _key.text = s.keys[p.id] ?? '';
                     },
                   ),
+                Ic(
+                  LucideIcons.trash2,
+                  icon_: 17,
+                  color: pal.bad,
+                  tip: t('Remove'),
+                  onTap: () async {
+                    if (list.length < 2) return _remove(); // the only one: the same as signing out
+                    if (!await confirm(context, t('Remove this account?'), t('{} is removed from this phone.', s.accountLabel(p.id, a)), t('Remove'), danger: true)) return;
+                    await s.removeAccount(p.id, '${a['id']}');
+                    if (mounted) _key.text = s.keys[p.id] ?? '';
+                  },
+                ),
+              ],
+            ),
           ),
         Tile(t('Add another account'), icon: LucideIcons.plus, color: pal.accent, onTap: _busy ? null : _another),
+      ],
+    );
+  }
+
+  /// The provider's models, each with a switch: the ones switched off stay out of the model picker.
+  Widget _models(List<String> models) {
+    final pal = context.p;
+    final s = Settings.i;
+    final q = _find.text.trim().toLowerCase();
+    final found = q.isEmpty ? models : [for (final m in models) if (m.toLowerCase().contains(q) || modelLabel(p.id, m).toLowerCase().contains(q)) m];
+    final shown = _every || q.isNotEmpty ? found : found.take(6).toList();
+    final on = models.where((m) => s.modelOn(p.id, m)).length;
+    return Group(
+      title: t('Models'),
+      note: t('{} of {} are on. Switch off the ones you don\'t want in the model picker.', on, models.length),
+      trailing: models.length > 6 && q.isEmpty
+          ? Press(
+              onTap: () => setState(() => _every = !_every),
+              child: Text(_every ? t('Less') : t('All {}', models.length), style: T.label.copyWith(color: pal.accent)),
+            )
+          : null,
+      children: [
+        if (models.length > 6)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Field(_find, hint: t('Find a model'), icon: LucideIcons.search, onChanged: (_) => setState(() {})),
+          ),
+        if (models.length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+            child: Row(
+              children: [
+                Btn(t('All on'), small: true, wide: false, kind: Kind.soft, onTap: on == models.length ? null : () => s.setModelsOn(p.id, found, true)),
+                const SizedBox(width: 8),
+                Btn(
+                  t('All off but one'),
+                  small: true,
+                  wide: false,
+                  kind: Kind.soft,
+                  onTap: found.length < 2 && q.isEmpty
+                      ? null
+                      : () async {
+                          // what is listed goes off; when that is every model, the first one stays
+                          final rest = q.isEmpty ? found.skip(1).toList() : found;
+                          if (!await s.setModelsOn(p.id, rest, false) && mounted) toast(context, t('Keep at least one model switched on.'), bad: true);
+                        },
+                ),
+              ],
+            ),
+          ),
+        for (final m in shown)
+          Tile(
+            modelLabel(p.id, m),
+            sub: m,
+            subMax: 1,
+            lead: Opacity(opacity: s.modelOn(p.id, m) ? 1 : .45, child: LogoBox(p.id, name: p.name, model: m, size: 32)),
+            trail: Toggle(
+              s.modelOn(p.id, m),
+              onChanged: (v) async {
+                if (!await s.setModelsOn(p.id, [m], v) && mounted) toast(context, t('Keep at least one model switched on.'), bad: true);
+              },
+            ),
+          ),
+        if (shown.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(t('No model matches.'), style: T.sub.copyWith(color: pal.text3))),
       ],
     );
   }
@@ -1106,20 +1193,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
               Btn(t('Check the models again'), kind: Kind.soft, busy: _busy, onTap: _refresh),
             ],
             if (p.ready && _signin == null && (Settings.i.accounts[p.id] ?? const []).isNotEmpty) _accounts(),
-            if (p.ready && models.isNotEmpty) ...[
-              Group(
-                title: t('What you can use'),
-                trailing: models.length > 6
-                    ? Press(
-                        onTap: () => setState(() => _every = !_every),
-                        child: Text(_every ? t('Less') : t('All {}', models.length), style: T.label.copyWith(color: pal.accent)),
-                      )
-                    : null,
-                children: [
-                  for (final m in _every ? models : models.take(6)) Tile(modelLabel(p.id, m), sub: m, subMax: 1, lead: LogoBox(p.id, name: p.name, model: m, size: 32)),
-                ],
-              ),
-            ],
+            if (p.ready && models.isNotEmpty) _models(models),
             if (p.ready && _signin == null) ...[
               const SizedBox(height: 22),
               Btn(t('Share'), icon: LucideIcons.share2, kind: Kind.soft, onTap: () => sheet<void>(context, (c) => _ShareSheet(p), title: t('Share {}', p.name))),

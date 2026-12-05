@@ -1524,7 +1524,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
         # files picked here travel inside the message: the agent's computer keeps its own copy
         attach = [*(body.get("attach") or []), *_to_attach(body.get("files") or [])]
         return await call("POST", base + "chat/message", {"text": body.get("text"), **({"attach": attach} if attach else {}),
-                                                          **({"voice": True} if body.get("voice") else {})}, timeout=120 if attach else 25)
+                                                          **({"voice": True} if body.get("voice") else {}), **({"away": True} if body.get("away") else {})},
+                          timeout=120 if attach else 25)
     if what == "file":
         return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
     if what in ("stop", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call", *COMPANION):

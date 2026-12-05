@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'l10n.dart';
+import 'native.dart' show Push;
 import 'store.dart';
 
 typedef J = Map<String, dynamic>;
@@ -127,6 +128,7 @@ class Account extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await Push.forget(); // this phone stops ringing for the account
     try {
       await _request('POST', '/relay/api/signout', body: {}, timeout: const Duration(seconds: 8));
     } catch (_) {}

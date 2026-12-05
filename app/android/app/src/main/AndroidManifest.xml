@@ -60,6 +60,12 @@
             android:value="2" />
         <service android:name=".LiveService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone|dataSync" />
+        <!-- what the user's agent says with the app closed (Firebase Cloud Messaging) -->
+        <service android:name=".PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <!-- reminders set by the assistant (flutter_local_notifications) -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />

@@ -19,7 +19,7 @@ Write-Host "==> Building the store's starter plugins"
 python (Join-Path $root "scripts\make-store-seed.py")
 if ($LASTEXITCODE -ne 0) { throw "make-store-seed failed" }
 Write-Host "==> Packing relay"
-& (Join-Path $env:SystemRoot "System32\tar.exe") -czf $tmp --exclude "__pycache__" -C (Join-Path $root "relay") app.py agents.py analytics.py errors.py store.py requirements.txt static store_seed
+& (Join-Path $env:SystemRoot "System32\tar.exe") -czf $tmp --exclude "__pycache__" -C (Join-Path $root "relay") app.py agents.py analytics.py errors.py push.py store.py requirements.txt static store_seed
 if ($LASTEXITCODE -ne 0) { throw "tar failed" }
 
 Write-Host "==> Uploading"

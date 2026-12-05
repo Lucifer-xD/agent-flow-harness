@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.60.0 and phone app 2.10.0 (2026-12-06)
+
+**Rafiq rings your phone with AFH closed, and the phone gets the computer's model controls**
+
+- **Phone notifications (Android):** when Rafiq answers a message you sent from your phone, says something on its own (a routine, a trigger, the check-in, the morning brief) or needs your go-ahead, your phone is notified even with the AFH app fully closed. A tap opens Rafiq. Turn it on or off, hide the words ("Rafiq sent you a message" only) or send a test from **Rafiq → Reach you anywhere → Phone notifications**. Quiet hours hold back what it says on its own. The words pass through the AFH server to Google's notification service and are not kept. An iPhone that got AFH outside the App Store cannot take these; Rafiq's Telegram bot reaches it instead.
+- **Switch models off on the phone:** each provider's page on the phone now lists its models with a switch, a search, "All on" and "All off but one", like the computer. A model that is off leaves the picker and is skipped when AFH moves to another model.
+- **Accounts and keys on the phone:** with several accounts or keys on one provider, each has its own switch and a remove button. A switched-off account is skipped; the last one cannot be switched off.
+- **Rafiq's look changes at once on the phone:** picking a character, a colour or anything to wear now shows immediately instead of waiting for the agent's computer (it could take up to a minute on a slow line). Quick taps are sent together.
+- **For people who run their own server:** `docs/push.md` says how to use your own Firebase project. Without one, nothing changes.
+
 ## 1.59.1 and phone app 2.9.1 (2026-12-05)
 
 **Sign in where you already are, and no more endless Thinking**

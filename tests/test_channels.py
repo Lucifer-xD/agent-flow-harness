@@ -234,6 +234,6 @@ def test_the_page_connects_tests_and_removes_the_bot(tg):
         await channels.change(e, {"action": "telegram-test"})
         assert "This is where I reach you" in tg.texts()[-1]
         v = await channels.change(e, {"action": "telegram-off"})
-        assert v["channels"] == {"telegram": {"on": False}} and "token" not in json.dumps(channels.load())
+        assert v["channels"]["telegram"] == {"on": False} and "token" not in json.dumps(channels.load())
 
     asyncio.run(go())

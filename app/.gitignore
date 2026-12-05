@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# The Firebase project a build sends notifications through (docs/push.md): each builder's own
+/android/app/src/main/res/values/push.xml
+/android/app/google-services.json

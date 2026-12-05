@@ -573,6 +573,15 @@ async def _after_quiet(engine: "Engine") -> None:
     sid = peers.main_thread(engine, create=False)
     if sid and channels.load().get("telegram", {}).get("chat") and channels.BOT.engine is not None:
         await channels.BOT.flush(sid)
+    if sid and peers.home() == peers.HOME_SELF:
+        from .. import cloud
+        from . import push
+
+        if push.on() and (cloud.load().get("computer") or {}).get("token"):
+            try:
+                await push.flush(engine, sid)  # what it said during the quiet hours reaches the phones now
+            except peers.PeerError:
+                pass
 
 
 async def _check(engine: "Engine") -> None:

@@ -184,7 +184,13 @@ class Provider {
   /// Fields still showing ${VAR}: the user hasn't filled them in.
   bool get missingParams => RegExp(r'\$\{').hasMatch(baseUrl());
 
+  /// What the picker offers: the provider's models, without the ones the user switched off.
   List<String> get models {
+    final off = Settings.i.modelsOff[id];
+    return off == null || off.isEmpty ? allModels : [for (final m in allModels) if (!off.contains(m)) m];
+  }
+
+  List<String> get allModels {
     final got = Settings.i.models[id];
     return got != null && got.isNotEmpty ? got : fallback;
   }
@@ -953,7 +959,7 @@ class Run {
 
   bool _handOver() {
     for (final id in Settings.i.models[provider.id] ?? const <String>[]) {
-      if (id == _model || _rests(id)) continue;
+      if (id == _model || _rests(id) || !Settings.i.modelOn(provider.id, id)) continue;
       _movedFrom = modelLabel(provider.id, _model);
       _movedGone = _gone.contains('${provider.id}/$_model');
       _moved = modelLabel(provider.id, id);

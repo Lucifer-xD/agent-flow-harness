@@ -1761,9 +1761,10 @@ class RafiqSettingsPage extends StatelessWidget {
                 return Press(
                   label: c.name,
                   onTap: () async {
-                    await _set(context, {'look': c.asLook});
+                    final sent = _set(context, {'look': c.asLook});
                     Rafiq.i.joy.value++;
-                    if (context.mounted) toast(context, c.hi);
+                    toast(context, c.hi);
+                    await sent;
                   },
                   scale: .93,
                   child: AnimatedContainer(
@@ -1938,8 +1939,10 @@ class RafiqSettingsPage extends StatelessWidget {
           Head(t('On this phone')),
           Group(
             note: Platform.isAndroid
-                ? t('With "Stay in touch", Android keeps a small notification so {} can reach you while AFH is in the background. If you close AFH completely, messages wait until you open it.', r.name)
-                : t('The iPhone lets AFH listen for a short while after you leave it. After that, messages wait until you open it.'),
+                ? (Push.on && Account.i.signedIn
+                      ? t('{} reaches this phone with AFH closed too: what it says while you are away comes as a notification. You can switch that off, or hide the words, in its settings on the computer it lives on.', r.name)
+                      : t('With "Stay in touch", Android keeps a small notification so {} can reach you while AFH is in the background. If you close AFH completely, messages wait until you open it.', r.name))
+                : t('The iPhone lets AFH listen for a short while after you leave it. After that, messages wait until you open it: connect {}\'s Telegram bot (Triggers) to hear from it with AFH closed.', r.name),
             children: [
               ToggleTile(t('Tell me when it answers'), Settings.i.flag('rafiq.notify', true), (v) => Settings.i.put('rafiq.notify', v), icon: LucideIcons.bellRing, sub: t('And when it needs you')),
               ToggleTile(

@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 import agents
 import analytics
 import errors
+import push
 import store
 
 log = logging.getLogger("afh.relay")
@@ -95,6 +96,9 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS prefs (
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, value TEXT NOT NULL,
                 PRIMARY KEY (user_id, key));
+            CREATE TABLE IF NOT EXISTS push_tokens (
+                token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                platform TEXT NOT NULL, created REAL NOT NULL, seen REAL NOT NULL);
         """)
 
 
@@ -832,6 +836,81 @@ def current_computer(request: Request) -> sqlite3.Row | None:
         return None
     with db() as con:
         return con.execute("SELECT * FROM computers WHERE token = ?", (digest(token),)).fetchone()
+
+
+# ---- phone notifications (push.py) ------------------------------------------------------------------------
+
+PUSH_PHONES = 20  # push tokens one account keeps: the oldest go first
+
+
+@app.post("/relay/api/push/token")
+def push_register(request: Request, body: dict = Body(...)):
+    """A phone signed in to the account hands over its push token (again at every start: the same one is kept once)."""
+    user = current_user(request)
+    if not user:
+        return err("Not signed in", 401)
+    token = str(body.get("token") or "").strip()
+    platform = "ios" if body.get("platform") == "ios" else "android"
+    if not 20 <= len(token) <= 4096:
+        return err("Not a push token")
+    now = time.time()
+    with db() as con:
+        con.execute("INSERT INTO push_tokens VALUES (?,?,?,?,?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform, seen = excluded.seen",
+                    (token, user["id"], platform, now, now))
+        extra = [r["token"] for r in con.execute("SELECT token FROM push_tokens WHERE user_id = ? ORDER BY seen DESC LIMIT -1 OFFSET ?", (user["id"], PUSH_PHONES))]
+        for t in extra:
+            con.execute("DELETE FROM push_tokens WHERE token = ?", (t,))
+    return {"ok": True, "ready": push.ready()}
+
+
+@app.post("/relay/api/push/forget")
+def push_forget(request: Request, body: dict = Body(...)):
+    """The phone signed out, or switched its notifications off."""
+    user = current_user(request)
+    if not user:
+        return err("Not signed in", 401)
+    with db() as con:
+        con.execute("DELETE FROM push_tokens WHERE token = ? AND user_id = ?", (str(body.get("token") or ""), user["id"]))
+    return {"ok": True}
+
+
+@app.get("/relay/api/push")
+def push_state(request: Request):
+    """For a computer's settings: whether this server can notify phones, and how many of the account's phones take them."""
+    me = current_computer(request)
+    if not me:
+        return err("This computer is not on an AFH account", 401)
+    with db() as con:
+        n = con.execute("SELECT COUNT(*) AS n FROM push_tokens WHERE user_id = ?", (me["user_id"],)).fetchone()["n"]
+    return {"ready": push.ready(), "phones": n}
+
+
+@app.post("/relay/api/push")
+async def push_send(request: Request, body: dict = Body(...)):
+    """A computer notifies its account's phones: {title, body, kind}. The words go to the phones and are not kept."""
+    me = current_computer(request)
+    if not me:
+        return err("This computer is not on an AFH account", 401)
+    if limited(f"push:{me['id']}", 240, 3600):
+        return err("Too many notifications - wait a little", 429)
+    title, text = str(body.get("title") or "AFH"), str(body.get("body") or "")
+    if not text.strip():
+        return err("Nothing to say")
+    if not push.ready():
+        return err("Notifications are not set up on this AFH server", 503)
+    with db() as con:
+        rows = [dict(r) for r in con.execute("SELECT token, platform FROM push_tokens WHERE user_id = ?", (me["user_id"],))]
+    kind = body.get("kind") if body.get("kind") in ("message", "ask", "test") else "message"
+    try:
+        sent, gone = await push.send(rows, title, text, {"kind": kind, "computer": me["id"]})
+    except Exception as exc:  # noqa: BLE001 - Google's answer is not the computer's problem
+        log.warning("push: %s", type(exc).__name__)
+        return err("Couldn't reach the notification service", 502)
+    if gone:
+        with db() as con:
+            for t in gone:
+                con.execute("DELETE FROM push_tokens WHERE token = ?", (t,))
+    return {"sent": sent, "phones": len(rows) - len(gone)}
 
 
 @app.get("/relay/api/peers")
