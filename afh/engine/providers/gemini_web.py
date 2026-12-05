@@ -142,6 +142,25 @@ def capacity(tier: list, caps: list) -> tuple[int, int]:
     return (2, 12) if 8 in tier or 19 in caps else (1, 12)
 
 
+# Every Google account gives the same model its own id: the real name of each id seen, so a run that moves to another
+# account keeps the model it was on (found there by name).
+NAMES: dict[str, str] = {}
+
+
+def display_name(m: dict) -> str:
+    """ "Gemini 4 Neon (Deeper analysis)": the real model name, with what Gemini's menu calls it beside it."""
+    name = m["name"] if m["name"].lower().startswith("gemini") else f"Gemini {m['name']}"
+    return f"{name} ({m['label']})" if m.get("label") else name
+
+
+def pick_model(models: list[dict], wanted: str) -> dict | None:
+    """The account's model for ``wanted``: the same id, else the model with the same real name."""
+    found = next((m for m in models if m["id"] == wanted), None)
+    if found is None and NAMES.get(wanted):
+        found = next((m for m in models if m["name"].lower() == NAMES[wanted].lower()), None)
+    return found
+
+
 def parse_models(body: str) -> tuple[list[dict], int | None]:
     """The models an account is shown, from the GET_USER_STATUS reply: [{id, name, description, number, cap, field}],
     and the account status (1000 = fine; 1016 = signed out; 1060 = not available where the user is)."""
@@ -168,11 +187,14 @@ def parse_models(body: str) -> tuple[list[dict], int | None]:
             mid = nested(m, [0])
             if not isinstance(mid, str) or not mid:
                 continue
-            category = str(nested(m, [1], "") or nested(m, [10], "") or "")
-            display = str(nested(m, [11], "") or nested(m, [19], "") or category or mid)
+            # [19] (also [12]) is the model's real name ("4 Neon", "Auto"); [11] is what Gemini's menu says it is for
+            # ("Deeper analysis", "Code and complex work"); [1]/[10] a short form ("Neon")
+            real = str(nested(m, [19], "") or nested(m, [12], "") or nested(m, [1], "") or mid)
+            label = str(nested(m, [11], "") or "")
             number = nested(m, [17])
             number = number if isinstance(number, int) else (nested(m, [9]) if isinstance(nested(m, [9]), int) else 1)
-            out.append({"id": mid, "name": display, "category": category, "description": str(nested(m, [12], "") or nested(m, [2], "") or ""),
+            NAMES[mid] = real
+            out.append({"id": mid, "name": real, "label": label if label.lower() != real.lower() else "",
                         "number": number, "cap": cap, "field": fld})
         return out, status
     return [], status
@@ -288,7 +310,7 @@ class GeminiWebProvider:
                 raise ProviderError(network_error(exc, base)["message"]) from exc
         if not found:
             raise ProviderError("Gemini listed no models for this account")
-        return [ModelInfo(id=m["id"], name=f"Gemini {m['name']}" if not m["name"].lower().startswith("gemini") else m["name"],
+        return [ModelInfo(id=m["id"], name=display_name(m),
                           context=200_000, output=32_000, tools=True, reasoning=True, variants=["standard", "extended"],
                           input=["text"]) for m in found]
 
@@ -316,7 +338,7 @@ class GeminiWebProvider:
             except NETWORK_ERRORS as exc:
                 yield network_error(exc, base)
                 return
-            model = next((m for m in models if m["id"] == req.model), None) or {"id": req.model, "number": 1, "cap": 1, "field": 12}
+            model = pick_model(models, req.model) or {"id": req.model, "number": 1, "cap": 1, "field": 12}
             while True:
                 text = prompt
                 for said, told in follow:

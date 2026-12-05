@@ -35,8 +35,11 @@ def reply_part(text: str, done: bool = False, thought: str = "", tool: str = "")
 def status_reply() -> str:
     data = [None] * 18
     data[14] = 1000
-    data[15] = [[MODEL, "Fast", "Everyday help"] + [None] * 8 + ["4 Hydrogen"] + [None] * 5 + [1],
-                ["9d8ca3786ebdfbea", "Thinking", "Deeper analysis"] + [None] * 8 + ["4 Neon"] + [None] * 5 + [3]]
+    def row(mid, short, real, label, number):  # the shape Gemini sends (checked live 2026-12-05)
+        m = [None] * 20
+        m[0], m[1], m[2], m[10], m[11], m[12], m[17], m[19] = mid, short, real, short, label, real, number, real
+        return m
+    data[15] = [row(MODEL, "4 Hydrogen", "4 Hydrogen", "Everyday help", 1), row("9d8ca3786ebdfbea", "Neon", "4 Neon", "Deeper analysis", 3)]
     data[16] = []
     data[17] = []
     return ")]}'\n\n" + frame([["wrb.fr", "otAQ7b", json.dumps(data), None, None, None, "generic"]])
@@ -84,6 +87,9 @@ def test_models_from_user_status():
     assert status == 1000
     assert [m["id"] for m in found] == [MODEL, "9d8ca3786ebdfbea"]
     assert found[0]["name"] == "4 Hydrogen" and found[1]["number"] == 3 and found[0]["cap"] == 1
+    assert gw.display_name(found[0]) == "Gemini 4 Hydrogen (Everyday help)" and gw.display_name(found[1]) == "Gemini 4 Neon (Deeper analysis)"
+    other = [dict(found[1], id="another-accounts-id")]  # the same model under another Google account
+    assert gw.pick_model(other, "9d8ca3786ebdfbea")["id"] == "another-accounts-id"
 
 
 def test_model_header_and_temporary_request():

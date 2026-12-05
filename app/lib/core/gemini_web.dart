@@ -26,7 +26,12 @@ const _rules =
     'You are answering through the Gemini web app inside AFH. Gemini\'s own tools are off here: do not run code, make images, video or music, or use canvas or extensions. Answer in words.';
 final _session = uuid4().toUpperCase();
 var _reqid = DateTime.now().millisecondsSinceEpoch % 10000 * 100 + 10000;
-final _models = <String, List<Map<String, dynamic>>>{};
+final _models = <String, List<Map<String, dynamic>>>{}; // per provider and Google account: each account has its own ids
+
+/// The real name of every model id seen ("4 Neon"), from any account.
+final _names = <String, String>{};
+
+String _cacheKey(Provider p) => '${p.id}#${(Settings.i.auth[p.id] ?? const {})['account'] ?? ''}';
 
 const _errors = {
   1037: 'Gemini\'s usage limit for this model is reached on this account. Pick another Gemini model, or wait until it resets.',
@@ -124,10 +129,22 @@ Future<List<Map<String, dynamic>>> _accountModels(Provider p, String base, Map<S
       final id = _at(m, [0]);
       if (id is! String || id.isEmpty) continue;
       final number = _at(m, [17]) is int ? _at(m, [17]) as int : (_at(m, [9]) is int ? _at(m, [9]) as int : 1);
-      final name = '${_at(m, [11]) ?? _at(m, [19]) ?? _at(m, [1]) ?? id}';
-      out.add({'id': id, 'name': name.toLowerCase().startsWith('gemini') ? name : 'Gemini $name', 'number': number, 'cap': cap, 'field': field});
+      // [19] (also [12]) is the model's real name ("4 Neon", "Auto"); [11] is what Gemini's menu says it is for
+      // ("Deeper analysis"): shown beside it, "Gemini 4 Neon (Deeper analysis)"
+      final real = '${_at(m, [19]) ?? _at(m, [12]) ?? _at(m, [1]) ?? id}';
+      final label = '${_at(m, [11]) ?? ''}';
+      final name = real.toLowerCase().startsWith('gemini') ? real : 'Gemini $real';
+      _names[id] = real;
+      out.add({
+        'id': id,
+        'real': real,
+        'name': label.isEmpty || label.toLowerCase() == real.toLowerCase() ? name : '$name ($label)',
+        'number': number,
+        'cap': cap,
+        'field': field,
+      });
     }
-    _models[p.id] = out;
+    _models[_cacheKey(p)] = out;
     return out;
   }
   return const [];
@@ -190,13 +207,16 @@ Stream<Delta> geminiWebReply(Provider p, String model, String? effort, String sy
   final extended = const {'extended', 'high', 'xhigh', 'max'}.contains((effort ?? '').toLowerCase());
   var refreshed = false;
   var (base, h) = await signedRequest(p);
-  List<Map<String, dynamic>> models = _models[p.id] ?? const [];
+  List<Map<String, dynamic>> models = _models[_cacheKey(p)] ?? const [];
   if (models.isEmpty) {
     try {
       models = await _accountModels(p, base, h);
     } catch (_) {}
   }
-  final m = models.where((x) => x['id'] == model).firstOrNull ?? {'id': model, 'number': 1, 'cap': 1, 'field': 12};
+  // every Google account gives the same model its own id: after a move to another account, find it by its real name
+  final m = models.where((x) => x['id'] == model).firstOrNull ??
+      models.where((x) => _names[model] != null && '${x['real']}'.toLowerCase() == _names[model]!.toLowerCase()).firstOrNull ??
+      {'id': model, 'number': 1, 'cap': 1, 'field': 12};
   while (true) {
     final auth = Settings.i.auth[p.id] ?? const {};
     final turn = uuid4().toUpperCase();
