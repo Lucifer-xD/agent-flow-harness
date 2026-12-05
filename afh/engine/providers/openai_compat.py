@@ -18,7 +18,10 @@ Knobs read from ``config.extra``:
 
 from __future__ import annotations
 
+import base64
 import json
+import secrets
+import time
 from dataclasses import dataclass
 from typing import AsyncIterator
 
@@ -35,6 +38,28 @@ from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig, ProviderEve
 # Kimi's thinking models lose the thread when their earlier reasoning is not sent back with each tool-call
 # turn: they forget what they already tried and start repeating themselves. Every Kimi and Moonshot endpoint
 # gets it, also ones added from models.dev (such as the China coding plan), which never had the setting.
+# ---- OpenCode Zen session management ---------------------------------------------------------
+# The Zen gateway requires x-opencode-session (rotating every 30 min) and x-opencode-request (per call).
+
+_zen_sessions: dict[str, tuple[float, str]] = {}
+
+
+def _zen_id(prefix: str) -> str:
+    ts = format(int(time.time()), "x")
+    rand = base64.urlsafe_b64encode(secrets.token_bytes(12)).decode()[:16]
+    return f"{prefix}{ts}{rand}"
+
+
+def _zen_session(provider_id: str) -> str:
+    now = time.time()
+    entry = _zen_sessions.get(provider_id)
+    if entry and now - entry[0] < 1800:
+        return entry[1]
+    sid = _zen_id("ses_")
+    _zen_sessions[provider_id] = (now, sid)
+    return sid
+
+
 _ECHO_HOSTS = ("kimi.com", "kimi.ai", "moonshot.ai", "moonshot.cn")
 
 
@@ -75,6 +100,9 @@ class OpenAICompatProvider:
             prefix = self.config.extra.get("auth_prefix", "Bearer ")
             h[self.config.extra.get("auth_header", "authorization")] = f"{prefix}{self.config.api_key}"
         h.update(self.config.headers)
+        if self.config.extra.get("zen"):
+            h["x-opencode-session"] = _zen_session(self.config.id)
+            h["x-opencode-request"] = _zen_id("msg_")
         return h
 
     def build_body(self, req: ChatRequest, include_usage: bool = True) -> dict:

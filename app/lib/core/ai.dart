@@ -202,6 +202,7 @@ const _looks = <String, _Look>{
   'github-copilot': _Look(Color(0xFF8B949E), 'Use your GitHub Copilot plan'),
   'openrouter': _Look(Color(0xFF8B7CF6), 'Hundreds of models with one account', keys: 'https://openrouter.ai/keys', keyHint: 'sk-or-…'),
   'kilo': _Look(Color(0xFFE8D44D), 'Free models with no account and no key', keys: 'https://kilo.ai/docs/gateway'),
+  'opencode': _Look(Color(0xFF5B6EF7), 'Free models from OpenCode\'s Zen gateway'),
   'kimi': _Look(Color(0xFF3B82F6), 'Kimi coding plan', keys: 'https://platform.kimi.ai'),
   'moonshot': _Look(Color(0xFF6366F1), 'Kimi models', keys: 'https://platform.moonshot.ai/console/api-keys', keyHint: 'sk-…'),
   'zai': _Look(Color(0xFF2563EB), 'GLM models', keys: 'https://z.ai/manage-apikey/apikey-list'),
@@ -219,6 +220,23 @@ const _looks = <String, _Look>{
   'vllm': _Look(Color(0xFF0EA5E9), 'vLLM on a server you run'),
   'custom': _Look(Color(0xFFBDB0A5), 'Any other OpenAI-compatible server'),
 };
+
+// ---- OpenCode Zen session management --------------------------------------------------------
+int _zenSesT = 0;
+String _zenSesV = '';
+
+String _zenSession() {
+  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  if (_zenSesT > 0 && now - _zenSesT < 1800) return _zenSesV;
+  _zenSesT = now;
+  _zenSesV = 'ses_${now.toRadixString(16)}${uuid4().replaceAll('-', '').substring(0, 16)}';
+  return _zenSesV;
+}
+
+String _zenReqId() {
+  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  return 'msg_${now.toRadixString(16)}${uuid4().replaceAll('-', '').substring(0, 16)}';
+}
 
 Color _hashColor(String id) {
   var h = 0;
@@ -314,6 +332,10 @@ Future<(String, Map<String, String>)> _prepare(Provider p, {bool force = false})
     case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb:
       if (key.isNotEmpty) h[p.authHeader] = '${p.authPrefix}$key';
       if (p.id == 'openrouter') h['HTTP-Referer'] = 'https://agentflowharness.com';
+  }
+  if (p.id == 'opencode') {
+    h['x-opencode-session'] = _zenSession();
+    h['x-opencode-request'] = _zenReqId();
   }
   return (p.baseUrl(), h);
 }

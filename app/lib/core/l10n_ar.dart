@@ -521,6 +521,7 @@ const Map<String, String> ar = {
   'Use the address of the computer running it on your network, not localhost.': 'استخدم عنوان الجهاز الذي يشغّله على شبكتك، وليس localhost.',
   'API key (optional)': 'مفتاح API (اختياري)',
   'Free models with no account and no key': 'نماذج مجانية بلا حساب ولا مفتاح',
+  'Free models from OpenCode\'s Zen gateway': 'نماذج مجانية من بوابة Zen الخاصة بـ OpenCode',
   'Sign in with ChatGPT, use a key from Google, Anthropic, OpenAI and the rest, or start with free models: no account, no key.': 'سجّل الدخول بـ ChatGPT، أو استخدم مفتاحًا من Google أو Anthropic أو OpenAI وغيرها، أو ابدأ بالنماذج المجانية: بلا حساب ولا مفتاح.',
   'Free, no account and no key': 'مجاني، بلا حساب ولا مفتاح',
   'Free models, one tap': 'نماذج مجانية، بلمسة واحدة',

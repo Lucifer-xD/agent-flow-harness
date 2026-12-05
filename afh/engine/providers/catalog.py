@@ -100,6 +100,23 @@ KNOWN: dict[str, dict] = {
         "hint": "Free models work with no key. Paste a Kilo key only if you want its paid models too.",
         "notice": FREE_NOTICE,
     },
+    # OpenCode's Zen gateway: free models accessible through its public endpoint. The request must
+    # carry the headers the CLI sends; x-opencode-session and x-opencode-request are generated per
+    # call in openai_compat.py (the ``zen`` extra flag).
+    "opencode": {
+        "name": "OpenCode", "kind": "openai", "base_url": "https://opencode.ai/zen/v1",
+        "env": [], "docs": "https://opencode.ai", "needs_key": False,
+        "headers": {
+            "authorization": "Bearer public",
+            "user-agent": "opencode/1.15.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.13",
+            "x-opencode-client": "cli",
+            "x-opencode-project": "global",
+        },
+        "extra": {"zen": True, "free_without_key": True},
+        "free": True,
+        "notice": FREE_NOTICE,
+        "fetch_models": False,
+    },
     # Sign-in only (engine/auth.py): a subscription pays, there is no API key to paste.
     # OpenAI's own way for open-source agents to use a ChatGPT plan ("Sign in with ChatGPT", token sharing): AFH
     # registers under its own name, the user approves it on OpenAI's page and can cap it per app.
@@ -341,6 +358,13 @@ _LMH = ["low", "medium", "high"]
 STATIC_MODELS: dict[str, list[ModelInfo]] = {
     # Before the gateway's own list arrives (or when it can't be reached): its free router, which is always there.
     "kilo": [_m("kilo-auto/free", "Auto Free", 256_000, 32_768, reasoning=True, image=False)],
+    "opencode": [
+        _m("big-pickle", "Big Pickle (auto)", 128_000, 32_768, reasoning=True, image=False),
+        _m("deepseek-v4-flash-free", "DeepSeek V4 Flash", 128_000, 32_768, image=False),
+        _m("minimax-m2.5-free", "MiniMax M2.5", 200_000, 32_768, image=False),
+        _m("nemotron-3-super-free", "Nemotron 3 Super", 128_000, 32_768, reasoning=True, image=False),
+        _m("qwen3.6-plus-free", "Qwen 3.6 Plus", 128_000, 32_768, reasoning=True, image=False),
+    ],
     # Until the account's own list arrives (fetchAvailableModels replaces these).
     "antigravity": [
         _m("gemini-3.1-pro", "Gemini 3.1 Pro", 1_048_576, 65_535, reasoning=True, variants=["low", "high"]),  # sent as -low / -high
