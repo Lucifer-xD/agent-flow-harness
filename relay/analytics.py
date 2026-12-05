@@ -40,8 +40,18 @@ PAGE = re.compile(r"^/(?:[a-z0-9-]+(?:\.html)?)?$")
 NOT_PAGES = {"/404", "/404.html", "/dashboard", "/dashboard.html", "/admin", "/admin.html", "/lab", "/lab.html", "/lab-sizes", "/lab-sizes.html"}
 
 
+class ClosingConnection(sqlite3.Connection):
+    """`with db() as con:` closes the connection at the end (a plain one stays open until collected)."""
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 def db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
+    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None, factory=ClosingConnection)
     con.row_factory = sqlite3.Row
     return con
 

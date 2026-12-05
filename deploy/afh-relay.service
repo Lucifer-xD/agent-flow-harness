@@ -15,6 +15,7 @@ EnvironmentFile=-/etc/afh-relay.env
 SupplementaryGroups=adm
 ExecStart=/opt/afh-relay/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8840 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
 Restart=always
+LimitNOFILE=65536
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict

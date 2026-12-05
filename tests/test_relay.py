@@ -499,3 +499,26 @@ def test_a_triggers_link_reaches_that_computers_hook_and_nothing_else(relay):
             assert r.status_code == 200 and r.json() == {"ok": True}
             assert seen[0]["path"] == f"/api/hook/{key}" and seen[0]["query"] == "shop=1" and "peer" not in seen[0]
             assert json.loads(base64.b64decode(seen[0]["body"])) == {"order": 7}
+
+
+def test_every_database_connection_is_closed_after_use(relay):
+    """The relay ran out of files on the server (1024 open, almost all relay.db): a `with` block on a plain
+    sqlite3 connection only commits. Every connection must be closed when its block ends."""
+    import sqlite3
+
+    import analytics
+    import errors
+
+    for mod in (relay, analytics, errors):
+        with mod.db() as con:
+            con.execute("SELECT 1")
+        with pytest.raises(sqlite3.ProgrammingError):
+            con.execute("SELECT 1")
+    with pytest.raises(ZeroDivisionError):  # closed after an error too
+        with relay.db() as con:
+            1 / 0
+    with pytest.raises(sqlite3.ProgrammingError):
+        con.execute("SELECT 1")
+    phone = TestClient(relay.app)
+    for _ in range(30):
+        phone.get("/relay/api/me")

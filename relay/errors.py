@@ -24,8 +24,18 @@ STATUSES = ("open", "resolved", "ignored")
 HEX = re.compile(r"^[0-9a-f]{8,40}$")
 
 
+class ClosingConnection(sqlite3.Connection):
+    """`with db() as con:` closes the connection at the end (a plain one stays open until collected)."""
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 def db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
+    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None, factory=ClosingConnection)
     con.row_factory = sqlite3.Row
     return con
 

@@ -60,8 +60,19 @@ app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_credentials=
 # ---- storage --------------------------------------------------------------------------------
 
 
+class ClosingConnection(sqlite3.Connection):
+    """`with db() as con:` closes the connection at the end. A plain sqlite3 connection only commits there and
+    stays open until it is collected; under load that kept hundreds open until the relay ran out of files."""
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 def db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
+    con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None, factory=ClosingConnection)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
