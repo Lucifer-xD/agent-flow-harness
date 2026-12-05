@@ -112,10 +112,9 @@ KNOWN: dict[str, dict] = {
             "x-opencode-client": "cli",
             "x-opencode-project": "global",
         },
-        "extra": {"zen": True, "free_without_key": True},
+        "extra": {"zen": True, "rows": "zen", "free_without_key": True},
         "free": True,
         "notice": FREE_NOTICE,
-        "fetch_models": False,
     },
     # Sign-in only (engine/auth.py): a subscription pays, there is no API key to paste.
     # OpenAI's own way for open-source agents to use a ChatGPT plan ("Sign in with ChatGPT", token sharing): AFH
@@ -359,11 +358,7 @@ STATIC_MODELS: dict[str, list[ModelInfo]] = {
     # Before the gateway's own list arrives (or when it can't be reached): its free router, which is always there.
     "kilo": [_m("kilo-auto/free", "Auto Free", 256_000, 32_768, reasoning=True, image=False)],
     "opencode": [
-        _m("big-pickle", "Big Pickle (auto)", 128_000, 32_768, reasoning=True, image=False),
-        _m("deepseek-v4-flash-free", "DeepSeek V4 Flash", 128_000, 32_768, image=False),
-        _m("minimax-m2.5-free", "MiniMax M2.5", 200_000, 32_768, image=False),
-        _m("nemotron-3-super-free", "Nemotron 3 Super", 128_000, 32_768, reasoning=True, image=False),
-        _m("qwen3.6-plus-free", "Qwen 3.6 Plus", 128_000, 32_768, reasoning=True, image=False),
+        _m("big-pickle", "Big Pickle", 200_000, 32_000, reasoning=True, image=False),  # the rest come from Zen's own list
     ],
     # Until the account's own list arrives (fetchAvailableModels replaces these).
     "antigravity": [
@@ -533,6 +528,9 @@ def row_is_free(item: dict) -> bool:
     """What the gateway says itself (``isFree``); a list without that flag: both prices are zero."""
     if "isFree" in item:
         return item["isFree"] is True
+    cost = (item.get("cost") or {}).get("text") if isinstance(item.get("cost"), dict) else None
+    if isinstance(cost, dict):  # OpenCode Zen: cost.text.input.price / output.price
+        return _zero((cost.get("input") or {}).get("price")) and _zero((cost.get("output") or {}).get("price"))
     pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
     return _zero(pricing.get("prompt")) and _zero(pricing.get("completion"))
 

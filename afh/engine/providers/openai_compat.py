@@ -340,6 +340,9 @@ class OpenAICompatProvider:
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else None
+            if self.config.extra.get("rows") == "zen":
+                fetched.extend(_zen_row(item, caps or {}))
+                continue
             if caps is not None:  # GitHub Copilot: only chat models this account may pick
                 if caps.get("type", "chat") != "chat" or item.get("model_picker_enabled") is False or (item.get("policy") or {}).get("state") == "disabled":
                     continue
@@ -358,6 +361,21 @@ class OpenAICompatProvider:
             model.cost = pricing.from_openrouter(item.get("pricing"))
             fetched.append(catalog.from_row(model, item) if rows else model)
         return catalog.merge_static(self.config, fetched)
+
+
+def _zen_row(item: dict, caps: dict) -> list[ModelInfo]:
+    """An OpenCode Zen row: only models served over chat completions, the wire this provider speaks."""
+    if item.get("type", "chat") != "chat" or item.get("recommended_api", "chat-completions") != "chat-completions":
+        return []
+    limit = item.get("limit") or {}
+    model = catalog.guess_model(str(item["id"]), "openai", name=item.get("name") or "", context=limit.get("context"), output=limit.get("output"))
+    model.tools = (caps.get("tools") or {}).get("supported", True) is not False
+    reasoning = caps.get("reasoning") or {}
+    model.reasoning = bool(reasoning.get("supported"))
+    model.variants = [e for e in reasoning.get("effort") or [] if isinstance(e, str)]
+    inputs = (item.get("modalities") or {}).get("input") or []
+    model.input = ["text", "image"] if any(str(i).startswith("image") for i in inputs) else ["text"]
+    return [model]
 
 
 def tool_spec(t: ToolSpec) -> dict:

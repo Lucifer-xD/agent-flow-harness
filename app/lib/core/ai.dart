@@ -512,8 +512,14 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
     if (p.keyless) {
       // no key: only the models the gateway marks free (a list without that mark: both prices zero), its router first
       bool zero(Object? v) => double.tryParse('$v') == 0;
+      bool zenFree(Map m) => m['cost'] is Map && m['cost']['text'] is Map && zero(m['cost']['text']['input']?['price']) && zero(m['cost']['text']['output']?['price']);
       bool isFree(Object? m) =>
-          m is Map && (m.containsKey('isFree') ? m['isFree'] == true : (m['pricing'] is Map && zero(m['pricing']['prompt']) && zero(m['pricing']['completion'])));
+          m is Map &&
+          (m.containsKey('isFree')
+              ? m['isFree'] == true
+              : m.containsKey('cost')
+              ? zenFree(m) && (m['recommended_api'] ?? 'chat-completions') == 'chat-completions'
+              : (m['pricing'] is Map && zero(m['pricing']['prompt']) && zero(m['pricing']['completion'])));
       items = [for (final m in items) if (isFree(m) && m['autoRouting'] != null) m, for (final m in items) if (isFree(m) && m['autoRouting'] == null) m];
     }
     ids = [];
@@ -524,7 +530,7 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
       }
       if (m is! Map || m['id'] == null) continue;
       final caps = m['capabilities'];
-      if (caps is Map) {
+      if (caps is Map && !m.containsKey('cost')) {
         // GitHub Copilot: only the chat models this account may pick
         if ((caps['type'] ?? 'chat') != 'chat' || m['model_picker_enabled'] == false || (m['policy'] is Map && m['policy']['state'] == 'disabled')) continue;
       }
@@ -532,9 +538,14 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
       if (p.free && about != null) {
         // the gateway's own list says each model's name and whether it takes an effort level: nothing to guess
         final takes = m['supported_parameters'];
+        final zenEffort = caps is Map && caps['reasoning'] is Map ? caps['reasoning']['effort'] : null; // OpenCode Zen names its levels
         about[m['id'] as String] = {
           'name': '${m['name'] ?? ''}'.trim(),
-          'variants': takes is List && takes.contains('reasoning_effort') ? ['low', 'medium', 'high'] : <String>[],
+          'variants': zenEffort is List
+              ? [for (final e in zenEffort) '$e']
+              : takes is List && takes.contains('reasoning_effort')
+              ? ['low', 'medium', 'high']
+              : <String>[],
         };
       }
     }
