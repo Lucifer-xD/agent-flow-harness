@@ -222,7 +222,7 @@ class _SharedSheetState extends State<_SharedSheet> {
           ],
           if (sh.replaces) ...[
             const SizedBox(height: 12),
-            Note(t('{} is already set up on this phone. Adding this puts the shared key or sign-in in its place.', k.name), icon: LucideIcons.replace, color: pal.warn),
+            Note(t('{} is already set up on this phone. Adding this adds its keys and sign-ins to yours.', k.name), icon: LucideIcons.plus, color: pal.text2),
           ],
           if (sh.signIn) ...[const SizedBox(height: 12), Note(t(_signInNote))],
           if (sh.local) ...[
@@ -554,7 +554,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
   late final _key = TextEditingController(text: Settings.i.keys[p.id] ?? '');
   late final _base = TextEditingController(text: Settings.i.baseUrl(p.id) ?? '');
   late final _params = {for (final x in p.params) x.name: TextEditingController(text: Settings.i.param(p.id, x.name) ?? x.fallback)};
-  bool _hide = true, _busy = false, _every = false;
+  bool _hide = true, _busy = false, _every = false, _adding = false;
   String? _error;
   SignIn? _signin;
 
@@ -593,18 +593,95 @@ class _ProviderScreenState extends State<ProviderScreen> {
       _busy = true;
       _error = null;
     });
+    final adding = _adding && key != old;
+    if (adding) Settings.i.addAnother(p.id);
     await Settings.i.setKey(p.id, key);
+    Settings.i.addAnother(null);
     try {
       await _check();
+      if (mounted) setState(() => _adding = false);
     } on AiError catch (e) {
       if (!force) {
-        await Settings.i.setKey(p.id, old);
+        if (adding) {
+          // the new key did not work: it goes, and the account that was in use is in use again
+          final bad = (Settings.i.accounts[p.id] ?? const []).where((a) => a['api_key'] == key).firstOrNull;
+          if (bad != null) await Settings.i.removeAccount(p.id, '${bad['id']}');
+          final was = (Settings.i.accounts[p.id] ?? const []).where((a) => a['api_key'] == old).firstOrNull;
+          if (was != null) await Settings.i.useAccount(p.id, '${was['id']}');
+        } else {
+          await Settings.i.setKey(p.id, old);
+        }
         if (p.needsAddress) Settings.i.setBaseUrl(p.id, oldBase);
+      } else if (mounted) {
+        setState(() => _adding = false);
       }
       Tap.heavy();
       if (mounted) setState(() => _error = e.message);
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  /// One more key or sign-in for this provider: AFH moves to it by itself when the one in use hits its limit.
+  Future<void> _another() async {
+    Tap.light();
+    if (p.signedIn || (Settings.i.auth[p.id] != null && p.login != null)) {
+      Settings.i.addAnother(p.id);
+      try {
+        if (p.login == 'chatgpt-web') await ChatgptSignInScreen.forget(); // the site would open on the account that is already here
+        await _signIn();
+      } finally {
+        Settings.i.addAnother(null);
+      }
+      return;
+    }
+    setState(() {
+      _adding = true;
+      _error = null;
+      _key.clear();
+    });
+  }
+
+  String _left(int seconds) => seconds >= 3600 ? t('{} h', (seconds / 3600).ceil()) : t('{} min', (seconds / 60).ceil());
+
+  Widget _accounts() {
+    final pal = context.p;
+    final s = Settings.i;
+    final list = s.accounts[p.id] ?? const <Map<String, dynamic>>[];
+    final inUse = s.activeAccount(p.id)?['id'];
+    return Group(
+      title: t('Accounts'),
+      note: t('When the account in use reaches its limit, AFH moves to the next one by itself and carries on.'),
+      children: [
+        for (final a in list)
+          Tile(
+            s.accountLabel(p.id, a),
+            sub: a['id'] == inUse ? t('In use') : (s.resting(a) > 0 ? t('Resting, back in {}', _left(s.resting(a))) : t('Ready')),
+            icon: a['id'] == inUse ? LucideIcons.circleCheck : (s.resting(a) > 0 ? LucideIcons.moon : LucideIcons.circle),
+            color: a['id'] == inUse ? pal.good : pal.text3,
+            onTap: a['id'] == inUse
+                ? null
+                : () async {
+                    Tap.light();
+                    await s.useAccount(p.id, '${a['id']}');
+                    if (mounted) _key.text = s.keys[p.id] ?? '';
+                  },
+            trail: list.length < 2
+                ? null
+                : Ic(
+                    LucideIcons.x,
+                    icon_: 16,
+                    color: pal.text3,
+                    tip: t('Remove'),
+                    onTap: () async {
+                      if (!await confirm(context, t('Remove this account?'), t('{} is removed from this phone.', s.accountLabel(p.id, a)), t('Remove'), danger: true)) return;
+                      await s.removeAccount(p.id, '${a['id']}');
+                      if (mounted) _key.text = s.keys[p.id] ?? '';
+                    },
+                  ),
+          ),
+        Tile(t('Add another account'), icon: LucideIcons.plus, color: pal.accent, onTap: _busy ? null : _another),
+      ],
+    );
   }
 
   Future<void> _refresh() async {
@@ -665,8 +742,8 @@ class _ProviderScreenState extends State<ProviderScreen> {
   Future<void> _remove() async {
     final gone = p.own ? t('It is removed from this phone. Your chats stay.') : t('Its key is removed from this phone. Your chats stay.');
     if (!await confirm(context, t('Disconnect {}?', p.name), gone, p.own ? t('Remove') : t('Disconnect'), danger: true)) return;
-    await Settings.i.setAuth(p.id, null);
-    await Settings.i.setKey(p.id, null);
+    await Settings.i.removeAccounts(p.id);
+    Settings.i.put('sync.gone', {...Settings.i.strings('sync.gone'), p.id}.toList(), quiet: true); // not brought back from a computer by itself
     await Settings.i.setShared(p.id, null);
     if (p.needsAddress) Settings.i.setBaseUrl(p.id, null);
     if (p.login == 'chatgpt-web') await ChatgptSignInScreen.forget();
@@ -768,7 +845,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
       // signed in with tokens: the key fields have nothing to add
       final signed = p.signedIn;
       final keyed = account != null && keyLogins.containsKey(account['type']) && (Settings.i.keys[p.id] ?? '').isNotEmpty;
-      final keyFields = !p.loginOnly && !signed && _signin == null;
+      final keyFields = !p.loginOnly && !signed && _signin == null && (!keyed || _adding);
       return AppPage(
         title: providerTitle(p),
         // a provider you sign in to says what the sign-in gives you just below: the short line would say it twice
@@ -894,11 +971,24 @@ class _ProviderScreenState extends State<ProviderScreen> {
             ),
             if (keyFields) ...[
               const SizedBox(height: 18),
-              Btn(p.ready ? t('Save and check again') : t('Connect'), kind: p.login != null ? Kind.soft : Kind.main, busy: _busy, onTap: _save),
+              Btn(_adding ? t('Add account') : (p.ready ? t('Save and check again') : t('Connect')), kind: p.login != null && !_adding ? Kind.soft : Kind.main, busy: _busy, onTap: _save),
+              if (_adding) ...[
+                const SizedBox(height: 10),
+                Btn(
+                  t('Cancel'),
+                  kind: Kind.soft,
+                  onTap: () => setState(() {
+                    _adding = false;
+                    _error = null;
+                    _key.text = Settings.i.keys[p.id] ?? '';
+                  }),
+                ),
+              ],
             ] else if (p.ready && _signin == null) ...[
               const SizedBox(height: 14),
               Btn(t('Check the models again'), kind: Kind.soft, busy: _busy, onTap: _refresh),
             ],
+            if (p.ready && _signin == null && (Settings.i.accounts[p.id] ?? const []).isNotEmpty) _accounts(),
             if (p.ready && models.isNotEmpty) ...[
               Group(
                 title: t('What you can use'),

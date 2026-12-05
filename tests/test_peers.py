@@ -372,6 +372,32 @@ def test_a_voice_call_is_marked_for_the_model_and_clean_for_the_user(account):
     assert "[On a call]" in peers.persona(e)
 
 
+def test_a_live_voice_call_is_told_who_to_be_and_what_was_said_is_kept(account):
+    provider = FakeProvider(["أهلا."])
+    e = make_engine(provider)
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        await peers.agent_call(e, "profile", {"name": "Nova", "instructions": "Call me captain."})
+        await peers.chat_send(e, "فاكر المعاد؟")
+        await settle(e)
+        brief = await peers.agent_call(e, "call", {})
+        view = await peers.agent_call(e, "call", {"said": [{"who": "user", "text": "افتح  الايميل"}, {"who": "agent", "text": "حاضر، ثواني."},
+                                                            {"who": "agent", "text": "  "}, "junk"]})
+        await settle(e)
+        return brief, view
+
+    brief, view = asyncio.run(go())
+    text = brief["brief"]
+    assert brief["name"] == "Nova" and "You are Nova" in text and "Call me captain." in text
+    assert "Me: فاكر المعاد؟" in text and "Nova: أهلا." in text  # the voice knows what was just written
+    assert "حاضر" in text and "On it" in text and "[Result]" in text and text.rstrip().endswith("just: ok")
+    assert view["kept"] == 2
+    last = view["messages"][-2:]
+    assert [(m["role"], m["text"], bool(m.get("voice"))) for m in last] == [("user", "افتح الايميل", True), ("agent", "حاضر، ثواني.", True)]
+    assert len([m for m in view["messages"] if m["role"] == "agent"]) == 2  # keeping the call's words runs nothing
+
+
 def test_the_agent_takes_photos_and_files(account, tmp_path):
     import base64
     import json

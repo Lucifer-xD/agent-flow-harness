@@ -2146,7 +2146,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault", "apps"):
+    if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault", "apps", "call"):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
@@ -2360,6 +2360,8 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return peers.chat_file(engine, str(body.get("path") or ""), bool(body.get("full")))
     if what == "stop":
         return peers.chat_stop(engine)
+    if what == "call":
+        return peers.call_said(engine, body.get("said")) if body.get("said") is not None else peers.call_brief(engine)
     if what == "memory":
         return peers.memory_change(engine, body)
     if what == "routine":

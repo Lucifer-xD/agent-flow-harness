@@ -22,6 +22,9 @@ final _pows = <String, Pow>{};
 
 Pow _pow(Provider p) => _pows[p.id] ??= Pow('${Settings.i.auth[p.id]?['ua'] ?? ''}');
 
+/// A refusal as an error; a limit is one the next account may not have reached.
+AiError _refused(int status, String body) => status == 429 ? LimitError(_webError(status, body)) : AiError(_webError(status, body));
+
 String _webError(int status, String body) {
   try {
     final j = jsonDecode(body);
@@ -86,7 +89,7 @@ Future<({String token, bool pow, String seed, String difficulty})> _requirements
       .post(Uri.parse('$base/backend-api/sentinel/chat-requirements'), headers: {...h, 'accept': '*/*'}, body: jsonEncode({'p': pow.requirements}))
       .timeout(const Duration(seconds: 60));
   if (res.statusCode == 401) throw _Expired();
-  if (res.statusCode >= 300) throw AiError(_webError(res.statusCode, res.body));
+  if (res.statusCode >= 300) throw _refused(res.statusCode, res.body);
   Map data = const {};
   try {
     if (res.bodyBytes.isNotEmpty) data = jsonDecode(utf8.decode(res.bodyBytes)) as Map;
@@ -180,7 +183,7 @@ Stream<Delta> chatgptWebReply(Provider p, String model, String? effort, String s
       (base, h) = await signedRequest(p, force: true);
       continue;
     }
-    if (res.statusCode >= 300) throw AiError(_webError(res.statusCode, await res.stream.bytesToString()));
+    if (res.statusCode >= 300) throw _refused(res.statusCode, await res.stream.bytesToString());
     final reader = WebReader({for (final m in messages) m['id'] as String});
     await for (final line in res.stream.transform(utf8.decoder).transform(const LineSplitter())) {
       if (!line.startsWith('data:')) continue;
@@ -207,6 +210,99 @@ Stream<Delta> chatgptWebReply(Provider p, String model, String? effort, String s
     }
     return;
   }
+}
+
+/// One plain message into a SAVED ChatGPT chat (a new one when [chat] is null), read to its end. A live voice call
+/// lives in such a chat: this is how it is told who to be before it starts, and how a result reaches it while it runs.
+/// Gives back the chat, the reply's id (what the next message hangs under) and the reply's words.
+Future<({String chat, String last, String text})> webSay(Provider p, String text, {String? chat, String? parent}) async {
+  final client = http.Client();
+  final pow = _pow(p);
+  var refreshed = false;
+  try {
+    var (base, h) = await signedRequest(p);
+    while (true) {
+      final ({String token, bool pow, String seed, String difficulty}) need;
+      try {
+        need = await _requirements(client, base, h, pow);
+      } on _Expired {
+        if (refreshed) throw AiError(t('ChatGPT session expired. Sign in to ChatGPT again in You → Models.'));
+        refreshed = true;
+        (base, h) = await signedRequest(p, force: true);
+        continue;
+      }
+      final proof = need.pow ? 'gAAAAAB${await _solveOff((pow.config(), need.seed, need.difficulty))}' : '';
+      final id = uuid4();
+      final req = http.Request('POST', Uri.parse('$base/backend-api/conversation'))
+        ..headers.addAll({...h, 'accept': 'text/event-stream', 'openai-sentinel-chat-requirements-token': need.token, if (proof.isNotEmpty) 'openai-sentinel-proof-token': proof})
+        ..body = jsonEncode({
+          'action': 'next',
+          'conversation_mode': {'kind': 'primary_assistant'},
+          'messages': [
+            {
+              'id': id,
+              'author': {'role': 'user'},
+              'content': {
+                'content_type': 'text',
+                'parts': [text],
+              },
+            },
+          ],
+          'conversation_id': ?chat,
+          'parent_message_id': parent ?? uuid4(),
+          'model': 'auto',
+          'history_and_training_disabled': false,
+          'websocket_request_id': uuid4(),
+          'force_use_sse': true,
+        });
+      final res = await client.send(req).timeout(const Duration(seconds: 90));
+      if (res.statusCode == 401 && !refreshed) {
+        await res.stream.drain<void>();
+        refreshed = true;
+        (base, h) = await signedRequest(p, force: true);
+        continue;
+      }
+      if (res.statusCode >= 300) throw _refused(res.statusCode, await res.stream.bytesToString());
+      final reader = WebReader({id});
+      final said = StringBuffer();
+      var cid = chat ?? '', last = '';
+      final inChat = RegExp(r'"conversation_id":\s*"([0-9a-f-]{36})"');
+      final reply = RegExp(r'"message":\s*\{"id":\s*"([0-9a-f-]{36})",\s*"author":\s*\{"role":\s*"assistant"');
+      await for (final line in res.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+        if (!line.startsWith('data:')) continue;
+        final data = line.substring(5).trim();
+        if (data.isEmpty || data == '[DONE]') continue;
+        cid = inChat.firstMatch(data)?.group(1) ?? cid;
+        for (final m in reply.allMatches(data)) {
+          last = m.group(1)!;
+        }
+        try {
+          final frame = jsonDecode(data);
+          if (frame is Map<String, dynamic>) {
+            for (final piece in reader.feed(frame)) {
+              said.write(piece.text);
+            }
+          }
+        } catch (_) {}
+      }
+      if (cid.isEmpty || last.isEmpty) throw AiError(t('ChatGPT didn\'t answer. Try again.'));
+      return (chat: cid, last: last, text: said.toString());
+    }
+  } on AiError {
+    rethrow;
+  } on TimeoutException {
+    throw AiError(t('{} didn\'t answer in time.', p.name));
+  } catch (_) {
+    throw AiError(t('Couldn\'t reach {}. Check your connection.', p.name));
+  } finally {
+    client.close();
+  }
+}
+
+/// A chat this app opened for a call leaves the user's ChatGPT history (it is hidden there, not erased here).
+Future<void> webHide(Provider p, String chat) async {
+  final (base, h) = await signedRequest(p);
+  await http.patch(Uri.parse('$base/backend-api/conversation/$chat'), headers: {...h, 'accept': '*/*'}, body: jsonEncode({'is_visible': false})).timeout(const Duration(seconds: 30));
 }
 
 /// A hard challenge is solved off the main isolate; a function of its own, so only the job goes along.

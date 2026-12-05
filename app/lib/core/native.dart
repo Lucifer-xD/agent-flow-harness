@@ -59,6 +59,9 @@ class Native {
   /// Back on the first screen: the app steps aside but keeps running, so work that is on keeps reporting.
   static void background() => _channel.invokeMethod('background').catchError((_) => null);
 
+  /// The screen stays on (a call is running), or goes back to dimming by itself.
+  static void awake(bool on) => (Platform.isIOS ? _keys : _channel).invokeMethod('awake', {'on': on}).catchError((_) => null);
+
   static Future<void> _take() async {
     final got = await _channel.invokeMapMethod<String, dynamic>('shared').catchError((_) => null);
     if (got == null) return;

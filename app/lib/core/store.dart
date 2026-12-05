@@ -29,6 +29,7 @@ class Settings extends ChangeNotifier {
   final Map<String, Map<String, dynamic>> auth = {}; // provider id → sign-in tokens (ChatGPT, Copilot, Google…)
   final Map<String, Map<String, dynamic>> info = {}; // provider id → model → {name, variants, ids}: what its list said
   final Map<String, Map<String, dynamic>> shared = {}; // provider id → the provider as a computer shared it
+  final Map<String, List<Map<String, dynamic>>> accounts = {}; // provider id → its keys and sign-ins; keys/auth hold the one in use
   String? relayToken;
   String? relayEmail;
 
@@ -40,6 +41,17 @@ class Settings extends ChangeNotifier {
         if (e.key.startsWith('key.')) keys[e.key.substring(4)] = e.value;
         if (e.key.startsWith('auth.')) auth[e.key.substring(5)] = jsonDecode(e.value) as Map<String, dynamic>;
         if (e.key.startsWith('share.')) shared[e.key.substring(6)] = jsonDecode(e.value) as Map<String, dynamic>;
+        if (e.key.startsWith('accts.')) {
+          accounts[e.key.substring(6)] = [for (final a in jsonDecode(e.value) as List) Map<String, dynamic>.from(a as Map)];
+        }
+      }
+      // a key or sign-in saved before 2.3 is the provider's first account
+      for (final id in {...keys.keys, ...auth.keys}) {
+        if ((accounts[id] ?? const []).isEmpty) {
+          accounts[id] = [
+            {'id': newId(), if (keys[id] != null) 'api_key': keys[id], if (auth[id] != null) 'auth': auth[id]},
+          ];
+        }
       }
       relayToken = all['relay.token'];
     } catch (_) {
@@ -131,30 +143,226 @@ class Settings extends ChangeNotifier {
   }
 
   Future<void> setKey(String provider, String? key) async {
-    if (key == null || key.isEmpty) {
-      keys.remove(provider);
+    await _cred(provider, key: key ?? '', setsKey: true);
+    if ((accounts[provider] ?? const []).isEmpty) {
       models.remove(provider);
       info.remove(provider);
-      await _secure.delete(key: 'key.$provider');
-    } else {
-      keys[provider] = key;
-      await _secure.write(key: 'key.$provider', value: key);
     }
     await _saveModels();
     notifyListeners();
   }
 
-  /// Sign-in tokens; null signs out (and forgets the models it could use).
-  Future<void> setAuth(String provider, Map<String, dynamic>? value, {bool quiet = false}) async {
-    if (value == null) {
+  // ---- several accounts per provider ----
+
+  String? _anotherFor;
+
+  /// The next key or sign-in saved for [provider] becomes one more account instead of replacing the one
+  /// in use. Null takes that back.
+  void addAnother(String? provider) => _anotherFor = provider;
+
+  /// Who a sign-in belongs to, when it says so (an e-mail or an account id): the same one again is updated.
+  static String? _who(Object? auth) {
+    if (auth is! Map) return null;
+    for (final k in const ['email', 'account']) {
+      final v = auth[k];
+      if (v is String && v.contains('@')) return v.toLowerCase();
+    }
+    final id = auth['account_id'] ?? auth['user_id'];
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
+  Map<String, dynamic>? activeAccount(String provider) {
+    final list = accounts[provider] ?? const <Map<String, dynamic>>[];
+    final id = _p.getString('acct.$provider');
+    return list.where((a) => a['id'] == id).firstOrNull ?? list.firstOrNull;
+  }
+
+  /// What to call an account: its own label, who signed in, or the end of its key.
+  String accountLabel(String provider, Map account) {
+    if (account['label'] is String && (account['label'] as String).isNotEmpty) return account['label'] as String;
+    final auth = account['auth'];
+    if (auth is Map) {
+      for (final k in const ['email', 'account']) {
+        if (auth[k] is String && (auth[k] as String).trim().isNotEmpty) return auth[k] as String;
+      }
+    }
+    final key = '${account['api_key'] ?? ''}';
+    if (key.length > 8) return '••••${key.substring(key.length - 4)}';
+    final n = (accounts[provider] ?? const []).indexOf(account as Map<String, dynamic>);
+    return 'Account ${n + 1}';
+  }
+
+  /// Which accounts a provider has, as one short text with no secret in it: it changes when one is added or removed.
+  String accountMarks(String provider) {
+    final marks = [
+      for (final a in accounts[provider] ?? const <Map<String, dynamic>>[]) _who(a['auth']) ?? 'k${'${a['api_key'] ?? ''}'.hashCode}:${(a['auth'] as Map?)?['type'] ?? ''}',
+    ]..sort();
+    return marks.join('|');
+  }
+
+  /// Seconds until a resting account (one that hit its limit) is tried again; 0 when it is not resting.
+  int resting(Map account) {
+    final left = ((account['rest'] as num?) ?? 0).toInt() - DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    return left > 0 ? left : 0;
+  }
+
+  Future<void> _saveAccounts(String provider) async {
+    final list = accounts[provider] ?? const [];
+    if (list.isEmpty) {
+      accounts.remove(provider);
+      await _secure.delete(key: 'accts.$provider');
+      await _p.remove('acct.$provider');
+    } else {
+      await _secure.write(key: 'accts.$provider', value: jsonEncode(list));
+    }
+    // the account in use, where every request reads it
+    final a = activeAccount(provider);
+    final key = a?['api_key'];
+    final au = a?['auth'];
+    if (key is String && key.isNotEmpty) {
+      keys[provider] = key;
+      await _secure.write(key: 'key.$provider', value: key);
+    } else {
+      keys.remove(provider);
+      await _secure.delete(key: 'key.$provider');
+    }
+    if (au is Map) {
+      auth[provider] = Map<String, dynamic>.from(au);
+      await _secure.write(key: 'auth.$provider', value: jsonEncode(au));
+    } else {
       auth.remove(provider);
+      await _secure.delete(key: 'auth.$provider');
+    }
+  }
+
+  /// Saves a key or a sign-in into the account in use, or into a new one after [addAnother]. [quiet] is a
+  /// token refresh: it never changes which account is in use.
+  Future<void> _cred(String provider, {String key = '', bool setsKey = false, Map<String, dynamic>? auth, bool setsAuth = false, bool quiet = false}) async {
+    final list = accounts.putIfAbsent(provider, () => []);
+    var a = activeAccount(provider);
+    final adds = (setsKey && key.isNotEmpty) || (setsAuth && auth != null);
+    if (adds) {
+      final fresh = _anotherFor == provider;
+      if (fresh) _anotherFor = null;
+      Map<String, dynamic>? same;
+      if (setsKey) {
+        same = list.where((x) => x['api_key'] == key).firstOrNull;
+      } else if (_who(auth) != null) {
+        same = list.where((x) => _who(x['auth']) == _who(auth)).firstOrNull;
+      }
+      if (same != null) {
+        a = same;
+      } else if (fresh || a == null) {
+        a = {'id': newId()};
+        list.add(a);
+      }
+      if (!quiet) {
+        await _p.setString('acct.$provider', '${a['id']}');
+        a.remove('rest');
+      }
+    }
+    if (a != null) {
+      if (setsKey) key.isEmpty ? a.remove('api_key') : a['api_key'] = key;
+      if (setsAuth) auth == null ? a.remove('auth') : a['auth'] = auth;
+      if (a['api_key'] == null && a['auth'] == null) {
+        list.remove(a);
+        await _p.remove('acct.$provider');
+      }
+    }
+    await _saveAccounts(provider);
+  }
+
+  /// Adds accounts that came with a shared provider (the same key or sign-in again is updated). [use] is the
+  /// id of the one its owner had in use: it becomes the one in use here when this phone had none.
+  Future<void> addAccounts(String provider, List<Map> incoming, {String? use}) async {
+    final list = accounts.putIfAbsent(provider, () => []);
+    final had = list.isNotEmpty;
+    String? first;
+    for (final x in incoming) {
+      final key = x['api_key'];
+      final au = x['auth'];
+      if ((key is! String || key.isEmpty) && au is! Map) continue;
+      var a = list.where((m) => (key is String && key.isNotEmpty && m['api_key'] == key) || (_who(au) != null && _who(m['auth']) == _who(au))).firstOrNull;
+      if (a == null) {
+        a = {'id': x['id'] is String && !list.any((m) => m['id'] == x['id']) ? x['id'] : newId()};
+        list.add(a);
+      }
+      if (key is String && key.isNotEmpty) a['api_key'] = key;
+      if (au is Map) a['auth'] = Map<String, dynamic>.from(au);
+      if (x['label'] is String && (x['label'] as String).isNotEmpty) a['label'] = x['label'];
+      if (x['id'] == use && use != null) {
+        first = '${a['id']}';
+        use = null; // found: later ones don't take its place
+      } else {
+        first ??= '${a['id']}';
+      }
+    }
+    if (!had && first != null) await _p.setString('acct.$provider', first);
+    await _saveAccounts(provider);
+    notifyListeners();
+  }
+
+  Future<void> useAccount(String provider, String id) async {
+    final a = (accounts[provider] ?? const []).where((x) => x['id'] == id).firstOrNull;
+    if (a == null) return;
+    a.remove('rest');
+    await _p.setString('acct.$provider', id);
+    await _saveAccounts(provider);
+    notifyListeners();
+  }
+
+  Future<void> removeAccount(String provider, String id) async {
+    final list = accounts[provider];
+    if (list == null) return;
+    list.removeWhere((x) => x['id'] == id);
+    if (_p.getString('acct.$provider') == id) await _p.remove('acct.$provider');
+    await _saveAccounts(provider);
+    if (list.isEmpty) {
       models.remove(provider);
       info.remove(provider);
-      await _secure.delete(key: 'auth.$provider');
       await _saveModels();
-    } else {
-      auth[provider] = value;
-      await _secure.write(key: 'auth.$provider', value: jsonEncode(value));
+    }
+    notifyListeners();
+  }
+
+  /// Forgets a provider's every key and sign-in.
+  Future<void> removeAccounts(String provider) async {
+    accounts[provider]?.clear();
+    await _saveAccounts(provider);
+    models.remove(provider);
+    info.remove(provider);
+    await _saveModels();
+    notifyListeners();
+  }
+
+  /// The account in use hit its limit: it rests, and the next one that is not resting takes over.
+  /// Returns that account's label, or null when there is no other account to use.
+  Future<String?> switchAccount(String provider, {int restSeconds = 1800}) async {
+    final list = accounts[provider] ?? const <Map<String, dynamic>>[];
+    final cur = activeAccount(provider);
+    if (cur == null || list.length < 2) return null;
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    cur['rest'] = now + restSeconds;
+    final at = list.indexOf(cur);
+    for (var n = 1; n < list.length; n++) {
+      final a = list[(at + n) % list.length];
+      if (((a['rest'] as num?) ?? 0) > now) continue;
+      await _p.setString('acct.$provider', '${a['id']}');
+      await _saveAccounts(provider);
+      notifyListeners();
+      return accountLabel(provider, a);
+    }
+    await _saveAccounts(provider);
+    return null;
+  }
+
+  /// Sign-in tokens; null signs out (and forgets the models it could use).
+  Future<void> setAuth(String provider, Map<String, dynamic>? value, {bool quiet = false}) async {
+    await _cred(provider, auth: value, setsAuth: true, quiet: quiet);
+    if (value == null && (accounts[provider] ?? const []).isEmpty) {
+      models.remove(provider);
+      info.remove(provider);
+      await _saveModels();
     }
     if (!quiet) notifyListeners(); // a token refresh mid-reply needn't rebuild the screen
   }

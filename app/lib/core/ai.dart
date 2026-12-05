@@ -252,6 +252,23 @@ class AiError implements Exception {
   String toString() => message;
 }
 
+/// The account in use reached its limit (the next one may still answer).
+class LimitError extends AiError {
+  LimitError(super.message, {this.restSeconds = 1800});
+  final int restSeconds;
+}
+
+/// Whether a refusal means "this account has no more to give for now", and for how long.
+int? usedUp(int status, String body, [Map<String, String> headers = const {}]) {
+  final words = RegExp(r'quota|exhaust|insufficient|usage.?limit|limit reached|rate.?limit|too many requests|credit|billing|out of (tokens|messages)', caseSensitive: false);
+  if (!(status == 429 || status == 402 || (const {400, 403, 503}.contains(status) && words.hasMatch(body)))) return null;
+  final after = int.tryParse(headers['retry-after'] ?? '') ?? int.tryParse(RegExp(r'"retryDelay":\s*"(\d+)').firstMatch(body)?.group(1) ?? '');
+  return (after ?? 1800).clamp(60, 86400);
+}
+
+/// The step a reply shows when AFH moved to another account by itself.
+ToolStep movedStep(Provider p, String label) => ToolStep(tool: 'account', label: t('{} reached its limit. Now using {}.', p.name, label), state: 'done');
+
 /// One piece of a streamed reply.
 class Delta {
   const Delta({this.text = '', this.reasoning = '', this.step});
@@ -726,7 +743,21 @@ class Run {
     if (p.wire == Wire.chatgptWeb) {
       // the chat on chatgpt.com has no function calling: it answers in words (no phone tools on this lane)
       try {
-        yield* chatgptWebReply(p, model, effort, system, msgs, _client, () => _cancelled);
+        for (var moves = 0; ; moves++) {
+          var wrote = false;
+          try {
+            await for (final d in chatgptWebReply(p, model, effort, system, msgs, _client, () => _cancelled)) {
+              wrote = true;
+              yield d;
+            }
+            break;
+          } on LimitError catch (e) {
+            // this account is used up: the next one answers the same message
+            final next = wrote || moves > 8 ? null : await Settings.i.switchAccount(p.id, restSeconds: e.restSeconds);
+            if (next == null) rethrow;
+            yield Delta(step: movedStep(p, next));
+          }
+        }
       } catch (e) {
         if (_cancelled) return;
         if (e is AiError) rethrow;
@@ -743,6 +774,10 @@ class Run {
       for (var round = 0; round < _maxRounds; round++) {
         final res = await _send(round);
         if (res == null) return; // cancelled
+        if (_moved != null) {
+          yield Delta(step: movedStep(p, _moved!));
+          _moved = null;
+        }
         final turn = _Turn();
         var gap = wroteText; // a new round's text starts a new paragraph
         await for (final line in res.stream.transform(utf8.decoder).transform(const LineSplitter())) {
@@ -817,9 +852,11 @@ class Run {
 
   /// Sends one round; on a 401 from a signed-in provider refreshes once, and drops the tools when
   /// the model turns out not to support them.
+  String? _moved; // the account AFH just moved to, until the reply has said so
   Future<http.StreamedResponse?> _send(int round) async {
     final p = provider;
     var refresh = false;
+    var moves = 0;
     for (var attempt = 0; attempt < 5; attempt++) {
       final String base;
       final Map<String, String> headers;
@@ -860,6 +897,17 @@ class Run {
       if (_tools.isNotEmpty && round == 0 && const {400, 404, 422}.contains(res.statusCode) && RegExp(r'tool|function', caseSensitive: false).hasMatch(body)) {
         _tools = const []; // this model can't use tools: answer without them
         continue;
+      }
+      final rest = usedUp(res.statusCode, body, res.headers);
+      if (rest != null && moves < 8) {
+        // this account is used up: it rests, and the next one sends the same request
+        final next = await Settings.i.switchAccount(p.id, restSeconds: rest);
+        if (next != null) {
+          moves++;
+          _moved = next;
+          attempt--;
+          continue;
+        }
       }
       throw AiError(_errorText(res.statusCode, body));
     }

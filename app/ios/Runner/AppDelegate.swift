@@ -27,7 +27,12 @@ import UIKit
         }
       }
     FlutterMethodChannel(name: "afh/keyboard", binaryMessenger: engineBridge.applicationRegistrar.messenger())
-      .setMethodCallHandler { _, result in
+      .setMethodCallHandler { call, result in
+        if call.method == "awake" {
+          // a call is running: the screen does not dim
+          UIApplication.shared.isIdleTimerDisabled = ((call.arguments as? [String: Any])?["on"] as? Bool) ?? false
+          return result(nil)
+        }
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
           for window in scene.windows { window.endEditing(true) }
         }

@@ -849,7 +849,8 @@ def _bubble(m: dict) -> dict | None:
         if not text and not steps and not failed and not react and not want:
             return None
         return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "did": [_step_text(p) for p in tools], "error": failed,
-                "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want}
+                "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want,
+                **({"voice": True} if (m.get("metadata") or {}).get("voice") else {})}
     if kind == "synthetic" and (m.get("metadata") or {}).get("label"):
         return {"id": m["id"], "role": "note", "text": str(m["metadata"]["label"]), "at": at}
     return None
@@ -1074,6 +1075,77 @@ async def chat_send(engine: "Engine", text: str, files: list | None = None, atta
     return chat_view(engine)
 
 
+# ---- a live voice call ------------------------------------------------------------------------
+# On the phone a call can be carried by a real speech-to-speech model (ChatGPT's live voice, through the user's own
+# sign-in). That model is not this agent: it is told who to be before the call (call_brief), it hands real work to the
+# agent in words ("On it" → the phone sends what was asked here as a spoken message), and what was said is kept here
+# afterwards (call_said), so the conversation stays one.
+
+CALL_BRIEF = (
+    "Rules for the live voice call that starts now. They hold for the whole call.\n\n"
+    "You are {name}, my own always-on personal agent. On this call you are not a general assistant, and you never say that you are "
+    "ChatGPT or a model made by a company: you are {name}. {personality}{character}\n"
+    "How you talk on the call: like a person on the phone. Short spoken sentences. No lists, no markdown, no links or code read out. "
+    "Speak the language I speak to you, in my own dialect (when I speak Egyptian Arabic, answer in Egyptian Arabic).\n\n"
+    "You also have a body that this call cannot reach directly: my computer, where you browse the web in a real browser, use my "
+    "connected apps{apps}, work with my files, run routines on a schedule and keep notes about me. So:\n"
+    "- What you can simply answer or talk about, answer yourself, right away.\n"
+    "- When I ask you to DO something that needs that body (open or check something in the browser or in one of my apps, send or "
+    "write something somewhere, look at my files, set a routine, remember something for later), say ONE short sentence that begins "
+    "with the exact word \"حاضر\" when I speak Arabic or \"On it\" when I speak English, and then stop. Never pretend it is done and never "
+    "make up its result.\n"
+    "- Your body then does the work. Its result arrives in this chat as a written message that begins with [Result]. Once it is "
+    "there, tell me what it says in one or two spoken sentences the next time you speak, as your own work.\n"
+    "{more}{facts}{said}\n"
+    "Reply to this message with just: ok"
+)
+
+
+def call_brief(engine: "Engine") -> dict:
+    """What a live voice model is told before a call, so that it speaks as this agent: its name and character, what it
+    remembers about the user, and the last things said in the conversation."""
+    p = profile()
+    who = p["look"].get("character") or ""
+    apps = [a["name"] for a in abilities(engine)["apps"]][:20]
+    facts = [" ".join(str(f).split())[:300] for f in memory_facts(engine)][:60]
+    said = []
+    for b in chat_view(engine)["messages"][-12:]:
+        if b.get("role") in ("user", "agent") and str(b.get("text") or "").strip():
+            said.append(("Me: " if b["role"] == "user" else f"{p['name']}: ") + " ".join(str(b["text"]).split())[:400])
+    text = CALL_BRIEF.format(
+        name=p["name"], personality=PERSONALITIES[p["personality"]],
+        character=f" Right now you are {who}: talk the way that character would, while staying yourself." if who else "",
+        apps=f" ({', '.join(apps)})" if apps else "",
+        more=f"\nMy standing instructions for you:\n{p['instructions'].strip()}\n" if p["instructions"].strip() else "",
+        facts=("\nWhat you know about me:\n" + "\n".join("- " + f for f in facts) + "\n") if facts else "",
+        said=("\nThe last things we wrote to each other:\n" + "\n".join(said) + "\n") if said else "")
+    return {"brief": text, "name": p["name"]}
+
+
+def call_said(engine: "Engine", lines: list) -> dict:
+    """Keeps what was said on a live voice call in the agent's conversation: the user's words as spoken messages, the
+    voice's words as the agent's own. Nothing is run: the agent just knows, next time, what it said on the phone."""
+    sid = main_thread(engine)
+    kept = 0
+    for line in (lines or [])[:400]:
+        if not isinstance(line, dict):
+            continue
+        text = " ".join(str(line.get("text") or "").split())[:4000]
+        if not text:
+            continue
+        at = now_ms()
+        if line.get("who") == "user":
+            msg = {"id": new_id("msg"), "type": "user", "text": VOICE_MARK + text, "time": {"created": at}}
+        else:
+            msg = {"id": new_id("msg"), "type": "assistant", "agent": "build", "content": [{"type": "text", "text": text}],
+                   "time": {"created": at, "completed": at}, "metadata": {"voice": True}}
+        engine.store.add_message(sid, msg)
+        kept += 1
+    if kept:
+        engine.publish(event("session.updated", sid))
+    return {**chat_view(engine), "kept": kept}
+
+
 def chat_stop(engine: "Engine") -> dict:
     sid = main_thread(engine, create=False)
     if sid:
@@ -1228,6 +1300,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             return chat_file(engine, body.get("path"), bool(body.get("full")))
         if what == "stop":
             return chat_stop(engine)
+        if what == "call":
+            return call_said(engine, body.get("said")) if body.get("said") is not None else call_brief(engine)
         if what == "answer":
             return chat_answer(engine, rid, body)
         if what == "memory":
@@ -1265,7 +1339,7 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
                                                           **({"voice": True} if body.get("voice") else {})}, timeout=120 if attach else 25)
     if what == "file":
         return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
-    if what in ("stop", "memory", "routine", "models", "model", "vault"):
+    if what in ("stop", "memory", "routine", "models", "model", "vault", "call"):
         return await call("POST", base + "chat/" + what, body)
     if what == "device":
         return await call("POST", base + "device", body, timeout=25)

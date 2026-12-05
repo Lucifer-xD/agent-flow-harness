@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -34,6 +35,11 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(false)
                     }
                     "background" -> result.success(moveTaskToBack(true))
+                    "awake" -> { // a call is running: the screen does not dim
+                        if (call.argument<Boolean>("on") == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(true)
+                    }
                     "liveStop" -> {
                         stopService(Intent(this@MainActivity, LiveService::class.java))
                         result.success(true)

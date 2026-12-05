@@ -19,6 +19,8 @@ class Taken {
     this.key = '',
     this.auth,
     this.accounts = 0,
+    this.all = const [],
+    this.use,
     this.authHeader,
     this.authPrefix,
   });
@@ -30,6 +32,8 @@ class Taken {
   final String key;
   final Map<String, dynamic>? auth;
   final int accounts; // how many keys and sign-ins the code holds
+  final List<Map<String, dynamic>> all; // each of them: {id, label, api_key, auth}
+  final String? use; // the id of the one its owner has in use
   final String? authHeader, authPrefix;
 }
 
@@ -75,6 +79,17 @@ Taken takeEntry(Map entry) {
     key: '${from['api_key'] ?? ''}',
     auth: auth is Map && auth.isNotEmpty ? Map<String, dynamic>.from(auth) : null,
     accounts: accounts.length,
+    all: [
+      for (final a in usable.isNotEmpty ? usable : [entry])
+        if ('${a['api_key'] ?? ''}'.isNotEmpty || (a['auth'] is Map && (a['auth'] as Map).isNotEmpty))
+          {
+            if (usable.isNotEmpty && a['id'] != null) 'id': '${a['id']}',
+            if (a['label'] is String) 'label': a['label'],
+            if ('${a['api_key'] ?? ''}'.isNotEmpty) 'api_key': '${a['api_key']}',
+            if (a['auth'] is Map && (a['auth'] as Map).isNotEmpty) 'auth': Map<String, dynamic>.from(a['auth'] as Map),
+          },
+    ],
+    use: active?['id'] == null ? null : '${active!['id']}',
     authHeader: extra['auth_header'] is String ? extra['auth_header'] as String : null,
     authPrefix: extra['auth_prefix'] is String ? extra['auth_prefix'] as String : null,
   );
@@ -104,6 +119,8 @@ Map<String, dynamic> entryOf({
   Map<String, dynamic>? auth,
   Map<String, dynamic>? kept,
   bool secrets = true,
+  List<Map<String, dynamic>>? own, // the phone's accounts for it, all of them; [active] is the one in use
+  String? active,
 }) {
   final e = <String, dynamic>{...?kept};
   e
@@ -138,19 +155,35 @@ Map<String, dynamic> entryOf({
       ..remove('active');
     return e;
   }
-  final accounts = [for (final a in (kept?['accounts'] as List? ?? const [])) if (a is Map) Map<String, dynamic>.from(a)];
   final creds = {if (key.isNotEmpty) 'api_key': key, 'auth': ?auth};
+  if (own != null && own.isNotEmpty) {
+    // the phone's own list is the whole truth: what came with a share was added to it
+    e['accounts'] = [
+      for (final a in own)
+        {
+          'id': '${a['id']}',
+          'enabled': true,
+          if (a['label'] is String) 'label': a['label'],
+          if ('${a['api_key'] ?? ''}'.isNotEmpty) 'api_key': a['api_key'],
+          if (a['auth'] is Map) 'auth': a['auth'],
+        },
+    ];
+    e['active'] = active ?? '${own.first['id']}';
+    e.addAll(creds);
+    return e;
+  }
+  final accounts = [for (final a in (kept?['accounts'] as List? ?? const [])) if (a is Map) Map<String, dynamic>.from(a)];
   if (creds.isNotEmpty) {
-    var active = accounts.where((a) => a['id'] == kept?['active']).firstOrNull;
-    if (active == null) {
-      active = {'id': _id8(), 'enabled': true};
-      accounts.add(active);
+    var inUse = accounts.where((a) => a['id'] == kept?['active']).firstOrNull;
+    if (inUse == null) {
+      inUse = {'id': _id8(), 'enabled': true};
+      accounts.add(inUse);
     }
-    active
+    inUse
       ..remove('api_key')
       ..remove('auth')
       ..addAll(creds);
-    e['active'] = active['id'];
+    e['active'] = inUse['id'];
     e.addAll(creds); // the provider's own copy of the account in use
   }
   e['accounts'] = accounts;

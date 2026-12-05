@@ -139,6 +139,8 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     r.watch(true);
     Notify.rafiqOpen = true;
     _focus.addListener(_changed);
+    // what was added in AFH on this phone is there for Rafiq too (and the other way round)
+    Timer(const Duration(seconds: 2), () => r.shareProviders());
     // it greets you standing tall, then steps up into the bar when there is a conversation to show
     Timer(const Duration(milliseconds: 1250), () {
       _entered = true;

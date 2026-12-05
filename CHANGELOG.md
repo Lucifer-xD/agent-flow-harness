@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.51.0 and phone app 2.3.0 (2026-12-05)
+
+**A real voice for Rafiq, several accounts, one set of providers**
+
+- **A live voice on the call (2.3.0):** with ChatGPT (chat) signed in on the phone, a call with Rafiq is carried by ChatGPT's own live voice model instead of the phone reading text aloud: it hears you as you speak, answers at once in a natural voice, and you cut in just by talking. It speaks as Rafiq: its name, character, what it remembers about you and the last things you wrote.
+- **It still does the work:** ask for something that needs Rafiq's hands (the browser, your apps, files, a routine) and the voice says "On it", Rafiq does it on its computer, and the result goes back into the call and onto the screen. Stop is one tap.
+- **Pick the voice:** the Live voice sign under its name opens the voices your ChatGPT account has. Speaker or earpiece, mute, and the screen stays on while you talk.
+- **What was said is kept:** the call's words land in Rafiq's one conversation, marked with a small phone. The chat the call used leaves your ChatGPT history when you hang up.
+- **Always a call:** with no ChatGPT (chat) sign-in, or when the live voice can't be reached or is used up, the phone's own listening and speaking carry the call as before.
+- **Several accounts per provider, on the phone:** Add another account on any provider: a second key or a second sign-in. When the one in use reaches its limit, AFH moves to the next by itself, sends the same message again and says so in the reply. A used-up account rests and comes back later.
+- **One set of providers with Rafiq:** what you add in AFH on the phone is there for Rafiq, with every account, and what Rafiq's computer has is on the phone. It happens by itself when you open Rafiq; keys and sign-ins travel sealed. Rafiq's chosen model stays its own.
+- **Sharing keeps every account:** a provider brought from a computer, sent to one, or pasted as a code adds its accounts to the ones already there instead of replacing them.
+- **Arabic, light and dark:** every new screen.
+
 ## 1.50.0 and phone app 2.2.0 (2026-12-04)
 
 **Your models on the phone, and a call with Rafiq**

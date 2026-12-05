@@ -1107,7 +1107,12 @@ class _ModelSheetState extends State<_ModelSheet> {
   @override
   void initState() {
     super.initState();
-    Rafiq.i.models().then((d) => mounted ? setState(() => _data = d) : null).catchError((Object e) => mounted ? setState(() => _error = e is ApiError ? e.message : '$e') : null);
+    // the phone's providers first, so Rafiq's list has every one of them
+    Rafiq.i
+        .shareProviders()
+        .then((_) => Rafiq.i.models())
+        .then((d) => mounted ? setState(() => _data = d) : null)
+        .catchError((Object e) => mounted ? setState(() => _error = e is ApiError ? e.message : '$e') : null);
   }
 
   @override

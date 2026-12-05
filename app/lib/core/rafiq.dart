@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import 'l10n.dart';
 import 'native.dart';
+import 'provshare.dart';
 import 'relay.dart';
 import 'store.dart';
 
@@ -99,6 +100,18 @@ class Rafiq extends ChangeNotifier {
 
   bool get working => state == 'working' || state == 'waiting';
   Pc? get pc => host == null ? null : Pc(host!);
+
+  DateTime? _synced;
+  Future<void>? _syncing;
+
+  /// The phone and Rafiq's computer keep one set of providers: what is added in AFH on the phone is there
+  /// for Rafiq, with every account, and what its computer has is here. At most once in 45 seconds.
+  Future<void> shareProviders({bool force = false}) {
+    final p = pc;
+    if (p == null || !online) return Future.value();
+    if (!force && _synced != null && DateTime.now().difference(_synced!) < const Duration(seconds: 45)) return Future.value();
+    return _syncing ??= syncProviders(p).then<void>((_) => _synced = DateTime.now()).catchError((Object _) {}).whenComplete(() => _syncing = null);
+  }
 
   J _keptLook() {
     try {
@@ -277,6 +290,47 @@ class Rafiq extends ChangeNotifier {
   }
 
   Future<void> stop() => _do('stop');
+
+  // ---- a live voice call ----
+
+  /// What a live voice model is told before a call so that it speaks as this agent: written by its computer
+  /// from its name, character, memory and the last things said.
+  Future<String> callBrief() async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    if (!p.computer.atLeast(1, 51)) throw ApiError(t('Update AFH on {} to 1.51 for the live voice.', p.computer.name), 0);
+    return '${asMap(await p.post('/api/agent/chat/call'))['brief'] ?? ''}';
+  }
+
+  final List<J> _callLines = [];
+  Timer? _callTimer;
+  bool _keeping = false;
+
+  /// Words said on a live call ('user' or 'agent'). They are kept in its conversation, in order, once it is
+  /// not in the middle of something (so they never land inside a reply it is writing).
+  void callSaid(String who, String text) {
+    if (text.trim().isEmpty) return;
+    _callLines.add({'who': who, 'text': text.trim()});
+    _callTimer ??= Timer.periodic(const Duration(seconds: 2), (_) => keepCall());
+  }
+
+  Future<void> keepCall() async {
+    if (_callLines.isEmpty) {
+      _callTimer?.cancel();
+      _callTimer = null;
+      return;
+    }
+    if (_keeping || pc == null || !online || working || sending.isNotEmpty) return;
+    _keeping = true;
+    final lines = List<J>.of(_callLines);
+    try {
+      await _do('call', {'said': lines});
+      _callLines.removeRange(0, lines.length);
+    } catch (_) {
+    } finally {
+      _keeping = false;
+    }
+  }
   Future<void> setProfile(J fields) => _do('profile', fields);
   Future<void> setMemory(J change) => _do('memory', change);
   Future<void> setRoutine(J change) => _do('routine', change);

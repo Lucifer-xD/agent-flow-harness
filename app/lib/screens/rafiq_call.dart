@@ -1,14 +1,24 @@
 // A call with Rafiq: you ring it, it picks up, you talk and it talks back. What is said lands in its one
 // conversation like any other message, so the call leaves a record.
+//
+// With a ChatGPT (chat) sign-in on the phone the call is carried by a real speech-to-speech model (ChatGPT's
+// live voice, core/livevoice.dart) that speaks as Rafiq, hears you as you talk and can be cut in on; what needs
+// Rafiq's own hands (the browser, your apps, files) it hands over with "On it", and the result goes back into the
+// call. Without that sign-in, or when the live voice can't be reached, the phone's own listening and speaking
+// carry the call as before.
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../core/ai.dart';
 import '../core/l10n.dart';
+import '../core/livevoice.dart';
+import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
+import '../core/store.dart';
 import '../core/voice.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
@@ -92,6 +102,13 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
   final Map<String, String> _read = {};
   final Map<String, (String, DateTime)> _still = {};
 
+  // the real voice, while this call has it
+  LiveVoice? _live;
+  String? _mine; // what I said last that is not kept in the chat yet
+  String? _why; // why the live voice could not be used
+  bool _task = false, _fresh = false, _handNext = false; // the agent works on what was asked · its result just came
+  int _lastWho = 0, _job = 0, _moves = 0, _drops = 0;
+
   late final _wave = AnimationController(vsync: this, duration: const Duration(seconds: 4));
   final _mouth = ValueNotifier<double>(0);
   final _watch = Stopwatch()..start();
@@ -118,6 +135,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     Voice.i.removeListener(_redraw);
     Voice.i.stopListening(cancel: true);
     Voice.i.hush();
+    _hangUp();
     _wave.dispose();
     _mouth.dispose();
     super.dispose();
@@ -131,6 +149,12 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
   void _talk() {
     if (_p != _P.speaking) {
       if (_mouth.value != 0) _mouth.value = 0;
+      return;
+    }
+    final live = _live;
+    if (live != null) {
+      // its real voice moves its mouth
+      _mouth.value = (_mouth.value + ((.1 + live.level * .9) - _mouth.value) * .4).clamp(0.0, 1.0);
       return;
     }
     final t = _watch.elapsedMilliseconds / 1000;
@@ -170,10 +194,21 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
       Tap.heavy();
       return _set(_P.failed);
     }
+    // the real voice first: it rings until that is connected
+    if (LiveVoice.provider != null && await _goLive(turn)) return;
+    if (!_is(turn)) return;
     // it picked up
     Tap.heavy();
+    Native.awake(true);
     _since = DateTime.now();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) => _redraw());
+    if (mounted && _why != null) {
+      toast(context, t('No live voice this time: {}', _why!), icon: LucideIcons.audioLines);
+    } else if (mounted && LiveVoice.provider == null && !Settings.i.flag('live.hinted')) {
+      // once: how to get the real voice
+      Settings.i.put('live.hinted', true, quiet: true);
+      toast(context, t('For a live voice, sign in to ChatGPT (chat) in You → Models.'), icon: LucideIcons.audioLines);
+    }
     _after = r.lastId;
     setState(() => _hop++);
     final hello = t('Hello! I\'m here.');
@@ -182,6 +217,292 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     await Voice.i.speak('call', hello);
     if (!_is(turn)) return;
     _listen();
+  }
+
+  // ---- the real voice ----
+
+  /// The call with a real speech-to-speech model: ChatGPT's live voice, speaking as it. It rings until that is
+  /// connected. False when this call goes on with the phone's own voice instead ([_why] says why).
+  Future<bool> _goLive(int turn) async {
+    final live = LiveVoice(onState: _liveState, onLine: _liveLine, onEnd: _liveEnd);
+    _live = live; // a hang-up while it connects closes it
+    try {
+      await r.keepCall();
+      final brief = await r.callBrief().timeout(const Duration(seconds: 25));
+      if (!_is(turn)) return true;
+      await live.start(brief).timeout(const Duration(seconds: 50));
+    } catch (e) {
+      unawaited(live.end());
+      if (_live == live) _live = null;
+      if (!_is(turn)) return true;
+      if (e is LimitError && _moves < 4) {
+        // this account's voice time is used up: the next account picks up the same call
+        final next = await Settings.i.switchAccount(LiveVoice.provider?.id ?? '', restSeconds: e.restSeconds);
+        if (next != null && _is(turn)) {
+          _moves++;
+          if (mounted) toast(context, t('{} reached its limit. Now using {}.', 'ChatGPT', next), icon: LucideIcons.refreshCw);
+          return _goLive(turn);
+        }
+      }
+      _why = e is AiError ? e.message : (e is ApiError ? e.message : (e is TimeoutException ? t('ChatGPT didn\'t answer in time.') : null));
+      return false;
+    }
+    if (!_is(turn) || _live != live) {
+      unawaited(live.end());
+      return true;
+    }
+    // it picked up
+    Tap.heavy();
+    Native.awake(true);
+    _since ??= DateTime.now();
+    _clock ??= Timer.periodic(const Duration(seconds: 1), (_) => _redraw());
+    _after = r.lastId;
+    _note = null;
+    _muted = false;
+    setState(() => _hop++);
+    _liveState();
+    if (_benchSays.isNotEmpty && !_benchSaid) {
+      // the bench has no voice: these words are "heard" and handed over once, so the hand-off can be watched on an emulator
+      _benchSaid = true;
+      unawaited(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 2600));
+        _liveLine('user', 'bench-1', _benchSays, true);
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+        _liveLine('agent', 'bench-2', isRtl(_benchSays) ? 'حاضر، ثواني وأقولك.' : 'On it, one moment.', true);
+      }());
+    }
+    return true;
+  }
+
+  void _liveState() {
+    final live = _live;
+    if (live == null || _over || !mounted || _since == null || live.state == LiveState.connecting || live.state == LiveState.over) return;
+    setState(() {
+      _muted = live.muted;
+      _p = live.muted
+          ? _P.held
+          : switch (live.state) {
+              LiveState.speaking => _P.speaking,
+              LiveState.thinking => _P.thinking,
+              _ => _P.listening,
+            };
+      if (_p == _P.speaking) _fresh = false;
+    });
+  }
+
+  /// "On it" in its own words: the voice hands what I asked to the agent itself.
+  static bool _handsOver(String said) {
+    final s = said.replaceAll(RegExp('[\u064B-\u0652\u0640]'), '').replaceFirst(RegExp(r'''^[\s"'«“‘(\[-]+'''), '').toLowerCase();
+    return s.startsWith('حاضر') || s.startsWith('on it');
+  }
+
+  void _liveLine(String who, String id, String text, bool done) {
+    if (_over || !mounted) return;
+    _note = null;
+    if (who == 'user') {
+      // what I said before this one got no answer: it is kept as it is
+      if (_mine != null && _mine != text) r.callSaid('user', _mine!);
+      _mine = text;
+      _said = text;
+      _lastWho = 1;
+      if (_handNext) {
+        _handNext = false;
+        unawaited(_handOff());
+      }
+    } else {
+      _answer = text;
+      _lastWho = 2;
+      if (done) {
+        if (_handsOver(text)) {
+          _mine == null ? _handNext = true : unawaited(_handOff());
+        } else {
+          if (_mine != null) r.callSaid('user', _mine!);
+          _mine = null;
+          r.callSaid('agent', text);
+        }
+      }
+    }
+    setState(() {});
+  }
+
+  /// What I asked goes to the agent as a message said on the call; its answer goes back into the call as a result,
+  /// and the voice tells it the next time it speaks.
+  Future<void> _handOff() async {
+    final ask = _mine;
+    if (ask == null) return;
+    _mine = null;
+    Tap.light();
+    if (_task) {
+      // it is already on something: this joins it
+      unawaited(r.send(ask, voice: true).catchError((_) {}));
+      return;
+    }
+    final job = ++_job;
+    setState(() {
+      _task = true;
+      _fresh = false;
+    });
+    bool mine() => !_over && mounted && job == _job;
+    String result;
+    try {
+      await r.keepCall();
+      final before = r.lastId;
+      await r.send(ask, voice: true);
+      final at = r.messages.lastIndexWhere((m) => m['role'] == 'user' && '${m['text'] ?? ''}'.trim() == ask.trim());
+      final after = at >= 0 ? '${r.messages[at]['id']}' : before;
+      var idle = 0, began = false;
+      final since = DateTime.now();
+      var asked = false;
+      while (true) {
+        if (!mine()) return;
+        final busy = r.working || r.sending.isNotEmpty;
+        if (r.state == 'waiting' && !asked) {
+          // it asks something only the chat can answer (a choice, a yes or no to a step)
+          asked = true;
+          Tap.mid();
+          unawaited(_live?.tell('[Result] ${r.name} needs my answer in the chat before it can go on. Tell me that in one sentence.').catchError((_) {}));
+          setState(() => _note = t('{} needs your answer in the chat.', r.name));
+        }
+        if (busy) {
+          began = true;
+          idle = 0;
+        } else if (++idle >= (began ? 4 : 30)) {
+          break;
+        }
+        if (!began && DateTime.now().difference(since).inSeconds > 25) break;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      final all = r.messages;
+      final from = after.isEmpty ? -1 : all.lastIndexWhere((m) => '${m['id']}' == after);
+      final words = [
+        for (final m in all.skip(from + 1))
+          if (m['role'] == 'agent' && '${m['text'] ?? ''}'.trim().isNotEmpty) '${m['text']}'.trim(),
+      ];
+      final failed = all.isEmpty ? '' : '${all.last['error'] ?? ''}';
+      result = words.isNotEmpty ? words.last : (failed.isNotEmpty ? failed : t('{} didn\'t answer. Say it again.', r.name));
+    } catch (e) {
+      if (!mine()) return;
+      result = e is ApiError ? e.message : '$e';
+    }
+    if (!mine()) return;
+    var plain = Voice.plain(result);
+    if (plain.length > 1600) plain = '${plain.substring(0, 1600)}…';
+    Tap.heavy();
+    setState(() {
+      _task = false;
+      _answer = result;
+      _lastWho = 2;
+      _fresh = true;
+      _note = null;
+      _hop++;
+    });
+    try {
+      await _live?.tell('[Result] $plain');
+    } catch (_) {}
+  }
+
+  /// The live voice stopped by itself: the next account takes the call, or the connection is made again, or the
+  /// phone's own voice carries on.
+  Future<void> _liveEnd(LiveEnd why, String? note) async {
+    if (_over || !mounted) return;
+    final turn = ++_turn;
+    _live = null;
+    setState(() => _p = _P.ringing);
+    if (why == LiveEnd.limit) {
+      final next = _moves < 4 ? await Settings.i.switchAccount(LiveVoice.provider?.id ?? '', restSeconds: 3600) : null;
+      if (!_is(turn) || !mounted) return;
+      if (next != null) {
+        _moves++;
+        toast(context, t('{} reached its limit. Now using {}.', 'ChatGPT', next), icon: LucideIcons.refreshCw);
+        if (await _goLive(turn)) return;
+      }
+    } else if (_drops++ < 3) {
+      if (await _goLive(turn)) return;
+    }
+    if (!_is(turn)) return;
+    _toClassic(turn, note ?? _why ?? (why == LiveEnd.limit ? t('ChatGPT\'s live voice is used up for now.') : null));
+  }
+
+  /// The call goes on with the phone's own voice.
+  void _toClassic(int turn, String? why) {
+    _live = null;
+    _task = false;
+    _job++;
+    _muted = false;
+    _lastWho = 0;
+    _after = r.lastId;
+    _listen(note: why == null ? t('{} goes on with the phone\'s own voice.', r.name) : t('{} {} goes on with the phone\'s own voice.', why, r.name));
+  }
+
+  /// Another voice for it: chosen from the ones this ChatGPT account has; the call connects again with it.
+  Future<void> _voices() async {
+    final live = _live;
+    if (live == null) return;
+    final now = Settings.i.str('rafiq.voice');
+    final picked = await sheet<String>(
+      context,
+      (c) => FutureBuilder<List<String>>(
+        future: LiveVoice.voices(),
+        builder: (c, snap) {
+          final list = snap.data ?? const <String>[];
+          if (snap.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(40), child: Center(child: Pulse(size: 22)));
+          if (list.isEmpty) return Padding(padding: const EdgeInsets.all(28), child: Text(t('ChatGPT listed no voices for this account.'), textAlign: TextAlign.center, style: T.body.copyWith(color: c.p.text2)));
+          final ink = rafiqInk(rafiqAccent(r.look), c.p);
+          return ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 14),
+                child: Text(t('The voices of your ChatGPT account. The call connects again with the one you pick.'), style: T.small.copyWith(color: c.p.text2, height: 1.4)),
+              ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final (i, v) in list.indexed)
+                    Builder(
+                      builder: (c) {
+                        final on = v == now || (now.isEmpty && i == 0);
+                        return Press(
+                          onTap: () => Navigator.of(c).pop(v),
+                          scale: .95,
+                          child: AnimatedContainer(
+                            duration: med,
+                            padding: const EdgeInsets.fromLTRB(13, 11, 15, 11),
+                            decoration: BoxDecoration(
+                              color: on ? ink.withValues(alpha: c.p.dark ? .18 : .12) : c.p.fill2,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: on ? ink.withValues(alpha: .55) : c.p.line),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(on ? LucideIcons.audioLines : LucideIcons.audioWaveform, size: 17, color: on ? ink : c.p.text3),
+                                const SizedBox(width: 9),
+                                Text('${v[0].toUpperCase()}${v.substring(1)}', style: T.body.copyWith(color: on ? ink : c.p.text, fontWeight: on ? FontWeight.w600 : FontWeight.w500)),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+      title: t('{}\'s voice', r.name),
+    );
+    if (picked == null || picked == now || _over || !mounted || _live != live) return;
+    Settings.i.put('rafiq.voice', picked);
+    final turn = ++_turn;
+    _live = null;
+    unawaited(live.end());
+    setState(() => _p = _P.ringing);
+    if (await _goLive(turn)) return;
+    if (_is(turn)) _toClassic(turn, _why);
   }
 
   // ---- your turn ----
@@ -329,6 +650,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
   void _mute() {
     Tap.tick();
     if (_p == _P.ringing || _p == _P.failed) return;
+    if (_live != null) return _live!.mute(!_live!.muted);
     if (_needsYou) return;
     setState(() => _muted = !_muted);
     if (_muted) {
@@ -346,6 +668,16 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
   /// The button on the right: send now, stop it, or skip what it is saying.
   Future<void> _act() async {
     Tap.mid();
+    final live = _live;
+    if (live != null) {
+      if (!_task) return live.loud(!live.speaker);
+      // stop what it is doing
+      _job++;
+      setState(() => _task = false);
+      unawaited(r.stop().catchError((_) {}));
+      unawaited(live.tell('[Result] I stopped it before it was done.').catchError((_) {}));
+      return;
+    }
     switch (_p) {
       case _P.listening:
         _silent = 9;
@@ -373,7 +705,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
 
   /// Cuts in on what it is saying: the rest of it stays in the chat.
   Future<void> _skip() async {
-    if (_p != _P.speaking) return;
+    if (_p != _P.speaking || _live != null) return; // the live voice is cut in on by talking
     final turn = ++_turn;
     for (final m in r.messages) {
       if (m['role'] == 'agent' && m['live'] != true) _read['${m['id']}'] = '${m['text'] ?? ''}'.trim();
@@ -393,9 +725,21 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     _over = true;
     Voice.i.stopListening(cancel: true);
     Voice.i.hush();
+    _hangUp();
     final took = _since == null ? null : DateTime.now().difference(_since!);
     if (took != null && took.inSeconds >= 3) toast(context, t('Call ended · {}', _clockText(took)), icon: LucideIcons.phoneOff);
     Navigator.of(context).pop(); // not maybePop: the page itself holds the back button, to hang up first
+  }
+
+  /// The live voice is let go and what was said last is kept.
+  void _hangUp() {
+    Native.awake(false);
+    final live = _live;
+    _live = null;
+    if (live != null) unawaited(live.end());
+    if (_mine != null) r.callSaid('user', _mine!);
+    _mine = null;
+    unawaited(r.keepCall());
   }
 
   static String _clockText(Duration d) {
@@ -414,8 +758,9 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     final face = short ? 150.0 : 190.0;
     final ring = math.min(size.width - 24, short ? 300.0 : 372.0);
     final live = _since != null;
+    final real = _live != null && live; // the real voice carries the call
     final status = switch (_p) {
-      _P.ringing => t('Calling…'),
+      _P.ringing => live ? t('Reconnecting…') : t('Calling…'),
       _P.failed => t('No answer'),
       _P.listening => t('Listening'),
       _P.thinking => r.doing.isEmpty ? t('Thinking') : stepWords(r.doing),
@@ -423,7 +768,9 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
       _P.held => _needsYou ? t('Waiting for you') : t('Muted'),
     };
     // whose words are on the screen: a line about the call (0), yours (1) or its own (2)
-    final who = _note != null && (_p == _P.held || _p == _P.failed || (_p == _P.listening && _said.isEmpty))
+    final who = real
+        ? (_note != null ? 0 : (_lastWho == 0 ? 1 : _lastWho))
+        : _note != null && (_p == _P.held || _p == _P.failed || (_p == _P.listening && _said.isEmpty))
         ? 0
         : (_p == _P.listening || (_p == _P.thinking && _answer.isEmpty) ? 1 : 2);
     final words = switch (who) {
@@ -431,11 +778,21 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
       1 => _said,
       _ => Voice.plain(_answer),
     };
-    final hint = switch (_p) {
-      _P.listening => _said.isEmpty ? t('Say something…') : '',
-      _P.speaking => t('Tap {} to cut in', r.name),
-      _ => '',
-    };
+    final hint = real
+        ? (_task
+              ? (r.doing.isEmpty ? t('{} is on it…', r.name) : '${stepWords(r.doing)}…')
+              : (_fresh
+                    ? t('Say anything and {} tells you', r.name)
+                    : switch (_p) {
+                        _P.listening => words.isEmpty ? t('Say something…') : '',
+                        _P.speaking => t('Just talk to cut in'),
+                        _ => '',
+                      }))
+        : switch (_p) {
+            _P.listening => _said.isEmpty ? t('Say something…') : '',
+            _P.speaking => t('Tap {} to cut in', r.name),
+            _ => '',
+          };
     return PopScope(
       canPop: _over,
       onPopInvokedWithResult: (did, _) {
@@ -453,7 +810,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
                 child: AnimatedBuilder(
                   animation: _wave,
                   builder: (_, _) {
-                    final loud = _p == _P.listening ? Voice.i.level : (_p == _P.speaking ? _mouth.value * .7 : 0.0);
+                    final loud = _p == _P.listening ? (_live?.mic ?? Voice.i.level) : (_p == _P.speaking ? _mouth.value * .7 : 0.0);
                     final beat = math.sin(_wave.value * math.pi * 2) * .5 + .5;
                     return DecoratedBox(
                       decoration: BoxDecoration(
@@ -473,6 +830,17 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
                   children: [
                     const SizedBox(height: 18),
                     Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.title.copyWith(color: p.text)),
+                    // the real voice: its own sign, which opens the choice of voices
+                    AnimatedSize(
+                      duration: med,
+                      curve: Curves.easeOutCubic,
+                      child: real
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: _LivePill(wave: _wave, level: () => _p == _P.speaking ? _mouth.value : (_p == _P.listening ? _live?.mic ?? 0 : 0), color: ink, onTap: _voices),
+                            )
+                          : const SizedBox(width: double.infinity),
+                    ),
                     const SizedBox(height: 6),
                     SizedBox(
                       height: 22,
@@ -511,11 +879,11 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
                               ),
                               Positioned.fill(
                                 child: RepaintBoundary(
-                                  child: CustomPaint(painter: _Rings(_wave, _watch, _p, () => Voice.i.level, _mouth, accent, face / 2)),
+                                  child: CustomPaint(painter: _Rings(_wave, _watch, _p, () => _live?.mic ?? Voice.i.level, _mouth, accent, face / 2)),
                                 ),
                               ),
                               Press(
-                                onTap: _p == _P.speaking ? _skip : null,
+                                onTap: _p == _P.speaking && !real ? _skip : null,
                                 scale: .95,
                                 dim: false,
                                 child: RafiqFace(
@@ -544,8 +912,8 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
                             height: 24,
                             child: Swap(
                               child: Text(
-                                words.isEmpty || who == 0 ? '' : (who == 1 ? t('You') : r.name).toUpperCase(),
-                                key: ValueKey(words.isEmpty ? 0 : who),
+                                words.isEmpty || who == 0 ? '' : (who == 1 ? t('You') : (real && _fresh ? t('{} · result', r.name) : r.name)).toUpperCase(),
+                                key: ValueKey(words.isEmpty ? 0 : (real && _fresh ? 3 : who)),
                                 style: T.tiny.copyWith(color: who == 1 ? p.text3 : ink, letterSpacing: 1.4, fontWeight: FontWeight.w700),
                               ),
                             ),
@@ -609,6 +977,15 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
                             ),
                           ),
                           const SizedBox(width: 26),
+                          if (real)
+                            _Side(
+                              show: _p != _P.ringing,
+                              icon: _task ? LucideIcons.square : (_live!.speaker ? LucideIcons.volume2 : LucideIcons.ear),
+                              label: _task ? t('Stop') : (_live!.speaker ? t('Speaker') : t('Earpiece')),
+                              on: !_task && _live!.speaker,
+                              onTap: _act,
+                            )
+                          else
                           _Side(
                             show: live && _p != _P.failed && !(_p == _P.held && !_needsYou) && !(_p == _P.listening && _said.trim().isEmpty),
                             icon: switch (_p) {
@@ -634,6 +1011,61 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The sign of the real voice under its name: bars that move with whoever is speaking. A tap opens the voices.
+class _LivePill extends StatelessWidget {
+  const _LivePill({required this.wave, required this.level, required this.color, required this.onTap});
+  final Animation<double> wave;
+  final double Function() level;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Press(
+      onTap: onTap,
+      scale: .94,
+      label: t('Live voice'),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(11, 6, 12, 6),
+        decoration: BoxDecoration(color: color.withValues(alpha: p.dark ? .16 : .12), borderRadius: BorderRadius.circular(99), border: Border.all(color: color.withValues(alpha: .28))),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RepaintBoundary(
+              child: SizedBox(
+                width: 18,
+                height: 14,
+                child: AnimatedBuilder(
+                  animation: wave,
+                  builder: (_, _) {
+                    final v = level().clamp(0.0, 1.0), a = wave.value * math.pi * 2;
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (var i = 0; i < 4; i++)
+                          Container(
+                            width: 3,
+                            height: 4 + 10 * ((.18 + .82 * v) * (math.sin(a * (3 + i) + i * 1.7) * .5 + .5)).clamp(0.0, 1.0),
+                            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(t('Live voice'), style: T.tiny.copyWith(color: color, fontWeight: FontWeight.w700, letterSpacing: .4)),
+            const SizedBox(width: 4),
+            Icon(LucideIcons.chevronDown, size: 13, color: color.withValues(alpha: .8)),
+          ],
         ),
       ),
     );

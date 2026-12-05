@@ -61,6 +61,8 @@ Map<String, dynamic> shareBundle(Provider p, {bool secrets = true}) {
     auth: s.auth[p.id],
     kept: kept,
     secrets: secrets,
+    own: s.accounts[p.id],
+    active: s.activeAccount(p.id)?['id'] as String?,
   );
   if (p.authHeader != 'authorization' || p.authPrefix != 'Bearer ') {
     entry['extra'] = {...(entry['extra'] as Map), 'auth_header': p.authHeader, 'auth_prefix': p.authPrefix};
@@ -120,10 +122,11 @@ Future<Provider> applyShared(Shared sh) async {
   for (final x in k.params.entries) {
     s.setParam(p.id, x.key, x.value);
   }
-  await s.setKey(p.id, k.key.isEmpty ? null : k.key);
-  await s.setAuth(p.id, k.auth);
+  // every key and sign-in it holds is added to this phone's accounts for it; what is here stays
+  if (k.all.isNotEmpty) await s.addAccounts(p.id, k.all, use: k.use);
   await s.setShared(p.id, sh.bundle['secrets'] == true ? Map<String, dynamic>.from(sh.bundle['provider'] as Map) : null);
   if (k.models.isNotEmpty) await s.setModels(p.id, k.models, about: k.about);
+  s.put('sync.gone', [for (final x in s.strings('sync.gone')) if (x != p.id) x], quiet: true); // it is wanted here again
   final first = (sh.bundle['defaultModel'] as Map?)?['id'] ?? k.models.firstOrNull;
   if (first != null) s.lastModel ??= '${p.id}/$first';
   return p;
@@ -159,13 +162,68 @@ Future<Shared> bringFrom(Pc pc, String providerId) async {
 
 /// Sends a provider to a computer. One that is already set up there gets this phone's key or sign-in
 /// added to its accounts; nothing of its own is replaced.
-Future<void> sendTo(Pc pc, Provider p) async {
+Future<void> sendTo(Pc pc, Provider p, {List<Map<String, dynamic>>? known}) async {
   _needs150(pc);
-  final there = await computerProviders(pc);
+  final there = known ?? await computerProviders(pc);
   final offer = await pc.post('/api/provider-share/offer');
   final theirs = offer is Map ? offer['key'] : null;
   if (theirs is! String) throw ShareError(t('Update AFH on {} to 1.50 to share providers with this phone.', pc.computer.name));
   final (private, public) = x25519Pair();
   final code = await makeShare(p, password: sealedPassword(x25519(private, _unb64(theirs))));
   await pc.post('/api/provider-share/apply', {'code': code, 'key': theirs, 'from': _b64(public), 'mode': there.any((x) => x['id'] == p.id) ? 'accounts' : 'replace'});
+}
+
+// ---- one set of providers for the phone and a computer ---------------------------------------
+
+/// What a sync did.
+class Synced {
+  int sent = 0, brought = 0;
+}
+
+/// Makes the providers of this phone and of a computer one set. What the phone has goes there (its
+/// accounts are added to a provider that is already there, nothing of the computer's is replaced), and
+/// what the computer has comes here, with every account. Keys and sign-ins travel sealed. A provider the
+/// user removed from this phone is not brought back by itself.
+Future<Synced> syncProviders(Pc pc) async {
+  final out = Synced();
+  if (!pc.computer.atLeast(1, 50)) return out;
+  final s = Settings.i;
+  final slot = 'sync.${pc.computer.id}';
+  Map<String, dynamic> state;
+  try {
+    state = Map<String, dynamic>.from(jsonDecode(s.str(slot, '{}')) as Map);
+  } catch (_) {
+    state = {};
+  }
+  final sent = Map<String, dynamic>.from(state['sent'] as Map? ?? const {});
+  final got = Map<String, dynamic>.from(state['got'] as Map? ?? const {});
+  final gone = s.strings('sync.gone').toSet();
+  final there = await computerProviders(pc);
+  final ids = {for (final x in there) '${x['id']}'};
+  for (final p in [...providers]) {
+    if ((s.accounts[p.id] ?? const []).isEmpty) continue;
+    final mark = s.accountMarks(p.id);
+    if (sent[p.id] == mark && ids.contains(p.id)) continue;
+    try {
+      await sendTo(pc, p, known: there);
+      sent[p.id] = mark;
+      out.sent++;
+    } catch (_) {}
+  }
+  for (final x in there) {
+    final id = '${x['id']}';
+    if (x['hasKey'] != true && x['signedIn'] != true) continue;
+    final mark = ([for (final a in (x['accounts'] as List? ?? const [])) if (a is Map && a['enabled'] != false) '${a['id']}']..sort()).join(',');
+    if (gone.contains(id) || got[id] == mark) continue;
+    try {
+      final sh = await bringFrom(pc, id);
+      if (sh.wire != null && !sh.local && sh.hasSecrets) {
+        await applyShared(sh);
+        out.brought++;
+      }
+      got[id] = mark;
+    } catch (_) {}
+  }
+  s.put(slot, jsonEncode({'sent': sent, 'got': got}), quiet: true);
+  return out;
 }

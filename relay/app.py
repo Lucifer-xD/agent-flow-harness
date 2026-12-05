@@ -710,7 +710,7 @@ async def oauth_token(key: str, request: Request):
 # whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
 
 
-PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
+PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
 
 
 def current_computer(request: Request) -> sqlite3.Row | None:
