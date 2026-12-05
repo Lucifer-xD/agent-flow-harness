@@ -1103,6 +1103,7 @@ const Map<String, String> ar = {
   '{} is removed from this phone.': 'سيُزال {} من هذا الهاتف.',
   'When the account in use reaches its limit, AFH moves to the next one by itself and carries on.': 'لما الحساب المستخدم يوصل لحدّه، AFH ينتقل للحساب التالي تلقائيًا ويكمل.',
   '{} reached its limit. Now using {}.': '{} وصل لحدّه. الآن يستخدم {}.',
+  '{} is not available right now. Now using {}.': '{} غير متاح الآن. الآن يستخدم {}.',
   '{} is already set up on this phone. Adding this adds its keys and sign-ins to yours.': '{} موجود على هذا الهاتف. الإضافة تضم مفاتيحه وتسجيلات دخوله إلى ما عندك.',
   "ChatGPT didn't answer. Try again.": 'ChatGPT لم يرد. حاول مرة أخرى.',
   "ChatGPT didn't answer in time.": 'ChatGPT لم يرد في الوقت.',

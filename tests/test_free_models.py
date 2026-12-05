@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -157,3 +158,149 @@ def test_the_api_offers_it_as_free_and_connects_it_with_one_call(client, monkeyp
     assert saved["headers"]["user-agent"].startswith("AFH ")
     assert [m["id"] for m in saved["fetched"]] == ["kilo-auto/free", "nvidia/nemotron-3-ultra:free", "small/chat:free"]
     assert json.dumps(saved).count("claude-sonnet") == 0  # no paid model was stored for a keyless setup
+
+
+# ---- a free model at its limit hands the step to another free model -----------------------------------
+
+from afh.engine import freemodels  # noqa: E402
+from afh.engine.runner import to_chat  # noqa: E402
+from afh.engine.types import ModelInfo  # noqa: E402
+from tests.test_engine_features import make_engine  # noqa: E402
+
+LIMIT = {"type": "error", "status": 429, "kind": "http", "message": "Rate limit exceeded: free-models-per-day", "response": '{"error":{"message":"Rate limit exceeded: free-models-per-day","code":429}}'}
+QUOTA = {"type": "error", "status": 429, "kind": "http", "message": "You exceeded your current quota", "response": '{"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}'}
+
+
+class Gateway:
+    """A free gateway: each model answers from its own script, or refuses with its own error."""
+
+    def __init__(self, refuse: dict | None = None, key: str = ""):
+        self.config = ProviderConfig(id="fake", name="Free Gateway", kind="openai", base_url="http://fake", api_key=key, extra={"free_without_key": True})
+        self.refuse, self.asked, self.seen = dict(refuse or {}), [], []
+
+    async def stream(self, req):
+        self.asked.append(req.model)
+        self.seen.append(req)
+        if req.model in self.refuse:
+            yield self.refuse[req.model]
+            return
+        yield {"type": "text.delta", "text": f"Done by {req.model}."}
+        yield {"type": "usage", "input": 10, "output": 5, "reasoning": 0, "cache_read": 0, "cache_write": 0}
+        yield {"type": "finish", "reason": "stop"}
+
+    async def list_models(self):
+        return []
+
+
+MODELS = [ModelInfo(id="auto", name="Auto Free", context=256_000), ModelInfo(id="big", name="Big", context=1_000_000, variants=["low", "high"]),
+          ModelInfo(id="chatty", name="Chatty", context=200_000, tools=False), ModelInfo(id="tiny", name="Tiny", context=16_000),
+          ModelInfo(id="other", name="Other", context=200_000)]
+
+
+@pytest.fixture
+def gateway(home):  # noqa: F811
+    freemodels.resting.clear()
+    freemodels.gone.clear()
+    yield
+    freemodels.resting.clear()
+    freemodels.gone.clear()
+
+
+async def ask(e, project, text, model="big", variant=None, sid=None):
+    e.loop = asyncio.get_running_loop()
+    if sid is None:
+        sid = e.create_session(str(project), model={"providerID": "fake", "id": model, "variant": variant}, mode="full")["id"]
+    await e.prompt(sid, text)
+    await e.runs[sid].task
+    return e.store.get_session(sid)
+
+
+def free_engine(gw: Gateway):
+    e = make_engine(gw)
+    e.models = {"fake": list(MODELS)}
+    return e
+
+
+def said(e, sid):
+    return [m["metadata"]["label"] for m in e.store.list_messages(sid) if m.get("type") == "synthetic" and (m.get("metadata") or {}).get("notice") == "model"]
+
+
+def test_a_free_model_at_its_limit_hands_the_step_to_another(gateway, tmp_path):
+    gw = Gateway(refuse={"big": LIMIT})
+    e = free_engine(gw)
+    s = run(ask(e, tmp_path, "build it", variant="high"))
+    msgs = e.store.list_messages(s["id"])
+    assert gw.asked == ["big", "auto"]  # one refusal, no retries in vain, then the gateway's first model
+    assert said(e, s["id"]) == ["Big reached its limit. Now using Auto Free."]
+    assert not any("reached its limit" in (m.text or "") for m in to_chat(msgs))  # shown, never sent to the model
+    done = [m for m in msgs if m.get("type") == "assistant" and m.get("finish") != "switched"]
+    assert done[-1]["content"][0]["text"] == "Done by auto." and done[-1]["model"]["id"] == "auto"
+    assert gw.seen[0].variant == "high" and gw.seen[1].variant is None  # an effort level only where the model has it
+    assert s["model"]["id"] == "big"  # the user's choice stands
+    assert not any(x["type"] in ("session.execution.failed", "session.step.failed") for x in e.events)
+
+
+def test_while_it_rests_the_next_message_goes_straight_to_the_stand_in(gateway, tmp_path):
+    gw = Gateway(refuse={"big": LIMIT})
+    e = free_engine(gw)
+    s = run(ask(e, tmp_path, "one"))
+    run(ask(e, tmp_path, "two", sid=s["id"]))
+    assert gw.asked == ["big", "auto", "auto"]  # the resting model is not asked again
+    assert len(said(e, s["id"])) == 2  # said once in each reply
+    freemodels.resting[("fake", "big")] = 1.0  # its limit lifted
+    gw.refuse.clear()
+    run(ask(e, tmp_path, "three", sid=s["id"]))
+    assert gw.asked[-1] == "big" and len(said(e, s["id"])) == 2
+
+
+def test_when_every_free_model_is_at_its_limit_the_error_is_said(gateway, tmp_path):
+    gw = Gateway(refuse={m.id: QUOTA for m in MODELS})
+    e = free_engine(gw)
+    s = run(ask(e, tmp_path, "build it"))
+    assert gw.asked == ["big", "auto", "other", "tiny"]  # each one once (never the one that can't use tools), no loop
+    failed = [x for x in e.events if x["type"] == "session.step.failed"]
+    assert len(failed) == 1 and failed[0]["data"]["error"]["status"] == 429
+    assert s["model"]["id"] == "big"
+
+
+def test_with_a_key_the_chosen_model_stands(gateway, tmp_path):
+    gw = Gateway(refuse={"big": QUOTA}, key="kilo-test-key")
+    e = free_engine(gw)
+    s = run(ask(e, tmp_path, "build it"))
+    assert gw.asked == ["big"] and said(e, s["id"]) == [] and not freemodels.resting
+    assert any(x["type"] == "session.step.failed" for x in e.events)
+
+
+def test_which_errors_rest_a_free_model():
+    now = time.time()
+    assert freemodels.refused(LIMIT) > now and freemodels.refused(QUOTA) > now
+    assert freemodels.refused({"status": 503, "message": "Provider returned error", "response": ""}) > now  # overloaded
+    assert freemodels.refused({"status": 404, "message": "No endpoints found for this model", "response": ""}) > now  # gone for now
+    paid = '{"error":{"code":"PAID_MODEL_AUTH_REQUIRED","message":"You need to sign in to use this model."},"error_type":"paid_model_auth_required"}'
+    assert freemodels.refused({"status": 401, "message": "You need to sign in to use this model.", "response": paid}) > now  # free no more
+    assert freemodels.refused({"status": 400, "message": "messages: field required", "response": ""}) == 0.0
+    assert freemodels.refused({"kind": "network", "message": "connection reset", "response": ""}) == 0.0
+    assert freemodels.refused({"status": 401, "message": "bad token", "response": ""}) == 0.0
+    long = freemodels.refused({**LIMIT, "headers": {"retry-after": str(40 * 3600)}})
+    assert long <= now + freemodels.LONGEST + 5  # a wrong reset time never parks a model for days
+    assert not freemodels.is_gone(LIMIT) and freemodels.is_gone({"status": 404, "message": "The requested model does not exist", "response": ""})
+
+
+def test_a_model_the_gateway_dropped_is_said_as_such(gateway, tmp_path):
+    left = {"type": "error", "status": 404, "kind": "http", "message": "The requested model 'big' does not exist.", "response": '{"error_type":"model_not_found"}'}
+    gw = Gateway(refuse={"big": left})
+    e = free_engine(gw)
+    s = run(ask(e, tmp_path, "build it"))
+    assert gw.asked == ["big", "auto"] and said(e, s["id"]) == ["Big is not available right now. Now using Auto Free."]
+
+
+def test_the_stand_in_has_room_and_reads_images_when_asked(gateway):
+    class E:
+        models = {"fake": list(MODELS) + [ModelInfo(id="eyes", name="Eyes", context=200_000, input=["text", "image"])]}
+
+    big = MODELS[1]
+    assert freemodels.another(E, "fake", big).id == "auto"
+    assert freemodels.another(E, "fake", big, images=True).id == "eyes"
+    freemodels.rest("fake", "auto", time.time() + 60)
+    assert freemodels.another(E, "fake", big).id == "other"  # not the one without tools, not the small one first
+    assert freemodels.ref_for({"providerID": "fake", "id": "big", "variant": "high"}, MODELS[0]) == {"providerID": "fake", "id": "auto", "variant": None}

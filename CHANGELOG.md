@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.54.1 and phone app 2.6.1 (2026-12-05)
+
+**Free models keep going: when one reaches its limit, another takes over**
+
+- **A free model at its limit no longer stops the task:** free models are limited by the companies that run them. When the one you picked refuses for its limit, AFH sends the same step to another free model of the gateway, at once, instead of retrying in vain or stopping. A line in the chat says which model took over.
+- **Your choice stands:** the model you picked is not changed. It rests until its limit lifts, the stand-in answers meanwhile, and your model is back by itself.
+- **A model that left the free list:** a free model the gateway dropped, or one that is free no more, is handled the same way, and the chat says it is not available right now.
+- **A stand-in that can do the job:** AFH takes the gateway's own order (its free router first), skips models that cannot use tools when the task needs them, prefers one with room for the same conversation, and one that reads images when yours does. An effort level is kept only where the new model has it.
+- **Honest when everything is used up:** when every free model is at its limit (about 200 requests an hour for all of them together), AFH says so instead of going round in circles.
+- **Only for free models with no key:** with a Kilo key of your own, or any other provider, the model you chose is the model that answers.
+- **On the phone too (2.6.1):** a chat on a free model moves to the next free one the same way, and the reply shows the step.
+
 ## 1.54.0 and phone app 2.6.0 (2026-12-05)
 
 **Free models: start with no account and no key**

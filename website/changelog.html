@@ -55,8 +55,22 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.54.0" data-reveal>
-          <div class="rel-head"><h2>1.54.0 and phone app 2.6.0</h2><time datetime="2026-12-05">Dec 5, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.54.1" data-reveal>
+          <div class="rel-head"><h2>1.54.1 and phone app 2.6.1</h2><time datetime="2026-12-05">Dec 5, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Free models keep going: when one reaches its limit, another takes over</p>
+          <ul>
+            <li><b>A free model at its limit no longer stops the task:</b> free models are limited by the companies that run them. When the one you picked refuses for its limit, AFH sends the same step to another free model of the gateway, at once, instead of retrying in vain or stopping. A line in the chat says which model took over.</li>
+            <li><b>Your choice stands:</b> the model you picked is not changed. It rests until its limit lifts, the stand-in answers meanwhile, and your model is back by itself.</li>
+            <li><b>A model that left the free list:</b> a free model the gateway dropped, or one that is free no more, is handled the same way, and the chat says it is not available right now.</li>
+            <li><b>A stand-in that can do the job:</b> AFH takes the gateway's own order (its free router first), skips models that cannot use tools when the task needs them, prefers one with room for the same conversation, and one that reads images when yours does. An effort level is kept only where the new model has it.</li>
+            <li><b>Honest when everything is used up:</b> when every free model is at its limit (about 200 requests an hour for all of them together), AFH says so instead of going round in circles.</li>
+            <li><b>Only for free models with no key:</b> with a Kilo key of your own, or any other provider, the model you chose is the model that answers.</li>
+            <li><b>On the phone too (2.6.1):</b> a chat on a free model moves to the next free one the same way, and the reply shows the step.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="v1.54.0" data-reveal>
+          <div class="rel-head"><h2>1.54.0 and phone app 2.6.0</h2><time datetime="2026-12-05">Dec 5, 2026</time></div>
           <p class="title">Free models: start with no account and no key</p>
           <ul>
             <li><b>Free models:</b> a new Free models choice in Connect a provider. One click connects Kilo Gateway's free models with no account, no plan and no key, and AFH is ready to work. Kilo's gateway opens its free models to any app; AFH asks as itself.</li>

@@ -1215,7 +1215,7 @@ export class ChatView {
       case "synthetic": {
         const n = m.metadata?.notice;
         if (!n) return null;
-        const icons = { goal: "target", hook: "hook", todo: "checklist", limit: "alert", resume: "refresh", chrome: "globe", "chrome-setup": "globe", account: "user", loop: "alert", stalled: "alert" };
+        const icons = { goal: "target", hook: "hook", todo: "checklist", limit: "alert", resume: "refresh", chrome: "globe", "chrome-setup": "globe", account: "user", model: "sparkle", loop: "alert", stalled: "alert" };
         const label = m.metadata?.label || (n === "goal" ? "Goal not achieved yet — continuing" : n === "hook" ? "A stop hook failed — continuing" : n === "todo" ? "To-do items still open — checking" : "Notice");
         // "To-do items still open": once the reply is done it folds away with the work, so it never sits between
         // the answer and the end of the reply.

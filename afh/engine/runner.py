@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from .. import reports
 from . import chatgpt_context as chatctx
 from . import diagnostics as diagmod
+from . import freemodels
 from . import hooks as hookmod
 from . import limits as limitsmod
 from . import state as statemod
@@ -134,6 +135,10 @@ def _norm(path: str) -> str:
 
 class AccountSwitch(Exception):
     """The step was refused for this account's limit; run it again on another account."""
+
+
+class ModelSwitch(Exception):
+    """A free model reached its limit; run the step again on another free model."""
 
 
 class Interrupted(Exception):
@@ -267,6 +272,7 @@ class Run:
         self.abort = asyncio.Event()
         self.queued: list[dict] = []  # follow-up prompts sent while running
         self.overflows = 0  # ChatGPT (chat): requests refused as too long in this run
+        self.stood_in: set[tuple[str, str]] = set()  # free models: the moves to another model this run has already said
         self.task: asyncio.Task | None = None
         self.stop_rounds = 0  # stop hooks that sent the agent back to work
         self.todo_nudged = False
@@ -310,6 +316,21 @@ class Run:
         self.engine.store.add_message(self.sid, note)
         self.emit("session.notice", kind=kind, label=label, message=note)
 
+    def _free_model(self, provider: Any, ref: dict, model: Any) -> tuple[dict, Any]:
+        """The model this step runs on. A free model used without a key that is resting after its limit hands
+        the step to another free model of the same gateway; the session's own choice is not changed, so it is
+        back as soon as its limit lifts. Said once per run, in the chat."""
+        pid = provider.config.id
+        if not freemodels.applies(provider) or not freemodels.is_resting(pid, model.id):
+            return ref, model
+        new = freemodels.another(self.engine, pid, model, images="image" in (model.input or []))
+        if new is None:
+            return ref, model  # every free model is resting: the chosen one says so itself
+        if (model.id, new.id) not in self.stood_in:
+            self.stood_in.add((model.id, new.id))
+            self._notice("model", freemodels.label(pid, model, new))
+        return freemodels.ref_for(ref, new), new
+
     def _check_loop(self, msg: dict, calls: list[ToolCall]) -> bool:
         """After a step: tell a model that keeps repeating itself to change course, and stop it if it still does.
         True = stop the run."""
@@ -343,6 +364,7 @@ class Run:
                 await e.maybe_compact(self.session, agent)  # also mid-run: long tool chains can outgrow the window
                 model_ref = e.model_ref_for(self.session, agent)
                 provider, model = e.resolve_model(model_ref)
+                model_ref, model = self._free_model(provider, model_ref, model)  # a free model at its limit: another one stands in
                 from . import accounts as accountsmod
 
                 provider = await accountsmod.before_step(e, self, provider, model.id)  # another account when this one is near its limit
@@ -393,6 +415,8 @@ class Run:
                     tool_calls = await self._stream_step(provider, req, msg, model, model_ref)
                 except AccountSwitch:
                     continue  # the same step again; before_step picks the next account
+                except ModelSwitch:
+                    continue  # the same step again; _free_model picks the next free model
                 except ContextOverflow as over:
                     if web:
                         # ChatGPT (chat) said too long anyway: its window is smaller than AFH thought. Remember
@@ -594,6 +618,18 @@ class Run:
                     store.save_message(self.sid, msg)
                     self.emit("session.step.ended", assistantMessageID=msg["id"], finish="switched", tokens=None, cost=None)
                     raise AccountSwitch() from err
+                if not self.abort.is_set() and freemodels.applies(provider) and (until := freemodels.refused(err.ev)):
+                    # A free model at its limit (or gone from its gateway for now): it rests, and when another free
+                    # model can take over, the attempt is dropped and the step goes out again on that one.
+                    pid = provider.config.id
+                    freemodels.rest(pid, model.id, until, left=freemodels.is_gone(err.ev))
+                    if freemodels.another(self.engine, pid, model, images="image" in (model.input or [])):
+                        msg["content"] = []
+                        msg["finish"] = "switched"
+                        msg["time"]["completed"] = now_ms()
+                        store.save_message(self.sid, msg)
+                        self.emit("session.step.ended", assistantMessageID=msg["id"], finish="switched", tokens=None, cost=None)
+                        raise ModelSwitch() from err
                 overflow = chatctx.is_overflow(err.ev) if chatctx.is_web(provider) else is_context_overflow(err.ev)
                 if not self.abort.is_set() and overflow and self.overflows < chatctx.OVERFLOW_TRIES:
                     self.overflows += 1

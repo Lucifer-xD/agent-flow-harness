@@ -111,6 +111,7 @@
 .band .facts li { display: flex; gap: 12px; color: var(--ink-2); font-size: 15.5px; line-height: 1.5; }
 .band .facts li::before { content: "✓"; flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--green); }
 .band .facts b { color: var(--ink); }
+.band .sub a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
 
 .cta-band { text-align: center; padding: 14vh 0 16vh; }
 .cta-band .display { font-size: clamp(44px, 7vw, 100px); }

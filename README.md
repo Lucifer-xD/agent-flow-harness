@@ -14,7 +14,7 @@
   <a href="https://github.com/Lucifer-xD/agent-flow-harness/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lucifer-xD/agent-flow-harness?label=desktop&color=ff6a2a" /></a>
   <a href="https://agentflowharness.com/download"><img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6" /></a>
   <a href="https://agentflowharness.com/download"><img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-555555" /></a>
-  <a href="https://agentflowharness.com/download"><img alt="Android and iPhone 2.6.0" src="https://img.shields.io/badge/Android%20%7C%20iPhone-2.6.0-ff3d71" /></a>
+  <a href="https://agentflowharness.com/download"><img alt="Android and iPhone 2.6.1" src="https://img.shields.io/badge/Android%20%7C%20iPhone-2.6.1-ff3d71" /></a>
   <a href="https://github.com/Lucifer-xD/agent-flow-harness/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Lucifer-xD/agent-flow-harness/tests.yml?branch=main&label=tests" /></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/Lucifer-xD/agent-flow-harness?color=2ea44f" /></a>
 </p>
@@ -170,6 +170,14 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **Connectors:** sign in once and the agent works inside Gmail, Google Drive, Calendar, Notion, Linear, Jira, GitHub, Sentry, Vercel, Canva, Stripe and more, through their official MCP servers. See [Connectors](#connectors).
 - **Plugins:** add a feature, a tool, a provider, a theme or a whole interface, or install one from the plugin store in one click. See [Plugins](#plugins).
 
+**Rafiq, your own agent**
+- **One conversation with a character:** an agent that is always on, in its own window, with a 3D body, a name, a face and a look you shape, a model of its own and a memory you can read. It lives on this computer or on your own server: give AFH `root@address` and it installs itself there.
+- **It works in your apps:** plug it in to Gmail, Drive, Calendar, Notion and the rest in one click. Watch its browser live, with its pointer, and take control any time.
+- **It wakes up by itself:** routines on a schedule, and triggers: when a mail arrives, a page changes, a file lands in a folder or a private link is opened. Triggers only read; nothing that sends or deletes runs on a timer.
+- **It reaches you:** in the app, on your phone, and on Telegram through a bot of your own, even with AFH closed.
+- **Call it:** a voice call from the computer or the phone, on ChatGPT's live voice with your ChatGPT sign-in.
+- **Threads hand it work:** a coding thread can give a task to your agent, or to another AFH of yours, and get the result back.
+
 <p align="center">
   <img src="docs/screenshots/settings-themes.webp" width="820" alt="The Appearance settings with the theme gallery" />
 </p>
@@ -206,7 +214,7 @@ The optional **AFH account** is only for reaching your computers and the web cha
   - **MiniMax Token Plan:** on minimax.io or minimax.cn.
   - **Poe** and **DigitalOcean:** sign in and AFH creates the key for you.
   - **ChatGPT with a code:** the same ChatGPT plan when there's no browser, such as over SSH.
-- **Free models with no account and no key:** one click connects [Kilo Gateway](https://kilo.ai/docs/gateway)'s free models, which it opens to any app. Only the models it marks free are listed until you add a key of your own. Nobody pays for them, so their providers may log what you send and train on it: keep private things out. About 200 requests an hour.
+- **Free models with no account and no key:** one click connects [Kilo Gateway](https://kilo.ai/docs/gateway)'s free models, which it opens to any app. Only the models it marks free are listed until you add a key of your own. Nobody pays for them, so their providers may log what you send and train on it: keep private things out. About 200 requests an hour. When a free model reaches its limit, AFH hands the task to another free model by itself and says so in the chat.
 - **Local models with no key:** Ollama, LM Studio, vLLM, llama.cpp and Jan. AFH finds the ones running on your computer.
 - **Any compatible endpoint:** anything that speaks the OpenAI, Anthropic or Gemini API.
 

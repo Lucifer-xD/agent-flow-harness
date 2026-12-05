@@ -524,6 +524,8 @@ const AR_PATTERNS = [
   [/^(\d+) of (\d+) models$/, "$1 من $2 نموذج"], [/^(\d+) of (\d+) in the picker$/, "$1 من $2 في القائمة"], [/^(\d+) in the picker$/, "$1 في القائمة"], [/^(\d+) models?$/, "$1 نموذج"],
   [/^At (\d+)% of a limit$/, "عند $1٪ من الحد"], [/^Filter (\d+) models$/, "صفِّ $1 نموذجًا"], [/^Add a key to (.+)$/, "أضف مفتاحًا إلى $1"], [/^Connect (.+)$/, "اربط $1"],
   [/^Signed in as (.+)$/, "مسجّل الدخول باسم $1"], [/^(\d+) providers$/, "$1 مزوّد"],
+  [/^(.+) reached its limit\. Now using (.+)\.$/, "$1 وصل لحدّه. الآن يُستخدم $2."],
+  [/^(.+) is not available right now\. Now using (.+)\.$/, "$1 غير متاح الآن. الآن يُستخدم $2."],
   [/^Account switched: (.+), from (.+) to (.+?)\. (.*)$/, "تم تبديل الحساب: $1، من $2 إلى $3. $4"],
   [/^The conversation was too long for (.+) \(about (.+) tokens; it takes about (.+)\)\. Compacting and trying again$/, "المحادثة أطول مما يقبله $1 (حوالي $2 توكن، ويقبل حوالي $3). جارٍ ضغطها والمحاولة مرة أخرى"],
   [/^All (\d+) (.+) accounts are used up\. Waiting until (.+), then continuing\.$/, "نفدت كل حسابات $2 ($1). الانتظار حتى $3 ثم المتابعة."],

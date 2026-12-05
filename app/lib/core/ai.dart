@@ -279,8 +279,12 @@ int? usedUp(int status, String body, [Map<String, String> headers = const {}]) {
   return (after ?? 1800).clamp(60, 86400);
 }
 
-/// The step a reply shows when AFH moved to another account by itself.
-ToolStep movedStep(Provider p, String label) => ToolStep(tool: 'account', label: t('{} reached its limit. Now using {}.', p.name, label), state: 'done');
+/// The step a reply shows when AFH moved to another account (or, for free models, another model) by itself.
+ToolStep movedStep(Provider p, String label, {String? from, bool gone = false}) => ToolStep(
+  tool: 'account',
+  label: gone ? t('{} is not available right now. Now using {}.', from ?? p.name, label) : t('{} reached its limit. Now using {}.', from ?? p.name, label),
+  state: 'done',
+);
 
 /// One piece of a streamed reply.
 class Delta {
@@ -674,7 +678,7 @@ class Run {
     final http.Request req;
     switch (provider.wire) {
       case Wire.openai:
-        req = http.Request('POST', Uri.parse('$base/chat/completions'))..body = jsonEncode({'model': model, 'stream': true, 'messages': _items, 'tools': ?tools, if (_effort != null) 'reasoning_effort': _effort});
+        req = http.Request('POST', Uri.parse('$base/chat/completions'))..body = jsonEncode({'model': _model, 'stream': true, 'messages': _items, 'tools': ?tools, if (_effort != null) 'reasoning_effort': _effort});
       case Wire.responses:
         req = http.Request('POST', Uri.parse('$base/responses'))
           ..body = jsonEncode({
@@ -804,8 +808,9 @@ class Run {
         final res = await _send(round);
         if (res == null) return; // cancelled
         if (_moved != null) {
-          yield Delta(step: movedStep(p, _moved!));
-          _moved = null;
+          yield Delta(step: movedStep(p, _moved!, from: _movedFrom, gone: _movedGone));
+          _moved = _movedFrom = null;
+          _movedGone = false;
         }
         final turn = _Turn();
         var gap = wroteText; // a new round's text starts a new paragraph
@@ -881,11 +886,35 @@ class Run {
 
   /// Sends one round; on a 401 from a signed-in provider refreshes once, and drops the tools when
   /// the model turns out not to support them.
-  String? _moved; // the account AFH just moved to, until the reply has said so
+  String? _moved; // the account (or free model) AFH just moved to, until the reply has said so
+  String? _movedFrom; // the free model it moved from
+  bool _movedGone = false; // … because the gateway no longer has it, not because of a limit
+
+  // Free models with no key: a model that reached its limit rests, and another free model of the same
+  // gateway answers instead. The user's choice is not changed: it is back when its limit lifts.
+  static final Map<String, DateTime> _resting = {}; // 'provider/model' → until
+  static final Set<String> _gone = {}; // of those, the ones the gateway no longer has
+  late String _model = model; // where requests go: [model], or the free model standing in for it
+  bool _rests(String id) => _resting['${provider.id}/$id']?.isAfter(DateTime.now()) ?? false;
+
+  bool _handOver() {
+    for (final id in Settings.i.models[provider.id] ?? const <String>[]) {
+      if (id == _model || _rests(id)) continue;
+      _movedFrom = modelLabel(provider.id, _model);
+      _movedGone = _gone.contains('${provider.id}/$_model');
+      _moved = modelLabel(provider.id, id);
+      _model = id;
+      if (_effort != null && !effortsFor(provider, id).contains(_effort)) _effort = null;
+      return true;
+    }
+    return false;
+  }
+
   Future<http.StreamedResponse?> _send(int round) async {
     final p = provider;
     var refresh = false;
     var moves = 0;
+    if (p.keyless && _rests(_model)) _handOver();
     for (var attempt = 0; attempt < 5; attempt++) {
       final String base;
       final Map<String, String> headers;
@@ -926,6 +955,21 @@ class Run {
       if (_tools.isNotEmpty && round == 0 && const {400, 404, 422}.contains(res.statusCode) && RegExp(r'tool|function', caseSensitive: false).hasMatch(body)) {
         _tools = const []; // this model can't use tools: answer without them
         continue;
+      }
+      if (p.keyless && moves < 12) {
+        // a free model at its limit, or gone from the gateway for now: it rests and the next free one answers
+        final gone = const {404, 502, 503}.contains(res.statusCode) || body.contains('paid_model_auth_required') || body.contains('PAID_MODEL_AUTH_REQUIRED');
+        final limit = usedUp(res.statusCode, body, res.headers);
+        final wait = limit ?? (gone ? 3600 : null);
+        if (wait != null) {
+          limit == null ? _gone.add('${p.id}/$_model') : _gone.remove('${p.id}/$_model');
+          _resting['${p.id}/$_model'] = DateTime.now().add(Duration(seconds: wait.clamp(60, 21600)));
+          if (_handOver()) {
+            moves++;
+            attempt--;
+            continue;
+          }
+        }
       }
       final rest = usedUp(res.statusCode, body, res.headers);
       if (rest != null && moves < 8) {

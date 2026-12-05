@@ -46,7 +46,7 @@
   <div class="world w-banner" data-view="docs">
     <canvas id="world" aria-hidden="true"></canvas>
     <section class="docs-hero">
-      <p class="eyebrow"><span class="dot"></span> Guide · AFH <span data-version>1.54.0</span></p>
+      <p class="eyebrow"><span class="dot"></span> Guide · AFH <span data-version>1.54.1</span></p>
       <h1 class="display"><span class="grad-text">Getting started.</span></h1>
       <p class="lead">From download to your first finished task in a few minutes — and everything you'll want to know after that.</p>
       <div class="cta-row">
@@ -77,6 +77,7 @@
         <a href="#github">GitHub agent</a>
         <a href="#races">Model races</a>
         <a href="#phone">From your phone</a>
+        <a href="#rafiq">Rafiq, your agent</a>
         <p class="toc-title">Make it yours</p>
         <a href="#commands">Commands &amp; skills</a>
         <a href="#hooks">Hooks</a>
@@ -110,6 +111,10 @@
           <div class="mini"><b>Add a provider</b><span>Search the catalogue of 230+ providers, pick one and paste its API key. Keys are stored only on this computer.</span></div>
           <div class="mini"><b>Models on this computer</b><span>Running Ollama, LM Studio, vLLM, llama.cpp or Jan? AFH finds them — no key needed.</span></div>
         </div>
+        <h3 id="free">Free models: no account, no key</h3>
+        <p>No plan and no key yet? In <b>Connect a provider</b> choose <b>Free models</b> and press <b>Connect, no key</b>. AFH connects the free models of <a href="https://kilo.ai/docs/gateway" rel="noopener">Kilo Gateway</a>, which it opens to any app, and lists only the ones it marks free. The same choice is in the terminal (<code>/connect</code>), in Rafiq and in the phone app.</p>
+        <p>When a free model reaches its limit, AFH hands the same step to another free model and says so in the chat; your own choice comes back by itself when its limit lifts. There are about 200 requests an hour for all of them together.</p>
+        <p class="note">Nobody pays for these models, so the companies that run them may log what you send and train on it. Keep private things out, or add a key of your own.</p>
         <h3 id="chatgpt-chat">ChatGPT (chat): the real GPT-6 family</h3>
         <p>Besides the Codex sign-in, <b>Settings → Models → ChatGPT (chat)</b> connects the models you talk to on chatgpt.com — <b>GPT-6 Astra</b>, <b>GPT-6.1 Sol</b>, <b>GPT-5.6 Terra</b> and the rest of the family — and lets them drive the whole harness as agents. Usage is drawn from your ChatGPT plan, not from Codex credits.</p>
         <ol class="steps">
@@ -343,6 +348,21 @@ afh race discard &lt;id&gt;</code></pre></div>
           <li>Anyone signed in to the account can use AFH on your computers like you, including running commands. Use a strong password; changing it signs out every phone. Rename or remove computers, change the password or delete the account on <a href="/account">your account page</a>.</li>
           <li>Who can reach the computer is decided only on the computer: remote access settings can't be changed from the phone.</li>
           <li>On the same Wi-Fi you can also use the password-protected address under <b>On your own network</b>, no account involved.</li>
+        </ul>
+      </section>
+
+      <section id="rafiq">
+        <h2>Rafiq, your own agent</h2>
+        <p>Rafiq is the agent that stays on: one conversation with a character, for the things you want done rather than the code you want written. Open it from the sidebar. It gets its own window, and the name, the face and the look are yours to change.</p>
+        <ul class="facts">
+          <li><b>Where it lives.</b> On this computer, or on a server of yours so it is there when the computer is off: enter <code>root@address</code> and AFH installs it. The password is asked only if the server wants one, used once and never kept.</li>
+          <li><b>Its model.</b> Rafiq has a model of its own, picked on its Model page. Any provider you connected works, free models included.</li>
+          <li><b>Apps.</b> The <b>Apps</b> page connects Gmail, Drive, Calendar, Notion and the rest with one click and a sign-in in your browser. When a task needs an app that is not plugged in, Rafiq says so and shows the button.</li>
+          <li><b>Its browser.</b> A live window shows the browser it is using. <b>Take control</b> makes it yours until you hand it back.</li>
+          <li><b>Routines and triggers.</b> A routine runs on time. A trigger waits for something: a new mail or event in a connected app, a page that changes, a file in a folder, or a private link that a shop, a script or a Shortcut can open. Triggers only read.</li>
+          <li><b>Telegram.</b> Under <b>Reach you anywhere</b> paste the token of a bot you made with @BotFather, open the bot and press Start. Rafiq then answers you there and writes when a routine or a trigger has something for you, with AFH closed.</li>
+          <li><b>A call.</b> With a ChatGPT (chat) sign-in, call Rafiq from its window or from the phone and talk to a live voice.</li>
+          <li><b>From a thread.</b> A coding thread can hand a task to your agent, or to another AFH of yours, and get the result back.</li>
         </ul>
       </section>
 
