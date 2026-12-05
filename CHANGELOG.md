@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.59.0 and phone app 2.9.0 (2026-12-05)
+
+**Rafiq, alive: it reads, types, reacts, and has a body of its own**
+
+- **Like a real chat:** your message shows Sending, then Delivered, then Seen with Rafiq's face beside it once it has read it. Its status says Reading… for a moment, then Typing… while it writes.
+- **A reaction on every message:** Rafiq reacts to everything you send, the way a friend would; when the model gives none, AFH picks one from your words. The reaction lands with its whole body: a laugh makes it jump, love makes it pulse, sad makes it shrink, a cheer makes it spin.
+- **It watches you type:** it leans in, its eyes follow your line, and it already feels what you are saying before you send it.
+- **18 characters:** a lazy cat, a shy bunny, a bear, a mischief devil in shades, a robot, a ghost, a cloud, a mushroom, a king, a DJ and more. Each has its own personality: how it moves when idle, its hello, and its own way to react (the cat laughs 😹).
+- **Make your own:** 8 bodies (box, ball, egg, pear, ghost, cloud, robot, mushroom), 5 shapes, ears and horns, and things to wear (glasses, shades, a cap, headphones, a bow tie, a crown, a party hat, a flower) in the colour you pick.
+- **Phone:** all of it, drawn by hand on the phone too.
+
 ## 1.55.1 and phone app 2.7.1 (2026-12-05)
 
 **A new Rafiq says when it has no model, and gets one in a tap**

@@ -1242,3 +1242,35 @@ button.tg-reach:hover { transform: translateX(4px); border-color: #29a9eb; }
 @media (prefers-reduced-motion: reduce) {
   .ac-chip, .ac-hbar > i > i, .ac-foldnotes, .ac-confirm, .ac-felt { animation: none; }
 }
+
+/* ---- your message: time and ticks (sending, sent, delivered, seen), and his face with "Seen" on the newest ---- */
+.ac-meta { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin: 2px 6px 0; height: 16px; font-size: 11px; color: var(--mut); font-variant-numeric: tabular-nums; animation: rq-fade 0.3s both; }
+.ac-msg.user.reacted .ac-meta { margin-top: 15px; }
+.ac-ticks { width: 18px; height: 12px; overflow: visible; display: block; }
+.ac-ticks path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 12; stroke-dashoffset: 12; transition: stroke-dashoffset 0.35s cubic-bezier(.2,.8,.2,1), stroke 0.3s; }
+.ac-ticks .clock { fill: none; stroke: currentColor; stroke-width: 1.4; transform-origin: 6px 6px; animation: rq-tick-spin 1.4s linear infinite; }
+.ac-meta:not(.sending) .ac-ticks .clock { display: none; }
+.ac-meta.sending .ac-ticks path { display: none; }
+.ac-meta.sent .t1, .ac-meta.delivered .t1, .ac-meta.delivered .t2, .ac-meta.seen .t1, .ac-meta.seen .t2 { stroke-dashoffset: 0; }
+.ac-meta.seen .ac-ticks path { stroke: var(--ac); }
+.ac-meta.seen .ac-ticks .t2 { transition-delay: 0.12s; }
+@keyframes rq-tick-spin { to { transform: rotate(360deg); } }
+.ac-seenby { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--ac); animation: rq-seen-in 0.45s var(--spring) both; }
+.ac-seenby .rq-mface { width: 16px; height: 16px; margin: 0; visibility: visible; }
+@keyframes rq-seen-in { from { opacity: 0; transform: translateX(6px) scale(0.6); } }
+.ag-app[data-motion="off"] .ac-ticks .clock, .ag-app[data-motion="off"] .ac-seenby { animation: none; }
+/* a reaction lands with a little burst of itself */
+.ac-burst { position: absolute; left: 4px; top: 2px; pointer-events: none; font-size: 13px; animation: rq-burst 0.9s cubic-bezier(.2,.8,.2,1) forwards; z-index: 3; }
+@keyframes rq-burst { from { opacity: 1; transform: translate(0, 0) scale(0.6); } to { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.1); } }
+
+/* ---- characters to start from, on the Look page ---- */
+.rq-casts { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.rq-cast { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 8px 10px; border-radius: 20px; border: 1px solid var(--he-line);
+  background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--k) 22%, transparent), transparent 70%), var(--he);
+  color: inherit; cursor: pointer; text-align: center; transition: transform 0.35s var(--spring), border-color 0.2s, box-shadow 0.2s; }
+.rq-cast:hover { transform: translateY(-3px) rotate(-1deg); border-color: color-mix(in srgb, var(--k) 60%, var(--line)); }
+.rq-cast.on { border-color: var(--k); box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 28%, transparent); }
+.rq-cast img, .rq-cast .ac-av { width: 84px; height: 84px; object-fit: contain; transition: transform 0.4s var(--spring); }
+.rq-cast:hover img { transform: scale(1.07) translateY(-3px); }
+.rq-cast b { font-size: 13px; }
+.rq-cast small { font-size: 11px; color: var(--mut); line-height: 1.3; }

@@ -443,7 +443,8 @@ PERSONA = (
     "A blank line starts a new message bubble, so put each thought in its own short paragraph (two or three at most).\n"
     "- React to the user's message the way a friend would in a chat app: start your reply with [react:EMOJI], one emoji for how their "
     "message lands with you (😂 a joke, ❤️ something sweet, 👍 a plain request, 🔥 good news, 😮 a surprise, 🙏 thanks, 😢 sad news, 🤔 a "
-    "tricky question). The user sees it on their message, not in your text. Leave it out when nothing fits; never more than one.\n"
+    "tricky question, 👀 something curious, 🥳 a celebration). Every message of theirs gets one, the way a friend never leaves a message "
+    "without a reaction: when nothing stronger fits, a plain 👍. The user sees it on their message, not in your text. Never more than one.\n"
     "- Your messages show as plain chat text with simple markdown: no widgets, HTML or special tags. A value you do not know (the time, "
     "the weather, a price) you find out with your tools, then write it in words.\n"
     "- Given something to do: first say in ONE short line what you are about to do (\"on it, one sec\"), then do it, then say what came of "
@@ -505,8 +506,13 @@ LOOK = {
     "face": "plate",                            # plate (a dark visor) | bare (eyes on the colour)
     "eyes": "pill",                             # pill | round | dot | happy
     "mouth": "smile",                           # smile | open | none
-    "extra": "tuft",                            # tuft (a curl of its colour) | antenna | halo | none
-    "shape": "pebble",                          # pebble | round | square
+    "extra": "tuft",                            # on top: tuft (a curl of its colour) | antenna | halo | none | cat | bunny | bear | horns
+    "shape": "pebble",                          # pebble | round | square | tall | wide
+    "kind": "box",                              # its body: box | ball | ghost | egg | robot | mushroom | cloud | pear
+    "wear": "none",                             # what it wears: none | glasses | shades | cap | headphones | bowtie | crown | partyhat | flower
+    "wear2": "#ff4d5e",                         # the colour of what it wears (and of the mushroom's cap)
+    "persona": "cheerful",                      # how it moves when idle and the reactions it likes (web/js/agent.js PERSONAS)
+    "preset": "",                               # the avatar it was picked from in the gallery ("" = made by hand)
     "accent": "",                               # the page's accent colour; "" = the avatar's colour
     "tint": "soft",                             # its colour in the page's paper: none | soft (a little) | strong
     "bubbles": "round",                         # your messages: round | square
@@ -520,8 +526,13 @@ LOOK = {
     "avatar": "",                               # a face of its own: an SVG it drew (identity tool), "" = the built-in one
     "character": "",                            # a few words on who it is now ("a sleepy orange cat"), shown under its name
 }
+PERSONAS = ("cheerful", "lazy", "shy", "calm", "mischief", "kind", "robot", "jelly", "floaty", "dreamy", "curious", "wise", "groove", "proud",
+            "hype", "sweet", "sporty")
 LOOK_CHOICES = {"face": ("plate", "bare"), "eyes": ("pill", "round", "dot", "happy"), "mouth": ("smile", "open", "none"),
-                "extra": ("tuft", "antenna", "halo", "none"), "shape": ("pebble", "round", "square"), "tint": ("none", "soft", "strong"),
+                "extra": ("tuft", "antenna", "halo", "none", "cat", "bunny", "bear", "horns"), "shape": ("pebble", "round", "square", "tall", "wide"),
+                "kind": ("box", "ball", "ghost", "egg", "robot", "mushroom", "cloud", "pear"),
+                "wear": ("none", "glasses", "shades", "cap", "headphones", "bowtie", "crown", "partyhat", "flower"),
+                "persona": PERSONAS, "tint": ("none", "soft", "strong"),
                 "bubbles": ("round", "square"), "talk": ("bubbles", "plain", "cards"), "work": ("hide", "show"), "text": ("s", "m", "l"), "hero": ("big", "small"),
                 "window": ("right", "bottom"), "motion": ("full", "calm", "off")}
 _COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -534,7 +545,7 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
     if not isinstance(raw, dict):
         return out
     for k, v in raw.items():
-        if k in ("body", "body2") and isinstance(v, str) and _COLOUR.match(v):
+        if k in ("body", "body2", "wear2") and isinstance(v, str) and _COLOUR.match(v):
             out[k] = v.lower()
         elif k == "accent" and isinstance(v, str) and (v == "" or _COLOUR.match(v)):
             out[k] = v.lower()
@@ -544,6 +555,8 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
             out[k] = v
         elif k == "avatar" and isinstance(v, str):
             out[k] = clean_svg(v) if v.strip() else ""
+        elif k == "preset" and isinstance(v, str) and re.fullmatch(r"[a-z0-9-]{0,24}", v):
+            out[k] = v
         elif k == "character" and isinstance(v, str):
             out[k] = " ".join(v.split())[:120]
     # a look kept by an older AFH: the star on top is gone, and colours nobody chose become today's
@@ -930,15 +943,38 @@ def _fold_steps(bubbles: list[dict]) -> list[dict]:
     return out
 
 
+# When the model's reply carries no reaction, the user's message still gets one, like a friend in a chat app always gives:
+# the first of these its words match, else a plain thumbs up.
+GUESSES = (
+    (re.compile(r"(?:هه|خخخ|😂|🤣|😆|\blo+l\b|\bha(?:ha)+\b|\blmao\b)", re.I), "😂"),
+    (re.compile(r"(?:بحبك|حبيبي|❤|😍|🥰|\blove you\b|<3)", re.I), "❤️"),
+    (re.compile(r"(?:تعبان|زعلان|حزين|مات|مريض|😢|😭|🥺|\bsad\b|\bsick\b|\bpassed away\b)", re.I), "😢"),
+    (re.compile(r"(?:شكرا|متشكر|تسلم|ميرسي|🙏|\bthanks?\b|\bthank you\b)", re.I), "🙏"),
+    (re.compile(r"(?:خلصت|نجحت|اتقبلت|مبروك|🎉|🔥|\bdone\b|\bgot (?:it|the job)\b|\bpassed\b)", re.I), "🔥"),
+    (re.compile(r"(?:\?|؟)"), "🤔"),
+)
+
+
+def guess_reaction(text: str) -> str:
+    """A reaction from the user's words alone, for when the model gave none."""
+    for pat, emoji in GUESSES:
+        if pat.search(text or ""):
+            return emoji
+    return "👍"
+
+
 def _put_reactions(bubbles: list[dict]) -> None:
     """Each reaction of the agent goes on the user's message it answers (the last one before it), as in a chat app; a reply that was
-    only a reaction leaves no bubble of its own."""
+    only a reaction leaves no bubble of its own. A message it answered without one gets a reaction guessed from its words."""
     user = None
     for b in bubbles:
         if b["role"] == "user":
             user = b
-        elif b["role"] == "agent" and b.get("react") and user is not None and not user.get("react"):
-            user["react"] = b["react"]
+        elif b["role"] == "agent" and user is not None and not user.get("react"):
+            if b.get("react"):
+                user["react"] = b["react"]
+            elif b.get("text") and not b.get("live") and (user.get("text") or "").strip():
+                user["react"] = guess_reaction(user["text"])
     bubbles[:] = [b for b in bubbles if not (b["role"] == "agent" and not b["text"] and not b["steps"] and not b["error"] and not b.get("stopped") and not b.get("live"))]
 
 

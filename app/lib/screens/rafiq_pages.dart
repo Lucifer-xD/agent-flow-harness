@@ -19,6 +19,7 @@ import '../core/store.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
+import '../ui/rafiq_cast.dart';
 import '../ui/rafiq_face.dart';
 import 'rafiq.dart';
 import 'rafiq_more.dart';
@@ -1579,6 +1580,9 @@ class RafiqMemoryPage extends StatelessWidget {
 
 // ---- who it is -------------------------------------------------------------------------------
 
+/// The colours of what it wears.
+const _wearColours = ['#ff4d5e', '#ffd60a', '#ff4fa3', '#1d4ed8', '#2ec4b6', '#f2c14e', '#ffffff', '#23262b'];
+
 const _bodies = <(String, String)>[
   ('#3fcf8e', '#1f9d6b'),
   ('#5b8cff', '#2f55d4'),
@@ -1613,6 +1617,43 @@ class RafiqSettingsPage extends StatelessWidget {
       final mood = '${r.profile['personality'] ?? 'funny'}';
       final instructions = '${r.profile['instructions'] ?? ''}';
       final m = r.model;
+      Widget chips(String title, String key, List<(String, String)> options) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16),
+              child: SizedBox(width: 52, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3))),
+            ),
+            Expanded(
+              child: SizedBox(
+                height: 36,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsetsDirectional.only(end: 16),
+                  itemCount: options.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 7),
+                  itemBuilder: (_, i) {
+                    final (value, label) = options[i];
+                    final on = '${look.raw[key] ?? (key == 'kind' ? 'box' : key == 'wear' ? 'none' : key == 'persona' ? 'cheerful' : '')}' == value;
+                    return Press(
+                      onTap: () => _set(context, {'look': {key: value, 'preset': ''}}),
+                      scale: .95,
+                      child: AnimatedContainer(
+                        duration: med,
+                        padding: const EdgeInsets.symmetric(horizontal: 13),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: on ? accent : p.fill, borderRadius: BorderRadius.circular(12)),
+                        child: Text(label, maxLines: 1, style: T.tiny.copyWith(color: on ? onRafiq(accent) : p.text2, fontWeight: FontWeight.w600)),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
       Widget choice(String title, String key, List<(String, String)> options) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Row(
@@ -1622,7 +1663,7 @@ class RafiqSettingsPage extends StatelessWidget {
               if (i > 0) const SizedBox(width: 7),
               Expanded(
                 child: Press(
-                  onTap: () => _set(context, {'look': {key: value}}),
+                  onTap: () => _set(context, {'look': {key: value, 'preset': ''}}),
                   scale: .95,
                   child: AnimatedContainer(
                     duration: med,
@@ -1705,6 +1746,47 @@ class RafiqSettingsPage extends StatelessWidget {
               ],
             ],
           ),
+          Head(t('Characters')),
+          SizedBox(
+            height: 128,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              itemCount: characters.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 9),
+              itemBuilder: (_, i) {
+                final c = characters[i];
+                final on = look.preset == c.id && look.avatar.isEmpty;
+                return Press(
+                  label: c.name,
+                  onTap: () async {
+                    await _set(context, {'look': c.asLook});
+                    Rafiq.i.joy.value++;
+                    if (context.mounted) toast(context, c.hi);
+                  },
+                  scale: .93,
+                  child: AnimatedContainer(
+                    duration: med,
+                    width: 92,
+                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+                    decoration: BoxDecoration(
+                      color: on ? accent.withValues(alpha: .14) : p.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: on ? accent : p.line, width: on ? 1.6 : 1),
+                    ),
+                    child: Column(
+                      children: [
+                        RafiqFace(RafiqLook(c.asLook), size: 62, alive: false, floor: false),
+                        const SizedBox(height: 6),
+                        Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+                        Text(t(c.sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontSize: 10)),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
           Head(t('Look')),
           Panel(
             r: 22,
@@ -1747,10 +1829,87 @@ class RafiqSettingsPage extends StatelessWidget {
                   ),
                 ),
                 if (look.avatar.isEmpty) ...[
-                  choice(t('Body'), 'shape', [('pebble', t('Pebble')), ('round', t('Round')), ('square', t('Square'))]),
+                  chips(t('Body'), 'kind', [
+                    ('box', t('Box')),
+                    ('ball', t('Ball')),
+                    ('egg', t('Egg')),
+                    ('pear', t('Pear')),
+                    ('ghost', t('Ghost')),
+                    ('cloud', t('Cloud')),
+                    ('robot', t('Robot')),
+                    ('mushroom', t('Mushroom')),
+                  ]),
+                  chips(t('Shape'), 'shape', [('pebble', t('Pebble')), ('round', t('Round')), ('square', t('Square')), ('tall', t('Tall')), ('wide', t('Wide'))]),
                   choice(t('Eyes'), 'eyes', [('pill', t('Tall')), ('round', t('Round')), ('dot', t('Dots')), ('happy', t('Happy'))]),
-                  choice(t('On top'), 'extra', [('tuft', t('Tuft')), ('antenna', t('Antenna')), ('halo', t('Halo')), ('none', t('None'))]),
+                  chips(t('On top'), 'extra', [
+                    ('tuft', t('Tuft')),
+                    ('antenna', t('Antenna')),
+                    ('halo', t('Halo')),
+                    ('cat', t('Cat ears')),
+                    ('bunny', t('Bunny ears')),
+                    ('bear', t('Bear ears')),
+                    ('horns', t('Horns')),
+                    ('none', t('None')),
+                  ]),
+                  chips(t('Wears'), 'wear', [
+                    ('none', t('Nothing')),
+                    ('glasses', t('Glasses')),
+                    ('shades', t('Shades')),
+                    ('cap', t('Cap')),
+                    ('headphones', t('Headphones')),
+                    ('bowtie', t('Bow tie')),
+                    ('crown', t('Crown')),
+                    ('partyhat', t('Party hat')),
+                    ('flower', t('Flower')),
+                  ]),
+                  if (look.wear != 'none' || look.kind == 'mushroom')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 52, child: Text(t('Its colour'), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3))),
+                          for (final c in _wearColours)
+                            Expanded(
+                              child: Center(
+                                child: Press(
+                                  onTap: () => _set(context, {'look': {'wear2': c, 'preset': ''}}),
+                                  scale: .86,
+                                  child: AnimatedContainer(
+                                    duration: med,
+                                    width: 26,
+                                    height: 26,
+                                    decoration: BoxDecoration(
+                                      color: Color(RafiqLook({'body': c}).body),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: hex(look.wear2) == c ? p.text : p.line, width: hex(look.wear2) == c ? 2.2 : 1),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   choice(t('Face'), 'face', [('plate', t('Visor')), ('bare', t('Bare'))]),
+                  chips(t('Moves'), 'persona', [
+                    ('cheerful', t('Cheerful')),
+                    ('lazy', t('Lazy')),
+                    ('shy', t('Shy')),
+                    ('calm', t('Calm')),
+                    ('mischief', t('Mischief')),
+                    ('kind', t('Kind')),
+                    ('robot', t('Robot')),
+                    ('jelly', t('Jelly')),
+                    ('floaty', t('Floaty')),
+                    ('dreamy', t('Dreamy')),
+                    ('curious', t('Curious')),
+                    ('wise', t('Wise')),
+                    ('groove', t('Groove')),
+                    ('proud', t('Proud')),
+                    ('hype', t('Hype')),
+                    ('sweet', t('Sweet')),
+                    ('sporty', t('Sporty')),
+                  ]),
                 ],
               ],
             ),

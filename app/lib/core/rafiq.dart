@@ -28,9 +28,17 @@ class RafiqLook {
       shape = '${raw['shape'] ?? 'pebble'}',
       avatar = '${raw['avatar'] ?? ''}',
       character = '${raw['character'] ?? ''}',
+      kind = '${raw['kind'] ?? 'box'}',
+      wear = '${raw['wear'] ?? 'none'}',
+      wear2 = _colour(raw['wear2'], 0xFFFF4D5E),
+      persona = '${raw['persona'] ?? 'cheerful'}',
+      preset = '${raw['preset'] ?? ''}',
       raw = raw;
-  final int body, body2;
-  final String accentRaw, face, eyes, mouth, extra, shape, avatar, character;
+  final int body, body2, wear2;
+
+  /// [kind]: its body (box, ball, ghost, egg, robot, mushroom, cloud, pear); [wear]: what it wears; [persona]: how it moves and
+  /// reacts; [preset]: the character it was picked from ("" = made by hand).
+  final String accentRaw, face, eyes, mouth, extra, shape, avatar, character, kind, wear, persona, preset;
   final J raw;
 
   int get accent => accentRaw.isEmpty ? body : _colour(accentRaw, body);
@@ -42,7 +50,7 @@ class RafiqLook {
     return n == null ? fallback : 0xFF000000 | n;
   }
 
-  String get key => '$body.$body2.$face.$eyes.$mouth.$extra.$shape.${avatar.length}.${avatar.hashCode}';
+  String get key => '$body.$body2.$face.$eyes.$mouth.$extra.$shape.$kind.$wear.$wear2.${avatar.length}.${avatar.hashCode}';
 }
 
 String hex(int argb) => '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';

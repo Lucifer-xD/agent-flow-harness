@@ -19,6 +19,7 @@ import '../ui/look.dart';
 import '../ui/md.dart';
 import '../ui/media.dart';
 import '../ui/motion.dart';
+import '../ui/rafiq_cast.dart';
 import '../ui/rafiq_face.dart';
 import 'account.dart';
 import 'asks.dart';
@@ -135,7 +136,60 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
   final _focus = FocusNode();
   final _scroll = ScrollController();
 
+  // alive like a person: what it feels (its whole body plays it), leaning in to read while you type, and reading your
+  // message for a moment before it starts typing
+  Feel? _feel;
+  int _feelN = 0;
+  double _lean = 0;
+  Offset? _gazeAt;
+  String _guessed = '', _lastReact = '';
+  bool _reactSeeded = false;
+  DateTime? _sentAt;
+  Timer? _readTimer;
+  static const _readFor = Duration(milliseconds: 1300);
+
   Rafiq get r => Rafiq.i;
+
+  bool get _reading => _sentAt != null && DateTime.now().difference(_sentAt!) < _readFor && (r.working || r.sending.isNotEmpty);
+
+  void _feelIt(String what, [double strength = 1]) => setState(() => _feel = (what, strength, ++_feelN));
+
+  /// While you type it leans in, its eyes follow the end of your line, and it already feels what you are saying.
+  void _typed() {
+    if (!mounted) return;
+    final text = _text.text;
+    final on = _focus.hasFocus && text.trim().isNotEmpty;
+    final w = MediaQuery.sizeOf(context).width;
+    final run = (text.length * 8.5 / math.max(120.0, w - 120)).clamp(0.0, 1.0);
+    final x = (isRtl(text) ? 1 - run : run) * 1.6 - .8;
+    final lean = on ? 1.0 : 0.0, gaze = on ? Offset(x, .9) : null;
+    if (lean != _lean || gaze != _gazeAt) {
+      setState(() {
+        _lean = lean;
+        _gazeAt = gaze;
+      });
+    }
+    final g = on ? guessFeel(text) : '';
+    if (g.isNotEmpty && g != _guessed) _feelIt(g, .65);
+    _guessed = g;
+  }
+
+  /// A new reaction of its on your message: its body plays it as it lands.
+  void _noticeReaction() {
+    final last = r.messages.lastWhere((m) => m['role'] == 'user', orElse: () => const {});
+    final react = '${last['react'] ?? ''}';
+    final key = '${last['id']}:$react';
+    if (!_reactSeeded) {
+      if (r.loaded) {
+        _reactSeeded = true;
+        _lastReact = key;
+      }
+      return;
+    }
+    if (key == _lastReact) return;
+    _lastReact = key;
+    if (react.isNotEmpty) _feel = (styled(r.look, react), 1, ++_feelN);
+  }
 
   @override
   void initState() {
@@ -144,6 +198,8 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     r.watch(true);
     Notify.rafiqOpen = true;
     _focus.addListener(_changed);
+    _focus.addListener(_typed);
+    _text.addListener(_typed);
     // what was added in AFH on this phone is there for Rafiq too (and the other way round)
     Timer(const Duration(seconds: 2), () => r.shareProviders());
     // it greets you standing tall, then steps up into the bar when there is a conversation to show
@@ -158,6 +214,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     r.removeListener(_changed);
     r.watch(false);
     Notify.rafiqOpen = false;
+    _readTimer?.cancel();
     _big.dispose();
     _text.dispose();
     _focus.dispose();
@@ -167,6 +224,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
 
   void _changed() {
     if (!mounted) return;
+    _noticeReaction();
     setState(() {});
     _settle();
   }
@@ -205,9 +263,12 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     if (text.isEmpty && files.isEmpty) return;
     _text.clear();
     Tap.light();
+    _readTimer?.cancel();
+    _readTimer = Timer(_readFor + const Duration(milliseconds: 30), () => mounted ? setState(() {}) : null);
     setState(() {
       _peek = false;
       _files.clear();
+      _sentAt = DateTime.now();
     });
     try {
       await r.send(text, files: files);
@@ -249,9 +310,16 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               top: mq.top,
               name: r.name,
               state: r.state,
-              status: rafiqStatus(r),
+              status: _reading
+                  ? t('Reading…')
+                  : r.state == 'working' && r.doing.isEmpty
+                  ? t('Typing…')
+                  : rafiqStatus(r),
               where: r.host?.name ?? '',
               joy: r.joy,
+              feel: _feel,
+              gaze: _gazeAt,
+              lean: _lean,
               onFace: () {
                 Tap.light();
                 setState(() => _peek = !_peek && !_wantBig);
@@ -295,7 +363,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                           3 => RafiqRoutinesPage(accent: accent, onAsk: _ask),
                           4 => RafiqMemoryPage(accent: accent),
                           5 => RafiqSettingsPage(accent: accent),
-                          _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2)),
+                          _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2), reading: _reading),
                         },
                       ),
                     ),
@@ -335,7 +403,25 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
 // ---- the stage: Rafiq standing tall, or stepped up into the bar ----
 
 class _Stage extends StatelessWidget {
-  const _Stage({required this.big, required this.look, required this.accent, required this.top, required this.name, required this.state, required this.status, required this.where, required this.joy, required this.onFace, this.trailing});
+  const _Stage({
+    required this.big,
+    required this.look,
+    required this.accent,
+    required this.top,
+    required this.name,
+    required this.state,
+    required this.status,
+    required this.where,
+    required this.joy,
+    required this.onFace,
+    this.trailing,
+    this.feel,
+    this.gaze,
+    this.lean = 0,
+  });
+  final Feel? feel;
+  final Offset? gaze;
+  final double lean;
   final Animation<double> big;
   final RafiqLook look;
   final Color accent;
@@ -424,7 +510,7 @@ class _Stage extends StatelessWidget {
                     onTap: v > .9 ? null : onFace,
                     scale: .94,
                     dim: false,
-                    child: RafiqFace(look, size: face, state: state, joy: j, floor: v > .5, touch: v > .9),
+                    child: RafiqFace(look, size: face, state: state, joy: j, floor: v > .5, touch: v > .9, feel: feel, gaze: gaze, lean: lean, idle: true),
                   ),
                 ),
               ),
@@ -725,8 +811,11 @@ class _Away extends StatelessWidget {
 // ---- the conversation ----
 
 class _Chat extends StatelessWidget {
-  const _Chat({required this.accent, required this.scroll, required this.onApp});
+  const _Chat({required this.accent, required this.scroll, required this.onApp, this.reading = false});
   final Color accent;
+
+  /// It is still reading your newest message (then it starts typing).
+  final bool reading;
   final ScrollController scroll;
   final ValueChanged<String> onApp;
 
@@ -739,11 +828,25 @@ class _Chat extends StatelessWidget {
     // quick replies go under its newest words, while nothing came after them (a note after them doesn't count)
     final tail = msgs.lastWhere((m) => m['role'] == 'user' || m['role'] == 'agent', orElse: () => const {});
     final chipsFor = tail['role'] == 'agent' && tail['live'] != true && !r.working && r.sending.isEmpty ? '${tail['id']}' : '';
+    // the ticks go under your newest message only: delivered, then seen once it has read it
+    final lastMine = r.sending.isNotEmpty ? -1 : msgs.lastIndexWhere((m) => m['role'] == 'user');
+    final answered = lastMine >= 0 && msgs.skip(lastMine + 1).any((m) => m['role'] == 'agent');
+    final seen = lastMine >= 0 && !reading && (answered || r.state == 'working' || r.state == 'waiting');
     for (final (i, m) in msgs.indexed) {
       final next = i + 1 < msgs.length ? msgs[i + 1] : null;
       final role = '${m['role']}';
       if (role == 'user') {
-        items.add(_Mine('${m['text'] ?? ''}', accent: accent, react: '${m['react'] ?? ''}', files: _shots(m['files']), voice: m['voice'] == true, key: ValueKey('u${m['id']}')));
+        items.add(
+          _Mine(
+            '${m['text'] ?? ''}',
+            accent: accent,
+            react: styled(r.look, '${m['react'] ?? ''}'),
+            files: _shots(m['files']),
+            voice: m['voice'] == true,
+            tick: i == lastMine ? (seen ? 'seen' : 'delivered') : '',
+            key: ValueKey('u${m['id']}'),
+          ),
+        );
       } else if (role == 'note') {
         items.add(m['kind'] == 'fold' ? _FoldLine(m, accent: accent, key: ValueKey('f${m['id']}')) : _NoteLine('${m['text'] ?? ''}', kind: '${m['kind'] ?? ''}', key: ValueKey('n${m['id']}')));
       } else {
@@ -751,11 +854,11 @@ class _Chat extends StatelessWidget {
         items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, chips: '${m['id']}' == chipsFor, key: ValueKey('a${m['id']}')));
       }
     }
-    for (final (id, text, files) in r.sending) {
-      items.add(_Mine(text, accent: accent, waiting: true, files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
+    for (final (n, (id, text, files)) in r.sending.indexed) {
+      items.add(_Mine(text, accent: accent, waiting: true, tick: n == r.sending.length - 1 ? 'sending' : '', files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
     }
     final lastLive = msgs.isNotEmpty && msgs.last['live'] == true && '${msgs.last['text'] ?? ''}'.isNotEmpty;
-    if ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting')) {
+    if (!reading && ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting'))) {
       items.add(_Typing(accent: accent, doing: r.doing, key: const ValueKey('typing')));
     }
     final hub = r.host == null ? null : (Hubs.i.of(r.host!.id) ?? Hub(r.host!));
@@ -893,8 +996,11 @@ List<Shot> _shots(dynamic files) {
 }
 
 class _Mine extends StatelessWidget {
-  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false, this.files = const [], this.voice = false});
+  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false, this.files = const [], this.voice = false, this.tick = ''});
   final String text, react;
+
+  /// '' | sending | delivered | seen: shown under the newest one.
+  final String tick;
   final Color accent;
 
   /// [voice]: said on a call.
@@ -933,8 +1039,10 @@ class _Mine extends StatelessWidget {
                 offset: const Offset(0, -1),
                 child: _bubble(context, flush: true),
               )
-            else
+            else ...[
               SizedBox(height: react.isEmpty ? 5 : 15),
+              if (tick.isNotEmpty) _meta(context),
+            ],
           ],
         ),
       );
@@ -942,13 +1050,61 @@ class _Mine extends StatelessWidget {
     return _bubble(context);
   }
 
+  /// Sending, delivered, or seen with its face beside it.
+  Widget _meta(BuildContext context) {
+    final p = context.p;
+    final seen = tick == 'seen';
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 1, end: 2, bottom: 2),
+      child: Swap(
+        align: AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+        child: Row(
+          key: ValueKey(tick),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              tick == 'sending' ? LucideIcons.clock3 : LucideIcons.checkCheck,
+              size: 13,
+              color: seen ? rafiqInk(accent, p) : p.text3,
+            ),
+            if (seen) ...[
+              const SizedBox(width: 5),
+              RafiqFace(Rafiq.i.look, size: 15, alive: false, floor: false),
+              const SizedBox(width: 3),
+              Text(t('Seen'), style: T.tiny.copyWith(color: p.text3, fontSize: 11)),
+            ] else if (tick == 'sending') ...[
+              const SizedBox(width: 4),
+              Text(t('Sending'), style: T.tiny.copyWith(color: p.text3, fontSize: 11)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _bubble(BuildContext context, {bool flush = false}) {
     final p = context.p;
     final on = onRafiq(accent);
     final w = MediaQuery.sizeOf(context).width;
+    final bubble = _bubbleOnly(context, p, on, w);
     return Padding(
-      padding: flush ? EdgeInsetsDirectional.fromSTEB(0, 6, 0, react.isEmpty ? 5 : 15) : EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, react.isEmpty ? 5 : 15),
-      child: Align(
+      padding: flush ? EdgeInsetsDirectional.fromSTEB(0, 6, 0, tick.isEmpty ? (react.isEmpty ? 5 : 15) : 3) : EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, tick.isEmpty ? (react.isEmpty ? 5 : 15) : 3),
+      child: tick.isEmpty
+          ? bubble
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                bubble,
+                SizedBox(height: react.isEmpty ? 2 : 10),
+                _meta(context),
+              ],
+            ),
+    );
+  }
+
+  Widget _bubbleOnly(BuildContext context, Pal p, Color on, double w) {
+    return Builder(
+      builder: (context) => Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Press(
           onLong: () => copyText(context, text),

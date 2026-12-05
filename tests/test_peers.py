@@ -892,3 +892,23 @@ def test_the_agents_apps_are_changed_on_the_computer_it_lives_on(account, monkey
 
     asyncio.run(flow())
     assert cloud.PEER_PATH.fullmatch("/api/peer/chat/apps") and not cloud.PEER_PATH.fullmatch("/api/peer/chat/apps/x")
+
+
+def test_look_keeps_body_wear_and_personality():
+    l = peers.clean_look({"kind": "ghost", "wear": "crown", "wear2": "#FF0000", "persona": "lazy", "preset": "shabah", "extra": "cat", "shape": "wide"})
+    assert (l["kind"], l["wear"], l["wear2"], l["persona"], l["preset"], l["extra"], l["shape"]) == ("ghost", "crown", "#ff0000", "lazy", "shabah", "cat", "wide")
+    bad = peers.clean_look({"kind": "dragon", "wear": "<b>", "wear2": "red", "persona": "evil", "preset": "../x"})
+    assert (bad["kind"], bad["wear"], bad["wear2"], bad["persona"], bad["preset"]) == ("box", "none", "#ff4d5e", "cheerful", "")
+
+
+def test_every_message_gets_a_reaction():
+    assert peers.guess_reaction("ههههه جامد") == "😂"
+    assert peers.guess_reaction("القطة تعبانة") == "😢"
+    assert peers.guess_reaction("thank you!") == "🙏"
+    assert peers.guess_reaction("ممكن تشوف الايميل؟") == "🤔"
+    assert peers.guess_reaction("open my mail") == "👍"
+    msgs = [{"role": "user", "text": "شكرا يا معلم"}, {"role": "agent", "text": "العفو", "steps": [], "error": ""},
+            {"role": "user", "text": "lol"}, {"role": "agent", "text": "", "react": "😂", "steps": [], "error": ""},
+            {"role": "user", "text": "still writing?"}, {"role": "agent", "text": "Sure", "live": True, "steps": [], "error": ""}]
+    peers._put_reactions(msgs)
+    assert [m.get("react") for m in msgs if m["role"] == "user"] == ["🙏", "😂", None]

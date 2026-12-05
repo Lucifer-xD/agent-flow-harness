@@ -47,7 +47,8 @@ const MOODS = [["funny", "Funny", "Jokes, teases you kindly, plays along"], ["wa
 const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["Person", "People"], ["Routine", "Routines"], ["Lesson", "Lessons"]];
 
 // ---- the Look (the same keys and defaults as peers.LOOK) ----
-const LOOK = { body: "#3fcf8e", body2: "#1f9d6b", face: "plate", eyes: "pill", mouth: "smile", extra: "tuft", shape: "pebble", accent: "", tint: "soft",
+const LOOK = { body: "#3fcf8e", body2: "#1f9d6b", face: "plate", eyes: "pill", mouth: "smile", extra: "tuft", shape: "pebble", kind: "box", wear: "none",
+  wear2: "#ff4d5e", persona: "cheerful", preset: "", accent: "", tint: "soft",
   bubbles: "round", talk: "bubbles", work: "hide", text: "m", hero: "big", window: "right", motion: "full", met: false, avatar: "", character: "" };
 const DEFAULT_NAME = "Rafiq"; // peers.DEFAULT_NAME: Arabic for a companion on the road
 // two flat tones each: the body and the shade down its side
@@ -56,11 +57,15 @@ const PRESETS = [["Leaf", "#3fcf8e", "#1f9d6b"], ["Sky", "#5aa9ff", "#2f7de0"], 
 const swatch = (a, b) => `linear-gradient(135deg, ${a} 50%, ${b} 50%)`;
 const CHOICES = [
   ["Face", [
-    ["shape", "Shape", [["pebble", "Pebble"], ["round", "Round"], ["square", "Square"]]],
+    ["kind", "Body", [["box", "Box"], ["ball", "Ball"], ["egg", "Egg"], ["pear", "Jelly"], ["ghost", "Ghost"], ["cloud", "Cloud"], ["robot", "Robot"], ["mushroom", "Mushroom"]]],
+    ["shape", "Shape", [["pebble", "Pebble"], ["round", "Round"], ["square", "Square"], ["tall", "Tall"], ["wide", "Wide"]]],
     ["face", "Visor", [["plate", "On"], ["bare", "Off"]]],
     ["eyes", "Eyes", [["pill", "Pill"], ["round", "Round"], ["dot", "Dot"], ["happy", "Happy"]]],
     ["mouth", "Mouth", [["smile", "Smile"], ["open", "Open"], ["none", "None"]]],
-    ["extra", "On top", [["tuft", "Tuft"], ["antenna", "Antenna"], ["halo", "Halo"], ["none", "Nothing"]]]]],
+    ["extra", "On top", [["tuft", "Tuft"], ["antenna", "Antenna"], ["halo", "Halo"], ["cat", "Cat ears"], ["bunny", "Bunny ears"], ["bear", "Bear ears"], ["horns", "Horns"], ["none", "Nothing"]]],
+    ["wear", "Wears", [["none", "Nothing"], ["glasses", "Glasses"], ["shades", "Shades"], ["cap", "Cap"], ["headphones", "Headphones"], ["bowtie", "Bow tie"], ["crown", "Crown"], ["partyhat", "Party hat"], ["flower", "Flower"]]],
+    ["persona", "Personality", [["cheerful", "Cheerful"], ["lazy", "Lazy"], ["shy", "Shy"], ["calm", "Calm"], ["mischief", "Mischief"], ["kind", "Kind"], ["robot", "Robot"],
+      ["jelly", "Jelly"], ["floaty", "Floaty"], ["dreamy", "Dreamy"], ["curious", "Curious"], ["wise", "Wise"], ["groove", "Groovy"], ["proud", "Proud"], ["hype", "Party"], ["sweet", "Sweet"], ["sporty", "Sporty"]]]]],
   ["Page", [
     ["tint", "Paper", [["none", "Plain"], ["soft", "A little of its colour"], ["strong", "More"]]],
     ["bubbles", "Your messages", [["round", "Round"], ["square", "Square"]]],
@@ -70,6 +75,59 @@ const CHOICES = [
     ["hero", "Its portrait", [["big", "Large"], ["small", "Compact"]]],
     ["motion", "Motion", [["full", "Full"], ["calm", "Calm"], ["off", "Off"]]]]]];
 const STATES = [["awake", "Awake"], ["thinking", "Typing"], ["working", "Working"], ["waiting", "Waiting"], ["asleep", "Asleep"]];
+
+// ---- characters to start from: each a body, what it wears and a personality (peers.LOOK_CHOICES has every value) ----
+// A personality is how it moves when nothing is going on, and the reactions it likes (the model's reaction, in its own style).
+const PERSONAS = {
+  cheerful: { idle: ["bounce", "lookaround", "wave"], every: 6000, react: {} },
+  lazy: { idle: ["stretch", "doze", "doze"], every: 7000, react: { "😂": "😹", "❤️": "😻", "😮": "🙀", "😢": "😿", "😉": "😼" } },
+  shy: { idle: ["lookaround", "squish"], every: 6500, react: { "❤️": "🥰", "😂": "😅" } },
+  calm: { idle: ["lookaround"], every: 9000, react: { "🔥": "👌", "😂": "😄" } },
+  mischief: { idle: ["wiggle", "spin", "lookaround"], every: 5000, react: { "❤️": "😏", "👍": "😉" } },
+  kind: { idle: ["float", "wave"], every: 7000, react: { "❤️": "🤗", "😢": "🥺", "👍": "🙏" } },
+  robot: { idle: ["scan", "scan", "lookaround"], every: 5500, react: { "❤️": "💯", "😂": "😆", "🔥": "💯" } },
+  jelly: { idle: ["squish", "bounce"], every: 5000, react: { "❤️": "🫶" } },
+  floaty: { idle: ["float", "spin", "float"], every: 5000, react: { "😮": "👀", "😂": "😆" } },
+  dreamy: { idle: ["float", "doze"], every: 8000, react: { "❤️": "🥰" } },
+  curious: { idle: ["lookaround", "lookaround", "bounce"], every: 4500, react: { "😮": "👀", "👍": "🤔" } },
+  wise: { idle: ["lookaround"], every: 9000, react: { "🔥": "👌", "😂": "😄", "👍": "💯" } },
+  groove: { idle: ["groove", "groove", "spin"], every: 4500, react: { "👍": "🔥", "❤️": "🫶" } },
+  proud: { idle: ["proud", "lookaround"], every: 6500, react: { "👍": "😎", "🔥": "😎" } },
+  hype: { idle: ["bounce", "spin", "groove"], every: 4000, react: { "👍": "🥳", "🔥": "🎉", "❤️": "💖" } },
+  sweet: { idle: ["wave", "squish"], every: 6500, react: { "❤️": "🥰", "👍": "🤗" } },
+  sporty: { idle: ["bounce", "bounce", "wiggle"], every: 4500, react: { "👍": "💪", "🔥": "💪" } },
+};
+const persona = (L) => PERSONAS[L.persona] || PERSONAS.cheerful;
+/** The reaction it puts on your message, the way its personality says it (a cat laughs 😹). */
+const styled = (L, emoji) => persona(L).react[emoji] || emoji;
+const CHARACTERS = [
+  { id: "rafiq", name: "Rafiq", sub: "The original. Always up for it", hi: "أهلاً يا كبير! أنا رجعت 😄", persona: "cheerful", kind: "box", wear: "none", body: "#3fcf8e", body2: "#1f9d6b", shape: "pebble", eyes: "pill", mouth: "smile", extra: "tuft", face: "plate" },
+  { id: "mishmish", name: "Mishmish", sub: "A lazy cat. Stretches a lot", hi: "ميااو… صحيتني ليه 😴", persona: "lazy", kind: "ball", wear: "none", body: "#ff9f43", body2: "#d9661f", shape: "round", eyes: "round", mouth: "smile", extra: "cat", face: "plate" },
+  { id: "arnab", name: "Arnab", sub: "Quick, and a bit shy", hi: "إ… إزيك؟ 🙈", persona: "shy", kind: "egg", wear: "none", body: "#f6d6e4", body2: "#d58db0", shape: "tall", eyes: "dot", mouth: "smile", extra: "bunny", face: "bare" },
+  { id: "dobb", name: "Dobb", sub: "Big, calm and warm", hi: "أهلاً يا صاحبي، على مهلك 🐻", persona: "calm", kind: "box", wear: "none", body: "#a86b45", body2: "#6b3f25", shape: "wide", eyes: "round", mouth: "smile", extra: "bear", face: "plate" },
+  { id: "afreet", name: "Afreet", sub: "Mischief, in shades", hi: "مين ندهلي؟ 😏", persona: "mischief", kind: "box", wear: "shades", body: "#ff5a5f", body2: "#b0242c", shape: "square", eyes: "pill", mouth: "smile", extra: "horns", face: "plate" },
+  { id: "nour", name: "Nour", sub: "Kind, and glows a little", hi: "نورت يا حبيبي ✨", persona: "kind", kind: "ball", wear: "none", body: "#ffd166", body2: "#e09c1a", shape: "round", eyes: "happy", mouth: "smile", extra: "halo", face: "bare" },
+  { id: "zizo", name: "Zizo", sub: "A robot. Fast and exact", hi: "تم التشغيل. جاهز للأوامر 🤖", persona: "robot", kind: "robot", wear: "none", body: "#8b7bff", body2: "#4b3bd1", shape: "tall", eyes: "pill", mouth: "none", extra: "antenna", face: "plate" },
+  { id: "boba", name: "Boba", sub: "Soft as jelly", hi: "بوبا هنا! 🫧", persona: "jelly", kind: "pear", wear: "none", body: "#4cc9f0", body2: "#1f7fb5", shape: "round", eyes: "dot", mouth: "open", extra: "none", face: "bare" },
+  { id: "shabah", name: "Shabah", sub: "A friendly ghost. Floats around", hi: "بووو! 👻 خضيتك؟", persona: "floaty", kind: "ghost", wear: "none", body: "#eceaff", body2: "#a59fd6", shape: "round", eyes: "round", mouth: "open", extra: "none", face: "bare" },
+  { id: "ghayma", name: "Ghayma", sub: "A cloud with its head in the sky", hi: "صباح الهدوء ☁️", persona: "dreamy", kind: "cloud", wear: "none", body: "#f2f6ff", body2: "#9fb4d9", shape: "wide", eyes: "happy", mouth: "smile", extra: "none", face: "bare" },
+  { id: "fetr", name: "Fetr", sub: "A mushroom. Curious about everything", hi: "إيه ده؟ وده؟ وده كمان؟ 🍄", persona: "curious", kind: "mushroom", wear: "none", wear2: "#e63946", body: "#f5ead6", body2: "#cdb48e", shape: "tall", eyes: "round", mouth: "smile", extra: "none", face: "bare" },
+  { id: "ostaz", name: "Ostaz", sub: "Glasses, bow tie, answers", hi: "اتفضل، أنا سامعك 🧐", persona: "wise", kind: "egg", wear: "glasses", wear2: "#f2c14e", body: "#3d5a80", body2: "#1d2d44", shape: "tall", eyes: "round", mouth: "smile", extra: "none", face: "plate" },
+  { id: "dj", name: "DJ Bass", sub: "Lives with headphones on", hi: "يلا نشغّلها 🎧", persona: "groove", kind: "ball", wear: "headphones", wear2: "#ff4fa3", body: "#b388ff", body2: "#6a3fd1", shape: "round", eyes: "happy", mouth: "smile", extra: "none", face: "plate" },
+  { id: "malik", name: "Malik", sub: "A king. Knows it, too", hi: "الملك وصل 👑", persona: "proud", kind: "box", wear: "crown", body: "#2ec4b6", body2: "#13807a", shape: "pebble", eyes: "pill", mouth: "smile", extra: "none", face: "plate" },
+  { id: "farha", name: "Farha", sub: "Every day is a party", hi: "هييييه! 🥳🎉", persona: "hype", kind: "ball", wear: "partyhat", wear2: "#ffd60a", body: "#ff70a6", body2: "#d63a78", shape: "round", eyes: "happy", mouth: "open", extra: "none", face: "bare" },
+  { id: "warda", name: "Warda", sub: "Sweet, with a flower", hi: "صباح الورد 🌸", persona: "sweet", kind: "egg", wear: "flower", wear2: "#ff8fab", body: "#b8f2e6", body2: "#5fbfa8", shape: "round", eyes: "dot", mouth: "smile", extra: "none", face: "bare" },
+  { id: "captain", name: "Captain", sub: "Sporty. Never sits still", hi: "يلا بينا يا بطل! 💪", persona: "sporty", kind: "box", wear: "cap", wear2: "#1d4ed8", body: "#ff9e00", body2: "#c76a00", shape: "pebble", eyes: "pill", mouth: "smile", extra: "none", face: "plate" },
+  { id: "tito", name: "Tito", sub: "A small robot with a bow tie", hi: "تيتو في الخدمة 🎀", persona: "robot", kind: "robot", wear: "bowtie", wear2: "#e63946", body: "#d9dde3", body2: "#8a93a0", shape: "pebble", eyes: "round", mouth: "smile", extra: "none", face: "plate" },
+];
+/** A character as Look keys (its name, its line and its blurb stay out: the name is yours to give). */
+const asLook = (c) => ({ body: c.body, body2: c.body2, shape: c.shape, eyes: c.eyes, mouth: c.mouth, extra: c.extra, face: c.face, kind: c.kind, wear: c.wear,
+  wear2: c.wear2 || "#ff4d5e", persona: c.persona, preset: c.id, avatar: "", character: "", accent: "" });
+// what you are saying, felt before you send it: the same guesses as peers.GUESSES
+const GUESS = [[/هه|خخخ|😂|🤣|😆|\blo+l\b|\bha(ha)+\b|\blmao\b/i, "😂"], [/بحبك|حبيبي|❤|😍|🥰|\blove you\b|<3/i, "❤️"],
+  [/تعبان|زعلان|حزين|مات|مريض|😢|😭|🥺|\bsad\b|\bsick\b/i, "😢"], [/شكرا|متشكر|تسلم|ميرسي|🙏|\bthanks?\b|\bthank you\b/i, "🙏"],
+  [/خلصت|نجحت|اتقبلت|مبروك|🎉|🔥|\bdone\b|\bpassed\b/i, "🔥"]];
+const guessFeel = (t) => (GUESS.find(([re]) => re.test(t || "")) || [])[1] || "";
 
 let over = null; // /api/agent: the account's computers, where the agent lives, sent tasks
 let chat = null; // /api/agent/chat: the agent's conversation
@@ -95,7 +153,8 @@ const savedLook = () => { try { return JSON.parse(local("afh-agent-look") || "nu
 const fullLook = (l) => ({ ...LOOK, ...(l || {}) });
 /** A short fingerprint of a face it drew, so a new drawing is noticed without comparing whole drawings. */
 const faceKey = (svg) => { let h = 0; for (let i = 0; i < (svg || "").length; i++) h = (h * 31 + svg.charCodeAt(i)) | 0; return svg ? `own${svg.length}.${h >>> 0}` : ""; };
-const shapeKey = (L) => [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, faceKey(L.avatar)].join(".");
+let built = 0; // bumped each time another body is built, so pictures taken before it are taken again
+const shapeKey = (L) => [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, L.kind, L.wear, L.wear2, faceKey(L.avatar), built].join(".");
 const RULES = [["shell", "Run commands", "Commands on its computer"], ["files", "Change files", "Write, edit and move files"],
   ["web", "Browse the web", "Open pages, search, use its browser"], ["apps", "Use your apps", "Read and work in the apps you connected"],
   ["send", "Send for you", "Mail, messages, posts, comments, invites, shares"], ["delete", "Delete things", "Mail, files, events, anything in your apps"],
@@ -192,9 +251,14 @@ function snapper() {
 }
 /** A still picture of the built-in Rafiq in this Look ("" where it cannot be drawn: the flat face stands in). */
 function portraitOf(L, yaw = 0.3) {
-  const k = [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, yaw].join("|");
+  const k = [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, L.kind, L.wear, L.wear2, yaw].join("|");
   if (portraits.has(k)) return portraits.get(k);
   const r = snapper();
+  // a body not built yet is built in the background; the flat face stands in until then, then every picture is taken again
+  if (r && !r.lost && !r.isReady(L)) {
+    r.ready(L).then((ok) => { if (ok) { built++; window.dispatchEvent(new CustomEvent("afh-rafiq-built")); } });
+    return "";
+  }
   const url = r && !r.lost ? r.portrait(L, yaw) : "";
   if (url) { if (portraits.size > 80) portraits.clear(); portraits.set(k, url); }
   return url;
@@ -493,6 +557,7 @@ export function openAgent(ctx, opts = {}) {
   let view = opts.view || "chat", swapAt = 0, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
   let meetWas = false, meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
   let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
+  let sentAt = 0, readFor = 0, readTimer = 0, idleTimer = 0, watching = false, hint = "";
   let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0;
   let trigForm = null, trigBusy = false, trigRev = 0;
   let chipsFor = null, health = null, healthAt = 0, resetAsk = "", resetApps = true;
@@ -544,11 +609,14 @@ export function openAgent(ctx, opts = {}) {
   const name = () => chat?.profile?.name || savedName() || DEFAULT_NAME;
   const mood = () => chat?.profile?.personality || "funny";
   const busy = () => chat?.state === "working" || chat?.state === "waiting";
+  // after you send, he reads it first (a moment that grows with how much you wrote), then he types
+  const reading = () => chat?.state === "working" && !chat.doing && Date.now() - sentAt < readFor && !liveText();
+  const liveText = () => { const m = chat?.messages?.at?.(-1); return !!(m?.role === "agent" && m.live && m.text); };
   const baseState = () => {
     const remote = remoteHome();
     if (chat?.error || (remote && !remote.online)) return "asleep";
     if (chat?.state === "waiting") return "waiting";
-    if (chat?.state === "working") return chat.doing ? "working" : "thinking";
+    if (chat?.state === "working") return chat.doing ? "working" : reading() ? "awake" : "thinking";
     return "awake";
   };
   const statusText = () => {
@@ -556,7 +624,7 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.error) return chat.error;
     if (remote && !remote.online) return `Asleep: ${remote.name} is offline`;
     if (chat?.state === "waiting") return "Needs you";
-    if (chat?.state === "working") return chat.doing ? "Working" : "Typing…"; // like a person in a chat app; what it does is under it and on the desk
+    if (chat?.state === "working") return chat.doing ? "Working" : reading() ? "Reading…" : "Typing…"; // like a person in a chat app; what it does is under it and on the desk
     return "Awake";
   };
   const modelInfo = () => chat?.abilities?.model || {};
@@ -582,6 +650,24 @@ export function openAgent(ctx, opts = {}) {
     spin: (n = 1) => { if (lively()) body3d ? body3d.spin(n) : flat("dizzy", 1150); },
     flash: () => { if (moving()) body3d ? body3d.flash() : flat("morph", 720); },
     talk: (on) => { if (body3d) body3d.talk(!!on && moving()); else own?.classList.toggle("talk", !!on && moving()); },
+    /** He feels it with his whole body (an emoji or love, laugh, sad…); `strength` below 1 is a hint while you are still typing. */
+    feel: (what, ms, strength = 1) => { if (!moving()) return; if (body3d) body3d.feel(what, ms, strength); else if (strength >= 1) flat("joy", 520); },
+    /** Leaning in toward what you write (x, y as for look), or back to himself. */
+    watch: (on, x = 0, y = 0) => { if (body3d) body3d.watch(on, x, y); else if (on) R.look(x, y); },
+    idle: (move) => { if (lively()) body3d?.idle(move); },
+  };
+  // his personality shows when nothing is going on: his own little moves, now and then
+  const idleLoop = () => {
+    clearTimeout(idleTimer);
+    const P = persona(L());
+    idleTimer = setTimeout(() => {
+      if (!closing && entered && !busy() && !watching && !preview && !document.hidden && view === "chat") {
+        const m = P.idle[Math.floor(Math.random() * P.idle.length)];
+        R.idle(m);
+        if (Math.random() < 0.3) mini?.idle(m);
+      }
+      if (!closing) idleLoop();
+    }, P.every * (0.7 + Math.random() * 0.6));
   };
   const drawBody = () => {
     const l = L();
@@ -628,14 +714,21 @@ export function openAgent(ctx, opts = {}) {
   const listening = () => document.activeElement === ta && !!ta.value.trim() && Date.now() - typingAt < 4000;
   const toBox = () => {
     const r = bodyBox.getBoundingClientRect(), b = box.getBoundingClientRect();
-    if (r.width) R.look((b.left + Math.min(b.width - 60, 70 + ta.value.length * 7) - r.left - r.width / 2) / 520, (b.top + 20 - r.top - r.height / 2) / 420);
+    if (!r.width) return;
+    // his eyes run along your line as it grows: from the right for Arabic, from the left for English
+    const along = Math.min(b.width - 60, 70 + ta.value.length * 7);
+    const x = rtl(ta.value) ? b.right - along : b.left + along;
+    watching = true;
+    R.watch(true, Math.max(-1, Math.min(1, (x - r.left - r.width / 2) / 520)), Math.max(-1, Math.min(1, (b.top + 20 - r.top - r.height / 2) / 420)));
   };
+  const unwatch = () => { if (!watching) return; watching = false; hint = ""; R.watch(false); };
   const onMove = (e) => {
     px = e.clientX; py = e.clientY;
     if (lookRaf || !moving()) return;
     lookRaf = requestAnimationFrame(() => {
       lookRaf = 0;
       if (preview || listening()) return;
+      if (watching) unwatch();
       const r = bodyBox.getBoundingClientRect();
       if (r.width) R.look((px - r.left - r.width / 2) / 520, (py - r.top - r.height / 2) / 420);
     });
@@ -681,7 +774,8 @@ export function openAgent(ctx, opts = {}) {
   const close = async () => {
     if (closing) return;
     closing = true;
-    clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer);
+    clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer); clearTimeout(idleTimer); clearTimeout(readTimer);
+    window.removeEventListener("afh-rafiq-built", onBuilt);
     dev.destroy();
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointermove", onMove);
@@ -1570,6 +1664,10 @@ export function openAgent(ctx, opts = {}) {
   const typing = () => el("div.ac-typing", { title: `${name()} is typing` }, el("i"), el("i"), el("i"));
   const mface = () => avatar(L(), "", ".rq-mface");
   /** One message. `faced`: its small face stands beside it (the last of its messages in a row, as in any messenger). */
+  const TICKS = '<svg class="ac-ticks" viewBox="0 0 18 12" aria-hidden="true"><circle class="clock" cx="6" cy="6" r="4.6"/><path class="t1" d="M1.5 6.5 4.6 9.5 10.5 2.5"/><path class="t2" d="M7.2 9 7.7 9.5 13.6 2.5"/></svg>';
+  /** The line under your message: its time and its ticks (sending, sent, delivered, seen), and his face with "Seen" on the newest. */
+  const metaOf = (b, tick, seenBy) => el(`div.ac-meta.${tick}`, b.at ? el("span", clock(b.at)) : null, el("span", { html: TICKS, title: { sending: "Sending", sent: "Sent", delivered: "Delivered", seen: "Seen" }[tick] }),
+    seenBy ? el("span.ac-seenby", mface(), "Seen") : null);
   const msgNode = (b, cont, seen, faced) => {
     if (b.role === "note" && b.kind === "fold") {
       // older messages folded into its notes (companion.py): a click shows the notes, word for word
@@ -1581,7 +1679,8 @@ export function openAgent(ctx, opts = {}) {
     if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" || b.kind === "brief" ? "sun" : b.kind === "routine" ? "clock" : b.kind === "health" ? "alert" : "info"), b.text));
     if (b.role === "user") {
       const files = (b.files || []).filter((f) => f && (f.path || f.name));
-      const react = b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null;
+      const rx = b.react ? styled(L(), b.react) : "";
+      const react = rx ? el("span.ac-react", { title: `${name()} reacted ${rx}` }, rx) : null;
       // what went with the words: a picture is shown (a click opens it whole), any other file by its name
       const sent = files.length ? el(`div.ac-sent${files.length > 1 ? ".many" : ""}`, ...files.map((f, i) => {
         const n = f.path && IMG.test(f.path)
@@ -1592,7 +1691,7 @@ export function openAgent(ctx, opts = {}) {
       }), b.text ? null : react) : null;
       return el(`div.ac-msg.user${b.react ? ".reacted" : ""}`, sent,
         b.text || !sent ? el("div.ac-ubub", el("p", { dir: "auto" }, b.voice ? el("span.ac-call", { title: "Said on a call", html: icon("phone") }) : null, b.text), react) : null,
-        seen ? el("small.ac-seen", "Seen") : null);
+        seen ? metaOf(b, seen, seen === "seen" && b.last) : null);
     }
     const work = L().work === "show";
     // while its first words are still coming it shows dots, like a person typing, never half a sentence
@@ -1624,7 +1723,12 @@ export function openAgent(ctx, opts = {}) {
     msgs.forEach((b, i) => { if (b.role === "user") lastUser = i; });
     const last = msgs[msgs.length - 1];
     const tailBusy = !!(chat?.waiting || []).length || (chat?.state === "working" && !(last?.role === "agent" && last.live));
-    const seenNow = busy() && !msgs.slice(lastUser + 1).some((b) => b.role === "agent" && b.text && !(b.live && !(b.steps || []).length));
+    // the newest message of yours: sending (not saved yet), delivered (saved, he has not started), seen (he is on it or answered);
+    // it is "seen" a moment after it is delivered, never at the same instant, as with a person
+    const answered = msgs.slice(lastUser + 1).some((b) => b.role === "agent" && (b.text || (b.steps || []).length));
+    const settled = Date.now() - sentAt > 900;
+    const lastTick = msgs[lastUser]?.id === "pending" ? "sending" : answered || (busy() && settled) ? "seen" : busy() ? "delivered" : "delivered";
+    if (busy() && !settled) { clearTimeout(readTimer); readTimer = setTimeout(() => render(), 920 - (Date.now() - sentAt)); }
     for (const [i, b] of msgs.entries()) {
       const day = dayLabel(b.at);
       if (day && (day !== prevDay || (prevAt && b.at - prevAt > 45 * 60e3))) {
@@ -1635,14 +1739,20 @@ export function openAgent(ctx, opts = {}) {
       }
       if (b.at) prevAt = b.at;
       const cont = b.role === "agent" && prevRole === "agent";
-      const seen = i === lastUser && seenNow;
+      const seen = b.role === "user" && i === lastUser ? lastTick : "";
+      if (b.role === "user") b.last = i === lastUser;
       const next = msgs[i + 1];
       const faced = b.role === "agent" && (next ? next.role !== "agent" : !tailBusy);
       const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced, (b.apps || []).length ? (chat?.abilities?.apps || []).map((a) => a.id + a.state) : 0, b.id === chipsFor]);
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
         const n = msgNode(b, cont, seen, faced);
-        if (moving() && primed && b.react && c && !c.react) n.classList.add("reacts");
+        if (moving() && primed && b.react && c && !c.react) {
+          // his reaction lands on your message, and he feels it with his whole body
+          n.classList.add("reacts");
+          const rx = styled(L(), b.react);
+          setTimeout(() => { R.feel(rx); mini?.feel(rx); burst(n.querySelector(".ac-react"), rx); }, 40);
+        }
         if (moving() && b.role === "agent" && !b.live && ((c && c.live) || (!c && primed))) n.classList.add("land");
         const echo = b.role === "user" && pendingText && (b.text === pendingText || (pendingText === ONLY_FILES && !b.text));
         if ((!c && primed && !echo && b.role !== "agent") || b.id === "pending") n.classList.add("rise");
@@ -1655,6 +1765,15 @@ export function openAgent(ctx, opts = {}) {
     }
     if (kids.length !== thread.children.length || kids.some((k, i) => thread.children[i] !== k)) thread.replaceChildren(...kids);
     if (chat?.messages) primed = true;
+  };
+  // a few copies of a reaction fly out of it as it lands
+  const burst = (at, emoji) => {
+    if (!at || !lively()) return;
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 * i) / 6, n = el("span.ac-burst", emoji);
+      n.style.setProperty("--x", `${Math.cos(a) * 34}px`); n.style.setProperty("--y", `${Math.sin(a) * 34 - 10}px`);
+      at.append(n); setTimeout(() => n.remove(), 950);
+    }
   };
   const feel = async (b, emoji) => {
     b.felt = emoji || undefined; sigs.page = ""; render();
@@ -1743,7 +1862,9 @@ export function openAgent(ctx, opts = {}) {
       mine.animate([{ transform: `translate(${from.left + 40 - to.left}px, ${from.top - to.top}px) scale(.9)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 560, easing: "cubic-bezier(.2,1.25,.35,1)" });
       sendBtn.classList.remove("shoot"); void sendBtn.offsetWidth; sendBtn.classList.add("shoot");
     }
-    R.nod();
+    R.nod(); unwatch();
+    sentAt = Date.now(); readFor = Math.min(3200, 1100 + text.length * 18);
+    clearTimeout(readTimer); readTimer = setTimeout(() => { sigs.meta = ""; render(); }, readFor + 30);
     const ok = await act(() => api.post("/api/agent/chat/send", files.length ? { text, files } : { text }));
     cache.delete("pending");
     sending = false;
@@ -1751,10 +1872,15 @@ export function openAgent(ctx, opts = {}) {
   };
   ta.addEventListener("input", () => {
     drafts.text = ta.value; typingAt = Date.now(); fit();
-    if (!ta.value.trim() || !moving()) return;
+    if (!ta.value.trim() || !moving()) { unwatch(); return; }
     toBox();
-    if (Date.now() - nodAt > 900) { nodAt = Date.now(); R.nod(); }
+    if (Date.now() - nodAt > 1400) { nodAt = Date.now(); R.nod(); }
+    // he already feels what you are saying: a hint of a laugh, a frown, love
+    const g = guessFeel(ta.value);
+    if (g && g !== hint) R.feel(g, 1600, 0.65);
+    hint = g;
   });
+  ta.addEventListener("blur", () => unwatch());
   ta.addEventListener("focus", () => { if (moving() && entered && !preview) { toBox(); R.nod(); } });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   sendBtn.addEventListener("click", () => send());
@@ -2141,8 +2267,22 @@ export function openAgent(ctx, opts = {}) {
     desc.addEventListener("keydown", (e) => { if (e.key === "Enter") become(desc.value); });
     const pic = (L_) => { const src = portraitOf(L_, -0.3); return src ? el("img", { src, alt: "", draggable: false }) : avatar(L_); };
     const play = [["Wave", () => R.joy(1100)], ["Think", "thinking"], ["Work", "working"], ["Wait", "waiting"], ["Sleep", "asleep"], ["Wake", ""], ["Spin", () => R.spin(2)]];
+    const pickChar = (c) => {
+      colourRev++;
+      setLook(asLook(c), { now: true });
+      R.spin(1); R.joy(900); wave();
+      setTimeout(() => say(c.hi, 3000), 450);
+    };
     return [
       old ? el("p.ac-fine.warn.st", `${homeName()} runs an older AFH: the look shows here but is kept only after you update it there.`) : null,
+      el("div.rq-lbl.st", "Characters"),
+      el("p.ac-fine.st", "Each one is a body, what it wears and a personality of its own: how it moves when nothing is going on and how it reacts. Your name for it stays."),
+      el("div.rq-casts.st", CHARACTERS.map((c, i) => {
+        const n = el(`button.rq-cast${l.preset === c.id && !l.avatar ? ".on" : ""}`, { type: "button", title: c.sub, on: { click: () => pickChar(c) } },
+          pic({ ...l, ...asLook(c) }), el("b", c.name), el("small", c.sub));
+        n.style.setProperty("--k", c.body); n.style.setProperty("--i", i);
+        return n;
+      })),
       el("div.ag-become.st",
         el("div.ag-become-head", vico("wand"), el("div", el("b", "Become anyone"), el("p", `Describe a character and ${name()} draws itself as it: a new face, its colours, and a name if you give one. An original drawing, never a copy of a famous character.`))),
         el("div.rq-line", desc, el("button.ac-go", { type: "button", on: { click: () => become(desc.value) } }, "Transform")),
@@ -2151,7 +2291,7 @@ export function openAgent(ctx, opts = {}) {
       el("div.rq-lbl.st", "Colour"),
       el("div.rq-faces.st", PRESETS.map(([t, a, b]) => el(`button.rq-face${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", style: { "--k": a },
         on: { click: () => { colourRev++; setLook({ body: a, body2: b, accent: "" }); R.spin(1); say(quip("look")); } } }, pic({ ...l, body: a, body2: b, avatar: "" }), t))),
-      el("div.ac-colours.st", colour("body", "Body", l.body), colour("body2", "Shade", l.body2),
+      el("div.ac-colours.st", colour("body", "Body", l.body), colour("body2", "Shade", l.body2), l.wear !== "none" || l.kind === "mushroom" ? colour("wear2", l.kind === "mushroom" && l.wear === "none" ? "Cap" : "What it wears", l.wear2) : null,
         el("label.ac-colour", el("input", { type: "color", value: l.accent || l.body, on: {
           input: (e) => setLook({ accent: e.target.value }, { quiet: true }), change: (e) => { colourRev++; setLook({ accent: e.target.value }); } } }), el("span", "Accent")),
         l.accent ? el("button.ac-chip", { type: "button", on: { click: () => { colourRev++; setLook({ accent: "" }); } } }, "Accent from the body") : null),
@@ -2160,7 +2300,7 @@ export function openAgent(ctx, opts = {}) {
         on: { click: () => { if (typeof m === "function") m(); else { preview = m; sigs.page = ""; render(); if (!m) R.hop(0.8); } } } }, t))),
       CHOICES.map(([group, rows]) => [el("div.rq-lbl.st", group === "Face" ? (l.avatar ? "Body (its own face is drawn instead)" : "Body") : "The page"),
         el("div.rq-choices.st", rows.map(([key, label, opts]) => el("div.ac-choice", el("span", label),
-          el("div.ac-seg", opts.map(([v, t]) => el(`button${l[key] === v ? ".on" : ""}`, { type: "button", on: { click: () => setLook({ [key]: v }) } }, t))))))]),
+          el("div.ac-seg", opts.map(([v, t]) => el(`button${l[key] === v ? ".on" : ""}`, { type: "button", on: { click: () => { setLook({ [key]: v, preset: "" }); if (key === "persona") R.idle(PERSONAS[v].idle[0]); } } }, t))))))]),
       el("div.ac-look-foot.st",
         el("button.ac-ghost", { type: "button", on: { click: async () => {
           if (await confirmDialog({ title: "Back to the first look?", body: "The colours, body and page go back to how they came.", confirm: "Reset" })) { colourRev++; setLook({ ...LOOK, met: true }); }
@@ -2465,6 +2605,10 @@ export function openAgent(ctx, opts = {}) {
     blinkTimer = setTimeout(blinkLoop, 2600 + Math.random() * 2800);
   };
   blinkTimer = setTimeout(blinkLoop, 2400);
+  idleLoop();
+  // another body was built: its pictures beside the messages are taken again
+  const onBuilt = () => { if (!closing) { sigs.tail = ""; sigs.meet = ""; sigs.page = ""; render(); paintButton(); } };
+  window.addEventListener("afh-rafiq-built", onBuilt);
 
   document.body.append(root);
   document.body.classList.add("agent-open");
