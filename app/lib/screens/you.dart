@@ -26,7 +26,7 @@ import 'assistants.dart';
 import 'chat.dart' show phoneStepIcon;
 import 'providers.dart';
 
-const appVersion = '2.6.1';
+const appVersion = '2.6.2';
 
 void openWeb(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 

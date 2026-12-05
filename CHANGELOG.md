@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 2.6.2 (2026-12-05)
+
+**A new install starts from zero**
+
+- **Delete and install again, and it is new:** the iPhone keeps an app's keychain after the app is deleted, so a reinstall opened still signed in, with the old keys and the old computer link. A new install now clears what it finds there and opens like the first time. An update keeps everything as before.
+
 ## 1.54.1 and phone app 2.6.1 (2026-12-05)
 
 **Free models keep going: when one reaches its limit, another takes over**

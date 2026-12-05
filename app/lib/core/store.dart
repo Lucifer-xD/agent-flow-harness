@@ -35,6 +35,16 @@ class Settings extends ChangeNotifier {
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
+    if (!_p.containsKey('installed')) {
+      // iOS keeps the keychain after the app is deleted, so a reinstall would open still signed in. Nothing
+      // saved at all means a new install: it starts from zero. An update keeps its settings and only gets the mark.
+      if (_p.getKeys().isEmpty) {
+        try {
+          await _secure.deleteAll();
+        } catch (_) {}
+      }
+      await _p.setBool('installed', true);
+    }
     try {
       final all = await _secure.readAll();
       for (final e in all.entries) {
