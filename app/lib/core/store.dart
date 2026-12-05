@@ -11,6 +11,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'crypt.dart' show uuid4;
+
 const _secure = FlutterSecureStorage();
 
 String newId() {
@@ -414,6 +416,16 @@ class Settings extends ChangeNotifier {
   }
 
   Future<void> setOwnProviders(List<Map<String, dynamic>> v) => _p.setString('providers.own', jsonEncode(v));
+
+  /// This phone's host id for OpenAI's plan sharing (signin.dart, chatgpt-plan): made once, kept, opaque.
+  Future<String> openaiHost() async {
+    var h = _p.getString('openai.host') ?? '';
+    if (!h.startsWith('urn:uuid:')) {
+      h = 'urn:uuid:${uuid4()}';
+      await _p.setString('openai.host', h);
+    }
+    return h;
+  }
 
   /// The provider as a computer shared it, kept whole so that sharing it on loses nothing; null forgets it.
   Future<void> setShared(String provider, Map<String, dynamic>? entry) async {

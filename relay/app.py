@@ -92,6 +92,9 @@ def init_db() -> None:
                 id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 name TEXT NOT NULL, token TEXT UNIQUE NOT NULL, created REAL NOT NULL,
                 last_seen REAL, version TEXT);
+            CREATE TABLE IF NOT EXISTS prefs (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, value TEXT NOT NULL,
+                PRIMARY KEY (user_id, key));
         """)
 
 
@@ -243,7 +246,53 @@ def me(request: Request):
         return err("Not signed in", 401)
     with db() as con:
         rows = con.execute("SELECT * FROM computers WHERE user_id = ? ORDER BY created", (user["id"],)).fetchall()
-    return {"user": {"id": user["id"], "email": user["email"]}, "computers": [computer_view(r) for r in rows]}
+    return {"user": {"id": user["id"], "email": user["email"]}, "computers": [computer_view(r) for r in rows], "prefs": prefs_of(user["id"])}
+
+
+# ---- the account's own choices ------------------------------------------------------------------------
+#
+# sync: Rafiq is one across the account's devices (the phone talks to the Rafiq on a computer of the account, and
+# they share their model sign-ins), or each device keeps its own: then nothing of a computer's Rafiq reaches the
+# phone through here, even on the same account.
+
+PREFS = {"sync": True}
+
+
+def prefs_of(uid: str) -> dict:
+    with db() as con:
+        rows = con.execute("SELECT key, value FROM prefs WHERE user_id = ?", (uid,)).fetchall()
+    got = {r["key"]: json.loads(r["value"]) for r in rows if r["key"] in PREFS}
+    return {**PREFS, **got}
+
+
+def _owner(request: Request) -> str:
+    """The account a request speaks for: a signed-in phone or website, or one of the account's computers."""
+    user = current_user(request)
+    if user:
+        return user["id"]
+    comp = current_computer(request)
+    return comp["user_id"] if comp else ""
+
+
+@app.get("/relay/api/prefs")
+def get_prefs(request: Request):
+    uid = _owner(request)
+    if not uid:
+        return err("Not signed in", 401)
+    return prefs_of(uid)
+
+
+@app.put("/relay/api/prefs")
+def put_prefs(request: Request, body: dict = Body(default={})):
+    uid = _owner(request)
+    if not uid:
+        return err("Not signed in", 401)
+    with db() as con:
+        for k, v in body.items():
+            if k in PREFS and isinstance(v, type(PREFS[k])):
+                con.execute("INSERT INTO prefs (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+                            (uid, k, json.dumps(v)))
+    return prefs_of(uid)
 
 
 @app.post("/relay/api/password")
@@ -540,6 +589,8 @@ async def proxy(cid: str, path: str, request: Request):
         return page("Not found", "This computer isn't on your account.", 404) if navigating else err("No such computer", 404)
     if path.startswith(BLOCKED) and request.method != "GET":
         return err("Change remote access settings on the computer itself", 403)
+    if path.startswith("api/agent") and not prefs_of(user["id"])["sync"]:
+        return err("Sync is off: this computer's Rafiq stays on the computer. Turn on Sync to use it here.", 403)
     if navigating and cid not in LINKS:
         return page(f"{comp['name']} is offline", "Open AFH on that computer and keep it signed in under Settings → Remote control. This page reconnects by itself.", 503)
     return await pipe(comp, request, path)
@@ -649,30 +700,70 @@ def oauth_way_back(port: int, request: Request):
 # line and nowhere else; nothing of it is kept or logged.
 OAUTH_WAITING: dict[str, tuple[str, float]] = {}  # state → (computer id, until)
 OAUTH_WAIT = 15 * 60
+# An AFH with no account (a Rafiq on the user's own server, reached by its own line) has no line here to be handed
+# the code down. It names the sign-in with a pickup secret of its own instead, and fetches what came back, once.
+# The code is useless without the PKCE verifier, which never leaves that AFH.
+OAUTH_PICKUP: dict[str, tuple[str, float]] = {}  # state → (sha-256 of the pickup secret, until)
+OAUTH_HELD: dict[str, tuple[str, str, float]] = {}  # state → (what came back, sha-256 of the pickup secret, until)
+
+
+def _sweep_oauth(now: float) -> None:
+    for box in (OAUTH_WAITING, OAUTH_PICKUP):
+        for k in [k for k, v in box.items() if v[1] < now]:
+            box.pop(k, None)
+    for k in [k for k, v in OAUTH_HELD.items() if v[2] < now]:
+        OAUTH_HELD.pop(k, None)
 
 
 @app.post("/relay/api/oauth/wait")
 def oauth_wait(request: Request, body: dict = Body(default={})):
     me = current_computer(request)
-    if not me:
-        return err("This computer is not on an AFH account", 401)
     state = str(body.get("state") or "")
     if not 8 <= len(state) <= 512:
         return err("Not a sign-in", 400)
+    now = time.time()
+    _sweep_oauth(now)
+    if not me:
+        pickup = str(body.get("pickup") or "")
+        if not 20 <= len(pickup) <= 200:
+            return err("This computer is not on an AFH account", 401)
+        if limited(f"oauthwait:{client_ip(request)}", 30, 60) or len(OAUTH_PICKUP) > 5000:
+            return err("Too many sign-ins - wait a minute", 429)
+        OAUTH_PICKUP[state] = (digest(pickup), now + OAUTH_WAIT)
+        return {"ok": True, "pickup": True}
     if limited(f"oauthwait:{me['id']}", 60, 60):
         return err("Too many sign-ins - wait a minute", 429)
-    now = time.time()
-    for k in [k for k, (_, until) in OAUTH_WAITING.items() if until < now]:
-        OAUTH_WAITING.pop(k, None)
     OAUTH_WAITING[state] = (me["id"], now + OAUTH_WAIT)
     return {"ok": True}
+
+
+@app.post("/relay/api/oauth/pickup")
+def oauth_pickup(request: Request, body: dict = Body(default={})):
+    """What came back for a sign-in named with a pickup secret: handed over once, then forgotten."""
+    if limited(f"oauthpick:{client_ip(request)}", 120, 60):
+        return err("Too many tries - wait a minute", 429)
+    state, pickup = str(body.get("state") or ""), str(body.get("pickup") or "")
+    _sweep_oauth(time.time())
+    held = OAUTH_HELD.get(state)
+    if held and pickup and hmac.compare_digest(held[1], digest(pickup)):
+        OAUTH_HELD.pop(state, None)
+        return {"query": held[0]}
+    waiting = OAUTH_PICKUP.get(state)
+    if waiting and pickup and hmac.compare_digest(waiting[0], digest(pickup)):
+        return JSONResponse({"waiting": True}, status_code=202)
+    return err("No such sign-in", 404)
 
 
 @app.get("/relay/api/oauth/back")
 async def oauth_back(request: Request):
     if limited(f"oauthback:{client_ip(request)}", 40, 60):
         return page("Too many tries", "Wait a minute, then start the sign-in again from AFH.", 429)
-    cid, until = OAUTH_WAITING.get(str(request.query_params.get("state") or ""), ("", 0.0))
+    state = str(request.query_params.get("state") or "")
+    named = OAUTH_PICKUP.pop(state, None)
+    if named and named[1] >= time.time():
+        OAUTH_HELD[state] = (request.url.query[:8000], named[0], time.time() + 5 * 60)
+        return page("Done", "You can close this page and go back to AFH: it finishes the sign-in by itself.", 200)
+    cid, until = OAUTH_WAITING.get(state, ("", 0.0))
     if not cid or until < time.time():
         return page("This sign-in is not waiting any more", "Go back to AFH and press Connect again.", 404)
     with db() as con:
@@ -684,6 +775,17 @@ async def oauth_back(request: Request):
     answer.headers["cache-control"] = "no-store"
     answer.headers["referrer-policy"] = "no-referrer"
     return answer
+
+
+def way_back_ok(uri: str, request: Request) -> bool:
+    """Where a sign-in code may have been sent: the user's own computer (a loopback address), or one of this
+    server's own two ways back to it (the https page that forwards to a loopback port, and the page that hands a
+    sign-in started on the phone to the computer that waits for it). Never anywhere else."""
+    if re.fullmatch(r"http://(127\.0\.0\.1|localhost)(:\d{1,5})?/[A-Za-z0-9/_-]{0,80}", uri):
+        return True
+    hosts = {"agentflowharness.com", "www.agentflowharness.com", str(request.headers.get("host") or "").lower()}
+    m = re.fullmatch(r"https://([a-z0-9.-]{1,80})(:\d{1,5})?/relay/api/oauth/(back|cb/\d{4,5})", uri)
+    return bool(m and m.group(1) in hosts)
 
 
 @app.post("/relay/api/oauth/{key}/token")
@@ -703,7 +805,7 @@ async def oauth_token(key: str, request: Request):
     if not keep:
         return JSONResponse({"error": "unsupported_grant_type"}, status_code=400)
     send = {k: form[k] for k in keep if form.get(k)}
-    if send["grant_type"] == "authorization_code" and not re.fullmatch(r"http://(127\.0\.0\.1|localhost)(:\d{1,5})?/[A-Za-z0-9/_-]{0,80}", send.get("redirect_uri") or ""):
+    if send["grant_type"] == "authorization_code" and not way_back_ok(send.get("redirect_uri") or "", request):
         return JSONResponse({"error": "invalid_request", "error_description": "The sign-in must come back to the user's own computer"}, status_code=400)
     send.update(client_id=c["client_id"], client_secret=c["client_secret"])
     try:
@@ -721,7 +823,7 @@ async def oauth_token(key: str, request: Request):
 # whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
 
 
-PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|memory|routine|trigger|channel|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
+PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|memory|routine|trigger|channel|models|model|vault|apps|companion|react|compact|reset|health|login|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
 
 
 def current_computer(request: Request) -> sqlite3.Row | None:

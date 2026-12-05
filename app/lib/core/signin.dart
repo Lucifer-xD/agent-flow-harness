@@ -27,7 +27,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'ai.dart';
 import 'crypt.dart' show uuid4;
+import 'relay.dart' show Pc;
 import 'store.dart';
+
+// OpenAI's sign-in for open-source agents ("Sign in with ChatGPT", token sharing): AFH registers under its own name,
+// the user approves it on OpenAI's page; requests go to the public Responses API with the plan paying.
+const _planAuth = 'https://auth.openai.com/api/accounts/authorize';
+const _planToken = 'https://auth.openai.com/api/accounts/oauth/token';
+const planBase = 'https://api.openai.com/v1';
+const _planScope = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
+const _planName = 'Agent Flow Harness';
 
 const _chatgptClient = 'app_EMoamEEZ73f0CkXaXp7hrann';
 const _chatgptAuth = 'https://auth.openai.com/oauth/authorize';
@@ -79,7 +88,7 @@ const _digitaloceanClient = 'b1a6c5158156caac821fd1b30253ca8acb52454a48fa744420e
 const _digitaloceanPort = 1456; // the redirect URI registered for this client
 
 /// Sign-ins that keep refreshable tokens (the others end in an ordinary API key).
-const signedTypes = {'chatgpt', 'copilot', 'antigravity', 'chatgpt-web', 'xai', 'minimax'};
+const signedTypes = {'chatgpt-plan', 'chatgpt', 'copilot', 'antigravity', 'chatgpt-web', 'xai', 'minimax'};
 
 /// Sign-ins that end in an ordinary API key, which may run out.
 const keyLogins = {'openrouter': 'OpenRouter', 'poe': 'Poe', 'digitalocean': 'DigitalOcean'};
@@ -151,6 +160,7 @@ class SignIn {
     try {
       return switch (provider.login) {
         'openrouter' => await _openrouter(),
+        'chatgpt-plan' => await _chatgptPlan(),
         'chatgpt' => await _chatgpt(),
         'copilot' => await _copilot(),
         'antigravity' => await _antigravity(),
@@ -240,6 +250,57 @@ class SignIn {
     if (key == null || key.isEmpty) throw AiError('OpenRouter returned no key.');
     await Settings.i.setKey(provider.id, key);
     return 'OpenRouter account';
+  }
+
+  Future<String> _chatgptPlan() async {
+    final (verifier, challenge) = _pkce();
+    final state = _b64url(_random(24)), nonce = _b64url(_random(24));
+    final cb = await _Callback.open('/auth/callback');
+    final redirect = 'http://127.0.0.1:${cb.port}/auth/callback'; // 127.0.0.1, never localhost (OpenAI's rule)
+    final Map<String, String> query;
+    try {
+      await _open(
+        Uri.parse(_planAuth).replace(
+          queryParameters: {
+            'client_id': 'dynamic_agent_client',
+            'agent_name_hint': _planName,
+            'ext_agent_host_id': await Settings.i.openaiHost(),
+            'response_type': 'code',
+            'redirect_uri': redirect,
+            'scope': _planScope,
+            'resource': planBase,
+            'state': state,
+            'nonce': nonce,
+            'code_challenge_method': 'S256',
+            'code_challenge': challenge,
+          },
+        ),
+      );
+      query = await _wait(cb.result);
+    } finally {
+      await cb.close();
+    }
+    if (query['state'] != state) throw AiError('The sign-in answer did not match this request. Try again.');
+    if (query['error'] != null) throw AiError(query['error_description'] ?? (query['error'] == 'access_denied' ? 'You said no on OpenAI\'s page.' : '${query['error']}'));
+    final client = query['client_id'] ?? '';
+    if (query['code'] == null || !client.startsWith('oaiapp_')) throw AiError('OpenAI didn\'t finish registering AFH. Try again.');
+    final res = await http
+        .post(
+          Uri.parse(_planToken),
+          headers: _agent,
+          body: {'grant_type': 'authorization_code', 'client_id': client, 'code': query['code']!, 'code_verifier': verifier, 'redirect_uri': redirect, 'resource': planBase},
+        )
+        .timeout(_short);
+    final data = _j(res);
+    if (res.statusCode >= 300 || data['access_token'] == null) throw AiError('OpenAI refused the sign-in (${res.statusCode}).');
+    if (!'${data['scope'] ?? ''}'.split(' ').contains('chatgpt.tokens.use.direct')) {
+      throw AiError('Signed in, but this account can\'t share its ChatGPT plan with apps (Go, Plus, Pro or Business needed, and a Business admin must allow it).');
+    }
+    final claims = _claims('${data['id_token'] ?? ''}');
+    if (claims['nonce'] != null && claims['nonce'] != nonce) throw AiError('The sign-in answer did not match this request. Try again.');
+    final auth = _planTokens(data, const {}, client);
+    await Settings.i.setAuth(provider.id, auth);
+    return '${auth['account']}';
   }
 
   Future<String> _chatgpt() async {
@@ -530,6 +591,17 @@ String _minimaxError(Map<String, dynamic> data, http.Response res) {
   return '${(base is Map ? base['status_msg'] : null) ?? data['error_description'] ?? data['error'] ?? res.statusCode}';
 }
 
+Map<String, dynamic> _planTokens(Map<String, dynamic> tokens, Map<String, dynamic> old, String client) => {
+  ...old,
+  'type': 'chatgpt-plan',
+  'client_id': client,
+  'access': tokens['access_token'] ?? old['access'] ?? '',
+  'refresh': tokens['refresh_token'] ?? old['refresh'] ?? '',
+  'id_token': tokens['id_token'] ?? old['id_token'] ?? '',
+  'expires': _now() + ((tokens['expires_in'] as num?) ?? 3600),
+  'account': _claims('${tokens['id_token'] ?? ''}')['email'] ?? old['account'] ?? '',
+};
+
 Map<String, dynamic> _chatgptTokens(Map<String, dynamic> tokens, Map<String, dynamic> old) {
   var claims = _claims(tokens['id_token'] as String? ?? '');
   if (claims.isEmpty) claims = _claims(tokens['access_token'] as String? ?? '');
@@ -707,10 +779,38 @@ Future<String> saveChatgptWeb(Provider p, {Map<String, dynamic>? session, String
   return '${auth['account']}';
 }
 
+/// Google's answer once it has turned Antigravity off for an account.
+bool antigravitySuspended(String body) =>
+    RegExp(r'disabled in this account for violation of Terms of Service|submit an appeal to continue', caseSensitive: false).hasMatch(body);
+
+const antigravityBlocked =
+    'Google turned Antigravity off for this account, so AFH stopped using it (another try could make it permanent). Appeal on Google\'s form if you want it back, then remove this account and sign in again. For Rafiq, use the ChatGPT plan (official sign-in) or a free model.';
+
+/// Never call this sign-in again until it is made afresh.
+Future<void> blockSignIn(Provider p, String why) async {
+  final auth = Settings.i.auth[p.id];
+  if (auth == null) return;
+  await Settings.i.setAuth(p.id, {...auth, 'blocked': _now().round(), 'blocked_why': why.length > 300 ? why.substring(0, 300) : why});
+}
+
 final _refreshing = <String, Future<Map<String, dynamic>>>{};
 
 Future<Map<String, dynamic>> _refresh(Provider p, Map<String, dynamic> auth) async {
   switch (auth['type']) {
+    case 'chatgpt-plan':
+      final res = await http
+          .post(
+            Uri.parse(_planToken),
+            headers: _agent,
+            body: {'grant_type': 'refresh_token', 'client_id': '${auth['client_id'] ?? ''}', 'refresh_token': '${auth['refresh'] ?? ''}', 'resource': planBase},
+          )
+          .timeout(_short);
+      final data = _j(res);
+      if (res.statusCode >= 500 || res.statusCode == 429) throw AiError('OpenAI\'s sign-in is busy. Try again in a minute.');
+      if (res.statusCode >= 300 || data['access_token'] == null) {
+        throw AiError('Your ChatGPT plan sign-in ended (signed out, or AFH was disconnected on chatgpt.com). Sign in again in You → Models.');
+      }
+      return _planTokens(data, auth, '${auth['client_id'] ?? ''}');
     case 'chatgpt':
       final res = await http
           .post(
@@ -762,6 +862,7 @@ Future<Map<String, dynamic>> _refresh(Provider p, Map<String, dynamic> auth) asy
 Future<(String, Map<String, String>)> signedRequest(Provider p, {bool force = false}) async {
   var auth = Settings.i.auth[p.id];
   if (auth == null || !signedTypes.contains(auth['type'])) throw AiError('Sign in to ${p.name} first in You → Models.');
+  if (auth['blocked'] != null) throw AiError(antigravityBlocked);
   if (force || (auth['access'] as String? ?? '').isEmpty || ((auth['expires'] as num?) ?? 0) < _now() + 120) {
     final pending = _refreshing[p.id] ??= _refresh(p, auth).whenComplete(() => _refreshing.remove(p.id));
     auth = await pending;
@@ -769,6 +870,8 @@ Future<(String, Map<String, String>)> signedRequest(Provider p, {bool force = fa
   }
   final base = {'content-type': 'application/json', 'authorization': 'Bearer ${auth['access']}'};
   switch (auth['type']) {
+    case 'chatgpt-plan':
+      return (planBase, base);
     case 'chatgpt':
       return (chatgptBase, {...base, 'chatgpt-account-id': '${auth['account_id']}', 'openai-beta': 'responses=experimental', 'originator': 'codex_cli_rs'});
     case 'chatgpt-web':
@@ -792,6 +895,55 @@ Future<(String, Map<String, String>)> signedRequest(Provider p, {bool force = fa
       return (p.baseUrl(), {...base, 'anthropic-version': '2023-06-01'});
     default:
       return ((auth['api'] as String?) ?? copilotBase, {...base, 'openai-intent': 'conversation-edits', ..._copilotHeaders});
+  }
+}
+
+/// Signs Rafiq's own machine (a server with no browser) in to the ChatGPT plan, in this phone's browser: that machine
+/// starts the sign-in with this phone's loopback port as the way back, and the phone passes the page's answer on. The
+/// tokens are made for that machine and stay there: nothing is copied between devices, so neither one's refresh
+/// spoils the other's (OpenAI's plan sharing is one sign-in per host).
+class HostPlanSignIn {
+  final _cancel = Completer<void>();
+  bool get cancelled => _cancel.isCompleted;
+  void cancel() {
+    if (!_cancel.isCompleted) _cancel.complete();
+  }
+
+  Future<T> _wait<T>(Future<T> f) => Future.any([f, _cancel.future.then<T>((_) => throw _Cancelled())]).timeout(_timeout);
+
+  /// The account it signed in to, or null when cancelled.
+  Future<String?> run(Pc pc) async {
+    final cb = await _Callback.open('/auth/callback');
+    String lid = '';
+    try {
+      final started = await pc.post('/api/auth/login', {'method': 'chatgpt-plan', 'port': cb.port});
+      lid = '${started is Map ? started['id'] ?? '' : ''}';
+      final url = '${started is Map ? started['url'] ?? '' : ''}';
+      if (lid.isEmpty || !url.startsWith('https://auth.openai.com/')) {
+        throw AiError('Rafiq\'s machine needs AFH 1.55 or newer for this. Update it first.');
+      }
+      if (!await launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView)) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      }
+      final query = await _wait(cb.result);
+      await pc.post('/api/auth/login/$lid/callback', query);
+      for (var i = 0; i < 90; i++) {
+        await _wait(Future<void>.delayed(const Duration(seconds: 1)));
+        final st = await pc.get('/api/auth/login/$lid');
+        final status = '${st is Map ? st['status'] ?? '' : ''}';
+        if (status == 'done') return '${st['account'] ?? ''}';
+        if (status == 'error') throw AiError('${st['error'] ?? 'The sign-in failed.'}');
+        if (status == 'cancelled') return null;
+      }
+      throw TimeoutException('sign-in');
+    } on _Cancelled {
+      if (lid.isNotEmpty) pc.delete('/api/auth/login/$lid').ignore();
+      return null;
+    } on TimeoutException {
+      throw AiError('The sign-in took too long. Try again.');
+    } finally {
+      await cb.close();
+    }
   }
 }
 

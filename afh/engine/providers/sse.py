@@ -137,12 +137,26 @@ def _find_message(data: Any) -> str:
     return ""
 
 
+PLAN_ERRORS = {
+    "subscription_sharing_usage_limit_exceeded": "Your ChatGPT plan's usage for apps is used up for now (or the limit you set for AFH). "
+                                                 "See chatgpt.com/settings/usage; it comes back when the plan's window resets.",
+    "subscription_sharing_usage_unavailable": "ChatGPT can't share the plan's usage this moment. Try again shortly.",
+    "subscription_sharing_user_unavailable": "ChatGPT can't share the plan's usage this moment. Try again shortly.",
+    "subscription_sharing_user_not_eligible": "This ChatGPT account can't share its plan with apps (Go, Plus, Pro or Business needed, "
+                                              "and a Business admin must allow it).",
+    "subscription_sharing_invalid_user": "Your ChatGPT plan sign-in ended. Sign in again in Settings → Models.",
+}
+
+
 def error_message(body: str, status: int | None = None) -> str:
     """Best human-readable message from an error body: JSON ``error.message`` first, then text."""
     try:
         data = json.loads(body)
     except ValueError:
         data = None
+    err = (data.get("error") if isinstance(data.get("error"), dict) else data) if isinstance(data, dict) else None
+    if isinstance(err, dict) and PLAN_ERRORS.get(str(err.get("code") or "")):
+        return PLAN_ERRORS[str(err["code"])]  # OpenAI's plan sharing (chatgpt-plan): say what to do, not the code
     if msg := _find_message(data):
         return msg
     text = body.strip()

@@ -81,7 +81,13 @@ let pulseTimer = 0;
 const others = () => (over?.computers || []);
 const ready = (c) => !!(c.online && c.info?.accept);
 const running = () => (over?.sent || []).filter((t) => !ENDED.includes(t.state)).length;
-const remoteHome = () => (over?.home && over.home !== "self" ? others().find((c) => c.id === over.home) || null : null);
+// a Rafiq down its own line to a server (no account): it stands where a computer of the account would
+const lineHome = (l) => ({ id: l.id, name: l.name || l.host, online: !!l.online, info: { accept: true }, line: true, error: l.error || "" });
+const remoteHome = () => {
+  if (!over?.home || over.home === "self") return null;
+  const l = (over.lines || []).find((x) => x.id === over.home);
+  return l ? lineHome(l) : others().find((c) => c.id === over.home) || null;
+};
 const homeName = () => remoteHome()?.name || over?.self?.name || "this computer";
 const local = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch { /* private mode */ } return ""; };
 const savedName = () => local("afh-agent-name");
@@ -90,6 +96,11 @@ const fullLook = (l) => ({ ...LOOK, ...(l || {}) });
 /** A short fingerprint of a face it drew, so a new drawing is noticed without comparing whole drawings. */
 const faceKey = (svg) => { let h = 0; for (let i = 0; i < (svg || "").length; i++) h = (h * 31 + svg.charCodeAt(i)) | 0; return svg ? `own${svg.length}.${h >>> 0}` : ""; };
 const shapeKey = (L) => [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, faceKey(L.avatar)].join(".");
+const RULES = [["shell", "Run commands", "Commands on its computer"], ["files", "Change files", "Write, edit and move files"],
+  ["web", "Browse the web", "Open pages, search, use its browser"], ["apps", "Use your apps", "Read and work in the apps you connected"],
+  ["send", "Send for you", "Mail, messages, posts, comments, invites, shares"], ["delete", "Delete things", "Mail, files, events, anything in your apps"],
+  ["money", "Spend money", "Buy, pay, order, subscribe"], ["computers", "Use your other computers", "Hand work to another AFH of yours"]]; // companion.RULES
+const FEELS = ["❤️", "😂", "👍", "🔥", "😮", "🙏"]; // what the user can react with to its messages (companion.react)
 const RTL_FIRST = /^[^A-Za-z֐-ࣿ]*[֐-ࣿ]/;
 const rtl = (t) => (RTL_FIRST.test(t || "") ? "rtl" : null);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -337,7 +348,7 @@ export function startAgentPulse(notify) {
           if (local("afh-agent-told") !== id) {
             local("afh-agent-told", id);
             if (!psst(p.last.text)) toast(`${p.name}: ${p.last.text.slice(0, 140)}`, "info", 8000);
-            notifyFn?.("done", p.name, p.last.text.slice(0, 200), () => openAgent(lastCtx));
+            if (!p.quiet) notifyFn?.("done", p.name, p.last.text.slice(0, 200), () => openAgent(lastCtx)); // the user's quiet hours: no system notification
           }
         }
       }
@@ -484,6 +495,7 @@ export function openAgent(ctx, opts = {}) {
   let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
   let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0;
   let trigForm = null, trigBusy = false, trigRev = 0;
+  let chipsFor = null, health = null, healthAt = 0, resetAsk = "", resetApps = true;
   let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
   let body3d = null, own = null, glOff = false, dockAt = null;
   let apps = null, appsP = null, appsQ = "", appsCat = "", appsTimer = 0, apWait = null, apShown = null, pvTop = 0;
@@ -888,7 +900,7 @@ export function openAgent(ctx, opts = {}) {
     if (!providers) { pvShell(head, el("div.rq-wait.st", el("span.ac-spin"), "Looking at what can be plugged in…")); return; }
     const have = Object.fromEntries((providers.configured || []).map((p) => [p.id, p]));
     const cats = (providers.catalog || []).filter((c) => !c.configured);
-    const signs = SIGN_INS.filter((x) => { const h = have[x.provider]; return !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
+    const signs = SIGN_INS.filter((x) => { const h = have[x.provider]; return x.method !== "antigravity" /* Rafiq never runs on it (peers.NOT_FOR_AGENT) */ && !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
     const frees = cats.filter((c) => c.free);  // gateways that give models away: one click, nothing to paste
     const keyed = cats.filter((c) => !c.free && !signs.some((x) => x.provider === c.id))
       .sort((a, b) => (FEATURED.indexOf(a.id) + 1 || 99) - (FEATURED.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));
@@ -919,7 +931,9 @@ export function openAgent(ctx, opts = {}) {
     const c = item.cat, ways = [];
     if (item.sign) {
       ways.push(el("div.rq-way", el("b", "Sign in"), el("small", item.sign.sub || "Use the plan you already pay for. A window opens, you sign in, done."),
-        el("button.rq-big.c", { type: "button", on: { click: () => (item.sign.custom ? connectChatGPTWeb(() => done(item.sign.provider)) : signIn(item.sign.method, { onDone: () => done(item.sign.provider) })) } },
+        el("button.rq-big.c", { type: "button", on: { click: () => (item.sign.custom ? connectChatGPTWeb(() => done(item.sign.provider))
+          // the plan signs in on Rafiq's own machine (one sign-in per machine, nothing copied), its page opened here
+          : signIn(item.sign.method, { onDone: () => done(item.sign.provider), ...(item.sign.method === "chatgpt-plan" ? { via: "/api/agent/home-login" } : {}) })) } },
           ico("user"), `Sign in with ${item.sign.name}`)));
     }
     if (c) {
@@ -1557,7 +1571,14 @@ export function openAgent(ctx, opts = {}) {
   const mface = () => avatar(L(), "", ".rq-mface");
   /** One message. `faced`: its small face stands beside it (the last of its messages in a row, as in any messenger). */
   const msgNode = (b, cont, seen, faced) => {
-    if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" ? "sun" : b.kind === "routine" ? "clock" : "info"), b.text));
+    if (b.role === "note" && b.kind === "fold") {
+      // older messages folded into its notes (companion.py): a click shows the notes, word for word
+      const notes = el("div.ac-foldnotes", { hidden: true, dir: "auto", html: markdownDone(b.notes || "") });
+      const head = el("button.ac-foldhead", { type: "button", on: { click: () => { notes.hidden = !notes.hidden; head.classList.toggle("open", !notes.hidden); } } },
+        vico("brain"), el("span", b.text), b.learned ? el("em", `+${b.learned} to memory`) : null, ico("chev"));
+      return el("div.ac-note.fold", head, notes);
+    }
+    if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" || b.kind === "brief" ? "sun" : b.kind === "routine" ? "clock" : b.kind === "health" ? "alert" : "info"), b.text));
     if (b.role === "user") {
       const files = (b.files || []).filter((f) => f && (f.path || f.name));
       const react = b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null;
@@ -1581,10 +1602,20 @@ export function openAgent(ctx, opts = {}) {
     const extras = [b.live ? null : needCards(b), b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
       work ? remembered(b) : null, dots ? typing() : work && !b.live ? trail(b) : null].filter(Boolean);
     if (!parts.length && !extras.length) return el("div.ac-msg.agent", { hidden: true }); // steps with no words yet: nothing to show
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), extras));
+    // the user's reaction to it (it reads the newest few), and its quick replies under its newest message
+    const felt = !b.live && parts.length ? el("div.ac-feel", b.felt ? el("button.ac-felt", { type: "button", title: "Take back", on: { click: () => feel(b, "") } }, b.felt) : null,
+      el("span.ac-feelbar", FEELS.map((f) => el(`button${b.felt === f ? ".on" : ""}`, { type: "button", title: `React ${f}`, on: { click: () => feel(b, b.felt === f ? "" : f) } }, f)))) : null;
+    const replies = b.id === chipsFor && (b.chips || []).length ? el("div.ac-chips", b.chips.map((c, i) => {
+      const n = el("button.ac-chip", { type: "button", dir: "auto", on: { click: () => send(c) } }, c);
+      n.style.setProperty("--d", i);
+      return n;
+    })) : null;
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), extras, felt, replies));
   };
   const drawThread = () => {
     const msgs = chat?.messages || [];
+    const tail = [...msgs].reverse().find((b) => b.role === "user" || b.role === "agent"); // a note after its reply (health, a restart) keeps the quick replies
+    chipsFor = tail?.role === "agent" && !tail.live && !busy() ? tail.id : null;
     const lk = shapeKey(L());
     const kids = [];
     let prevDay = "", prevRole = "", prevAt = 0, lastUser = -1;
@@ -1605,7 +1636,7 @@ export function openAgent(ctx, opts = {}) {
       const seen = i === lastUser && seenNow;
       const next = msgs[i + 1];
       const faced = b.role === "agent" && (next ? next.role !== "agent" : !tailBusy);
-      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced, (b.apps || []).length ? (chat?.abilities?.apps || []).map((a) => a.id + a.state) : 0]);
+      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced, (b.apps || []).length ? (chat?.abilities?.apps || []).map((a) => a.id + a.state) : 0, b.id === chipsFor]);
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
         const n = msgNode(b, cont, seen, faced);
@@ -1622,6 +1653,11 @@ export function openAgent(ctx, opts = {}) {
     }
     if (kids.length !== thread.children.length || kids.some((k, i) => thread.children[i] !== k)) thread.replaceChildren(...kids);
     if (chat?.messages) primed = true;
+  };
+  const feel = async (b, emoji) => {
+    b.felt = emoji || undefined; sigs.page = ""; render();
+    if (emoji && moving()) { R.joy(700); }
+    try { const r = await api.post("/api/agent/chat/react", { id: b.id, emoji }); if (r?.messages) { chat = r; render(); } } catch (e) { toast(e.message, "err", 4000); }
   };
   const waitingCard = (w) => {
     const answer = (body) => act(() => api.post(`/api/agent/chat/answer/${w.id}`, body));
@@ -1858,8 +1894,12 @@ export function openAgent(ctx, opts = {}) {
     return el("div.rq-notes",
       fs.map((full) => {
         const [a, text] = areaOf(full);
-        const n = el("div.rq-note.st", { style: { "--paper": PAPERS[a] ?? PAPERS[""], "--r": tiltOf(full) } },
-          el("p", { dir: "auto" }, text), el("small", (AREAS.find(([k]) => k === a) || [, "Note"])[1]),
+        // a fact it learned by itself is pinned loosely until the user says it is right (companion.py)
+        const shaky = (chat?.unsure || []).includes(full);
+        const n = el(`div.rq-note.st${shaky ? ".unsure" : ""}`, { style: { "--paper": PAPERS[a] ?? PAPERS[""], "--r": tiltOf(full) } },
+          el("p", { dir: "auto" }, text), el("small", (AREAS.find(([k]) => k === a) || [, "Note"])[1], shaky ? el("em", " · not sure yet") : null),
+          shaky ? el("button.rq-sure", { type: "button", title: "That's right: keep it", on: { click: () => { n.classList.add("sure"); R.nod();
+            act(() => api.post("/api/agent/chat/memory", { action: "confirm", old: full })); } } }, ico("check"), "Right") : null,
           el("button.rq-unpin", { type: "button", title: "Forget this", html: icon("x"), on: { click: () => {
             n.classList.add("fall");
             setTimeout(() => act(() => api.post("/api/agent/chat/memory", { action: "remove", old: full })), moving() ? 300 : 0);
@@ -2152,8 +2192,56 @@ export function openAgent(ctx, opts = {}) {
           sigs.page = ""; render();
         } } }), el("i.ac-tog")) : null,
       others().map((c) => { const [st, tx] = stateOf(c); return homeRow(c.id, c.name, st, [tx, c.info?.os].filter(Boolean).join(" · ")); }),
-      over?.signedIn ? el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }) } }, ico("download"), "Put it on a server")
-        : el("button.ac-link", { type: "button", on: { click: () => { close(); openAccount(); } } }, ico("user"), "Sign in to put it on a server"),
+      // a Rafiq on a server of the user's, down its own SSH line: no account needed (engine/line.py)
+      (over?.lines || []).map((r) => el("div.ac-lrow", homeRow(r.id, r.name || r.host, r.online ? "on" : "closed",
+        r.online ? `${r.host} · always on · its own line` : (r.error || `${r.host} · not answering`)),
+        el("button.ac-x", { type: "button", title: "Forget this server here (Rafiq stays on it)", html: icon("x"), on: { click: () => act(async () => {
+          await api.post("/api/agent/install/forget-line", { id: r.id }); over = await api.get("/api/agent", { fresh: 1 }); }) } }))),
+      el("div.rq-line.wrap",
+        el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }) } }, ico("download"), "Put it on a server"),
+        el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }, { connect: true }) } }, ico("link"), "Connect to one already on a server")),
+      el("p.ac-fine", "No account needed: AFH reaches a server over SSH with this computer's own key."),
+      el("div.ac-group", "Sync"),
+      over?.signedIn ? el("label.ac-switch",
+        el("span", el("b", "One Rafiq on your phone and your computers"), el("small", over?.sync
+          ? "On: the phone talks to this Rafiq, and they share their model sign-ins."
+          : "Off: each keeps its own Rafiq. Nothing of this one reaches your phone, even on the same account.")),
+        el("input", { type: "checkbox", checked: !!over?.sync, on: { change: (e) => act(async () => {
+          over = await api.put("/api/agent", { sync: e.target.checked });
+          toast(over.sync ? "Sync is on: your phone sees this Rafiq" : "Sync is off: this Rafiq stays here", "ok", 4000); }) } }), el("i.ac-tog"))
+        : el("button.ag-setrow", { type: "button", on: { click: () => { close(); openAccount(); } } }, el("span.ac-ci", ico("user")),
+          el("span", el("b", "Sign in to sync"), el("small", "Only for Sync: Rafiq works without an account")), ico("chev")),
+      el("div.ac-group", "Rules"),
+      el("p.ac-fine", `What ${name()} may do on its own. “Ask” puts a card in the chat and waits for your yes; “Never” stops it.`),
+      el("div.ac-rules", RULES.map(([k, label, what]) => el("div.ac-rule", el("span", el("b", label), el("small", what)),
+        el("div.ac-seg", { role: "radiogroup", "aria-label": label }, [["allow", "Allow"], ["ask", "Ask"], ["block", "Never"]].map(([v, t]) =>
+          el(`button.${v}${cs().rules?.[k] === v ? ".on" : ""}`, { type: "button", role: "radio", "aria-checked": String(cs().rules?.[k] === v),
+            on: { click: () => { if (cs().rules?.[k] !== v) setCs({ rules: { [k]: v } }); } } }, t)))))),
+      el("div.ac-group", "When it writes first"),
+      el("label.ac-switch", el("span", el("b", "Quiet hours"), el("small", "What it would tell you on its own waits until they end")),
+        el("input", { type: "checkbox", checked: !!cs().quiet?.on, on: { change: (e) => setCs({ quiet: { on: e.target.checked } }) } }), el("i.ac-tog")),
+      cs().quiet?.on ? el("div.rq-line", el("span.ac-fine", "From"), timeIn(cs().quiet.from, (v) => setCs({ quiet: { from: v } })),
+        el("span.ac-fine", "to"), timeIn(cs().quiet.to, (v) => setCs({ quiet: { to: v } }))) : null,
+      el("div.ac-rule", el("span", el("b", "At most"), el("small", "Check-ins and nudges a day. Your routines and triggers always run.")),
+        el("div.ac-seg", [[0, "Never"], [1, "1"], [2, "2"], [4, "4"], [8, "8"], [99, "Any"]].map(([v, t]) =>
+          el(`button${cs().cap === v ? ".on" : ""}`, { type: "button", on: { click: () => setCs({ cap: v }) } }, t)))),
+      el("label.ac-switch", el("span", el("b", "Morning brief"), el("small", "Your day, what waits, what came in overnight, one thing it can take off your hands")),
+        el("input", { type: "checkbox", checked: !!cs().brief, on: { change: (e) => setCs({ brief: e.target.checked ? "08:00" : "" }) } }), el("i.ac-tog")),
+      cs().brief ? el("div.rq-line", el("span.ac-fine", "At"), timeIn(cs().brief, (v) => setCs({ brief: v }))) : null,
+      el("div.ac-group", "Its memory of the chat"),
+      el("p.ac-fine", `${name()} keeps one conversation forever. When it grows past this size, the oldest part is folded into its own notes (promises, what waits, who is who) and what it learned about you goes to Memory. Nothing is deleted: you still see every message, and the notes open from the line in the chat.`),
+      el("div.ac-rule", el("span", el("b", "Keeps word for word"), el("small", { short: "About 32k tokens: quickest and cheapest", balanced: "About 64k tokens", long: "About 128k tokens: remembers more, costs more" }[cs().memory || "balanced"])),
+        el("div.ac-seg", [["short", "Short"], ["balanced", "Balanced"], ["long", "Long"]].map(([v, t]) =>
+          el(`button${(cs().memory || "balanced") === v ? ".on" : ""}`, { type: "button", on: { click: () => setCs({ memory: v }) } }, t)))),
+      el("button.ac-link", { type: "button", on: { click: () => act(async () => { toast("Folding older messages…", "", 2500); const r = await api.post("/api/agent/chat/compact", {}); toast("Folded into its notes", "ok", 3000); return r; }) } }, vico("brain"), "Fold older messages now"),
+      el("label.ac-switch", el("span", el("b", "Learns about you"), el("small", "From your own words only. What it learns by itself stays “not sure” until you say it's right.")),
+        el("input", { type: "checkbox", checked: cs().learn !== false, on: { change: (e) => setCs({ learn: e.target.checked }) } }), el("i.ac-tog")),
+      el("label.ac-switch", el("span", el("b", "Quick replies"), el("small", "Buttons under its message when you'd likely answer with a few words")),
+        el("input", { type: "checkbox", checked: cs().chips !== false, on: { change: (e) => setCs({ chips: e.target.checked }) } }), el("i.ac-tog")),
+      el("div.ac-group", "Health of its computer"),
+      healthCard(),
+      el("label.ac-switch", el("span", el("b", "Tell me when something is wrong"), el("small", "A full disk, memory running out, a busy processor, a model that keeps failing: once, in the chat and on Telegram")),
+        el("input", { type: "checkbox", checked: cs().health !== false, on: { change: (e) => setCs({ health: e.target.checked }) } }), el("i.ac-tog")),
       el("div.ac-group", "Reach you anywhere"),
       telegramBox(),
       el("div.ac-group", "Standing instructions"),
@@ -2165,19 +2253,69 @@ export function openAgent(ctx, opts = {}) {
         : el("p.ac-fine", "What it does on its computer shows up here: commands, files, pages."),
       el("div.ac-group", "Welcome"),
       el("button.ac-link", { type: "button", on: { click: () => { meetStep = 0; meetName = null; setView("chat"); render(); } } }, vico("face"), "Show the welcome again"),
+      el("div.ac-group", "Start over"),
+      resetBox(),
+    ];
+  };
+  const cs = () => chat?.companion || {};
+  const setCs = (patch) => act(() => api.post("/api/agent/chat/companion", patch));
+  const timeIn = (value, done) => el("input.ac-field.ac-time", { type: "time", value: value || "08:00", on: { change: (e) => { if (e.target.value) done(e.target.value); } } });
+  const loadHealth = async () => {
+    healthAt = Date.now();
+    try { health = (await api.post("/api/agent/chat/health", {})).health || null; } catch (e) { health = { error: e.message }; }
+    if (view === "settings") { sigs.page = ""; render(); }
+  };
+  const healthCard = () => {
+    if (Date.now() - healthAt > 30e3) setTimeout(loadHealth, 0);
+    if (!health) return el("div.ac-health.wait", el("span.ac-fine", "Looking…"));
+    if (health.error) return el("div.ac-health", el("span.ac-fine", health.error));
+    const bar = (label, pct, sub) => el("div.ac-hbar", { style: { "--p": `${Math.min(100, pct)}%` }, dataset: { level: pct >= 95 ? "bad" : pct >= 85 ? "warn" : "ok" } },
+      el("span", el("b", label), el("small", sub)), el("i", el("i")), el("em", `${pct}%`));
+    const up = health.uptime ? `up ${health.uptime > 86400 ? Math.floor(health.uptime / 86400) + " days" : Math.floor(health.uptime / 3600) + " h"}` : "";
+    return el(`div.ac-health.${health.state}`,
+      el("div.ac-hhead", el("i.rq-dot"), el("b", health.state === "ok" ? "All good" : health.state === "warn" ? "Worth a look" : "Needs you"),
+        el("small", [homeName(), up, `AFH ${health.version}`].filter(Boolean).join(" · ")),
+        el("button.ac-ghost", { type: "button", title: "Look again", on: { click: loadHealth } }, ico("refresh"))),
+      health.disk ? bar("Disk", health.disk.used, `${health.disk.free} GB free`) : null,
+      health.memory ? bar("Memory", health.memory.used, `${health.memory.total} GB`) : null,
+      health.load ? bar("Processor", Math.round(health.load.per * 100 / 4), `${health.load.per} per core · ${health.load.cores} cores`) : null,
+      el("small.ac-fine", `Its browser: ${health.browser === "on" ? "open" : "closed until it needs it"}`),
+      (health.issues || []).filter((i) => i.key === "model").map((i) => el("p.ac-fine.warn", `Its model keeps failing: ${i.value}`)));
+  };
+  const resetBox = () => {
+    const ask = (what) => { resetAsk = what; sigs.page = ""; render(); };
+    const done = (what, text) => act(async () => {
+      const r = await api.post("/api/agent/chat/reset", { what, ...(what === "all" ? { confirm: "reset", apps: resetApps } : {}) });
+      resetAsk = ""; toast(text, "ok", 5000);
+      if (what === "all") { cache.clear(); primed = false; lastId = null; meetStep = 0; meetName = null; local("afh-agent-name", ""); local("afh-agent-look", "null"); setView("chat"); }
+      return r;
+    });
+    return [
+      el("div.ac-reset", el("span", el("b", "Reset its browser"), el("small", `Signs ${name()}'s browser out of every site and clears its cookies and history. Your own browser is not touched.`)),
+        resetAsk === "browser" ? el("div.rq-line", el("button.ac-ghost", { type: "button", on: { click: () => ask("") } }, "Cancel"),
+          el("button.ac-danger", { type: "button", on: { click: () => done("browser", "Its browser is new: signed out everywhere") } }, "Reset the browser"))
+          : el("button.ac-ghost", { type: "button", on: { click: () => ask("browser") } }, "Reset…")),
+      el("div.ac-reset.big", el("span", el("b", `Reset ${name()}`), el("small", "Everything it knows goes: the conversation, its memory, name and look, model choice, rules and settings, routines, triggers, Telegram, vault and its browser. What it runs on stays (the server, AFH, your model sign-ins), so it is there at once, as on its first day.")),
+        resetAsk === "all" ? el("div.ac-confirm",
+          el("label.ac-tick", el("input", { type: "checkbox", checked: resetApps, on: { change: (e) => { resetApps = e.target.checked; } } }),
+            el("span", "Also sign it out of its apps", remoteHome() || (over?.home || "self").startsWith("line:") ? null : el("small", " (on this computer, AFH's threads use the same apps)"))),
+          el("div.rq-line", el("button.ac-ghost", { type: "button", on: { click: () => ask("") } }, "Cancel"),
+            el("button.ac-danger", { type: "button", on: { click: () => done("all", `${name()} starts over`) } }, "Yes, start over")))
+          : el("button.ac-ghost.danger", { type: "button", on: { click: () => ask("all") } }, "Reset…")),
     ];
   };
   const pageData = () => {
     if (view === "can") return [chat?.host?.tools, chat?.abilities, chat?.memory?.length, chat?.routines?.length, homeName(), name()];
     if (view === "brain") return [brainRev, modelInfo(), homeName(), name(), !!models, !remoteHome()];
     if (view === "apps") return [appsSig(), homeName(), name()];
-    if (view === "memory") return [chat?.memory, name()];
+    if (view === "memory") return [chat?.memory, chat?.unsure, name()];
     if (view === "vault") return [vaultRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
     if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
     if (view === "tasks") return [over?.sent, over?.incoming, [...open]];
     if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
-    if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
+    if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id),
+      chat?.companion, health, resetAsk, resetApps];
     return null;
   };
   const SUBS = { apps: "Sign it in to an app once and it does things in it for you. Hubs carry thousands more, and any other comes by its address.",
@@ -2334,7 +2472,8 @@ export function openAgent(ctx, opts = {}) {
 
 // ---- putting the agent on a server (engine/agent_install.py) ----------------------------------------
 
-async function openInstall(onDone) {
+async function openInstall(onDone, opts = {}) {
+  const only = !!opts.connect; // connect to a Rafiq already on a server (put there from the phone, say): a line, no install
   let st;
   try { st = await api.get("/api/agent/install"); } catch (e) { toast(e.message, "err"); return; }
   const last = st.servers?.[st.servers.length - 1];
@@ -2360,7 +2499,8 @@ async function openInstall(onDone) {
     const j = st.job;
     const steps = j.steps || [];
     return el("div.ag-inst-run",
-      el("div.ag-inst-head", avatar(look, j.done ? "awake" : j.error ? "waiting" : "working"), el("div", el("h2", j.done ? "Your agent is on the server" : j.error ? "The install stopped" : `Putting it on ${j.host}…`))),
+      el("div.ag-inst-head", avatar(look, j.done ? "awake" : j.error ? "waiting" : "working"), el("div", el("h2", j.done ? (j.connect ? "Connected to your agent" : "Your agent is on the server")
+        : j.error ? (j.connect ? "Couldn't connect" : "The install stopped") : j.connect ? `Connecting to ${j.host}…` : `Putting it on ${j.host}…`))),
       el("ol.ag-inst-steps", steps.map((s, i) => el(`li${i < steps.length - 1 || j.done ? ".ok" : j.error ? ".bad" : ".now"}`,
         el("span.ag-inst-mark", i < steps.length - 1 || j.done ? ico("check") : j.error ? ico("x") : el("span.spinner")), s.text))),
       (j.notes || []).map((n) => el("p.ag-fine", n)),
@@ -2382,8 +2522,9 @@ async function openInstall(onDone) {
     const needBox = el("div.ag-inst-need");
     const btn = el("button.btn.primary", { type: "button" });
     const paintNeed = () => {
-      btn.disabled = !st.signedIn || !st.ssh || checking;
-      btn.replaceChildren(checking ? "Checking the server…" : checked?.ok && checked.installed ? "Update it" : checked?.need === "password" ? "Sign in and install" : "Install");
+      btn.disabled = !st.ssh || checking;
+      btn.replaceChildren(checking ? "Checking the server…" : only ? (checked?.need === "password" ? "Sign in and connect" : "Connect")
+        : checked?.ok && checked.installed ? "Update it" : checked?.need === "password" ? "Sign in and install" : "Install");
       if (checking) return needBox.replaceChildren(el("p.ag-fine.ag-inst-wait", el("span.spinner"), "Knocking on the server's door…"));
       if (!checked) return needBox.replaceChildren(el("p.ag-fine", "Its address is all AFH needs. It signs in by itself, and asks for the server's password only if the server wants one."));
       if (checked.ok) return needBox.replaceChildren(el("p.ag-ok", ico("check"),
@@ -2416,17 +2557,18 @@ async function openInstall(onDone) {
       if (checked.need === "password" && !pw) { pass.focus(); return; }
       const sent = pw;
       pw = ""; pass.value = ""; // it leaves the page as soon as it is sent
-      if (await go("start", { host: form.host, port: form.port, name: form.name, providers: [...form.providers], ...(sent ? { password: sent } : {}) })) follow();
+      if (await go("start", { host: form.host, port: form.port, name: form.name, providers: only ? [] : [...form.providers], ...(only ? { connect: true } : {}), ...(sent ? { password: sent } : {}) })) follow();
     };
     for (const inp of [host, port, pass]) inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); install(); } });
     btn.addEventListener("click", install);
     body.replaceChildren(
-      el("div.ag-inst-head", avatar(look, "awake"), el("div", el("h2", "Put your agent on a server"),
-        el("p.lead", "Give AFH the server's address. It signs in, installs everything and brings your agent online by itself: on day and night, with its own browser, and you talk to it from here and from your phone.")),
+      el("div.ag-inst-head", avatar(look, "awake"), el("div", el("h2", only ? "Connect to your agent on a server" : "Put your agent on a server"),
+        el("p.lead", only ? "Rafiq is on that server already (put there from your phone, or another computer). AFH signs in, asks it for a key of this computer's own, and talks to it down its own line."
+          : "Give AFH the server's address. It signs in, installs everything and brings your agent online by itself: on day and night, with its own browser.")),
         el("button.icon-btn.m-close", { title: "Close (Esc)", html: icon("x"), on: { click: () => d.close() } })),
-      !st.signedIn ? el("div.ag-error", "Sign in to your AFH account first: the agent joins it to talk to you.") : null,
+      el("p.ag-fine.ag-inst-acct", st.signedIn ? "It joins your AFH account too, so your phone reaches it with Sync on." : "No account needed: this computer reaches it over SSH, down its own line."),
       !st.ssh ? el("div.ag-error", "This computer has no SSH client. On Windows: Settings → System → Optional features → add “OpenSSH Client”.") : null,
-      st.servers?.length ? el("div.ag-inst-sec", el("h4", "Your servers"), st.servers.map((s) => el("div.ag-inst-srv",
+      !only && st.servers?.length ? el("div.ag-inst-sec", el("h4", "Your servers"), st.servers.map((s) => el("div.ag-inst-srv",
         el("span", el("b", s.name), el("small", `${s.host} · AFH ${s.version}${s.version !== st.version ? ` → ${st.version}` : ""}`)),
         el("button.btn.sm", { type: "button", on: { click: () => { form.host = s.host; form.port = s.port || 22; form.name = s.name; form.providers.clear(); checked = null; pw = ""; draw(); } } }, "Update"),
         el("button.icon-btn", { type: "button", title: "Forget this server here (it keeps running)", html: icon("x"), on: { click: () => go("forget", { host: s.host }) } })))) : null,
@@ -2436,7 +2578,7 @@ async function openInstall(onDone) {
         needBox),
       el("div.ag-inst-sec",
         el("h4", "Its name"), name),
-      el("div.ag-inst-sec",
+      only ? null : el("div.ag-inst-sec",
         el("h4", "Its model"),
         st.providers.length ? el("div.ag-inst-provs", st.providers.map((p) => el("label.ag-check-row",
           el("input", { type: "checkbox", checked: form.providers.has(p.id), on: { change: (e) => { e.target.checked ? form.providers.add(p.id) : form.providers.delete(p.id); } } }), p.name)))

@@ -1147,3 +1147,98 @@ button.tg-reach:hover { transform: translateX(4px); border-color: #29a9eb; }
 .ac-note.trigger .ico { color: #7c8cff; }
 .ag-app[data-motion="calm"] .tg-radar.live .tg-sweep { animation-duration: 9s; }
 @media (max-width: 900px) { .tg-hero { flex-direction: column; align-items: flex-start; gap: 20px; } .tg-grid { grid-template-columns: 1fr; } }
+
+/* ---- 1.55: Rafiq lives with you (companion.py) -------------------------------------------------------------- */
+/* its notes on older messages: a line in the chat that opens */
+.ac-note.fold { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: min(640px, 92%); }
+.ac-foldhead { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; border-radius: 15px; background: var(--card); border: 1px dashed var(--line2); color: var(--mut); font-size: 12.5px; transition: border-color 0.2s, transform 0.3s var(--spring); }
+.ac-foldhead:hover { border-color: var(--c1); transform: translateY(-1px); }
+.ac-foldhead .ico { width: 14px; height: 14px; color: var(--c1); }
+.ac-foldhead > .ico:last-child { color: var(--mut); transition: transform 0.3s var(--spring); }
+.ac-foldhead.open > .ico:last-child { transform: rotate(90deg); }
+.ac-foldhead em { font-style: normal; color: var(--c1); font-weight: 600; }
+.ac-foldnotes { width: 100%; max-height: 360px; overflow: auto; padding: 14px 18px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); font-size: 13.5px; line-height: 1.55; text-align: start; animation: ac-unfold 0.35s var(--spring) both; }
+@keyframes ac-unfold { from { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+.ac-note.health > span { border-color: color-mix(in srgb, var(--warn) 55%, transparent); color: var(--fg); }
+.ac-note.health .ico { color: var(--warn); }
+.ac-note.brief > span { background: color-mix(in srgb, var(--c1) 12%, var(--card)); color: var(--fg); }
+
+/* the user's reaction to its message, and the bar that gives one */
+.ac-mbody { position: relative; }
+.ac-feel { display: flex; align-items: center; gap: 6px; min-height: 0; margin-top: -2px; }
+.ac-felt { padding: 3px 7px; border-radius: 13px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; line-height: 1.1; animation: rq-react 0.6s var(--spring) both; }
+.ac-feelbar { display: inline-flex; gap: 2px; padding: 3px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); opacity: 0; transform: translateY(-4px) scale(0.9); transform-origin: left center; pointer-events: none; transition: opacity 0.18s, transform 0.3s var(--spring); }
+.ac-msg.agent:hover .ac-feelbar, .ac-feelbar:focus-within { opacity: 1; transform: none; pointer-events: auto; }
+.ac-feelbar button { width: 28px; height: 28px; border-radius: 50%; font-size: 15px; line-height: 1; transition: transform 0.25s var(--spring), background 0.15s; }
+.ac-feelbar button:hover { transform: scale(1.3) translateY(-2px); background: var(--card2); }
+.ac-feelbar button.on { background: color-mix(in srgb, var(--ac) 22%, transparent); }
+
+/* its quick replies: tap one and it is sent */
+.ac-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ac-chip { padding: 8px 15px; border-radius: 18px; border: 1.5px solid color-mix(in srgb, var(--ac) 65%, transparent); color: var(--fg); background: color-mix(in srgb, var(--ac) 8%, transparent); font-weight: 600; font-size: 13.5px;
+  animation: ac-chip-in 0.45s var(--spring) both; animation-delay: calc(var(--d, 0) * 70ms + 120ms); transition: transform 0.25s var(--spring), background 0.2s; }
+.ac-chip:hover { transform: translateY(-2px); background: color-mix(in srgb, var(--ac) 20%, transparent); }
+.ac-chip:active { transform: scale(0.95); }
+@keyframes ac-chip-in { from { opacity: 0; transform: translateY(8px) scale(0.9); } }
+
+/* Memory: what it learned by itself hangs loose until the user says it's right */
+.rq-note.unsure { outline: 2px dashed color-mix(in srgb, var(--fg) 30%, transparent); outline-offset: -7px; filter: saturate(0.75); }
+.rq-note.unsure small em { font-style: normal; opacity: 0.8; }
+.rq-sure { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin-top: 6px; padding: 4px 10px 4px 7px; border-radius: 12px; background: rgba(0, 0, 0, 0.08); font-weight: 650; font-size: 12px; color: #1a1a1a; transition: transform 0.25s var(--spring); }
+.rq-sure:hover { transform: translateY(-1px) rotate(-2deg); }
+.rq-sure .ico { width: 13px; height: 13px; }
+.rq-note.sure { animation: ac-sure 0.6s var(--spring); }
+@keyframes ac-sure { 40% { transform: rotate(0deg) scale(1.06); } }
+
+/* Settings: where it lives, rules, manners, health, starting over */
+.ac-lrow { display: flex; align-items: center; gap: 6px; }
+.ac-lrow > .ac-home { flex: 1; }
+.ac-x { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--mut); transition: background 0.2s, color 0.2s; }
+.ac-x:hover { background: var(--card2); color: var(--fg); }
+.ac-x svg { width: 15px; height: 15px; }
+.rq-line.wrap { flex-wrap: wrap; gap: 4px; }
+.ac-rules { display: flex; flex-direction: column; gap: 8px; }
+.ac-rule { display: flex; align-items: center; gap: 14px; padding: 11px 13px; border-radius: 18px; background: var(--card); }
+.ac-rule > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ac-rule b { font-weight: 640; }
+.ac-rule small { color: var(--mut); font-size: 12.5px; }
+.ac-seg { display: inline-flex; flex: none; padding: 3px; gap: 2px; border-radius: 15px; background: var(--card2); border: 1px solid var(--line); }
+.ac-seg > button { min-width: 46px; height: 30px; padding: 0 11px; border-radius: 12px; font-weight: 600; font-size: 12.5px; color: var(--mut); transition: background 0.2s, color 0.2s, transform 0.25s var(--spring); }
+.ac-seg > button:hover { color: var(--fg); }
+.ac-seg > button.on { background: var(--fg); color: var(--bg); transform: scale(1.03); }
+.ac-seg > button.ask.on { background: var(--warn); color: #1a1a1a; }
+.ac-seg > button.block.on { background: var(--bad); color: #fff; }
+.ac-seg > button.allow.on { background: var(--ok); color: #0b1a12; }
+.ac-time { width: 118px; height: 38px; }
+.ac-health { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.ac-health.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.ac-health.bad { border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.ac-hhead { display: flex; align-items: center; gap: 10px; }
+.ac-hhead small { flex: 1; color: var(--mut); font-size: 12.5px; }
+.ac-hhead .ac-ghost { height: 32px; width: 32px; padding: 0; }
+.ac-health .rq-dot { background: var(--ok); }
+.ac-health.warn .rq-dot { background: var(--warn); }
+.ac-health.bad .rq-dot { background: var(--bad); }
+.ac-hbar { display: grid; grid-template-columns: 1fr 64px; grid-template-areas: "t p" "b b"; gap: 4px 10px; align-items: end; }
+.ac-hbar > span { grid-area: t; display: flex; align-items: baseline; gap: 8px; }
+.ac-hbar small { color: var(--mut); font-size: 12px; }
+.ac-hbar em { grid-area: p; justify-self: end; font: 600 12.5px var(--code); font-style: normal; }
+.ac-hbar > i { grid-area: b; height: 7px; border-radius: 4px; background: var(--card2); overflow: hidden; }
+.ac-hbar > i > i { display: block; height: 100%; width: var(--p); border-radius: inherit; background: var(--ok); transform-origin: left; animation: ac-grow 0.9s var(--spring) both; }
+.ac-hbar[data-level="warn"] > i > i { background: var(--warn); }
+.ac-hbar[data-level="bad"] > i > i { background: var(--bad); }
+@keyframes ac-grow { from { transform: scaleX(0); } }
+.ac-reset { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 13px 14px; border-radius: 18px; background: var(--card); margin-bottom: 8px; }
+.ac-reset > span { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ac-reset small { color: var(--mut); font-size: 12.5px; line-height: 1.45; }
+.ac-reset.big { border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); }
+.ac-confirm { display: flex; flex-direction: column; gap: 10px; width: 100%; animation: ac-unfold 0.3s var(--spring) both; }
+.ac-tick { display: flex; align-items: center; gap: 9px; font-size: 13.5px; cursor: pointer; }
+.ac-tick input { width: 17px; height: 17px; accent-color: var(--ac); flex: none; }
+.ac-tick small { color: var(--mut); }
+.ac-danger { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 18px; border-radius: 20px; background: var(--bad); color: #fff; font-weight: 650; font-size: 14px; transition: transform 0.25s var(--spring); }
+.ac-danger:hover { transform: translateY(-2px); }
+.ac-ghost.danger { color: var(--bad); }
+@media (prefers-reduced-motion: reduce) {
+  .ac-chip, .ac-hbar > i > i, .ac-foldnotes, .ac-confirm, .ac-felt { animation: none; }
+}

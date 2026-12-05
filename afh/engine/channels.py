@@ -391,7 +391,10 @@ class Telegram:
         started here, or one the agent started itself (a routine, a trigger, the check-in). Returns how many went out."""
         from . import peers, triggers
 
-        own = (peers.ROUTINE_MARK, triggers.MARK, peers.CHECKIN_MARK)
+        from . import companion
+
+        own = (peers.ROUTINE_MARK, triggers.MARK, peers.CHECKIN_MARK, companion.BRIEF_MARK)
+        hush = companion.quiet_now()  # what it says on its own waits for the end of the user's quiet hours
         if self.gate is None:
             self.gate = asyncio.Lock()
         async with self.gate:
@@ -414,13 +417,16 @@ class Telegram:
             for m in msgs[start:]:
                 if m["id"] == live:
                     break  # still being written
-                last = m
+                before, last = last, m
                 if m.get("type") == "user":
                     from_here = m["id"] in mine
                     ours = from_here or str(m.get("text") or "").startswith(own)
                     continue
                 if m.get("type") != "assistant" or not ours:
                     continue
+                if hush and not from_here:
+                    last = before  # this one and what follows go out when the quiet hours end
+                    break
                 b = peers._bubble(m)
                 if not b:
                     continue

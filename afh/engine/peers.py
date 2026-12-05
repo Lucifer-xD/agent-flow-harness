@@ -34,7 +34,8 @@ from . import memory as memmod
 from . import vault as vaultmod
 from . import permissions as perm
 from . import schedules
-from . import channels, triggers
+from . import channels, companion, triggers
+from . import line as linemod
 from .types import PermissionDenied, ToolContext, ToolResult, ToolSpec, event, new_id, now_ms
 
 if TYPE_CHECKING:
@@ -670,9 +671,11 @@ def persona(engine: "Engine") -> str:
     who = p["look"].get("character") or ""
     character = (f" Right now you are {who} (you chose this look with the user): talk the way that character would, while staying "
                  "yourself.") if who else ""
+    from . import companion
+
     return PERSONA.format(name=p["name"], host=(cloud.load().get("computer") or {}).get("name") or platform.node(), more=more,
                           now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"), personality=PERSONALITIES[p["personality"]], character=character,
-                          vault=vaultmod.prompt_lines(), apps=apps_prompt())
+                          vault=vaultmod.prompt_lines(), apps=apps_prompt()) + companion.prompt(engine, memory_facts(engine) if engine is not None else [])
 
 
 def apps_prompt() -> str:
@@ -705,17 +708,53 @@ def main_thread(engine: "Engine", create: bool = True) -> str:
         return ""
     workspace().mkdir(parents=True, exist_ok=True)
     ref = p["model"] or engine.default_model()
+    if not _agent_ok(engine, _model_ref(ref)):
+        ref = _agent_fallback(engine) or ref
     s = engine.create_session(str(workspace()), title=p["name"], mode="full", origin="agent", model=ref)
     set_profile(thread=s["id"], born=p["born"] or now_ms(), model=ref)
     return s["id"]
+
+
+# Sign-ins whose owners forbid use outside their own app, and whose bans have hit people using AFH: an agent that runs
+# all day (check-ins, briefs, triggers) is exactly the traffic that gets an account turned off, so it never runs on them.
+NOT_FOR_AGENT = {"antigravity"}
+NOT_FOR_AGENT_TEXT = ("Rafiq doesn't run on Google Antigravity: Google's terms forbid it outside Antigravity itself and it turns accounts off "
+                      "for it, and Rafiq works all day. Use the ChatGPT plan (official sign-in), a free model, or an API key.")
+
+
+def _agent_ok(engine: "Engine", ref: dict | None) -> bool:
+    if not ref:
+        return False
+    prov = engine.providers.get(ref.get("providerID") or "")
+    cfg = getattr(prov, "config", None)
+    return (ref.get("providerID") not in NOT_FOR_AGENT and getattr(cfg, "catalog", "") not in NOT_FOR_AGENT
+            and (getattr(cfg, "auth", None) or {}).get("type") not in NOT_FOR_AGENT)
+
+
+def _agent_fallback(engine: "Engine") -> dict | None:
+    """A model the agent may use when the one it had is not allowed: AFH's default, else the first free one, else any."""
+    ref = _model_ref(engine.default_model())
+    if _agent_ok(engine, ref):
+        return ref
+    listed = [m for m in engine.list_models() if _agent_ok(engine, {"providerID": m["providerID"]})]
+    free = [m for m in listed if str(m["id"]).endswith(("/free", ":free")) or (m.get("cost") and not any((m.get("cost") or {}).values()))]
+    pick = (free or listed or [None])[0]
+    return {"providerID": pick["providerID"], "id": pick["id"]} if pick else None
 
 
 def _pin_model(engine: "Engine", session: dict, p: dict) -> None:
     """The agent thinks with its own model, apart from the one AFH's threads use: chosen on its page, kept in its profile, and
     set on its thread. An agent from before it had one keeps the model it was using, from now on its own."""
     ref = p["model"]
+    if ref and not _agent_ok(engine, ref):
+        ref = _agent_fallback(engine)  # it was on a sign-in it must not use: moved, and kept moved
+        if not ref:
+            return
+        set_profile(model=ref)
     if not ref:
         ref = _model_ref(session.get("model") or engine.default_model())
+        if ref and not _agent_ok(engine, ref):
+            ref = _agent_fallback(engine)
         if not ref:
             return
         set_profile(model=ref)
@@ -728,7 +767,8 @@ def models(engine: "Engine") -> dict:
     """The models the agent's computer can use, for its picker, and the one it uses."""
     names = {pid: getattr(getattr(prov, "config", None), "name", "") or pid for pid, prov in engine.providers.items()}
     listed = [{"providerID": m["providerID"], "provider": names.get(m["providerID"], m["providerID"]), "id": m["id"], "name": m.get("name") or m["id"],
-               "variants": m.get("variants") or [], "context": m.get("context")} for m in engine.list_models()]
+               "variants": m.get("variants") or [], "context": m.get("context")} for m in engine.list_models()
+              if _agent_ok(engine, {"providerID": m["providerID"]})]
     return {"models": listed, "model": profile()["model"], "computer": info(engine)["name"]}
 
 
@@ -736,6 +776,8 @@ def set_model(engine: "Engine", body: dict) -> dict:
     ref = _model_ref(body)
     if not ref or not engine.model_available(ref):
         raise ValueError("That model is not available on this computer")
+    if not _agent_ok(engine, ref):
+        raise ValueError(NOT_FOR_AGENT_TEXT)
     set_profile(model=ref)
     main_thread(engine)  # puts it on the thread
     return chat_view(engine)
@@ -834,6 +876,8 @@ def _bubble(m: dict) -> dict | None:
         text = m.get("text") or ""
         if text.startswith(CHECKIN_MARK):
             return {"id": m["id"], "role": "note", "kind": "checkin", "text": "Daily check-in", "at": at}
+        if text.startswith(companion.BRIEF_MARK):
+            return {"id": m["id"], "role": "note", "kind": "brief", "text": "Morning brief", "at": at}
         if text.startswith(ROUTINE_MARK) and "]" in text:
             return {"id": m["id"], "role": "note", "kind": "routine", "text": "Routine · " + text[len(ROUTINE_MARK):text.index("]")], "at": at}
         if text.startswith(triggers.MARK) and "]" in text:
@@ -853,13 +897,19 @@ def _bubble(m: dict) -> dict | None:
             text = ""  # a check-in with nothing to say
         text, react = _reaction(_widgets(text, at))
         text, want = _app_tags(text)
+        text, replies = companion.chips(text)
         if not text and not steps and not failed and not react and not want:
             return None
         return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "did": [_step_text(p) for p in tools], "error": failed,
-                "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want,
+                "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want, **({"chips": replies} if replies else {}),
                 **({"voice": True} if (m.get("metadata") or {}).get("voice") else {})}
     if kind == "synthetic" and (m.get("metadata") or {}).get("label"):
-        return {"id": m["id"], "role": "note", "text": str(m["metadata"]["label"]), "at": at}
+        notice = (m.get("metadata") or {}).get("notice")
+        return {"id": m["id"], "role": "note", "text": str(m["metadata"]["label"]), "at": at, **({"kind": "health"} if notice == "health" else {})}
+    if kind == "compaction":  # older messages folded into its notes: the user can read the notes
+        meta = m.get("metadata") or {}
+        return {"id": m["id"], "role": "note", "kind": "fold", "text": f"Folded {int(meta.get('compacted') or 0)} older messages into its notes", "at": at,
+                "notes": str(m.get("text") or "")[:20000], **({"learned": int(meta["learned"])} if meta.get("learned") else {})}
     return None
 
 
@@ -916,7 +966,9 @@ def chat_view(engine: "Engine") -> dict:
     out: dict[str, Any] = {"profile": {"name": p["name"], "instructions": p["instructions"], "born": p["born"], "look": p["look"], "personality": p["personality"]}, "host": info(engine),
                            "state": "idle", "doing": "", "messages": [], "waiting": [], "thread": sid,
                            "memory": memory_facts(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
-                           "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public()}
+                           "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public(),
+                           "companion": companion.settings(), "unsure": [f for f in out_unsure(engine)], "quiet": companion.quiet_now(),
+                           "brief": companion.settings()["brief"]}
     if not sid:
         return out
     bubbles = [b for b in (_bubble(m) for m in engine.store.recent_messages(sid, CHAT_KEEP * 6)) if b]
@@ -929,6 +981,10 @@ def chat_view(engine: "Engine") -> dict:
             bubbles = [b for b in bubbles if b["id"] != live["id"]] + [live]
     bubbles = _fold_steps(bubbles)
     _put_reactions(bubbles)
+    felt = companion.reactions()
+    for b in bubbles:
+        if b["role"] == "agent" and b["id"] in felt:
+            b["felt"] = felt[b["id"]]
     # a check-in, or a trigger, that found nothing to say leaves no trace
     bubbles = [b for i, b in enumerate(bubbles)
                if not (b.get("kind") in ("checkin", "trigger") and (i + 1 >= len(bubbles) and not running or i + 1 < len(bubbles) and bubbles[i + 1]["role"] != "agent"))]
@@ -940,11 +996,17 @@ def chat_view(engine: "Engine") -> dict:
     return out
 
 
+def out_unsure(engine: "Engine") -> list[str]:
+    """The facts it saved by itself and nobody confirmed yet, as they are in its memory now."""
+    shaky = companion.unsure()
+    return [f for f in memory_facts(engine) if f in shaky]
+
+
 def pulse(engine: "Engine") -> dict:
     """A few words on the agent for the sidebar, often: its state and its newest message (to tell the user about a new one)."""
     p = profile()
     sid = main_thread(engine, create=False)
-    out: dict[str, Any] = {"name": p["name"], "look": p["look"], "state": "idle", "waiting": 0, "last": None}
+    out: dict[str, Any] = {"name": p["name"], "look": p["look"], "state": "idle", "waiting": 0, "last": None, "quiet": companion.quiet_now()}
     if not sid:
         return out
     out["thread"] = sid  # its own conversation: a phone keeps it out of its lists of threads
@@ -1295,6 +1357,72 @@ def home() -> str:
     return str((cloud.load().get("tasks") or {}).get("agent") or HOME_SELF)
 
 
+COMPANION = ("companion", "react", "compact", "reset", "health", "login")  # companion.py: its settings, the user's reactions, folding now, starting over, its computer;
+# login: its machine signs in to the ChatGPT plan in the browser of the device the user is on (auth.py, hand_back)
+
+
+async def plan_login(engine: "Engine", body: dict) -> dict:
+    """The agent's machine signs in to the ChatGPT plan (OpenAI's official sign-in), its page opened on the user's device:
+    ``start`` with that device's loopback port, ``back`` with what the page answered, ``status``, ``cancel``. The tokens are
+    made here and stay here: one sign-in per machine, nothing copied (a shared refresh token would end both)."""
+    from . import auth
+
+    op = str(body.get("op") or "status")
+    if op == "start":
+        async def done(pid: str) -> None:
+            engine.reload_providers()
+            try:
+                await engine.refresh_models(pid)
+            except Exception as err:
+                log.info("refresh after the plan sign-in: %s", err)
+
+        port = int(body.get("port") or 0)
+        if not 1024 <= port <= 65535:
+            raise ValueError("Give the port the sign-in page comes back to")
+        return (await auth.start("chatgpt-plan", done, port=port)).view()
+    lid = str(body.get("id") or "")
+    if op == "back":
+        if not auth.hand_back(lid, body.get("query") if isinstance(body.get("query"), dict) else {}):
+            raise ValueError("That sign-in is over. Start again.")
+    elif op == "cancel":
+        auth.cancel(lid)
+    login = auth.get(lid)
+    if not login:
+        raise ValueError("That sign-in is over. Start again.")
+    return login.view()
+
+
+async def companion_call(engine: "Engine", what: str, body: dict) -> dict:
+    """One of the companion's requests, on the computer the agent lives on."""
+    if what == "health":
+        return {"health": await asyncio.to_thread(companion.health, engine)}
+    if what == "login":
+        return await plan_login(engine, body)
+    if what == "companion":
+        companion.set_settings(engine, body)
+    elif what == "react":
+        companion.react(engine, str(body.get("id") or "")[:80], str(body.get("emoji") or ""))
+    elif what == "compact":
+        sid = main_thread(engine, create=False)
+        if not sid:
+            raise ValueError("There is no conversation to fold yet")
+        if not await engine.compact_now(sid):
+            raise ValueError("Nothing to fold yet: the conversation is still short")
+    elif what == "reset":
+        part = str(body.get("what") or "")
+        if part == "browser":
+            await companion.reset_browser(engine)
+        elif part == "all":
+            if str(body.get("confirm") or "") != "reset":
+                raise ValueError("Say confirm: reset to start over")
+            await companion.reset_all(engine, apps=bool(body.get("apps", True)))
+        else:
+            raise ValueError("Reset what: browser or all")
+    else:
+        raise KeyError(what)
+    return chat_view(engine)
+
+
 async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid: str = "") -> dict:
     """One request to the agent's conversation, wherever the agent lives. `what`: view, send, stop, answer, profile,
     memory, routine, trigger, channel, screen, pulse."""
@@ -1337,9 +1465,19 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             from . import device
 
             return await device.control(engine, body)
+        if what in COMPANION:
+            return await companion_call(engine, what, body)
         if what == "profile":
             set_profile(name=body.get("name"), instructions=body.get("instructions"), look=body.get("look"), personality=body.get("personality"))
         return chat_view(engine)
+    if where.startswith(linemod.PREFIX):  # a Rafiq on the user's server, down its own SSH line (line.py): no account in between
+        row = linemod.find(where)
+        if not row:
+            raise PeerError("That server isn't connected any more. Choose where Rafiq lives in its Settings.")
+        try:
+            return await linemod.agent_call(row, what, body, rid)
+        except linemod.LineError as exc:
+            raise PeerError(str(exc)) from None
     if what == "apps":
         return await apps_call(engine, body)
     base = f"/relay/api/peer/{where}/"
@@ -1350,8 +1488,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
                                                           **({"voice": True} if body.get("voice") else {})}, timeout=120 if attach else 25)
     if what == "file":
         return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
-    if what in ("stop", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call"):
-        return await call("POST", base + "chat/" + what, body, timeout=60 if what in ("trigger", "channel") else 40.0)
+    if what in ("stop", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call", *COMPANION):
+        return await call("POST", base + "chat/" + what, body, timeout=120 if what in ("compact", "reset") else 60 if what in ("trigger", "channel") else 40.0)
     if what == "device":
         return await call("POST", base + "device", body, timeout=25)
     if what == "answer":
@@ -1372,6 +1510,16 @@ async def device_stream(engine: "Engine"):
     if where == HOME_SELF:
         async for part in device.stream(engine):
             yield part
+        return
+    if where.startswith(linemod.PREFIX):
+        row = linemod.find(where)
+        try:
+            if not row:
+                raise linemod.LineError("That server isn't connected any more.")
+            async for part in linemod.stream(row, "/api/agent/device/stream"):
+                yield part
+        except (linemod.LineError, httpx.HTTPError) as exc:
+            yield device.note({"t": "error", "error": str(exc) or "Lost the line to it."})
         return
     cfg = cloud.load()
     token = (cfg.get("computer") or {}).get("token")
@@ -1413,11 +1561,17 @@ def memory_change(engine: "Engine", body: dict) -> dict:
         raise ValueError(f"Keep it under {memmod.MAX_FACT_LEN} characters")
     if action == "remove":
         items = [f for f in items if f != old]
+        companion.forget_unsure(old)
     elif action == "replace" and text:
         items = [text if f == old else f for f in items]
+        companion.forget_unsure(old)
     elif action == "add" and text:
         if text not in items:
             items.append(text)
+        companion.confirm(text)
+    elif action == "confirm" and old in items:  # a fact it learned by itself: the user says it's right
+        companion.confirm(old)
+        return chat_view(engine)
     else:
         raise ValueError("Say what to remember")
     workspace().mkdir(parents=True, exist_ok=True)
@@ -1441,7 +1595,7 @@ def when(job: dict) -> str:
 
 def routines() -> list[dict]:
     keys = ("id", "name", "prompt", "every", "time", "weekday", "minutes", "at", "enabled", "nextRun", "lastRun")
-    return [{**{k: j.get(k) for k in keys}, "when": when(j)} for j in schedules.list_jobs("agent") if j["id"] != CHECKIN_ID]
+    return [{**{k: j.get(k) for k in keys}, "when": when(j)} for j in schedules.list_jobs("agent") if j["id"] not in (CHECKIN_ID, companion.BRIEF_ID)]
 
 
 def checkin_time() -> str:
@@ -1452,7 +1606,12 @@ def checkin_time() -> str:
 async def run_routine(engine: "Engine", job: dict) -> str:
     """A routine came due: its words go into the agent's conversation, which takes it up like a message from the user."""
     sid = main_thread(engine)
-    text = CHECKIN if job.get("id") == CHECKIN_ID else f"{ROUTINE_MARK}{job.get('name') or 'Routine'}]\n\n{job.get('prompt') or ''}"
+    if companion.skip_proactive(str(job.get("id") or "")):  # quiet hours, or it already wrote first enough today
+        return sid
+    if job.get("id") == CHECKIN_ID:
+        companion.nudged()
+    text = (CHECKIN if job.get("id") == CHECKIN_ID else companion.BRIEF if job.get("id") == companion.BRIEF_ID
+            else f"{ROUTINE_MARK}{job.get('name') or 'Routine'}]\n\n{job.get('prompt') or ''}")
     await engine.prompt(sid, text)
     engine.publish(event("agent.routine", None, routine={"id": job.get("id"), "name": job.get("name")}))
     return sid
@@ -1725,10 +1884,38 @@ async def overview(engine: "Engine", fresh: bool = False) -> dict:
     resume(engine)
     agent = str((cfg.get("tasks") or {}).get("agent") or "")
     agent = "" if agent == HOME_SELF else agent
+    lines = [linemod.public(r) for r in linemod.lines()]
+    if lines and (fresh or time.time() - _seen.get("linesAt", 0) > 20):  # whether each server answers (all at once, a few seconds at most)
+        _seen["linesAt"] = time.time()
+
+        async def look() -> None:
+            got = await asyncio.gather(*(linemod.status(r) for r in linemod.lines()))
+            _seen["lineState"] = {g["id"]: g for g in got}
+
+        task = asyncio.ensure_future(look())
+        await asyncio.wait({task}, timeout=4)
+    for row in lines:
+        st = (_seen.get("lineState") or {}).get(row["id"]) or {}
+        row.update(online=bool(st.get("online")), error=st.get("error") or "", agentName=st.get("agentName") or "")
+    if signed and (fresh or time.time() - _seen.get("prefsAt", 0) > 30):
+        try:
+            _seen["prefs"] = await call("GET", "/relay/api/prefs", timeout=15)
+            _seen["prefsAt"] = time.time()
+        except PeerError:
+            pass
+    known = home() == HOME_SELF or any(c["id"] == home() for c in rows) or any(r["id"] == home() for r in lines)
     return {"signedIn": signed, "me": {"id": comp.get("id"), "name": comp.get("name")} if signed else None, "computers": rows,
             "error": _seen["error"] if signed else "", "tasks": config(), "agent": agent if any(c["id"] == agent for c in rows) else "",
             "sent": [public(t) for t in reversed(tasks()[-80:])], "incoming": incoming(engine), "workspace": str(workspace()),
-            "home": home() if home() == HOME_SELF or any(c["id"] == home() for c in rows) else HOME_SELF, "self": info(engine)}
+            "home": home() if known else HOME_SELF, "self": info(engine), "lines": lines,
+            "sync": bool((_seen.get("prefs") or {}).get("sync", True)) if signed else False}
+
+
+async def set_sync(on: bool) -> dict:
+    """The account's Sync (relay prefs): one Rafiq across the user's devices, or each its own."""
+    _seen["prefs"] = await call("PUT", "/relay/api/prefs", {"sync": bool(on)}, timeout=15)
+    _seen["prefsAt"] = time.time()
+    return _seen["prefs"]
 
 
 def set_agent(cid: str) -> None:

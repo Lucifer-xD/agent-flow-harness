@@ -170,7 +170,12 @@ class AntigravityProvider(GeminiProvider):
                             client.headers.update(signed)
                             continue
                         if resp.status_code >= 300:
-                            yield http_error(resp.status_code, decode_body(await resp.aread()), resp.headers)
+                            text = decode_body(await resp.aread())
+                            ev = http_error(resp.status_code, text, resp.headers)
+                            if auth.suspended(text):  # Google turned this account off: stop calling it at once
+                                auth.block(self.config, text)
+                                ev |= {"message": auth.BLOCKED_TEXT, "kind": "auth"}  # no move to another Google account: same risk there
+                            yield ev
                             return
                         async for ev in self._parse_events(self._unwrap(resp)):
                             yield ev
@@ -223,6 +228,9 @@ class AntigravityProvider(GeminiProvider):
                 raise ProviderError(network_error(exc, url)["message"]) from exc
         if resp.status_code >= 300:
             body = decode_body(resp.content)
+            if auth.suspended(body):
+                auth.block(self.config, body)
+                raise ProviderError(auth.BLOCKED_TEXT, resp.status_code, body[:2000])
             raise ProviderError(error_message(body, resp.status_code), resp.status_code, body[:2000])
         return resp.json()
 

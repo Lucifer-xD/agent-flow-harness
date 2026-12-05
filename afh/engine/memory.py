@@ -173,6 +173,11 @@ class MemoryTool:
                 done = "Fact updated."
         else:
             if text.lower() in [f.lower() for f in items]:
+                same = next(f for f in items if f.lower() == text.lower())
+                if _rafiq(e, ctx.session_id):  # the personal agent heard it again: no longer a guess
+                    from . import companion
+
+                    companion.learned(e, ctx.session_id, same, again=True)
                 return ToolResult(text="Already remembered.", metadata={"count": len(items)})
             if len(items) >= MAX_FACTS:
                 return ToolResult(text=f"The memory is full ({MAX_FACTS} facts). Remove or merge facts that no longer matter before adding more:\n" +
@@ -180,7 +185,21 @@ class MemoryTool:
             items.append(text)
             done = "Remembered; every later thread in this project will know it."
         e.set_memory_facts(project, items, by="agent")
+        if _rafiq(e, ctx.session_id):
+            from . import companion
+
+            if action == "remove":
+                companion.forget_unsure(target)
+            elif companion.learned(e, ctx.session_id, text, old=target if action == "replace" else "") == "unsure":
+                done += " (Kept as not sure yet: it counts once the user says it again or confirms it.)"
         return ToolResult(text=f"{done} The memory now has {len(items)} fact{'s' if len(items) != 1 else ''}.", metadata={"count": len(items), "action": action})
+
+
+def _rafiq(engine: "Engine", sid: str) -> bool:
+    try:
+        return engine._afh(sid).get("origin") == "agent"
+    except Exception:
+        return False
 
 
 def write(project: str, items: list[str], existing: str = "") -> str:

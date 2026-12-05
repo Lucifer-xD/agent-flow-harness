@@ -58,10 +58,10 @@ Future<dynamic> _request(String method, String path, {Object? body, Duration tim
     req.headers['content-type'] = 'application/json';
     req.body = jsonEncode(body);
   }
-  return _answer(req, path, timeout);
+  return answer(req, path, timeout);
 }
 
-Future<dynamic> _answer(http.Request req, String path, Duration timeout) async {
+Future<dynamic> answer(http.Request req, String path, Duration timeout) async {
   final http.Response res;
   final client = http.Client();
   try {
@@ -105,6 +105,18 @@ class Account extends ChangeNotifier {
   bool get signedIn => Settings.i.relayToken != null;
   String get email => Settings.i.relayEmail ?? '';
 
+  /// Sync (an account setting, the same on every device): on, the phone and the computers share Rafiq and the
+  /// model sign-ins; off, a computer's Rafiq stays on that computer and the phone keeps its own (a line to a server).
+  /// With no account there is nothing to sync: each device has its own.
+  bool get sync => signedIn && prefs['sync'] != false;
+  J prefs = {};
+
+  Future<void> setSync(bool on) async {
+    final got = await _request('PUT', '/relay/api/prefs', body: {'sync': on});
+    prefs = asMap(got).containsKey('sync') ? asMap(got) : {...prefs, 'sync': on};
+    notifyListeners();
+  }
+
   Future<void> signIn(String email, String password, {bool create = false}) async {
     final got = await _request('POST', '/relay/api/${create ? 'signup' : 'signin'}', body: {'email': email, 'password': password, 'kind': 'app'});
     final token = got['token'] as String?;
@@ -120,6 +132,7 @@ class Account extends ChangeNotifier {
     } catch (_) {}
     await Settings.i.setRelay(null, null);
     computers = [];
+    prefs = {};
     loaded = false;
     notifyListeners();
   }
@@ -136,6 +149,7 @@ class Account extends ChangeNotifier {
     try {
       final me = await _request('GET', '/relay/api/me');
       computers = [for (final c in (me['computers'] as List? ?? [])) Computer.fromJson(J.from(c as Map))];
+      if (me['prefs'] is Map) prefs = asMap(me['prefs']);
       computers.sort((a, b) => a.online != b.online ? (a.online ? -1 : 1) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       error = null;
       loaded = true;
@@ -153,11 +167,15 @@ class Pc {
   final Computer computer;
   String get _base => '/r/${Uri.encodeComponent(computer.id)}';
 
-  Future<dynamic> get(String path) => _request('GET', '$_base$path');
-  Future<dynamic> post(String path, [Object body = const {}]) => _request('POST', '$_base$path', body: body);
-  Future<dynamic> put(String path, Object body) => _request('PUT', '$_base$path', body: body);
-  Future<dynamic> patch(String path, Object body) => _request('PATCH', '$_base$path', body: body);
-  Future<dynamic> delete(String path, [Object? body]) => _request('DELETE', '$_base$path', body: body);
+  /// One request to that AFH. A line to a server (line.dart) answers it down its own SSH tunnel instead.
+  Future<dynamic> call(String method, String path, {Object? body, Duration timeout = const Duration(seconds: 40)}) =>
+      _request(method, '$_base$path', body: body, timeout: timeout);
+
+  Future<dynamic> get(String path) => call('GET', path);
+  Future<dynamic> post(String path, [Object body = const {}]) => call('POST', path, body: body);
+  Future<dynamic> put(String path, Object body) => call('PUT', path, body: body);
+  Future<dynamic> patch(String path, Object body) => call('PATCH', path, body: body);
+  Future<dynamic> delete(String path, [Object? body]) => call('DELETE', path, body: body);
 
   /// Address and headers for a picture on that computer (Image.network).
   String url(String path) => '$server$_base$path';
@@ -192,7 +210,7 @@ class Pc {
     final req = http.Request('POST', Uri.parse(url('/api/uploads?name=${Uri.encodeQueryComponent(name)}')))
       ..headers.addAll({...headers, 'content-type': mime, 'x-filename': Uri.encodeComponent(name)})
       ..bodyBytes = data;
-    final got = await _answer(req, '/api/uploads', const Duration(minutes: 3));
+    final got = await answer(req, '/api/uploads', const Duration(minutes: 3));
     return '${asMap(got)['path']}';
   }
 

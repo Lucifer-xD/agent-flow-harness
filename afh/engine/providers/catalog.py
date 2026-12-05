@@ -101,6 +101,13 @@ KNOWN: dict[str, dict] = {
         "notice": FREE_NOTICE,
     },
     # Sign-in only (engine/auth.py): a subscription pays, there is no API key to paste.
+    # OpenAI's own way for open-source agents to use a ChatGPT plan ("Sign in with ChatGPT", token sharing): AFH
+    # registers under its own name, the user approves it on OpenAI's page and can cap it per app.
+    "chatgpt-plan": {
+        "name": "ChatGPT plan (official sign-in)", "kind": "responses", "base_url": "https://api.openai.com/v1",
+        "env": [], "docs": "https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites",
+        "extra": {}, "login": "chatgpt-plan", "login_only": True, "needs_key": False,
+    },
     "chatgpt": {
         "name": "ChatGPT (Plus / Pro / Team)", "kind": "responses", "base_url": "https://chatgpt.com/backend-api/codex",
         "env": [], "docs": "https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan",

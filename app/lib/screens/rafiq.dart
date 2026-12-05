@@ -4,9 +4,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
 import '../core/hub.dart';
 import '../core/l10n.dart';
+import '../core/line.dart';
 import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
@@ -22,6 +24,7 @@ import 'asks.dart';
 import 'rafiq_call.dart';
 import 'rafiq_device.dart';
 import 'rafiq_pages.dart';
+import 'rafiq_more.dart';
 
 /// Rafiq's colour, and what reads on it.
 Color rafiqAccent(RafiqLook l) => Color(l.accent);
@@ -675,16 +678,12 @@ class _Away extends StatelessWidget {
     final p = context.p;
     final r = Rafiq.i;
     final signed = Account.i.signedIn;
-    final any = Account.i.computers.isNotEmpty;
-    final title = !signed
-        ? t('Meet {}', r.name)
-        : !any
-        ? t('{} needs a home', r.name)
-        : t('{} is asleep', r.name);
-    final text = !signed
-        ? t('Your own agent: it chats, remembers, uses a browser and your apps, and works while you are away. Sign in to your AFH account to reach it.')
-        : !any
-        ? t('It lives in AFH on one of your computers, or on a server that is always on. Open AFH on your computer and sign in to this account there.')
+    final any = (Account.i.sync && Account.i.computers.isNotEmpty) || Lines.i.rows.isNotEmpty;
+    final title = !any ? t('Meet {}', r.name) : t('{} is asleep', r.name);
+    final text = !any
+        ? t('Your own agent: it chats, remembers, uses a browser and your apps, and works while you are away. It lives on your server, always on: put it there from this phone, no computer and no account needed.')
+        : r.onLine
+        ? t("Your server isn't answering. Is it on? {} wakes up with it.", r.name)
         : t('The computer it lives on is off or offline. Open AFH there, or move it to a server that is always on (AFH on your computer → {} → Lives on).', r.name);
     return ListView(
       padding: const EdgeInsets.fromLTRB(28, 18, 28, 40),
@@ -693,19 +692,26 @@ class _Away extends StatelessWidget {
         const SizedBox(height: 10),
         Rise(1, child: Text(text, textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text2))),
         const SizedBox(height: 26),
-        if (!signed)
-          Rise(2, child: Btn(t('Sign in'), icon: LucideIcons.userRound, onTap: () => go(context, const SignInScreen())))
-        else
+        if (!any) ...[
+          Rise(2, child: Btn(t('Put it on my server'), icon: LucideIcons.serverCog, onTap: () => openRafiqServer(context, accent))),
+          const SizedBox(height: 10),
+          Rise(3, child: Btn(t('Connect to one already on a server'), icon: LucideIcons.link, kind: Kind.soft, onTap: () => openRafiqServer(context, accent, connect: true))),
+          const SizedBox(height: 10),
+          if (!signed)
+            Rise(4, child: Btn(t('Sign in to reach the one on your computer'), icon: LucideIcons.userRound, kind: Kind.ghost, onTap: () => go(context, const SignInScreen()))),
+        ],
+        if (any || signed)
           Rise(
-            2,
+            5,
             child: Btn(
               t('Look again'),
               icon: LucideIcons.rotateCw,
-              kind: Kind.soft,
+              kind: any ? Kind.soft : Kind.ghost,
               busy: r.finding,
               onTap: () async {
-                await Account.i.refresh();
+                if (signed) await Account.i.refresh();
                 await r.find(force: true);
+                if (r.line != null) await Lines.i.check(r.line!);
                 await r.refresh();
               },
             ),
@@ -729,16 +735,19 @@ class _Chat extends StatelessWidget {
     final r = Rafiq.i;
     final msgs = r.messages;
     final items = <Widget>[];
+    // quick replies go under its newest words, while nothing came after them (a note after them doesn't count)
+    final tail = msgs.lastWhere((m) => m['role'] == 'user' || m['role'] == 'agent', orElse: () => const {});
+    final chipsFor = tail['role'] == 'agent' && tail['live'] != true && !r.working && r.sending.isEmpty ? '${tail['id']}' : '';
     for (final (i, m) in msgs.indexed) {
       final next = i + 1 < msgs.length ? msgs[i + 1] : null;
       final role = '${m['role']}';
       if (role == 'user') {
         items.add(_Mine('${m['text'] ?? ''}', accent: accent, react: '${m['react'] ?? ''}', files: _shots(m['files']), voice: m['voice'] == true, key: ValueKey('u${m['id']}')));
       } else if (role == 'note') {
-        items.add(_NoteLine('${m['text'] ?? ''}', kind: '${m['kind'] ?? ''}', key: ValueKey('n${m['id']}')));
+        items.add(m['kind'] == 'fold' ? _FoldLine(m, accent: accent, key: ValueKey('f${m['id']}')) : _NoteLine('${m['text'] ?? ''}', kind: '${m['kind'] ?? ''}', key: ValueKey('n${m['id']}')));
       } else {
         final faced = next == null ? !(r.state == 'working' && m['live'] != true) : next['role'] != 'agent';
-        items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, key: ValueKey('a${m['id']}')));
+        items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, chips: '${m['id']}' == chipsFor, key: ValueKey('a${m['id']}')));
       }
     }
     for (final (id, text, files) in r.sending) {
@@ -1009,10 +1018,20 @@ class _NoteLine extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(kind == 'checkin' ? LucideIcons.sunrise : kind == 'routine' ? LucideIcons.calendarClock : kind == 'trigger' ? LucideIcons.radar : LucideIcons.info, size: 13, color: p.text3),
+              Icon(
+                switch (kind) {
+                  'checkin' || 'brief' => LucideIcons.sunrise,
+                  'routine' => LucideIcons.calendarClock,
+                  'trigger' => LucideIcons.radar,
+                  'health' => LucideIcons.triangleAlert,
+                  _ => LucideIcons.info,
+                },
+                size: 13,
+                color: kind == 'health' ? const Color(0xFFF2B33D) : p.text3,
+              ),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(kind == 'checkin' ? t('Daily check-in') : text, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),
+                child: Text(kind == 'checkin' ? t('Daily check-in') : kind == 'brief' ? t('Morning brief') : text, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),
               ),
             ],
           ),
@@ -1022,11 +1041,117 @@ class _NoteLine extends StatelessWidget {
   }
 }
 
-class _Theirs extends StatefulWidget {
-  const _Theirs(this.m, {super.key, required this.accent, required this.faced, required this.onApp});
+/// Where it folded older messages into its notes: tap to read the notes.
+class _FoldLine extends StatefulWidget {
+  const _FoldLine(this.m, {super.key, required this.accent});
   final J m;
   final Color accent;
-  final bool faced;
+  @override
+  State<_FoldLine> createState() => _FoldLineState();
+}
+
+class _FoldLineState extends State<_FoldLine> {
+  bool _open = false;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final m = widget.m;
+    final learned = (m['learned'] as num?)?.toInt() ?? 0;
+    final notes = '${m['notes'] ?? ''}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: gutter),
+      child: Column(
+        children: [
+          Press(
+            onTap: notes.isEmpty ? null : () => setState(() => _open = !_open),
+            scale: .97,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(14), border: Border.all(color: widget.accent.withValues(alpha: _open ? .5 : .18))),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.foldVertical, size: 13, color: widget.accent),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text('${m['text'] ?? t('Folded older messages into its notes')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2))),
+                  if (learned > 0) ...[const SizedBox(width: 6), Text(t('+{} to memory', learned), style: T.tiny.copyWith(color: widget.accent, fontWeight: FontWeight.w600))],
+                  if (notes.isNotEmpty) ...[
+                    const SizedBox(width: 3),
+                    AnimatedRotation(turns: _open ? .5 : 0, duration: med, child: Icon(LucideIcons.chevronDown, size: 14, color: p.text3)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Fold(
+            open: _open,
+            child: Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: p.line)),
+              child: Md(notes, style: T.small.copyWith(color: p.text2, height: 1.45)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _feels = ['❤️', '😂', '👍', '🔥', '😮', '🙏'];
+
+/// Long press on its message: a reaction (it sees it, and it is kept in mind for the next answers), or copy.
+Future<void> _feel(BuildContext context, J m, String text) async {
+  final got = await sheet<String>(
+    context,
+    (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 16 + MediaQuery.paddingOf(ctx).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final (i, e) in _feels.indexed)
+                Rise(
+                  i,
+                  child: Press(
+                    onTap: () => Navigator.of(ctx).pop(e),
+                    scale: .8,
+                    child: AnimatedContainer(
+                      duration: med,
+                      width: 50,
+                      height: 50,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: m['felt'] == e ? ctx.p.accent.withValues(alpha: .22) : ctx.p.fill, shape: BoxShape.circle),
+                      child: Text(e, style: const TextStyle(fontSize: 25)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Group(children: [Tile(t('Copy'), icon: LucideIcons.copy, onTap: () => Navigator.of(ctx).pop('copy'))]),
+        ],
+      ),
+    ),
+  );
+  if (got == null || !context.mounted) return;
+  if (got == 'copy') return copyText(context, text);
+  Tap.tick();
+  try {
+    await Rafiq.i.react('${m['id']}', m['felt'] == got ? '' : got);
+  } catch (e) {
+    if (context.mounted) toast(context, '$e', bad: true);
+  }
+}
+
+class _Theirs extends StatefulWidget {
+  const _Theirs(this.m, {super.key, required this.accent, required this.faced, required this.onApp, this.chips = false});
+  final J m;
+  final Color accent;
+  final bool faced, chips;
   final ValueChanged<String> onApp;
   @override
   State<_Theirs> createState() => _TheirsState();
@@ -1064,7 +1189,7 @@ class _TheirsState extends State<_Theirs> {
                 if (steps.isNotEmpty) _Steps(steps: steps, did: did, live: live, open: _open || (live && text.isEmpty), accent: widget.accent, onTap: () => setState(() => _open = !_open)),
                 if (text.isNotEmpty)
                   Press(
-                    onLong: () => copyText(context, text),
+                    onLong: () => Rafiq.i.hasCompanion && !live ? _feel(context, m, text) : copyText(context, text),
                     scale: .99,
                     haptic: false,
                     dim: false,
@@ -1079,6 +1204,15 @@ class _TheirsState extends State<_Theirs> {
                       child: Md(text, live: live, style: T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5)),
                     ),
                   ),
+                if ('${m['felt'] ?? ''}'.isNotEmpty)
+                  Transform.translate(
+                    offset: const Offset(10, -7),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+                      child: Text('${m['felt']}', style: const TextStyle(fontSize: 13)),
+                    ).animate().scale(begin: const Offset(.4, .4), duration: 380.ms, curve: Curves.elasticOut),
+                  ),
                 if (failed.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -1088,6 +1222,28 @@ class _TheirsState extends State<_Theirs> {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(top: 5, start: 6),
                     child: Text(t('Stopped'), style: T.tiny.copyWith(color: p.text3)),
+                  ),
+                if (widget.chips && (m['chips'] as List? ?? const []).isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (i, c) in [for (final c in m['chips'] as List) '$c'].indexed)
+                          Press(
+                            onTap: () {
+                              Tap.tick();
+                              unawaited(Rafiq.i.send(c));
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: widget.accent.withValues(alpha: .7), width: 1.3)),
+                              child: Text(c, style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+                            ),
+                          ).animate().fadeIn(delay: (120 + i * 70).ms, duration: 260.ms).slideY(begin: .4, end: 0, curve: Curves.easeOutBack),
+                      ],
+                    ),
                   ),
                 if (apps.isNotEmpty)
                   Padding(

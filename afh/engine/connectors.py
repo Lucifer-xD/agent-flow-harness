@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 from typing import Any
@@ -581,7 +582,15 @@ async def _oauth(cid: str, c: dict, url: str, box: str = "connected") -> None:
 
                 state = dict(parse_qsl(urlsplit(auth_url).query)).get("state") or ""
                 entry["state"] = state
-                await peers.call("POST", "/relay/api/oauth/wait", {"state": state})
+                if _on_account():
+                    await peers.call("POST", "/relay/api/oauth/wait", {"state": state})
+                else:  # no AFH account (a Rafiq reached by its own line): this AFH fetches what comes back itself
+                    pickup = secrets.token_urlsafe(32)
+                    async with httpx2.AsyncClient(timeout=20) as client:
+                        r = await client.post(f"{_relay()}/relay/api/oauth/wait", json={"state": state, "pickup": pickup})
+                    if r.status_code != 200:
+                        raise RuntimeError(f"The AFH server didn't take the sign-in (HTTP {r.status_code})")
+                    entry["pickup"] = asyncio.ensure_future(_fetch_back(state, pickup))
             entry["url"] = _google_url(auth_url) if c["auth"] == "google" else auth_url
             entry["ready"].set()
 
@@ -749,6 +758,29 @@ def back_page(ok: bool, title: str, text: str) -> str:
 
     return (BACK_PAGE.replace("__TITLE__", html.escape(title)).replace("__TEXT__", html.escape(text))
             .replace("__COLOR__", "#2fbf82" if ok else "#e5484d").replace("__MARK__", "M5 12.5l4.500 4.500L19 7.500" if ok else "M7 7l10 10M17 7L7 17"))
+
+
+def _on_account() -> bool:
+    from .. import cloud
+
+    return bool((cloud.load().get("computer") or {}).get("token"))
+
+
+async def _fetch_back(state: str, pickup: str) -> None:
+    """Asks the AFH server every two seconds for what the app sent back to a sign-in named with a pickup secret."""
+    end = time.time() + SIGN_IN_TIMEOUT
+    async with httpx2.AsyncClient(timeout=20) as client:
+        while time.time() < end:
+            await asyncio.sleep(2)
+            try:
+                r = await client.post(f"{_relay()}/relay/api/oauth/pickup", json={"state": state, "pickup": pickup})
+            except httpx2.HTTPError:
+                continue
+            if r.status_code == 200:
+                await came_back(str(r.json().get("query") or ""))
+                return
+            if r.status_code == 404:
+                return
 
 
 async def came_back(query: str) -> tuple[bool, str, str]:

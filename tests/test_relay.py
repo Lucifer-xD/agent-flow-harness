@@ -7,6 +7,7 @@ import sys
 import threading
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -85,6 +86,24 @@ def test_afhs_own_oauth_client_gives_out_its_id_and_never_its_secret(relay, monk
     # a sign-in code may only go back to the user's own computer
     away = c.post("/relay/api/oauth/google/token", content="grant_type=authorization_code&code=c&code_verifier=v&redirect_uri=https%3A%2F%2Fevil.example%2Fcb", headers=head)
     assert away.status_code == 400 and away.json()["error"] == "invalid_request"
+    # the relay's own ways back are fine: a sign-in started on the phone comes back through /oauth/back (it reached
+    # Google before and failed here with "must come back to the user's own computer")
+    sent = []
+
+    class Fake:
+        async def post(self, url, data=None, headers=None):
+            sent.append(data)
+            return httpx.Response(200, json={"access_token": "t"})
+
+    monkeypatch.setattr(relay, "fwd_client", lambda: Fake())
+    for uri in ("https%3A%2F%2Fagentflowharness.com%2Frelay%2Fapi%2Foauth%2Fback", "https%3A%2F%2Fagentflowharness.com%2Frelay%2Fapi%2Foauth%2Fcb%2F47615",
+                "http%3A%2F%2F127.0.0.1%3A47615%2Fcallback"):
+        ok = c.post("/relay/api/oauth/google/token", content=f"grant_type=authorization_code&code=c&code_verifier=v&redirect_uri={uri}", headers=head)
+        assert ok.status_code == 200, (uri, ok.text)
+    assert len(sent) == 3 and sent[0]["client_secret"]
+    for uri in ("https%3A%2F%2Fagentflowharness.com.evil.example%2Frelay%2Fapi%2Foauth%2Fback", "https%3A%2F%2Fagentflowharness.com%2Frelay%2Fapi%2Foauth%2Fback%2Fx",
+                "http%3A%2F%2Fagentflowharness.com%2Frelay%2Fapi%2Foauth%2Fback"):
+        assert c.post("/relay/api/oauth/google/token", content=f"grant_type=authorization_code&code=c&code_verifier=v&redirect_uri={uri}", headers=head).status_code == 400
 
 
 def test_a_sign_in_started_on_the_phone_comes_back_to_the_computer_that_waits_for_it(relay):
@@ -522,3 +541,38 @@ def test_every_database_connection_is_closed_after_use(relay):
     phone = TestClient(relay.app)
     for _ in range(30):
         phone.get("/relay/api/me")
+
+
+def test_an_afh_with_no_account_fetches_its_own_sign_in_once(relay):
+    with TestClient(relay.app) as server:
+        browser = TestClient(relay.app)
+        state, pickup = "state-" + "b" * 20, "p" * 32
+        assert server.post("/relay/api/oauth/wait", json={"state": state}).status_code == 401  # no account and no pickup secret
+        assert server.post("/relay/api/oauth/wait", json={"state": state, "pickup": pickup}).json() == {"ok": True, "pickup": True}
+        assert server.post("/relay/api/oauth/pickup", json={"state": state, "pickup": pickup}).status_code == 202  # still waiting
+        assert server.post("/relay/api/oauth/pickup", json={"state": state, "pickup": "x" * 32}).status_code == 404  # someone else
+        back = browser.get(f"/relay/api/oauth/back?code=abc&state={state}")
+        assert back.status_code == 200 and "go back to AFH" in back.text
+        assert server.post("/relay/api/oauth/pickup", json={"state": state, "pickup": "x" * 32}).status_code == 404
+        got = server.post("/relay/api/oauth/pickup", json={"state": state, "pickup": pickup})
+        assert got.json() == {"query": f"code=abc&state={state}"}
+        assert server.post("/relay/api/oauth/pickup", json={"state": state, "pickup": pickup}).status_code == 404  # once
+
+
+def test_sync_off_keeps_a_computers_rafiq_off_the_phone(relay):
+    with TestClient(relay.app) as phone:
+        phone.post("/relay/api/signup", json={"email": "s@example.com", "password": "correct horse"})
+        session = phone.post("/relay/api/signin", json={"email": "s@example.com", "password": "correct horse", "kind": "app"}).json()["token"]
+        me = {"authorization": f"Bearer {session}"}
+        comp = phone.post("/relay/api/computers", json={"name": "PC"}, headers=me).json()
+        assert phone.get("/relay/api/me", headers=me).json()["prefs"] == {"sync": True}  # on, as it always was
+        assert TestClient(relay.app).get("/relay/api/prefs").status_code == 401
+        # the computer reads and sets it with its own token too
+        pc = {"authorization": f"Bearer {comp['token']}"}
+        assert phone.put("/relay/api/prefs", json={"sync": False, "nonsense": 1}, headers=pc).json() == {"sync": False}
+        assert phone.get("/relay/api/prefs", headers=me).json() == {"sync": False}
+        r = phone.get(f"/r/{comp['id']}/api/agent/chat", headers=me)
+        assert r.status_code == 403 and "Sync is off" in r.json()["error"]
+        assert phone.get(f"/r/{comp['id']}/api/sessions", headers=me).status_code == 503  # the rest of the computer is not Sync's: offline here
+        phone.put("/relay/api/prefs", json={"sync": True}, headers=me)
+        assert phone.get(f"/r/{comp['id']}/api/agent/chat", headers=me).status_code == 503

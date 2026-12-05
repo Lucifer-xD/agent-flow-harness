@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'l10n.dart';
+import 'line.dart';
 import 'native.dart';
 import 'provshare.dart';
 import 'relay.dart';
@@ -94,7 +95,11 @@ class Rafiq extends ChangeNotifier {
   bool get browser => view['browser'] == true;
   J get model => asMap(asMap(view['abilities'])['model']);
   List<J> get apps => asList(asMap(view['abilities'])['apps']);
-  bool get online => host?.online == true;
+  bool get online => host == null ? false : onLine ? (Lines.i.online[host!.id] ?? true) : host!.online;
+
+  /// It lives on the user's server and this phone reaches it down its own line (no computer, no account needed).
+  bool get onLine => host?.id.startsWith(linePrefix) == true;
+  LineRow? get line => onLine ? Lines.i.find(host!.id) : null;
 
   /// awake | working | waiting | asleep (its computer is off) | lost (no computer has it)
   String get state {
@@ -106,7 +111,12 @@ class Rafiq extends ChangeNotifier {
   }
 
   bool get working => state == 'working' || state == 'waiting';
-  Pc? get pc => host == null ? null : Pc(host!);
+  Pc? get pc {
+    if (host == null) return null;
+    final l = line;
+    if (l != null) return LinePc(l);
+    return onLine ? null : Pc(host!);
+  }
 
   DateTime? _synced;
   Future<void>? _syncing;
@@ -116,6 +126,7 @@ class Rafiq extends ChangeNotifier {
   Future<void> shareProviders({bool force = false}) {
     final p = pc;
     if (p == null || !online) return Future.value();
+    if (!onLine && !Account.i.sync) return Future.value(); // Sync off: the computers keep their own sign-ins
     if (!force && _synced != null && DateTime.now().difference(_synced!) < const Duration(seconds: 45)) return Future.value();
     return _syncing ??= syncProviders(p).then<void>((_) => _synced = DateTime.now()).catchError((Object _) {}).whenComplete(() => _syncing = null);
   }
@@ -133,12 +144,29 @@ class Rafiq extends ChangeNotifier {
   /// Which computer it lives on: the one chosen before, or the one the user's computers call its home.
   Future<void> find({bool force = false}) async {
     if (finding) return;
-    if (!force && host != null && host!.online && DateTime.now().difference(_found).inSeconds < 60) return;
+    if (!force && host != null && online && DateTime.now().difference(_found).inSeconds < 60) return;
     finding = true;
     try {
-      final all = Account.i.computers;
-      final able = [for (final c in all) if (c.online && c.atLeast(1, 42)) c];
+      await Lines.i.load();
       final kept = Settings.i.str('rafiq.host');
+      // a Rafiq on the user's own server, reached down this phone's line: the one chosen, or the only one there is
+      final lines = Lines.i.rows;
+      final viaLine = lines.where((l) => l.id == kept).firstOrNull ??
+          (kept.isEmpty || kept.startsWith(linePrefix) || !Account.i.sync ? lines.firstOrNull : null);
+      if (viaLine != null) {
+        if (host?.id != viaLine.id) {
+          view = {};
+          loaded = false;
+          error = null;
+        }
+        host = viaLine.computer(online: Lines.i.online[viaLine.id] ?? true);
+        Settings.i.put('rafiq.host', viaLine.id, quiet: true);
+        _found = DateTime.now();
+        return;
+      }
+      // Sync off: the Rafiq of a computer stays on that computer (the AFH server doesn't pass it to the phone)
+      final all = Account.i.sync ? Account.i.computers : <Computer>[];
+      final able = [for (final c in all) if (c.online && c.atLeast(1, 42)) c];
       Computer? pick = able.where((c) => c.id == kept).firstOrNull;
       if (pick == null && able.isNotEmpty) {
         // any of them knows where it lives
@@ -166,6 +194,31 @@ class Rafiq extends ChangeNotifier {
       finding = false;
       notifyListeners();
     }
+  }
+
+  /// Talk to the Rafiq at the end of this line from now on (put there or connected from this phone).
+  Future<void> useLine(LineRow l) async {
+    Settings.i.put('rafiq.host', l.id, quiet: true);
+    host = l.computer(online: Lines.i.online[l.id] ?? true);
+    view = {};
+    loaded = false;
+    error = null;
+    notifyListeners();
+    await refresh();
+    unawaited(shareProviders(force: true)); // its model sign-ins: the phone's, sealed, down the line
+  }
+
+  /// Forgets a line on this phone (Rafiq stays on the server).
+  Future<void> forgetLine(String id) async {
+    await Lines.i.remove(id);
+    if (host?.id == id) {
+      host = null;
+      view = {};
+      loaded = false;
+      Settings.i.put('rafiq.host', '', quiet: true);
+      await find(force: true);
+    }
+    notifyListeners();
   }
 
   /// The user's own choice of where it lives (Settings).
@@ -237,17 +290,20 @@ class Rafiq extends ChangeNotifier {
 
   Future<void> refresh() async {
     if (_busy) return;
-    if (host == null || !host!.online) await find(force: host != null);
+    if (host == null || !online) await find(force: host != null);
     final p = pc;
     if (p == null || !online) {
+      if (line != null) unawaited(Lines.i.check(line!)); // asleep: look again whether the server is back
       notifyListeners();
       return;
     }
     _busy = true;
     try {
       _take(await p.get('/api/agent/chat'));
+      if (line != null) Lines.i.online[host!.id] = true;
     } on ApiError catch (e) {
       error = e.message;
+      if (line != null && e.status == 0) Lines.i.online[host!.id] = false;
       if (e.offline) {
         unawaited(Account.i.refresh().then((_) => find(force: true)));
       }
@@ -339,6 +395,32 @@ class Rafiq extends ChangeNotifier {
     }
   }
   Future<void> setProfile(J fields) => _do('profile', fields);
+
+  // ---- how it lives with the user (AFH 1.55: companion.py) ----
+
+  /// Its rules, quiet hours, morning brief, chat memory size… (empty from an AFH before 1.55).
+  J get companion => asMap(view['companion']);
+  bool get hasCompanion => view['companion'] is Map;
+
+  /// What it learned by itself and the user hasn't said is right yet.
+  List<String> get unsure => [for (final m in (view['unsure'] as List? ?? const [])) '$m'];
+  bool get quiet => view['quiet'] == true;
+  Future<void> setCompanion(J patch) => _do('companion', patch);
+  Future<void> react(String id, String emoji) => _do('react', {'id': id, 'emoji': emoji});
+  Future<void> foldNow() => _do('compact');
+  Future<void> resetBrowser() => _do('reset', {'what': 'browser'});
+  Future<void> resetAll({bool apps = true}) async {
+    await _do('reset', {'what': 'all', 'confirm': 'reset', 'apps': apps});
+    Settings.i.put('rafiq.name', '', quiet: true);
+    Settings.i.put('rafiq.look', '{}', quiet: true);
+  }
+
+  /// The health of the computer it lives on: disk, memory, load, its browser, its model.
+  Future<J> health() async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    return asMap(asMap(await p.post('/api/agent/chat/health'))['health']);
+  }
   Future<void> setMemory(J change) => _do('memory', change);
   Future<void> setRoutine(J change) => _do('routine', change);
   Future<void> setTrigger(J change) => _do('trigger', change);
@@ -379,6 +461,7 @@ class Rafiq extends ChangeNotifier {
 
   void start() {
     Account.i.addListener(_accountChanged);
+    unawaited(Lines.i.load());
     _soon(1500);
   }
 
@@ -394,7 +477,13 @@ class Rafiq extends ChangeNotifier {
     } else if (Account.i.signedIn) {
       _soon(400);
     }
+    if (_syncWas != Account.i.sync) {
+      _syncWas = Account.i.sync;
+      unawaited(find(force: true).then((_) => refresh()));
+    }
   }
+
+  bool? _syncWas;
 
   void _soon(int ms) {
     _timer?.cancel();
@@ -402,7 +491,7 @@ class Rafiq extends ChangeNotifier {
   }
 
   Future<void> _tick() async {
-    if (!Account.i.signedIn) return _soon(20000);
+    if (!Account.i.signedIn && Lines.i.rows.isEmpty) return _soon(20000); // no account and no server of its own yet
     try {
       if (_front && _watching) {
         await refresh();
@@ -424,7 +513,7 @@ class Rafiq extends ChangeNotifier {
 
   /// A few words on it (cheap): its state and newest message. In the background this is what tells the user.
   Future<void> _pulse() async {
-    if (host == null || !host!.online) await find();
+    if (host == null || !online) await find();
     final p = pc;
     if (p == null || !online) return;
     final J got;
@@ -453,11 +542,11 @@ class Rafiq extends ChangeNotifier {
     if (id.isNotEmpty && id != _lastSeen) {
       if (_lastSeen.isNotEmpty) {
         joy.value++;
-        Notify.rafiqSaid(name, '${last['text'] ?? ''}');
+        if (got['quiet'] != true) Notify.rafiqSaid(name, '${last['text'] ?? ''}'); // the user's quiet hours: no sound, it waits in the chat
       }
       _lastSeen = id;
     }
-    if (waitingNow > _waitingSeen) Notify.rafiqNeeds(name);
+    if (waitingNow > _waitingSeen && got['quiet'] != true) Notify.rafiqNeeds(name);
     _waitingSeen = waitingNow;
     notifyListeners();
   }

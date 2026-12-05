@@ -29,6 +29,7 @@ from datetime import datetime
 import hashlib
 import json
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -61,6 +62,16 @@ CHATGPT_WEB_BASE = "https://chatgpt.com"
 CHATGPT_SESSION_COOKIE = "__Secure-next-auth.session-token"
 
 # ---- GitHub Copilot ----
+# OpenAI's sign-in for open-source agents ("Sign in with ChatGPT", token sharing): no secret, no partner key.
+# The first sign-in registers AFH under its own name (dynamic_agent_client) and OpenAI gives back an oaiapp_ id,
+# used from then on. Requests go to the public Responses API with the plan paying.
+PLAN_AUTH = "https://auth.openai.com/api/accounts/authorize"
+PLAN_TOKEN = "https://auth.openai.com/api/accounts/oauth/token"
+PLAN_RESOURCE = "https://api.openai.com/v1"
+PLAN_SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+PLAN_NAME = "Agent Flow Harness"
+PLAN_USAGE_PAGE = "https://chatgpt.com/settings/usage"
+
 COPILOT_CLIENT_ID = "Iv1.b507a08c87ecfe98"
 COPILOT_BASE = "https://api.githubcopilot.com"
 COPILOT_HEADERS = {
@@ -113,6 +124,7 @@ DIGITALOCEAN_PORT = 1456  # the redirect URI registered for this client
 # Which saved provider each sign-in creates.
 PROVIDERS = {
     "openrouter": {"id": "openrouter", "catalog": "openrouter"},
+    "chatgpt-plan": {"id": "chatgpt-plan", "catalog": "chatgpt-plan"},
     "chatgpt": {"id": "chatgpt", "catalog": "chatgpt"},
     "chatgpt-device": {"id": "chatgpt", "catalog": "chatgpt"},
     "chatgpt-web": {"id": "chatgpt-chat", "catalog": "chatgpt-chat"},
@@ -162,6 +174,8 @@ class Login:
     account: str = ""
     started: float = field(default_factory=time.time)
     another: bool = False  # adding a second account: pick the account, don't switch to it
+    port: int = 0  # a sign-in for this machine made in another device's browser: the redirect lands on that device's port
+    handoff: asyncio.Future | None = None  # ...and that device posts the answer here (POST /api/auth/login/<id>/callback)
     task: asyncio.Task | None = None
     ready: asyncio.Event = field(default_factory=asyncio.Event)  # set once url/user_code are known
 
@@ -175,15 +189,19 @@ OnDone = Callable[[str], Awaitable[None]]
 _another: contextvars.ContextVar[bool] = contextvars.ContextVar("afh_login_another", default=False)
 
 
-async def start(method: str, on_done: OnDone | None = None, another: bool = False) -> Login:
+async def start(method: str, on_done: OnDone | None = None, another: bool = False, port: int = 0) -> Login:
     if method not in PROVIDERS:
         raise ValueError(f"No sign-in for {method!r}")
+    if port and method != "chatgpt-plan":
+        raise ValueError("Only the ChatGPT plan signs in from another device's browser")
     for old in list(_logins.values()):  # one login per method at a time (ChatGPT's port is fixed)
         if old.method == method and old.status == "pending":
             cancel(old.id)
-    login = Login(method, another=another)
+    login = Login(method, another=another, port=max(0, min(int(port or 0), 65535)))
+    if login.port:
+        login.handoff = asyncio.get_running_loop().create_future()
     _logins[login.id] = login
-    flow = {"openrouter": _openrouter, "chatgpt": _chatgpt, "chatgpt-device": _chatgpt_device, "copilot": _copilot, "antigravity": _antigravity,
+    flow = {"openrouter": _openrouter, "chatgpt-plan": _chatgpt_plan, "chatgpt": _chatgpt, "chatgpt-device": _chatgpt_device, "copilot": _copilot, "antigravity": _antigravity,
             "xai": _xai, "minimax": _minimax, "minimax-cn": _minimax, "poe": _poe, "digitalocean": _digitalocean}[method]
     login.task = asyncio.create_task(_run(login, flow, on_done))
     try:
@@ -195,6 +213,15 @@ async def start(method: str, on_done: OnDone | None = None, another: bool = Fals
 
 def get(login_id: str) -> Login | None:
     return _logins.get(login_id)
+
+
+def hand_back(login_id: str, query: dict) -> bool:
+    """The other device's browser came back with the answer to a sign-in for this machine."""
+    login = _logins.get(login_id)
+    if not login or not login.handoff or login.handoff.done() or login.status != "pending":
+        return False
+    login.handoff.set_result({str(k): str(v) for k, v in (query or {}).items()})
+    return True
 
 
 def cancel(login_id: str) -> None:
@@ -384,6 +411,86 @@ async def _chatgpt(login: Login) -> None:
         raise RuntimeError("This OpenAI account has no ChatGPT plan attached")
     login.account = auth.get("account", "")
     login.provider_id = _save("chatgpt", {"auth": auth})
+
+
+def plan_host() -> dict:
+    """This install's host id for OpenAI's plan sharing (one per computer or server, kept across sign-ins) and the
+    oaiapp_ ids OpenAI issued to it. Opaque: no e-mail, no user id."""
+    from .. import store
+
+    path = store.AFH_DIR / "openai-host.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not str(data.get("host") or "").startswith("urn:uuid:"):
+        data = {"host": f"urn:uuid:{uuid.uuid4()}", "clients": {}}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def plan_scopes(tokens: dict) -> set[str]:
+    raw = tokens.get("scope") or ""
+    return set(raw.split() if isinstance(raw, str) else raw)
+
+
+def _plan_auth(tokens: dict, old: dict, client_id: str) -> dict:
+    claims = jwt_claims(tokens.get("id_token") or "") or {}
+    return old | {"type": "chatgpt-plan", "client_id": client_id, "access": tokens.get("access_token") or old.get("access", ""),
+                  "refresh": tokens.get("refresh_token") or old.get("refresh", ""), "id_token": tokens.get("id_token") or old.get("id_token", ""),
+                  "expires": time.time() + int(tokens.get("expires_in") or 3600), "account": claims.get("email") or old.get("account", "")}
+
+
+async def _chatgpt_plan(login: Login) -> None:
+    """OpenAI's official sign-in for open-source agents: the plan pays, nothing is pretended."""
+    host = plan_host()
+    verifier, challenge = pkce()
+    state, nonce = _b64url(secrets.token_bytes(24)), _b64url(secrets.token_bytes(24))
+
+    def page(port: int) -> str:
+        return PLAN_AUTH + "?" + urlencode({
+            "client_id": "dynamic_agent_client", "agent_name_hint": PLAN_NAME, "ext_agent_host_id": host["host"],
+            "response_type": "code", "redirect_uri": f"http://127.0.0.1:{port}/auth/callback", "scope": PLAN_SCOPE, "resource": PLAN_RESOURCE,
+            "state": state, "nonce": nonce, "code_challenge_method": "S256", "code_challenge": challenge,
+        })
+
+    if login.handoff is not None:  # this machine has no browser of its own (Rafiq on a server): another device's does it
+        redirect = f"http://127.0.0.1:{login.port}/auth/callback"
+        login.url = page(login.port)
+        login.ready.set()
+        query = await login.handoff
+    else:
+        async with _Callback("/auth/callback") as cb:
+            redirect = f"http://127.0.0.1:{cb.port}/auth/callback"  # 127.0.0.1, never localhost (OpenAI's rule)
+            login.url = page(cb.port)
+            login.ready.set()
+            query = await cb.result
+    if query.get("state") != state:
+        raise RuntimeError("The sign-in answer did not match this request. Try again.")
+    if query.get("error"):
+        raise RuntimeError(query.get("error_description") or ("You said no on OpenAI's page." if query["error"] == "access_denied" else query["error"]))
+    client_id = query.get("client_id") or ""
+    if not query.get("code") or not client_id.startswith("oaiapp_"):
+        raise RuntimeError("OpenAI didn't finish registering AFH. Try again.")
+    async with httpx.AsyncClient(timeout=30, headers={"user-agent": AFH_UA}) as client:
+        resp = await client.post(PLAN_TOKEN, data={"grant_type": "authorization_code", "client_id": client_id, "code": query["code"],
+                                                   "code_verifier": verifier, "redirect_uri": redirect, "resource": PLAN_RESOURCE})
+    data = _json(resp)
+    if resp.status_code >= 300 or not data.get("access_token"):
+        raise RuntimeError(f"OpenAI refused the sign-in ({resp.status_code}): {(data.get('error_description') or data.get('error') or resp.text)[:200]}")
+    if "chatgpt.tokens.use.direct" not in plan_scopes(data):
+        raise RuntimeError("Signed in, but this account can't share its ChatGPT plan with apps (Go, Plus, Pro or Business needed, "
+                           "and a Business admin must allow it).")
+    claims = jwt_claims(data.get("id_token") or "")
+    if claims.get("nonce") not in (None, nonce):
+        raise RuntimeError("The sign-in answer did not match this request. Try again.")
+    auth = _plan_auth(data, {}, client_id)
+    host.setdefault("clients", {})[auth.get("account") or client_id] = client_id
+    from .. import store
+    (store.AFH_DIR / "openai-host.json").write_text(json.dumps(host), encoding="utf-8")
+    login.account = auth.get("account", "")
+    login.provider_id = _save("chatgpt-plan", {"auth": auth})
 
 
 async def _chatgpt_device(login: Login) -> None:
@@ -783,6 +890,16 @@ async def _refresh(config: ProviderConfig) -> dict:
         return auth | {"access": access, "expires": _chatgpt_web_expiry(data.get("expires")),
                        "session_token": _fresh_session(data, auth.get("session_token", "")),
                        "account_id": account_id or "", "account": (data.get("user") or {}).get("email") or auth.get("account", "")}
+    if auth.get("type") == "chatgpt-plan":
+        async with httpx.AsyncClient(timeout=30, headers={"user-agent": AFH_UA}) as client:
+            resp = await client.post(PLAN_TOKEN, data={"grant_type": "refresh_token", "client_id": auth.get("client_id", ""),
+                                                       "refresh_token": auth.get("refresh", ""), "resource": PLAN_RESOURCE})
+        data = _json(resp)
+        if resp.status_code >= 300 or not data.get("access_token"):
+            if resp.status_code >= 500 or resp.status_code == 429:
+                raise RuntimeError("OpenAI's sign-in is busy. Try again in a minute.")  # transient: the sign-in stays
+            raise RuntimeError("Your ChatGPT plan sign-in ended (signed out, or AFH was disconnected on chatgpt.com). Sign in again in Settings → Models.")
+        return _plan_auth(data, auth, auth.get("client_id", ""))
     if auth.get("type") == "chatgpt":
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.post(CHATGPT_TOKEN, json={"client_id": CHATGPT_CLIENT_ID, "grant_type": "refresh_token",
@@ -817,7 +934,7 @@ async def _refresh(config: ProviderConfig) -> dict:
     return await _copilot_token(auth)
 
 
-SIGNED_IN = ("chatgpt", "copilot", "antigravity", "chatgpt-web", "xai", "minimax")
+SIGNED_IN = ("chatgpt-plan", "chatgpt", "copilot", "antigravity", "chatgpt-web", "xai", "minimax")
 
 
 def outdated_client(config: ProviderConfig, status: int, body: str) -> bool:
@@ -836,6 +953,27 @@ def outdated_client(config: ProviderConfig, status: int, body: str) -> bool:
     return True
 
 
+# Google answers this once it has turned Antigravity off for an account. A second strike can make it permanent,
+# so from that moment AFH sends nothing more on that account: no retries, no background turns, no refreshes.
+SUSPENDED = re.compile(r"disabled in this account for violation of Terms of Service|submit an appeal to continue", re.I)
+BLOCKED_TEXT = ("Google turned Antigravity off for this account, so AFH stopped using it (another try could make it permanent). "
+                "Appeal on Google's form if you want it back, then remove this account and sign in again. "
+                "For Rafiq and background work, use the ChatGPT plan (official sign-in) or a free model instead.")
+
+
+def suspended(text: str) -> bool:
+    return bool(SUSPENDED.search(text or ""))
+
+
+def block(config: ProviderConfig, why: str) -> None:
+    """Never call this account again until it is signed in afresh."""
+    config.auth = (config.auth or {}) | {"blocked": int(time.time()), "blocked_why": (why or "")[:300]}
+    try:
+        provcfg.save_creds(config.id, config.account_id, {"auth": config.auth})
+    except Exception:
+        log.exception("could not mark %s as blocked", config.id)
+
+
 def signed_in(config: ProviderConfig) -> bool:
     return (config.auth or {}).get("type") in SIGNED_IN
 
@@ -849,7 +987,9 @@ async def prepare(config: ProviderConfig, req: ChatRequest | None = None, force:
         raise RuntimeError(f"Your {KEY_LOGINS[kind]} sign-in expired. Sign in again in Settings → Models.")
     if kind not in SIGNED_IN:
         return config.base_url, {}
-    lock = _locks.setdefault(f"{config.id}#{config.account_id}", asyncio.Lock())
+    if auth.get("blocked"):
+        raise RuntimeError(BLOCKED_TEXT)
+    lock =_locks.setdefault(f"{config.id}#{config.account_id}", asyncio.Lock())
     async with lock:
         if force or not auth.get("access") or float(auth.get("expires") or 0) < time.time() + 120:
             fresh = await _refresh(config)
@@ -863,6 +1003,8 @@ async def prepare(config: ProviderConfig, req: ChatRequest | None = None, force:
         if auth.get("account_id"):
             h["chatgpt-account-id"] = auth["account_id"]
         return base, h
+    if kind == "chatgpt-plan":
+        return config.base_url or PLAN_RESOURCE, {"authorization": f"Bearer {auth['access']}"}
     if kind == "chatgpt":
         return config.base_url or CHATGPT_BASE, {"authorization": f"Bearer {auth['access']}", "chatgpt-account-id": auth.get("account_id", ""),
                                                  "OpenAI-Beta": "responses=experimental", "originator": "codex_cli_rs"}

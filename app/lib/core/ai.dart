@@ -195,6 +195,7 @@ const _looks = <String, _Look>{
   'openai': _Look(Color(0xFF10A37F), 'GPT models', keys: 'https://platform.openai.com/api-keys', keyHint: 'sk-…'),
   'anthropic': _Look(Color(0xFFD97757), 'Claude Opus, Sonnet and Haiku', keys: 'https://console.anthropic.com/settings/keys', keyHint: 'sk-ant-…'),
   'gemini': _Look(Color(0xFF4F8DF7), 'Gemini Pro and Flash', keys: 'https://aistudio.google.com/apikey', keyHint: 'AIza…'),
+  'chatgpt-plan': _Look(Color(0xFF10A37F), 'OpenAI\'s own sign-in for apps: your ChatGPT plan pays'),
   'chatgpt': _Look(Color(0xFF10A37F), 'Use your ChatGPT Plus, Pro or Team plan'),
   'chatgpt-chat': _Look(Color(0xFF10A37F), 'The normal ChatGPT chat, on your own account'),
   'antigravity': _Look(Color(0xFF4F8DF7), 'Gemini and Claude on your Google account'),
@@ -359,6 +360,10 @@ Future<Listed> _antigravityModels(Provider p) async {
   } catch (_) {
     throw AiError(t('Couldn\'t reach {}. Check your connection.', p.name));
   }
+  if (res.statusCode != 200 && antigravitySuspended(res.body)) {
+    await blockSignIn(p, res.body);
+    throw AiError(t(antigravityBlocked));
+  }
   if (res.statusCode != 200) throw AiError(_errorText(res.statusCode, res.body));
   final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
   final visible = <String>{
@@ -398,7 +403,20 @@ Future<Listed> _antigravityModels(Provider p) async {
   return Listed(ids, about);
 }
 
+const _planErrors = {
+  'subscription_sharing_usage_limit_exceeded':
+      'Your ChatGPT plan\'s usage for apps is used up for now (or the limit you set for AFH). See chatgpt.com/settings/usage; it comes back when the plan\'s window resets.',
+  'subscription_sharing_usage_unavailable': 'ChatGPT can\'t share the plan\'s usage this moment. Try again shortly.',
+  'subscription_sharing_user_unavailable': 'ChatGPT can\'t share the plan\'s usage this moment. Try again shortly.',
+  'subscription_sharing_user_not_eligible':
+      'This ChatGPT account can\'t share its plan with apps (Go, Plus, Pro or Business needed, and a Business admin must allow it).',
+  'subscription_sharing_invalid_user': 'Your ChatGPT plan sign-in ended. Sign in again in You → Models.',
+};
+
 String _errorText(int status, String body) {
+  for (final e in _planErrors.entries) {
+    if (body.contains(e.key)) return t(e.value);
+  }
   try {
     final j = jsonDecode(body);
     final e = j is List ? j.first['error'] : (j['error'] ?? (j['response'] is Map ? j['response']['error'] : null));
@@ -451,6 +469,15 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
         if ((m['supportedGenerationMethods'] as List? ?? []).contains('generateContent')) (m['name'] as String).replaceFirst('models/', ''),
     ];
     ids.removeWhere((id) => RegExp(r'embedding|aqa|imagen|tts|image-generation|learnlm').hasMatch(id));
+  } else if (p.login == 'chatgpt-plan') {
+    // the models this plan may use: the ones OpenAI marks to be listed, in its order
+    final items = j is Map ? (j['data'] ?? j['models']) as List? ?? const [] : const [];
+    ids = [
+      for (final m in items)
+        if (m is Map && (m['slug'] ?? m['id']) != null && (m['visibility'] == null || m['visibility'] == 'list')) '${m['slug'] ?? m['id']}',
+    ];
+    if (ids.isEmpty) throw AiError(t('OpenAI listed no models for this ChatGPT plan.'));
+    return ids;
   } else if (p.login == 'chatgpt') {
     ids = [
       for (final m in (j['models'] as List? ?? []))
@@ -941,6 +968,10 @@ class Run {
         continue;
       }
       if (await noteGrokVersion(p, res.statusCode, body)) continue; // Grok wants a newer client version: now it has it
+      if (p.wire == Wire.antigravity && antigravitySuspended(body)) {
+        await blockSignIn(p, body); // Google turned the account off: nothing more goes to it (a second strike can be permanent)
+        throw AiError(t(antigravityBlocked));
+      }
       if (res.statusCode == 404 && p.wire == Wire.antigravity) {
         if (!_rechecked && await recheckAntigravityProject(p)) {
           _rechecked = true; // Google moved the account's quota to another project: try there once
@@ -1210,7 +1241,7 @@ List<String> effortsFor(Provider p, String model) {
   final m = model.toLowerCase();
   if (RegExp(r'claude.*(opus|sonnet|fable|haiku-[5-9])').hasMatch(m) && RegExp(r'(4-[5-9]|-5|-6)').hasMatch(m)) return const ['low', 'medium', 'high', 'max'];
   if (RegExp(r'gemini-(3|4)').hasMatch(m)) return const ['low', 'high'];
-  if (RegExp(r'(^|/)(gpt-[5-9]|o[1-9])').hasMatch(m) || p.login == 'chatgpt') return const ['low', 'medium', 'high'];
+  if (RegExp(r'(^|/)(gpt-[5-9]|o[1-9])').hasMatch(m) || p.login == 'chatgpt' || p.login == 'chatgpt-plan') return const ['low', 'medium', 'high'];
   if (RegExp(r'grok-[4-9]|gpt-oss|deepseek-(r|v[4-9])|qwen-?[4-9]|kimi-k[3-9]|glm-[5-9]').hasMatch(m)) return const ['low', 'medium', 'high'];
   return const [];
 }

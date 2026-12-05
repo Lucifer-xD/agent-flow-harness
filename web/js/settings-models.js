@@ -10,15 +10,17 @@ import { confirmDialog, copyText, el, fmtTokens, ico, icon, modal, modalityBadge
 const field = (label, input, help) => el("div.field", el("label", label), input, help ? el("div.help", help) : null);
 
 export const SIGN_INS = [
+  { method: "chatgpt-plan", provider: "chatgpt-plan", name: "ChatGPT plan (official)", sub: "OpenAI's own sign-in for apps like AFH: your Go, Plus, Pro or Business plan pays. Best for Rafiq", icon: "sparkle", site: "OpenAI" },
   { method: "chatgpt", provider: "chatgpt", name: "ChatGPT (Codex)", sub: "Use your Plus, Pro or Team plan — no API key", icon: "sparkle", alt: "chatgpt-device" },
   { method: "chatgpt-web", provider: "chatgpt-chat", name: "ChatGPT (chat)", sub: "The real GPT-6 family (Astra, Sol, Terra…) from your browser login — uses your ChatGPT plan, not your Codex credits", icon: "sparkle", custom: true },
   { method: "copilot", provider: "github-copilot", name: "GitHub Copilot", sub: "Claude, GPT and Gemini through your Copilot plan", icon: "github", site: "GitHub" },
   { method: "xai", provider: "xai", name: "Grok (xAI)", sub: "Use your SuperGrok or X Premium+ plan — no API key", icon: "zap", site: "xAI",
     warning: "xAI lets your SuperGrok or X Premium+ plan pay only for its own Grok CLI, so AFH tells xAI it is the Grok CLI. xAI could stop this from working, or act on your account. Use it only if you accept that risk. An xAI API key has no such risk." },
   { method: "antigravity", provider: "antigravity", name: "Google Antigravity", sub: "Gemini and Claude on your Google account's Antigravity quota", icon: "globe",
-    warning: "Google has suspended Antigravity access for some accounts that signed in through apps other than Antigravity itself (OpenCode, OpenClaw). "
-      + "AFH signs in the same way, so your Google account's Antigravity access could be suspended. Your other Google services were not reported affected. "
-      + "Use an account you can afford to lose Antigravity on." },
+    warning: "Google's terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps "
+      + "(OpenCode, OpenClaw, AFH), sometimes after a few messages; a second time can be permanent. Your other Google services were not reported affected. "
+      + "Rafiq never runs on it, and AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, "
+      + "or the ChatGPT plan (official) instead." },
   { method: "openrouter", provider: "openrouter", name: "OpenRouter", sub: "Hundreds of models on one account; creates a key for you", icon: "globe" },
   { method: "minimax", provider: "minimax-coding-plan", name: "MiniMax Token Plan", sub: "MiniMax models on your Token Plan (minimax.io); the China site is under Add a provider", icon: "cpu", site: "MiniMax" },
   { method: "poe", provider: "poe", name: "Poe", sub: "GPT, Claude, Gemini, Grok and more on your Poe points; creates a key for you", icon: "bot" },
@@ -31,7 +33,8 @@ const OTHER_SIGN_INS = [
 ];
 
 /** Sign-in dialog: opens the provider's page (or shows GitHub's device code) and waits for it. */
-export async function signIn(method, { onDone, another = false } = {}) {
+/** `via`: where the sign-in runs ("/api/agent/home-login": on the machine Rafiq lives on, its page opened here). */
+export async function signIn(method, { onDone, another = false, via = "/api/auth/login" } = {}) {
   const meta = [...SIGN_INS, ...OTHER_SIGN_INS].find((x) => x.method === method) || { name: method };
   if (meta.warning && !(await confirmDialog({ title: `Sign in to ${meta.name}?`, body: meta.warning, confirm: "I understand, sign in", danger: true }))) return;
   const status = el("div.signin-status", el("span.spinner"), " Starting…");
@@ -44,9 +47,9 @@ export async function signIn(method, { onDone, another = false } = {}) {
     another ? el("p.lead", "Pick a different account in the browser. AFH adds it to the list and keeps using the one you have now.") : null,
     bodyBox, status,
     el("div.actions", el("span", { style: { flex: 1 } }), el("button.btn.ghost", { on: { click: () => dlg.close() } }, "Cancel"))),
-  { small: true, onClose: () => { clearTimeout(timer); if (login && !finished) api.del(`/api/auth/login/${login.id}`).catch(() => {}); } });
+  { small: true, onClose: () => { clearTimeout(timer); if (login && !finished) api.del(`${via}/${login.id}`).catch(() => {}); } });
   try {
-    login = await api.post("/api/auth/login", { method, another });
+    login = await api.post(via, { method, another });
   } catch (e) {
     status.replaceChildren(el("span.err-text", e.message));
     return;
@@ -68,7 +71,7 @@ export async function signIn(method, { onDone, another = false } = {}) {
   }
   const poll = async () => {
     let v;
-    try { v = await api.get(`/api/auth/login/${login.id}`); } catch { v = login; }
+    try { v = await api.get(`${via}/${login.id}`); } catch { v = login; }
     if (v.status === "pending") { timer = setTimeout(poll, 1500); return; }
     finished = true;
     if (v.status === "done") {

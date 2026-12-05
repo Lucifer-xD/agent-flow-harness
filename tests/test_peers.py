@@ -38,6 +38,8 @@ def two_computers(monkeypatch, laptop_replies, server_replies, mode="full", acce
         calls.append((method, path))
         if path == "/relay/api/peers":
             return {"me": LAPTOP, "computers": [dict(SERVER)]}
+        if path == "/relay/api/prefs":
+            return {"sync": True}
         assert path.startswith("/relay/api/peer/c_server/"), path
         rest = path.split("/relay/api/peer/c_server/", 1)[1]
         server.loop = asyncio.get_running_loop()
@@ -637,7 +639,7 @@ def test_the_user_sees_and_fixes_what_the_agent_remembers(account, tmp_path):
 
 def test_the_pulse_tells_the_sidebar_about_a_new_message(account, tmp_path):
     e = make_engine(FakeProvider(["السيرفر شغال."]))
-    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Rafiq", "state": "idle", "waiting": 0, "last": None}
+    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Rafiq", "state": "idle", "waiting": 0, "last": None, "quiet": False}
 
     async def go():
         e.loop = asyncio.get_running_loop()

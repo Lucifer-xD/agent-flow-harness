@@ -95,7 +95,7 @@ class HomeTab extends StatelessWidget {
             ),
             const SizedBox(height: 22),
             Rise(n++, child: _Ask()),
-            if (Account.i.signedIn && Rafiq.i.host != null) ...[const SizedBox(height: 12), Rise(n++, child: const RafiqCard())],
+            if (Rafiq.i.host != null) ...[const SizedBox(height: 12), Rise(n++, child: const RafiqCard())],
             if (!models || !Account.i.signedIn) ...[const SizedBox(height: 14), Rise(n++, child: _Setup(models: models))],
             if (asks.isNotEmpty) ...[
               Head(t('Needs you'), count: asks.length),

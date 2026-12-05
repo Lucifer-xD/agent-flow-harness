@@ -196,6 +196,9 @@ class Engine:
 
         triggers.WATCH.start(self)  # what wakes the personal agent when something happens
         channels.start(self)  # where it reaches the user outside AFH (Telegram)
+        from . import companion
+
+        companion.start(self)  # its health, and letting go of what it learned and never had confirmed
         self.github.start()
 
     async def _start_scheduled(self, job: dict) -> str:
@@ -294,6 +297,13 @@ class Engine:
 
         triggers.WATCH.stop()
         channels.stop()
+        from . import line
+
+        line.close_all()  # the SSH lines to Rafiq on a server
+        task = getattr(self, "_companion", None)
+        if task is not None:
+            task.cancel()
+            self._companion = None
         self.github.stop()
         from .tools.browser import MANAGER as browser
         from .tools.chrome import CHROME
@@ -630,13 +640,23 @@ class Engine:
         if agent.kind == "leader":
             allowed = agentmod.delegate_ids(self.settings())
             rules += [{"action": "subagent", "resource": "*", "effect": "deny"}] + [{"action": "subagent", "resource": d, "effect": "allow"} for d in allowed]
+        rafiq = self._afh(session["id"]).get("origin") == "agent"
+        if rafiq:  # the user's personal agent: their rules for it (allow / ask / never) go last, so they win
+            from . import companion
+
+            rules += companion.gate_rules()
 
         def changed(new_rules: list[dict]) -> None:
             session["permissions"] = [r for r in new_rules if r not in agent.permissions]
             self.store.update_session(session["id"], permissions=session["permissions"])
             self.publish(event("session.permissions", session["id"], permissions=session["permissions"]))
 
-        return perm.Gate(session["id"], rules, self.publish, self.pending, changed)
+        gate = perm.Gate(session["id"], rules, self.publish, self.pending, changed)
+        if rafiq:
+            from . import companion
+
+            gate.why_denied = companion.denied_text
+        return gate
 
     def snapshots_for(self, sid: str, mid: str):
         store = self.store
@@ -1203,6 +1223,9 @@ class Engine:
         # ChatGPT (chat) has its own rules: its real window, the system prompt and tool guide counted, the
         # newest messages kept by size, and a summary of the full text (engine/chatgpt_context.py).
         web = chatctx.is_web(provider)
+        from . import companion
+
+        rafiq = companion.is_rafiq(self, session)
         if not force:
             if len(msgs) < (3 if web else 8) or time.time() - self.compact_failed.get(session["id"], 0) < 600:
                 return False
@@ -1219,12 +1242,17 @@ class Engine:
                 from .runner import estimate_tokens
 
                 estimated = estimate_tokens(to_chat(msgs))
-                if max(measured, estimated) < model.context * compact_ratio(self.settings()):
+                limit = model.context * compact_ratio(self.settings())
+                if rafiq:  # one conversation that never ends: folded at the size the user chose for it (companion.py)
+                    limit = companion.fold_budget(model.context, compact_ratio(self.settings()))
+                if max(measured, estimated) < limit:
                     return False
         if web:
             keep_n = chatctx.keep_count(msgs, model.context) if len(msgs) > 1 else 1
         else:
             keep_n = 6 if len(msgs) > 8 else max(1, len(msgs) // 2)
+            if rafiq and len(msgs) > companion.KEEP + 4:
+                keep_n = companion.KEEP
         if force and web:
             # Asked for by name: everything before the latest request is summarised, even when the window would
             # have room to keep it (on a big window the size rule kept all but the first message: nothing to do).
@@ -1242,9 +1270,13 @@ class Engine:
                 self.publish(event("session.compaction.ended", session["id"], skipped="nothing to compact yet"))
             return False
         self.publish(event("session.compaction.started", session["id"], messages=len(old)))
+        learned = 0
         try:
             if web:
                 summary = await chatctx.summarize(self, session["id"], ref, model.context, old)
+            elif rafiq:  # a companion's notes on the conversation, not a coding log; what it learned goes to memory as not sure
+                summary = chatctx.with_request(await self._complete(ref, companion.SUMMARY, chatctx.framed(companion.SUMMARY, transcript_of(old, brief=True)[-300_000:]), 3000), old)
+                learned = companion.take_learned(self, summary)
             else:
                 # the request being worked on goes in word for word, as on ChatGPT (chat): never only a paraphrase of it
                 summary = chatctx.with_request(await self.summarize_history(session["id"], ref, model, old), old)
@@ -1271,7 +1303,7 @@ class Engine:
         text = summary.strip() + ("\n\n" + "\n\n".join(extra) if extra else "")
         compacted = sum(1 for m in old if m.get("type") != "compaction")
         compaction = {"id": new_id("msg"), "type": "compaction", "text": text, "time": {"created": now_ms()},
-                      "metadata": {"compacted": compacted, "auto": not force}}
+                      "metadata": {"compacted": compacted, "auto": not force, **({"learned": learned} if rafiq and learned else {})}}
         # Nothing is deleted: the summary goes in where it happened, before the messages it keeps.
         # The model reads from the summary on; the user still sees every message above it.
         self.store.insert_before(session["id"], keep[0]["id"], compaction)

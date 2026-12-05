@@ -43,9 +43,14 @@ class OpenAIResponsesProvider:
     def chatgpt(self) -> bool:
         return (self.config.auth or {}).get("type") == "chatgpt"
 
+    @property
+    def plan(self) -> bool:
+        """OpenAI's official plan sharing (auth.py, chatgpt-plan): the public Responses API with the plan paying."""
+        return (self.config.auth or {}).get("type") == "chatgpt-plan"
+
     def headers(self) -> dict[str, str]:
         h = {"content-type": "application/json", "accept": "text/event-stream"}
-        if self.config.api_key and not self.chatgpt:
+        if self.config.api_key and not (self.chatgpt or self.plan):
             h["authorization"] = f"Bearer {self.config.api_key}"
         h.update(self.config.headers)
         return h
@@ -64,9 +69,9 @@ class OpenAIResponsesProvider:
         if thinks:
             body["reasoning"] = {"summary": "auto"}
             if req.variant:
-                body["reasoning"]["effort"] = req.variant if self.chatgpt else extra.get("effort_map", {}).get(req.variant, req.variant)  # ChatGPT lists its own levels
+                body["reasoning"]["effort"] = req.variant if (self.chatgpt or self.plan) else extra.get("effort_map", {}).get(req.variant, req.variant)  # ChatGPT lists its own levels
             body["include"] = ["reasoning.encrypted_content"]
-        if not self.chatgpt:  # the Codex backend rejects both
+        if not (self.chatgpt or self.plan):  # the Codex backend and plan sharing reject both
             if req.max_tokens:
                 body["max_output_tokens"] = req.max_tokens
             if req.temperature is not None and not req.variant:
@@ -87,7 +92,9 @@ class OpenAIResponsesProvider:
     def translate_messages(self, req: ChatRequest, reasoning: bool = False) -> list[dict]:
         out: list[dict] = []
         for m in req.messages:
-            if m.role == "system":
+            if m.role == "system" and self.plan:  # plan sharing rejects system-role items mid-chat
+                out.append({"role": "user", "content": [{"type": "input_text", "text": f"[Note from AFH, not the user] {m.text}"}]})
+            elif m.role == "system":
                 out.append({"role": "developer", "content": [{"type": "input_text", "text": m.text}]})
             elif m.role == "user":
                 parts: list[dict] = [{"type": "input_text", "text": m.text}] if m.text else []
@@ -225,6 +232,8 @@ class OpenAIResponsesProvider:
     async def list_models(self) -> list[ModelInfo]:
         if self.chatgpt:
             return await self._chatgpt_models()
+        if self.plan:
+            return await self._plan_models()
         if not self.config.fetch_models:
             return catalog.merge_static(self.config, [])
         base, signed = await auth.prepare(self.config)
@@ -257,6 +266,34 @@ class OpenAIResponsesProvider:
         if not out:
             raise ProviderError("ChatGPT listed no models for this plan")
         return out  # ids typed in by hand under Edit are added on top by config.models_of
+
+
+    async def _plan_models(self) -> list[ModelInfo]:
+        """The models this account's plan may use, from the public /models with the plan's token: the ones marked
+        to be listed, in OpenAI's order."""
+        base, signed = await auth.prepare(self.config)
+        url = join_url(base, "/models")
+        async with make_client(self.headers() | signed | {"accept": "application/json"}, self._transport) as client:
+            try:
+                resp = await client.get(url)
+            except NETWORK_ERRORS as exc:
+                raise ProviderError(network_error(exc, url)["message"]) from exc
+        if resp.status_code >= 300:
+            body = decode_body(resp.content)
+            raise ProviderError(error_message(body, resp.status_code), resp.status_code, body[:2000])
+        data = resp.json() or {}
+        items = data.get("data") or data.get("models") or []
+        out = []
+        for item in items:
+            if not isinstance(item, dict) or (item.get("visibility") and item.get("visibility") != "list"):
+                continue
+            item = {"slug": item.get("slug") or item.get("id")} | {k: v for k, v in item.items() if k not in ("slug", "visibility")}
+            m = chatgpt_model(item)
+            if m:
+                out.append(m)
+        if not out:
+            raise ProviderError("OpenAI listed no models for this ChatGPT plan")
+        return out
 
 
 CODEX_CLIENT_VERSION = "99.0.0"

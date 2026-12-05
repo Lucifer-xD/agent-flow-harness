@@ -60,7 +60,9 @@ async def guard(request: Request, call_next):
             if token not in remote.state["tokens"]:
                 return JSONResponse({"error": "unauthorized", "remote": True}, status_code=401)
         else:
-            if ACCESS["hosts"] and request.headers.get("host") not in ACCESS["hosts"]:
+            # the host check stops a web page from reaching AFH by a name of its own (DNS rebinding); an API key can't
+            # come from such a page, and through an SSH line (a Rafiq on a server) the name is the far end's own
+            if ACCESS["hosts"] and request.headers.get("host") not in ACCESS["hosts"] and not devapi.check(token):
                 return JSONResponse({"error": "forbidden host"}, status_code=403)
             if ACCESS["token"] and token != ACCESS["token"] and token not in remote.state["tokens"] and not devapi.check(token):
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -1490,7 +1492,8 @@ def provider_copy_key(pid: str, request: Request, body: dict = Body(default={}))
 def _away(request: Request) -> bool:
     """True when the user is not at this computer: the request came through remote control or down the AFH server's line
     (the phone app, the website)."""
-    return _through_remote(request) or (request.headers.get("x-afh-via") == "relay" and not request.headers.get("x-afh-peer"))
+    via = request.headers.get("x-afh-via")
+    return _through_remote(request) or via == "line" or (via == "relay" and not request.headers.get("x-afh-peer"))
 
 
 def _through_remote(request: Request) -> bool:
@@ -1586,8 +1589,80 @@ async def auth_login(body: dict = Body(...)):
             log.info("refresh after sign-in: %s", err)
         engine.publish({"type": "model.updated", "data": {}})
 
-    login = await provider_auth.start(str(body.get("method") or ""), done, another=bool(body.get("another")))
+    login = await provider_auth.start(str(body.get("method") or ""), done, another=bool(body.get("another")), port=int(body.get("port") or 0))
     return login.view()
+
+
+_HOME_LOGINS: dict[str, dict] = {}  # local id -> {"task", "cb", "remote"}
+
+
+@app.post("/api/agent/home-login")
+async def agent_home_login(body: dict = Body(default={})):
+    """Sign the machine Rafiq lives on in to the ChatGPT plan, in this computer's browser. On this computer it is the
+    plain sign-in; elsewhere that machine makes and keeps its own tokens (one sign-in per machine), and this
+    computer only opens the page and passes the answer on."""
+    from .engine import auth as provider_auth, peers
+
+    if peers.home() == peers.HOME_SELF:
+        return await auth_login({"method": "chatgpt-plan"})
+    cb = provider_auth._Callback("/auth/callback")
+    await cb.__aenter__()
+    try:
+        remote = await peers.agent_call(engine, "login", {"op": "start", "port": cb.port})
+    except Exception:
+        await cb.__aexit__(None, None, None)
+        raise
+    lid = str(remote.get("id") or "")
+    if not lid or not str(remote.get("url") or "").startswith("https://auth.openai.com/"):
+        await cb.__aexit__(None, None, None)
+        raise ValueError("Rafiq's machine needs AFH 1.55 or newer for this. Update it first.")
+
+    async def pass_on() -> None:
+        try:
+            query = await asyncio.wait_for(cb.result, 600)
+            await peers.agent_call(engine, "login", {"op": "back", "id": lid, "query": query})
+        except Exception as err:
+            log.info("home plan sign-in: %s", err)
+        finally:
+            await cb.__aexit__(None, None, None)
+
+    _HOME_LOGINS[lid] = {"task": asyncio.create_task(pass_on()), "cb": cb}
+    return remote | {"remote": True}
+
+
+@app.get("/api/agent/home-login/{lid}")
+async def agent_home_login_status(lid: str):
+    from .engine import peers
+
+    if lid not in _HOME_LOGINS:
+        return auth_login_status(lid)
+    return await peers.agent_call(engine, "login", {"op": "status", "id": lid})
+
+
+@app.delete("/api/agent/home-login/{lid}")
+async def agent_home_login_cancel(lid: str):
+    from .engine import peers
+
+    kept = _HOME_LOGINS.pop(lid, None)
+    if not kept:
+        return auth_login_cancel(lid)
+    kept["task"].cancel()
+    try:
+        await peers.agent_call(engine, "login", {"op": "cancel", "id": lid})
+    except Exception:
+        pass
+    return {"ok": True}
+
+
+@app.post("/api/auth/login/{lid}/callback")
+def auth_login_callback(lid: str, body: dict = Body(...)):
+    """A sign-in for this machine finished in another device's browser (the phone, or the computer Rafiq is reached from):
+    that device passes the page's answer on."""
+    from .engine import auth as provider_auth
+
+    if not provider_auth.hand_back(lid, body):
+        raise KeyError(lid)
+    return {"ok": True}
 
 
 @app.get("/api/auth/login/{lid}")
@@ -2148,7 +2223,12 @@ async def agent_update(body: dict = Body(...)):
 
     if "agent" in body:
         peers.set_agent(str(body.get("agent") or ""))
-    return await peers.overview(engine)
+    if "sync" in body:  # the account's Sync: needs the account
+        try:
+            await peers.set_sync(bool(body.get("sync")))
+        except peers.PeerError as exc:
+            return _peer_error(exc)
+    return await peers.overview(engine, fresh="sync" in body)
 
 
 @app.get("/api/agent/chat")
@@ -2166,7 +2246,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call"):
+    if what not in ("send", "stop", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call", *peers.COMPANION):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
@@ -2312,6 +2392,14 @@ async def agent_install_do(what: str, request: Request, body: dict = Body(defaul
         return agent_install.start(engine, body)
     if what == "forget":
         return agent_install.forget(str(body.get("host") or ""))
+    if what == "forget-line":  # this computer lets go of its line to a server (Rafiq stays there)
+        from .engine import line, peers
+
+        lid = str(body.get("id") or "")
+        line.remove(lid)
+        if peers.home() == lid:
+            peers.set_agent("")
+        return agent_install.state()
     raise KeyError(what)
 
 
@@ -2471,6 +2559,8 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return vault.change(body)
     if what == "apps":
         return await peers.apps_change(engine, body)
+    if what in peers.COMPANION:
+        return await peers.companion_call(engine, what, body)
     raise KeyError(what)
 
 

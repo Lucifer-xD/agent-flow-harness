@@ -10,6 +10,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/l10n.dart';
+import '../core/line.dart';
+import '../core/signin.dart' show HostPlanSignIn;
 import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
@@ -19,6 +21,7 @@ import '../ui/look.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_face.dart';
 import 'rafiq.dart';
+import 'rafiq_more.dart';
 
 void _oops(BuildContext context, Object e) {
   if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
@@ -1513,10 +1516,44 @@ class RafiqMemoryPage extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(padding: const EdgeInsets.only(top: 3), child: Icon(LucideIcons.pin, size: 14, color: accent)),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Icon(r.unsure.contains(f) ? LucideIcons.circleHelp : LucideIcons.pin, size: 14, color: r.unsure.contains(f) ? p.text3 : accent),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(f, textDirection: isRtl(f) ? TextDirection.rtl : TextDirection.ltr, style: T.sub.copyWith(color: p.text)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(f, textDirection: isRtl(f) ? TextDirection.rtl : TextDirection.ltr, style: T.sub.copyWith(color: p.text)),
+                          // it learned this by itself: kept loosely until the user says it is right (or a month passes)
+                          if (r.unsure.contains(f))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Row(
+                                children: [
+                                  Text(t('Not sure yet'), style: T.tiny.copyWith(color: p.text3)),
+                                  const Spacer(),
+                                  Press(
+                                    onTap: () => _change(context, {'action': 'confirm', 'old': f}),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                                      decoration: BoxDecoration(color: accent.withValues(alpha: .16), borderRadius: BorderRadius.circular(12)),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(LucideIcons.check, size: 13, color: accent),
+                                          const SizedBox(width: 5),
+                                          Text(t('Right'), style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1568,14 +1605,13 @@ class RafiqSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Settings.i,
+    listenable: Listenable.merge([Settings.i, Rafiq.i, Lines.i, Account.i]),
     builder: (context, _) {
       final p = context.p;
       final r = Rafiq.i;
       final look = r.look;
       final mood = '${r.profile['personality'] ?? 'funny'}';
       final instructions = '${r.profile['instructions'] ?? ''}';
-      final others = [for (final c in Account.i.computers) if (c.online && c.id != r.host?.id) c];
       final m = r.model;
       Widget choice(String title, String key, List<(String, String)> options) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -1719,18 +1755,8 @@ class RafiqSettingsPage extends StatelessWidget {
               ],
             ),
           ),
-          Head(t('Lives on')),
-          Group(
-            note: others.isEmpty ? null : t('Each computer can hold its own. This picks which one this phone talks to.'),
-            children: [
-              Tile(
-                r.host?.name ?? t('Nowhere yet'),
-                sub: r.online ? t('Online') : t('Offline'),
-                lead: Dot(r.online ? accent : p.text3, size: 10),
-              ),
-              for (final c in others) Tile(c.name, sub: t('Talk to the one here instead'), icon: LucideIcons.arrowLeftRight, onTap: () => Rafiq.i.moveTo(c)),
-            ],
-          ),
+          ...rafiqHomeSections(context, accent),
+          ...rafiqCompanionSections(context, accent),
           if (r.hasChannels) ...[
             Head(t('Reach you anywhere')),
             Group(
@@ -1800,6 +1826,26 @@ class _ModelSheetState extends State<_ModelSheet> {
   String _q = '';
   String? _open; // the model whose effort levels are showing
   final _search = TextEditingController();
+  HostPlanSignIn? _plan; // signing Rafiq's own machine in to the ChatGPT plan, in this phone's browser
+
+  Future<void> _usePlan() async {
+    final pc = Rafiq.i.pc;
+    if (pc == null) return;
+    final s = HostPlanSignIn();
+    setState(() => _plan = s);
+    try {
+      final who = await s.run(pc);
+      if (who == null || !mounted) return;
+      Tap.mid();
+      final d = await Rafiq.i.models();
+      if (mounted) setState(() => _data = d);
+      if (mounted) toast(context, t('{} can use your ChatGPT plan now', Rafiq.i.name));
+    } catch (e) {
+      if (mounted) _oops(context, e);
+    } finally {
+      if (mounted) setState(() => _plan = null);
+    }
+  }
 
   @override
   void initState() {
@@ -1855,6 +1901,20 @@ class _ModelSheetState extends State<_ModelSheet> {
         Field(_search, hint: t('Search models'), icon: LucideIcons.search, onChanged: (v) => setState(() => _q = v)),
         const SizedBox(height: 6),
         Text(t('The models on {}. Its own choice: your threads keep theirs.', '${_data!['computer'] ?? ''}'), style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+        if (!asList(_data!['models']).any((m) => m['providerID'] == 'chatgpt-plan')) ...[
+          const SizedBox(height: 12),
+          Group(
+            children: [
+              Tile(
+                _plan != null ? t('Waiting for OpenAI\'s page…') : t('Use my ChatGPT plan'),
+                sub: t('OpenAI\'s own sign-in for apps, made for {}\'s machine itself. Go, Plus, Pro or Business.', Rafiq.i.name),
+                icon: LucideIcons.sparkles,
+                trail: _plan != null ? const Pulse(size: 16) : Icon(LucideIcons.chevronRight, size: 16, color: p.text3),
+                onTap: _plan != null ? () => _plan?.cancel() : _usePlan,
+              ),
+            ],
+          ),
+        ],
         if (groups.isEmpty) Empty(LucideIcons.sparkles, t('No models'), t('Add a provider in AFH on that computer.')),
         for (final e in groups.entries) ...[
           Head(e.key, top: 18),

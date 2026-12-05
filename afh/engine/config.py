@@ -284,7 +284,7 @@ def _model(d: dict) -> ModelInfo:
 
 
 OVERRIDABLE = ("name", "context", "output", "variants", "input", "reasoning")
-SELF_DESCRIBING = {"chatgpt", "antigravity", "kilo"}  # providers whose model list carries context, effort levels and inputs
+SELF_DESCRIBING = {"chatgpt", "chatgpt-plan", "antigravity", "kilo"}  # providers whose model list carries context, effort levels and inputs
 
 
 def _keyless_free(p: dict, catalog: str | None) -> bool:

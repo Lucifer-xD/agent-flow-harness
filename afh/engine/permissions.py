@@ -68,13 +68,14 @@ class Gate:
         self.publish = publish
         self.pending = pending
         self.on_rules_changed = on_rules_changed
+        self.why_denied: Callable[[str, list[str]], str] | None = None  # the personal agent's rules say it in their own words
 
     async def require(self, action: str, resources: list[str], metadata: dict | None = None) -> None:
         effect = decide(self.rules, action, resources)
         if effect == "allow":
             return
         if effect == "deny":
-            raise PermissionDenied(f"'{action}' is not allowed in this thread (read-only or denied by its rules)")
+            raise PermissionDenied(self.why_denied(action, resources) if self.why_denied else f"'{action}' is not allowed in this thread (read-only or denied by its rules)")
         req = Request(self.session_id, action, resources, metadata or {})
         self.pending[req.id] = req
         self.publish(event("permission.asked", self.session_id, id=req.id, action=action, resources=resources, metadata=metadata or {}, save=["*"]))

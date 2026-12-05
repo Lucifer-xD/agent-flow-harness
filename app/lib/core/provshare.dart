@@ -201,7 +201,7 @@ Future<Synced> syncProviders(Pc pc) async {
   final there = await computerProviders(pc);
   final ids = {for (final x in there) '${x['id']}'};
   for (final p in [...providers]) {
-    if ((s.accounts[p.id] ?? const []).isEmpty) continue;
+    if ((s.accounts[p.id] ?? const []).isEmpty || p.login == 'chatgpt-plan') continue; // one sign-in per device (see HostPlanSignIn)
     final mark = s.accountMarks(p.id);
     if (sent[p.id] == mark && ids.contains(p.id)) continue;
     try {
@@ -213,6 +213,7 @@ Future<Synced> syncProviders(Pc pc) async {
   for (final x in there) {
     final id = '${x['id']}';
     if (x['hasKey'] != true && x['signedIn'] != true) continue;
+    if (id == 'chatgpt-plan') continue; // one sign-in per device: that machine's tokens stay there
     final mark = ([for (final a in (x['accounts'] as List? ?? const [])) if (a is Map && a['enabled'] != false) '${a['id']}']..sort()).join(',');
     if (gone.contains(id) || got[id] == mark) continue;
     try {

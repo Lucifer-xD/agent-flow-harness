@@ -2,6 +2,26 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.55.0 and phone app 2.7.0 (2026-12-05)
+
+**Rafiq on your own server, from your phone alone; the ChatGPT plan through OpenAI's official sign-in**
+
+- **Rafiq with no computer at all:** the phone puts Rafiq on your server by itself: its address, the user and the password, once. The password lets the phone's own key in and is kept nowhere; then everything goes straight over SSH. Already on a server? Connect to it, and the phone gets a key of its own.
+- **No account needed:** Rafiq works without an AFH account, on a computer or a server. Signing in is only for Sync.
+- **Sync, your choice:** on, your phone and your computers share one Rafiq and your model sign-ins, as one account. Off, the Rafiq on your computer stays there, and nothing between you and the one on your phone shows up on the computer, even on the same account.
+- **A computer reaches a server the same way:** AFH on a computer talks to a Rafiq on your server over SSH with its own key, also with no account.
+- **Its memory of the chat, explained and in your hands:** Rafiq keeps one conversation forever. Past the size you pick (Short, Balanced or Long), the oldest part is folded into its own notes: promises, what waits, who is who. Nothing is deleted: every message stays, the fold shows as a line in the chat that opens the notes, and Fold now does it on demand.
+- **It learns about you, carefully:** what it learns on its own is marked not sure until you say it is right; facts are taken only from your own words.
+- **Rules:** allow, ask or never, for running commands, changing files, the browser, your apps, sending for you, deleting, spending money and your other computers. Ask puts a card in the chat and waits for your yes.
+- **Manners:** quiet hours, at most so many nudges a day, and a morning brief at the time you pick. Your routines and triggers always run.
+- **Health of its machine:** the disk, memory, the processor and a model that keeps failing, on a card in Settings, and once in the chat and on Telegram when something is wrong.
+- **Quick replies and reactions:** buttons under its message when a few words would do, and a reaction on any message (long-press on the phone).
+- **Start over:** reset its browser (signed out everywhere), or reset Rafiq itself: the conversation, memory, name and look, rules, routines, triggers, Telegram and vault go; the machine it runs on, AFH and your model sign-ins stay, so it is there at once, as on its first day.
+- **ChatGPT plan, the official way:** a new sign-in, ChatGPT plan (official): OpenAI's own sign-in for apps. You approve AFH on OpenAI's page, your Go, Plus, Pro or Business plan pays, and you can cap what AFH uses in ChatGPT's settings. For a Rafiq on a server, the server signs in itself through your phone's or computer's browser, and its sign-in stays there: nothing is copied between devices.
+- **Google Antigravity, protected:** Google's terms allow Antigravity only inside Antigravity, and it turns accounts off for use from other apps. AFH now says so plainly before you sign in, Rafiq never runs on it (it moves to another model by itself), and the moment Google answers that an account is turned off, AFH sends nothing more on it, so it can't count a second time.
+- **Gmail from a server:** connecting Gmail and the other Google apps for a Rafiq on a server works again: the sign-in's way back was refused.
+- **In Arabic:** every new screen and message, on the desktop and the phone.
+
 ## Phone app 2.6.2 (2026-12-05)
 
 **A new install starts from zero**

@@ -57,6 +57,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
       final found = [for (final p in providers) if ('${p.name} ${p.id}'.toLowerCase().contains(q)) p];
       final ready = [for (final p in providers) if (p.ready) p];
       int rank(Provider p) => switch (p.id) {
+        'chatgpt-plan' => 7,
         'chatgpt-chat' => 6,
         'chatgpt' => 5,
         'antigravity' => 4,
@@ -705,6 +706,19 @@ class _ProviderScreenState extends State<ProviderScreen> {
   Future<void> _signIn() async {
     FocusScope.of(context).unfocus();
     if (p.login == 'chatgpt-web') return _signInOnSite();
+    if (p.login == 'antigravity' &&
+        !await confirm(
+          context,
+          t('Sign in to Google Antigravity?'),
+          t(
+            'Google\'s terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps (AFH too), sometimes after a few messages; a second time can be permanent. Rafiq never runs on it, and AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, or the ChatGPT plan (official) instead.',
+          ),
+          t('I understand, sign in'),
+          danger: true,
+        )) {
+      return;
+    }
+    if (!mounted) return;
     final s = SignIn(p)..onCode = () => mounted ? setState(() {}) : null;
     setState(() {
       _signin = s;
@@ -822,6 +836,9 @@ class _ProviderScreenState extends State<ProviderScreen> {
   }
 
   String get _signInText => switch (p.login) {
+    'chatgpt-plan' => t(
+      'OpenAI\'s own sign-in for apps like AFH: approve AFH on OpenAI\'s page and your Go, Plus, Pro or Business plan pays. You can cap what AFH uses in ChatGPT\'s settings. The safe choice for Rafiq.',
+    ),
     'chatgpt' => t('Chat on your ChatGPT plan. No API key and no extra cost.'),
     'chatgpt-web' => t('The normal ChatGPT chat with your own account, the one on chatgpt.com. Not Codex.'),
     'copilot' => t('Sign in with the GitHub account that has Copilot, and chat on that plan.'),
@@ -832,6 +849,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
   };
 
   String get _signInLabel => switch (p.login) {
+    'chatgpt-plan' => t('Continue with ChatGPT'),
     'chatgpt' => t('Sign in with ChatGPT'),
     'chatgpt-web' => t('Sign in to ChatGPT'),
     'copilot' => t('Sign in with GitHub'),
