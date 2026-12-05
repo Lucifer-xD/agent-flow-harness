@@ -2,6 +2,7 @@ import AVFoundation
 import CallKit
 import Flutter
 import UIKit
+import AuthenticationServices
 
 /// A call with the user's agent, as the phone knows calls (CallKit). While it is on, the system keeps the app
 /// running behind other apps and shows the call in the Dynamic Island, the status bar and on the lock screen, where
@@ -116,6 +117,37 @@ final class CallLine: NSObject, CXProviderDelegate {
   }
 }
 
+/// Sign-in pages in Safari's own sign-in sheet: it shares Safari's cookies, so accounts the person
+/// is already signed in to there are used, and AFH stays in front to hear the localhost redirect.
+/// The redirect goes to http://localhost, never to this scheme, so AFH closes the sheet itself.
+final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+  static let shared = WebSignIn()
+  private var session: ASWebAuthenticationSession?
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+      if let w = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first { return w }
+    }
+    return ASPresentationAnchor()
+  }
+
+  func open(_ url: URL) -> Bool {
+    session?.cancel()
+    let s = ASWebAuthenticationSession(url: url, callbackURLScheme: "afh-signin") { [weak self] _, _ in
+      self?.session = nil
+    }
+    s.presentationContextProvider = self
+    s.prefersEphemeralWebBrowserSession = false
+    session = s
+    return s.start()
+  }
+
+  func close() {
+    session?.cancel()
+    session = nil
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
@@ -157,6 +189,19 @@ final class CallLine: NSObject, CXProviderDelegate {
       default: result(FlutterMethodNotImplemented)
       }
     }
+    FlutterMethodChannel(name: "afh/websignin", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in
+        switch call.method {
+        case "open":
+          guard let raw = (call.arguments as? [String: Any])?["url"] as? String,
+                let url = URL(string: raw), url.scheme == "https" else { return result(false) }
+          result(WebSignIn.shared.open(url))
+        case "close":
+          WebSignIn.shared.close()
+          result(nil)
+        default: result(FlutterMethodNotImplemented)
+        }
+      }
     FlutterMethodChannel(name: "afh/keyboard", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         if call.method == "awake" {

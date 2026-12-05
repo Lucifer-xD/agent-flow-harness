@@ -1432,4 +1432,7 @@ const Map<String, String> ar = {
   'Sweet, with a flower': 'لطيفة، ومعاها وردة',
   'Sporty. Never sits still': 'رياضي. مبيقعدش ثانية',
   'A small robot with a bow tie': 'روبوت صغير ببابيون',
+  '{} stopped answering. Try again.': 'توقف {} عن الرد. جرّب مرة أخرى.',
+  '{} sent back nothing. Try again, or sign in to it again.': 'لم يرسل {} أي رد. جرّب مرة أخرى، أو سجّل الدخول إليه من جديد.',
+  'This page has its own sign-in. Already signed in to ChatGPT in Safari? Use the ChatGPT plan (official) instead: it opens Safari, so you are already in.': 'هذه الصفحة لها تسجيل دخول خاص بها. مسجّل دخولك في ChatGPT على سفاري؟ استخدم خطة ChatGPT (الرسمية) بدلًا منها: تفتح سفاري، فتكون مسجّل الدخول بالفعل.',
 };

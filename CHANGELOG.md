@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.59.1 and phone app 2.9.1 (2026-12-05)
+
+**Sign in where you already are, and no more endless Thinking**
+
+- **iPhone sign-ins use Safari:** sign-ins now open in Safari's own sign-in sheet, so the accounts you are already signed in to in Safari are right there (Google, OpenAI, GitHub, app connections for Rafiq). Android already used your default browser. ChatGPT (chat) still has its own page; on iPhone it now points you to the ChatGPT plan (official), which opens Safari.
+- **Gemini (web) on the phone:** when Gemini goes quiet, the chat says so after a while instead of staying on Thinking forever, and an empty answer says so too.
+- **Several Google or ChatGPT accounts:** when one account's browser sign-in stops working, AFH moves on to your next account instead of stopping, and that one rests.
+
 ## 1.59.0 and phone app 2.9.0 (2026-12-05)
 
 **Rafiq, alive: it reads, types, reacts, and has a body of its own**

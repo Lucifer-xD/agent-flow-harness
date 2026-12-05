@@ -268,17 +268,30 @@ def _pick(engine: "Engine", pid: str, accs: list[dict], cfg: Any, model_id: str)
     return "switch", best, why, 0.0
 
 
+SIGNED_OUT_REST = 6 * 3600  # a browser sign-in that stopped working rarely comes back on its own
+
+
+def _signed_out(cfg: Any, ev: dict) -> bool:
+    """A browser sign-in (Gemini web, ChatGPT chat) this account lost: the others may still work. Antigravity
+    never moves (Google turns it off account by account, so the next one would be at the same risk)."""
+    t = ((getattr(cfg, "auth", None) or {}).get("type") or "")
+    return ev.get("kind") == "auth" and t in ("gemini-web", "chatgpt-web")
+
+
 def on_refusal(provider: Any, ev: dict) -> bool:
     """A step was refused. True when it was this account's limit and another account can take
     over: the account rests and the caller runs the step again."""
     cfg = provider.config
     kind, until = limits.classify(ev)
+    signed_out = _signed_out(cfg, ev)
+    if signed_out:
+        kind, until = "used_up", time.time() + SIGNED_OUT_REST
     if kind != "used_up" or not cfg.account_id:
         return False
     _, accs = pool(cfg.id)
     if len(accs) < 2 or not any(a["id"] == cfg.account_id for a in accs):
         return False
-    rest(cfg.id, cfg.account_id, until, limits.short_reason(ev) or "limit reached")
+    rest(cfg.id, cfg.account_id, until, "signed out" if signed_out else (limits.short_reason(ev) or "limit reached"))
     log.info("%s account %s rests until %s", cfg.id, cfg.account_id, _when(until))
     return True
 

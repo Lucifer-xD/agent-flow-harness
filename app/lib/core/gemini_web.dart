@@ -281,7 +281,12 @@ Stream<Delta> geminiWebReply(Provider p, String model, String? effort, String sy
     }
     if (res.statusCode >= 300) throw AiError(t('Gemini answered {}.', res.statusCode));
     var buf = '', shown = '', thought = '';
-    await for (final piece in res.stream.transform(utf8.decoder)) {
+    // a silent stream used to leave the chat on "Thinking" forever
+    final idle = res.stream.timeout(const Duration(seconds: 75), onTimeout: (sink) {
+      sink.addError(AiError(t('{} stopped answering. Try again.', p.name)));
+      sink.close();
+    });
+    await for (final piece in idle.transform(utf8.decoder)) {
       buf += piece;
       final (parts, rest) = geminiFrames(buf);
       buf = rest;
@@ -319,6 +324,7 @@ Stream<Delta> geminiWebReply(Provider p, String model, String? effort, String sy
       }
       if (cancelled()) return;
     }
+    if (shown.isEmpty && !cancelled()) throw AiError(t('{} sent back nothing. Try again, or sign in to it again.', p.name));
     return;
   }
 }

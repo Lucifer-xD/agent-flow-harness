@@ -249,3 +249,19 @@ def test_antigravity_counts_only_the_model_family_in_use():
     assert accmod.used(rep, "claude-sonnet-4-6")[0] == 97.0
     assert accmod.used(rep, "gemini-3-flash")[0] is None  # no Flash window reported
     assert accmod.used({"windows": [], "limited": True}, "x")[0] == 100.0
+
+
+@pytest.mark.parametrize("kind, moves", [("gemini-web", True), ("chatgpt-web", True), ("antigravity", False)])
+def test_a_lost_browser_sign_in_moves_to_the_next_account(state, kind, moves):
+    accs = [{"id": "g1", "label": "one", "auth": {"type": kind}, "enabled": True}, {"id": "g2", "label": "two", "auth": {"type": kind}, "enabled": True}]
+    provcfg.PATH.write_text(json.dumps({"providers": {"gem": {"id": "gem", "name": "Gem", "kind": "openai", "base_url": "http://x", "enabled": True,
+                                                                "accounts": accs, "active": "g1", "auth": {"type": kind}}}}))
+
+    class P:
+        config = ProviderConfig(id="gem", name="Gem", kind="openai", base_url="http://x", auth={"type": kind}, account_id="g1", account_label="one")
+
+    refused = {"type": "error", "message": "Gemini didn't accept Google account 4", "status": 401, "kind": "auth", "response": ""}
+    assert accmod.on_refusal(P, refused) is moves
+    assert bool(accmod.resting("gem", "g1")) is moves
+    if moves:
+        assert accmod.resting("gem", "g1")["why"] == "signed out"

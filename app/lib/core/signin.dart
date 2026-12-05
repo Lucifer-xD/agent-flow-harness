@@ -24,6 +24,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -189,13 +190,7 @@ class SignIn {
 
   Future<T> _wait<T>(Future<T> f) => Future.any([f, _cancel.future.then<T>((_) => throw _Cancelled())]).timeout(_timeout);
 
-  Future<void> _open(Uri url) async {
-    // an in-app browser: on iPhone it keeps the app awake to hear the redirect, and Google's sign-in
-    // (used by many OpenAI accounts) refuses plain web views
-    if (!await launchUrl(url, mode: LaunchMode.inAppBrowserView)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    }
-  }
+  Future<void> _open(Uri url) => openSignInPage(url);
 
   void _showCode(Map<String, dynamic> dev, String site, String fallback) {
     code = '${dev['user_code'] ?? ''}';
@@ -880,7 +875,7 @@ Future<Map<String, dynamic>> _geminiSession(Map<String, dynamic> auth, {int? ind
         url = url.resolve(loc);
         continue;
       }
-      page = await res.transform(utf8.decoder).join();
+      page = await res.transform(utf8.decoder).join().timeout(_short);
       break;
     }
   } finally {
@@ -948,6 +943,34 @@ Future<void> saveGeminiWebAccounts(Provider p, List<Map<String, dynamic>> chosen
   await Settings.i.addAccounts(p.id, [
     for (final a in chosen) {'auth': a, if ('${a['account'] ?? ''}'.isNotEmpty) 'label': '${a['account']}'},
   ]);
+}
+
+const _webSignIn = MethodChannel('afh/websignin');
+
+/// Opens a sign-in page where the person is already signed in. iPhone: Safari's own sign-in sheet
+/// (it shares Safari's cookies, unlike an in-app browser, and keeps AFH awake to hear the redirect).
+/// Android: a Custom Tab of the default browser, which shares that browser's cookies.
+Future<void> openSignInPage(Uri url) async {
+  if (Platform.isIOS) {
+    try {
+      if (await _webSignIn.invokeMethod<bool>('open', {'url': '$url'}) == true) return;
+    } catch (_) {}
+  }
+  if (!await launchUrl(url, mode: LaunchMode.inAppBrowserView)) {
+    await launchUrl(url, mode: LaunchMode.externalApplication);
+  }
+}
+
+/// Closes the sign-in sheet once the sign-in is done.
+Future<void> closeSignInPage() async {
+  if (Platform.isIOS) {
+    try {
+      await _webSignIn.invokeMethod<void>('close');
+    } catch (_) {}
+  }
+  try {
+    await closeInAppWebView();
+  } catch (_) {}
 }
 
 /// Opens Google's "Verify your account" page in the phone's browser.
@@ -1119,9 +1142,7 @@ class HostPlanSignIn {
       if (lid.isEmpty || !url.startsWith('https://auth.openai.com/')) {
         throw AiError('Rafiq\'s machine needs AFH 1.55 or newer for this. Update it first.');
       }
-      if (!await launchUrl(Uri.parse(url), mode: LaunchMode.inAppBrowserView)) {
-        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      }
+      await openSignInPage(Uri.parse(url));
       final query = await _wait(cb.result);
       await pc.post('/api/auth/login/$lid/callback', query);
       for (var i = 0; i < 90; i++) {
@@ -1193,7 +1214,7 @@ class _Callback {
       res.write('{}');
       await res.close();
       if (!_result.isCompleted) _result.complete(posted);
-      unawaited(closeInAppWebView().catchError((_) {}));
+      unawaited(closeSignInPage());
       return;
     }
     if (req.uri.path != path) {
@@ -1221,7 +1242,7 @@ class _Callback {
     res.write('$_head$_style<div><h1>${ok ? 'Signed in' : 'Sign-in failed'}</h1><p>${const HtmlEscape().convert(text)}</p>$_back</div>');
     await res.close();
     if (!_result.isCompleted) _result.complete(Map.of(q));
-    unawaited(closeInAppWebView().catchError((_) {})); // iPhone: closes the sign-in sheet
+    unawaited(closeSignInPage()); // iPhone: closes the sign-in sheet
   }
 
   Future<void> close() async {

@@ -3,6 +3,7 @@
 // password is typed into chatgpt.com and nothing else: AFH never sees it.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -130,8 +131,11 @@ class _ChatgptSignInScreenState extends State<ChatgptSignInScreen> {
                       children: [
                         Text(t('Sign in to ChatGPT'), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text)),
                         Text(
-                          _error ?? t('You sign in on chatgpt.com itself. AFH never sees your password.'),
-                          maxLines: 2,
+                          _error ??
+                              (Platform.isIOS
+                                  ? t('This page has its own sign-in. Already signed in to ChatGPT in Safari? Use the ChatGPT plan (official) instead: it opens Safari, so you are already in.')
+                                  : t('You sign in on chatgpt.com itself. AFH never sees your password.')),
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: T.small.copyWith(color: _error != null ? p.bad : p.text3),
                         ),

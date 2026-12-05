@@ -11,7 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/l10n.dart';
 import '../core/line.dart';
-import '../core/signin.dart' show HostPlanSignIn;
+import '../core/signin.dart' show HostPlanSignIn, closeSignInPage, openSignInPage;
 import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
@@ -152,6 +152,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
       final st = '${c?['state']}';
       if (st == 'connected' || st == 'connecting') {
         _waitingFor = null;
+        unawaited(closeSignInPage());
         Tap.heavy();
         Rafiq.i.joy.value++;
         toast(context, t('{} is connected.', '${c?['name']}'), icon: LucideIcons.check);
@@ -177,7 +178,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
       if (url.isNotEmpty) {
         _waitingFor = '${c['id']}';
         final u = Uri.parse(url);
-        if (!await launchUrl(u, mode: LaunchMode.inAppBrowserView)) await launchUrl(u, mode: LaunchMode.externalApplication);
+        await openSignInPage(u);
       } else if (got['connected'] == true) {
         Tap.heavy();
         Rafiq.i.joy.value++;
@@ -224,7 +225,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
       if (link.isNotEmpty) {
         _waitingFor = '${got['id'] ?? ''}';
         final u = Uri.parse(link);
-        if (!await launchUrl(u, mode: LaunchMode.inAppBrowserView)) await launchUrl(u, mode: LaunchMode.externalApplication);
+        await openSignInPage(u);
       } else if (got['connected'] == true) {
         Tap.heavy();
         Rafiq.i.joy.value++;
