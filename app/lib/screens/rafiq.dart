@@ -698,7 +698,7 @@ class _Away extends StatelessWidget {
           Rise(3, child: Btn(t('Connect to one already on a server'), icon: LucideIcons.link, kind: Kind.soft, onTap: () => openRafiqServer(context, accent, connect: true))),
           const SizedBox(height: 10),
           if (!signed)
-            Rise(4, child: Btn(t('Sign in to reach the one on your computer'), icon: LucideIcons.userRound, kind: Kind.ghost, onTap: () => go(context, const SignInScreen()))),
+            Rise(4, child: Btn(t('Reach the one on my computer'), icon: LucideIcons.userRound, kind: Kind.ghost, onTap: () => go(context, const SignInScreen()))),
         ],
         if (any || signed)
           Rise(
@@ -769,6 +769,28 @@ class _Chat extends StatelessWidget {
           ),
         );
       }
+    }
+    if (r.loaded && r.online && r.model['ready'] == false) {
+      // a fresh Rafiq (on a new server, say) has no model yet: say so where its reply would be, with the way to give it one
+      items.add(
+        Padding(
+          key: const ValueKey('nomodel'),
+          padding: const EdgeInsets.fromLTRB(gutter, 10, gutter, 0),
+          child: Rise(
+            0,
+            child: Press(
+              onTap: () => pickRafiqModel(context, accent), // the whole card, not only its action
+              child: Note(
+                t('{} has no model to think with yet, so it can\'t answer. Give it one: your ChatGPT plan, or a free model.', r.name),
+                icon: LucideIcons.sparkles,
+                color: accent,
+                action: t('Choose a model'),
+                onTap: () => pickRafiqModel(context, accent),
+              ),
+            ),
+          ),
+        ),
+      );
     }
     if (r.error != null && r.loaded && r.online) {
       items.add(Padding(padding: const EdgeInsets.fromLTRB(gutter, 10, gutter, 0), child: Note(r.error!, icon: LucideIcons.circleAlert, color: p.bad)));

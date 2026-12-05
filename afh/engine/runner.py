@@ -352,6 +352,7 @@ class Run:
         self.emit("session.execution.started")
         store.touch(self.sid)
         failed = False
+        self.step_saved = False
         try:
             agent = e.agent_for(self.session)
             gate = e.gate_for(self.session, agent)
@@ -359,6 +360,7 @@ class Run:
             for step in range(max_steps):
                 if self.abort.is_set():
                     raise Interrupted()
+                self.step_saved = False
                 self.take_notes()
                 e.check_budget(self.session)
                 await e.maybe_compact(self.session, agent)  # also mid-run: long tool chains can outgrow the window
@@ -372,6 +374,7 @@ class Run:
                 if provider.config.account_id and len(accountsmod.pool(provider.config.id)[1]) > 1:
                     msg["account"] = {"id": provider.config.account_id, "label": provider.config.account_label}
                 store.add_message(self.sid, msg)
+                self.step_saved = True
                 self.msg = msg
                 self.emit("session.step.started", assistantMessageID=msg["id"], agent=agent.id, model=model_ref, started=msg["time"]["created"])
                 tools = e.tools_for(self.session, agent)
@@ -489,13 +492,16 @@ class Run:
         except ProviderError as err:
             failed = True
             self.emit("session.execution.failed", error=err.to_dict())
+            self._keep_failure(err.to_dict())
         except BudgetExceeded as err:
             failed = True
             self.emit("session.execution.failed", error={"type": "Spending limit reached", "message": str(err)})
+            self._keep_failure({"type": "Spending limit reached", "message": str(err)})
         except Exception as err:  # a bug in the engine: surface it, don't hang the thread
             failed = True
             log.exception("run failed")
             self.emit("session.execution.failed", error={"type": type(err).__name__, "message": str(err)})
+            self._keep_failure({"type": type(err).__name__, "message": str(err)})
         finally:
             store.touch(self.sid, idle=True)
             e.runs.pop(self.sid, None)
@@ -508,6 +514,17 @@ class Run:
                 req.reply("reject", "The run ended")
         if not failed:
             await e.after_run(self.session)
+
+    def _keep_failure(self, error: dict) -> None:
+        """A run that failed before its reply was written (no model, a spending limit, a sign-in that ended) leaves that
+        failure in the thread, so a reload, the agent's chat and the phone all show why nothing came back."""
+        if getattr(self, "step_saved", True):
+            return
+        try:
+            self.engine.store.add_message(self.sid, {"id": new_id("msg"), "type": "assistant", "agent": "", "model": None, "content": [],
+                                                     "error": error, "time": {"created": now_ms(), "completed": now_ms()}})
+        except Exception:  # the failure itself was already reported live
+            log.debug("could not keep the failure", exc_info=True)
 
     async def _stream_step(self, provider, req: ChatRequest, msg: dict, model, model_ref: dict | None = None) -> list[ToolCall]:
         """One model call with retries. Fills msg.content in place and persists it. Returns tool calls to run."""

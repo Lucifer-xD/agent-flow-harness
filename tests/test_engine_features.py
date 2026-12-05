@@ -1257,3 +1257,34 @@ def test_a_new_install_opens_in_onyx_in_its_own_look():
     assert onyx and (ui["accent"], ui["bg"], ui["text"]) == onyx.groups()
     assert re.search(r'^  onyx: \{ mode: "dark", dark: "onyx", light: "onyx-day"', js, re.M) and ui["theme"] == "dark"
     assert appstore.STUDIO_LOOK["preset"] == "sunset" and set(appstore.STUDIO_LOOK) == set(appstore._LOOK_KEYS)
+
+
+# ---- a run that fails before its reply is written ------------------------------------------------
+
+
+def test_failure_before_the_reply_stays_in_the_thread(home, tmp_path):
+    """No model at all (a fresh agent on a new server): the thread keeps why nothing came back, so the agent's chat,
+    the phone and a reload all show it instead of silence."""
+    e = make_engine(FakeProvider([]))
+    e.providers, e.models = {}, {}
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(tmp_path), mode="full")["id"]
+        await e.prompt(sid, "hello")
+        await e.runs[sid].task
+        return sid
+
+    sid = asyncio.run(go())
+    kept = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"]
+    assert len(kept) == 1 and "No model is configured" in kept[0]["error"]["message"]
+    from afh.engine import peers
+
+    b = peers._bubble(kept[0])
+    assert b and b["role"] == "agent" and "No model" in b["error"]
+
+
+def test_a_failed_reply_is_not_kept_twice(home, tmp_path):
+    e = make_engine(FakeProvider(["fine"]))
+    s = asyncio.run(run_prompt(e, tmp_path, "hi"))
+    assert not [m for m in e.store.list_messages(s["id"]) if m.get("type") == "assistant" and m.get("error")]

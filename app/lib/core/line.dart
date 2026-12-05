@@ -339,7 +339,7 @@ class ServerSetup extends ChangeNotifier {
   }
 
   /// The oldest AFH that knows lines (a key per device, x-afh-via: line) and Rafiq's companion settings.
-  static const _needs = '1.55.0';
+  static const _needs = '1.55.1';
 
   static bool _older(String a, String b) {
     final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList(), y = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();

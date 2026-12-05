@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.55.1 and phone app 2.7.1 (2026-12-05)
+
+**A new Rafiq says when it has no model, and gets one in a tap**
+
+- **No more silence:** a Rafiq with no model yet (fresh on a new server, say) used to say nothing at all. Now it says so in the chat, with Choose a model, on the desktop and the phone.
+- **A free model in one tap:** Rafiq's model sheet on the phone has Use a free model: free models on Rafiq's own machine, no account and no key (with the warning that free services may log what you send).
+- **Every failure is kept:** when a run fails before its reply is written (no model, a spending limit, a sign-in that ended), the thread keeps why, so a reload or the phone still shows it.
+- **Phone:** the third button on Rafiq's first screen no longer gets cut off.
+
 ## 1.55.0 and phone app 2.7.0 (2026-12-05)
 
 **Rafiq on your own server, from your phone alone; the ChatGPT plan through OpenAI's official sign-in**

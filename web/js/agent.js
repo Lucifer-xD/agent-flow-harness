@@ -1685,9 +1685,16 @@ export function openAgent(ctx, opts = {}) {
     const last = chat?.messages?.at?.(-1);
     const waits = chat?.waiting || [];
     const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !waits.length;
+    // a fresh Rafiq (on a new server, say) has no model yet: it says so where its reply would be, with the way to give it one
+    const noModel = modelInfo().ready === false && !thinking && !waits.length
+      ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", el("div.ac-ask",
+        el("b", `${name()} has no model to think with yet, so it can't answer.`),
+        el("small", "Give it one: your ChatGPT plan (OpenAI's official sign-in), or a free model."),
+        el("div.ac-ask-foot", el("button.ac-go", { type: "button", on: { click: () => setView("brain") } }, "Choose a model")))))
+      : null;
     tail.replaceChildren(
       ...waits.map((w, i) => el(`div.ac-msg.agent.rise${i === waits.length - 1 ? ".tail" : ""}`, mface(), el("div.ac-mbody", waitingCard(w)))),
-      thinking ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", typing())) : null);
+      thinking ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", typing())) : null, noModel);
   };
 
   // ---- the box you write in ----
@@ -2429,7 +2436,7 @@ export function openAgent(ctx, opts = {}) {
     once("intro", JSON.stringify([name(), homeName()]), drawIntro);
     once("desk", deskSig(), drawDesk);
     drawThread();
-    once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked]), drawTail);
+    once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked, modelInfo().ready, name()]), drawTail);
     once("page", JSON.stringify([view, pageData()]), drawPage);
     once("meet", JSON.stringify([meetStep, meetWhere, shapeKey(l), l.body, l.body2, awake, meetStep === 0 ? "" : meetName]), drawMeet);
     composerState();

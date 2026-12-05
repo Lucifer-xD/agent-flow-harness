@@ -1847,6 +1847,35 @@ class _ModelSheetState extends State<_ModelSheet> {
     }
   }
 
+  bool _freeBusy = false;
+
+  /// Kilo's free models on Rafiq's own machine: no account and no key. Its first free model becomes Rafiq's when it has none.
+  Future<void> _useFree() async {
+    final pc = Rafiq.i.pc;
+    if (pc == null || _freeBusy) return;
+    setState(() => _freeBusy = true);
+    try {
+      await pc.post('/api/providers', {'catalog': 'kilo'});
+      try {
+        await pc.post('/api/providers/kilo/refresh');
+      } catch (_) {} // the list it ships with is enough to start
+      final d = await Rafiq.i.models();
+      if (!mounted) return;
+      setState(() => _data = d);
+      final free = [for (final m in asList(d['models'])) if (m['providerID'] == 'kilo') m];
+      if (Rafiq.i.model['ready'] != true && free.isNotEmpty) {
+        await Rafiq.i.setModel({'providerID': 'kilo', 'id': free.first['id']});
+        Rafiq.i.joy.value++;
+        if (mounted) Navigator.of(context).pop();
+      }
+      Tap.mid();
+    } catch (e) {
+      if (mounted) _oops(context, e);
+    } finally {
+      if (mounted) setState(() => _freeBusy = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1911,6 +1940,20 @@ class _ModelSheetState extends State<_ModelSheet> {
                 icon: LucideIcons.sparkles,
                 trail: _plan != null ? const Pulse(size: 16) : Icon(LucideIcons.chevronRight, size: 16, color: p.text3),
                 onTap: _plan != null ? () => _plan?.cancel() : _usePlan,
+              ),
+            ],
+          ),
+        ],
+        if (!asList(_data!['models']).any((m) => m['providerID'] == 'kilo')) ...[
+          const SizedBox(height: 10),
+          Group(
+            children: [
+              Tile(
+                _freeBusy ? t('Adding free models…') : t('Use a free model'),
+                sub: t('Free models, no account and no key. The companies that run them may log what you send and train on it, so keep private things out.'),
+                icon: LucideIcons.gift,
+                trail: _freeBusy ? const Pulse(size: 16) : Icon(LucideIcons.chevronRight, size: 16, color: p.text3),
+                onTap: _freeBusy ? null : _useFree,
               ),
             ],
           ),

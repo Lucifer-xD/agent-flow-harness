@@ -956,7 +956,8 @@ def abilities(engine: "Engine | None" = None) -> dict:
     found = engine.find_model(dm) if engine and dm else None
     return {"apps": apps, "model": {"provider": dm.get("providerID") or "", "providerName": getattr(getattr(prov, "config", None), "name", "") or "",
                                     "id": dm.get("id") or "", "name": found.name if found else dm.get("id") or "", "variant": dm.get("variant") or "",
-                                    "variants": list(found.variants) if found else []}}
+                                    "variants": list(found.variants) if found else [],
+                                    "ready": bool(found and prov)}}  # false: it has no model it can think with, so the chat offers one
 
 
 def chat_view(engine: "Engine") -> dict:
