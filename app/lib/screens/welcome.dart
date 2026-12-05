@@ -241,7 +241,7 @@ class _Connect extends StatelessWidget {
             1,
             icon: LucideIcons.sparkles,
             title: t('Models'),
-            sub: ready.isEmpty ? t('Sign in with ChatGPT, or use a key from Google, Anthropic, OpenAI and the rest.') : ready.map((x) => x.name).join(', '),
+            sub: ready.isEmpty ? t('Sign in with ChatGPT, use a key from Google, Anthropic, OpenAI and the rest, or start with free models: no account, no key.') : ready.map((x) => x.name).join(', '),
             done: ready.isNotEmpty,
             onTap: () => go(context, const ProvidersScreen()),
             under: Padding(

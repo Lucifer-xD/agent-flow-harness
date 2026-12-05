@@ -303,6 +303,9 @@ class OpenAICompatProvider:
             raise ProviderError(f"{url} did not return JSON") from exc
         items = data.get("data") if isinstance(data, dict) else data
         fetched: list[ModelInfo] = []
+        rows = self.config.extra.get("rows") == "openrouter"
+        if catalog.keyless_free(self.config):  # no key: only what the gateway gives away, its router first
+            items = sorted((i for i in items or [] if isinstance(i, dict) and catalog.row_is_free(i)), key=lambda i: not i.get("autoRouting"))
         for item in items or []:
             if isinstance(item, str):
                 item = {"id": item}
@@ -325,7 +328,7 @@ class OpenAICompatProvider:
             output = item.get("max_output_tokens") or item.get("max_completion_tokens") or (item.get("top_provider") or {}).get("max_completion_tokens")
             model = catalog.guess_model(mid, "openai", name=item.get("display_name") or item.get("name") or "", context=context, output=output)
             model.cost = pricing.from_openrouter(item.get("pricing"))
-            fetched.append(model)
+            fetched.append(catalog.from_row(model, item) if rows else model)
         return catalog.merge_static(self.config, fetched)
 
 

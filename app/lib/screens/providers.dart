@@ -40,11 +40,11 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
 
   Widget _tile(Provider p) => Tile(
     providerTitle(p),
-    sub: p.ready ? connectedText(p) : p.blurb,
+    sub: p.ready ? connectedText(p) : (p.free ? t('Free models, one tap') : p.blurb),
     subMax: 2,
     titleMax: 2,
     lead: LogoBox(p.id, name: p.name),
-    trail: p.ready ? Dot(context.p.good) : (p.login != null ? Pill(t('Sign in'), dense: true) : null),
+    trail: p.ready ? Dot(context.p.good) : (p.free ? Pill(t('Free'), dense: true) : (p.login != null ? Pill(t('Sign in'), dense: true) : null)),
     arrow: true,
     onTap: () => go(context, ProviderScreen(p)),
   );
@@ -63,7 +63,8 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
         'openrouter' => 3,
         _ => p.loginOnly ? 2 : (p.login != null ? 1 : 0),
       };
-      final popular = [for (final p in providers) if (p.featured && !p.ready) p]..sort((a, b) => rank(b) - rank(a));
+      final free = [for (final p in providers) if (p.free && !p.ready) p];
+      final popular = [for (final p in providers) if (p.featured && !p.ready && !p.free) p]..sort((a, b) => rank(b) - rank(a));
       final more = [for (final p in providers) if (!p.featured && !p.ready && !p.own) p];
       return AppPage(
         title: t('Models'),
@@ -92,6 +93,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                 ],
               ),
               if (ready.isNotEmpty) Group(title: t('Connected'), children: [for (final p in ready) _tile(p)]),
+              if (free.isNotEmpty) Group(title: t('Free, no account and no key'), children: [for (final p in free) _tile(p)]),
               Group(title: t('Popular'), children: [for (final p in popular) _tile(p)]),
               if (_all)
                 Group(title: t('More'), children: [for (final p in more) _tile(p)])
@@ -583,9 +585,11 @@ class _ProviderScreenState extends State<ProviderScreen> {
       final url = _base.text.trim();
       if (!RegExp(r'^https?://').hasMatch(url)) return setState(() => _error = t('Enter the server address, starting with http:// or https://'));
       Settings.i.setBaseUrl(p.id, url);
-    } else if (key.isEmpty) {
+    } else if (key.isEmpty && !p.free) {
       return setState(() => _error = t('Paste your API key first.'));
     }
+    final wasFree = Settings.i.strings('free.on').contains(p.id);
+    if (p.free) Settings.i.put('free.on', {...Settings.i.strings('free.on'), p.id}.toList(), quiet: true);
     for (final e in _params.entries) {
       Settings.i.setParam(p.id, e.key, e.value.text.trim());
     }
@@ -611,6 +615,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
         } else {
           await Settings.i.setKey(p.id, old);
         }
+        if (p.free && !wasFree) Settings.i.put('free.on', Settings.i.strings('free.on').where((x) => x != p.id).toList());
         if (p.needsAddress) Settings.i.setBaseUrl(p.id, oldBase);
       } else if (mounted) {
         setState(() => _adding = false);
@@ -743,6 +748,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     final gone = p.own ? t('It is removed from this phone. Your chats stay.') : t('Its key is removed from this phone. Your chats stay.');
     if (!await confirm(context, t('Disconnect {}?', p.name), gone, p.own ? t('Remove') : t('Disconnect'), danger: true)) return;
     await Settings.i.removeAccounts(p.id);
+    if (p.free) Settings.i.put('free.on', Settings.i.strings('free.on').where((x) => x != p.id).toList(), quiet: true);
     Settings.i.put('sync.gone', {...Settings.i.strings('sync.gone'), p.id}.toList(), quiet: true); // not brought back from a computer by itself
     await Settings.i.setShared(p.id, null);
     if (p.needsAddress) Settings.i.setBaseUrl(p.id, null);
@@ -887,6 +893,24 @@ class _ProviderScreenState extends State<ProviderScreen> {
                 ),
               ],
             ],
+            if (p.free && keyFields && !p.ready) ...[
+              Note(t(p.notice), icon: LucideIcons.gift, color: pal.good),
+              const SizedBox(height: 14),
+              Btn(
+                t('Connect, no key'),
+                icon: LucideIcons.plug,
+                busy: _busy,
+                onTap: () {
+                  _key.clear();
+                  _save();
+                },
+              ),
+              Head(t('Or use your own key')),
+            ],
+            if (p.free && p.keyless && p.ready) ...[
+              Note(t(p.notice), icon: LucideIcons.gift, color: pal.good),
+              const SizedBox(height: 14),
+            ],
             if (keyFields) ...[
               if (p.login != null) Head(t('Or paste an API key')),
               if (p.needsAddress) ...[
@@ -971,7 +995,8 @@ class _ProviderScreenState extends State<ProviderScreen> {
             ),
             if (keyFields) ...[
               const SizedBox(height: 18),
-              Btn(_adding ? t('Add account') : (p.ready ? t('Save and check again') : t('Connect')), kind: p.login != null && !_adding ? Kind.soft : Kind.main, busy: _busy, onTap: _save),
+              Btn(_adding ? t('Add account') : (p.ready ? t('Save and check again') : (p.free ? t('Connect with this key') : t('Connect'))),
+                  kind: (p.login != null || p.free) && !_adding ? Kind.soft : Kind.main, busy: _busy, onTap: _save),
               if (_adding) ...[
                 const SizedBox(height: 10),
                 Btn(

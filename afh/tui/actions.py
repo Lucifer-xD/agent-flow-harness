@@ -380,9 +380,15 @@ class Actions:
                 continue
             signed = p and (p.get("signedIn") or (x["method"] == "openrouter" and p.get("hasKey")))
             items.append(Item(x["name"], ("signin", x), ("Signed in" + (f" as {p['account']}" if p.get("account") else "")) if signed else x["sub"], "Sign in with your plan", bool(signed)))
+        for c in data.get("catalog") or []:  # gateways that give models away: one Enter, nothing to paste
+            if c.get("free"):
+                p = have.get(c["id"])
+                items.append(Item(c.get("name") or c["id"], ("free", c), "Connected" if p else "free models · no account, no key", "Free models", bool(p), f"free {c['id']}"))
         items.append(Item("Scan this computer", ("scan", None), "Ollama, LM Studio, vLLM, llama.cpp, Jan", "On this computer"))
         catalog.sort(key=lambda c: ((FEATURED.index(c["id"]) if c["id"] in FEATURED else 99), c.get("name", "").lower()))
         for c in catalog:
+            if c.get("free"):
+                continue
             items.append(Item(c.get("name") or c["id"], ("key", c), "sign in or key" if c.get("login") and c.get("needsKey") else "sign in" if c.get("login") else "API key" if c.get("needsKey") else "no key needed", "API key", False, c["id"]))
         items.append(Item("Custom endpoint…", ("custom", None), "Any OpenAI, Anthropic or Gemini compatible address", "More"))
         picked = await self.push_screen_wait(Picker("Connect a provider", items, placeholder=f"Search {len(items)} providers"))
@@ -393,6 +399,8 @@ class Actions:
             await self.sign_in(value)
         elif kind == "scan":
             await self.scan_local()
+        elif kind == "free":
+            await self.connect_free(value)
         elif kind == "key":
             how = "signin" if value.get("login") and not value.get("needsKey") else "key"
             if value.get("login") and value.get("needsKey"):
@@ -468,6 +476,16 @@ class Actions:
             self.say(f"{srv['name']} added", 3)
             await self.load_catalog()
             self.draw_status()
+
+    async def connect_free(self, c: dict) -> None:
+        """A gateway's free models: say what free costs (it may be logged), then connect with no key."""
+        if not await self.push_screen_wait(Confirm(f"Use {c.get('name') or c['id']}'s free models?", c.get("notice") or "Free models, no account and no key.", "Connect, no key")):
+            return
+        saved = await self.api("POST", "/api/providers", {"id": c["id"], "catalog": c["id"]}, timeout=120)
+        n = len([m for m in saved.get("models") or [] if not m.get("hidden")])
+        self.say(f"{saved.get('name') or c['id']} connected" + (f": {n} free models in /models" if n else ""), 4)
+        await self.load_catalog()
+        self.draw_status()
 
     async def key_form(self, known: dict | None, existing: dict | None = None) -> None:
         custom = not known and not (existing and existing.get("catalog"))

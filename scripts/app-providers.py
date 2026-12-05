@@ -46,6 +46,9 @@ for pid, e in catalog.entries().items():
         item["loginOnly"] = True
     if e.get("needs_key") is False:
         item["noKey"] = True
+    if e.get("free"):  # its free models answer without an account or a key
+        item["free"] = True
+        item["notice"] = e.get("notice") or ""
     if any(h in url for h in LOCAL) or e.get("custom_url"):
         item["local"] = True
     if e.get("fetch_models") is False:

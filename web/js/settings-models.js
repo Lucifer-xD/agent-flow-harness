@@ -160,6 +160,7 @@ function howConnected(p) {
   if (n > 1) return `${plural(n, "key")}`;
   if (p.hasKey) return `API key ${p.keyHint || ""}`.trim();
   if (LOCAL_IDS.has(p.catalog || p.id) || /localhost|127\.0\.0\.1/.test(p.base_url || "")) return "On this computer";
+  if (p.free) return "Free models, no key";
   return p.catalog ? "No key yet" : "Custom endpoint";
 }
 function statusOf(p) {
@@ -201,7 +202,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
     if (opts.onboarding || !configured.length) {
       page.append(el("div.mv-welcome", logoMark(), el("div",
         el("h2", "Welcome to Agent Flow Harness"),
-        el("p.lead", "Connect one model provider to start. Sign in with a plan you already pay for, paste an API key, or use a model running on this computer — those need no key at all."))));
+        el("p.lead", "Connect one model provider to start. Sign in with a plan you already pay for, start with free models (no account, no key), paste an API key, or use a model running on this computer."))));
     } else {
       page.append(el("h2", "Models & accounts"),
         el("p.lead", "The services AFH talks to, the accounts it uses for each, and which models show in the picker."));
@@ -385,7 +386,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
       toggle(p.rotation !== false, async (on) => { await guard(() => api.post(`/api/providers/${p.id}/rotation`, { enabled: on }), on ? "Automatic switching on" : "Automatic switching off"); p.rotation = on; })) : null;
     wrap.append(el("div.card",
       el("div.card-head", el("div", el("h3", n > 1 ? `${plural(n, "account")}` : "Account"),
-        el("p", n > 1 ? "AFH uses one at a time, top first. Use, rename, reorder or turn off any of them." : "Add a second key or sign-in and AFH switches to it when this one nears its limit.")),
+        el("p", n > 1 ? "AFH uses one at a time, top first. Use, rename, reorder or turn off any of them." : p.free && !n ? "Its free models need no key. Add one only to open its paid models too." : "Add a second key or sign-in and AFH switches to it when this one nears its limit.")),
         el("div.ac-adds",
           signInMethod ? el("button.btn.sm", { type: "button", on: { click: () => signIn(signInMethod, { another: true, onDone: () => reload() }) } }, ico("plus"), "Sign in another") : null,
           takesKey ? el("button.btn.sm", { type: "button", on: { click: () => addKey(p) } }, ico("key"), "Add key") : null)),
@@ -393,7 +394,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
 
     const drawList = (acc) => {
       const items = acc?.accounts || (p.accounts || []).map((a) => ({ ...a, state: a.active ? "active" : a.enabled ? "ready" : "off", windows: [] }));
-      if (!items.length) { list.replaceChildren(el("div.empty-row", "No key or sign-in yet. Add one above.")); return; }
+      if (!items.length) { list.replaceChildren(el("div.empty-row", p.free ? p.notice || "Free models, no key." : "No key or sign-in yet. Add one above.")); return; }
       const thr = acc?.prefs?.threshold || 90;
       list.replaceChildren(...items.map((a, i) => {
         const stateText = a.state === "active" ? "In use" : a.state === "resting" ? `Resting until ${timeOf(a.restUntil)}` : a.state === "off" ? "Off" : "Ready";
@@ -637,7 +638,8 @@ export async function modelsPane(pane, ctx, opts = {}) {
       .sort((a, b) => (FEATURED.indexOf(a.id) + 1 || 99) - (FEATURED.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));
     let cat = start;
     let query = "";
-    const CATS = [["signin", "Sign in", "user", "With a plan you pay for"], ["key", "API key", "key", `${keyed.length} providers`], ["local", "This computer", "monitor", "Free and private"], ["custom", "Custom endpoint", "code", "Any compatible server"], ["shared", "Share code", "clipboard", "From another AFH"]];
+    const free = data.catalog.filter((c) => c.free);
+    const CATS = [["signin", "Sign in", "user", "With a plan you pay for"], free.length ? ["free", "Free models", "sparkle", "No account, no key"] : null, ["key", "API key", "key", `${keyed.length} providers`], ["local", "This computer", "monitor", "Free and private"], ["custom", "Custom endpoint", "code", "Any compatible server"], ["shared", "Share code", "clipboard", "From another AFH"]].filter(Boolean);
     const q = el("input.cn-q", { placeholder: "Search providers: OpenAI, Gemini, Kimi, Ollama…", spellcheck: false, autocomplete: "off" });
     const rail = el("div.cn-rail");
     const list = el("div.cn-list");
@@ -661,6 +663,30 @@ export async function modelsPane(pane, ctx, opts = {}) {
     });
     const keyItems = (pool) => pool.map((c) => entry({ id: c.id, title: c.name, sub: [c.params?.length ? `needs ${c.params.map((x) => x.label.toLowerCase()).join(", ")}` : null, c.models ? plural(c.models, "model") : null, c.kind !== "openai" ? c.kind : null].filter(Boolean).join(" · ") || "API key",
       tag: c.login ? "or sign in" : null, click: () => keyForm(c) }));
+    // A gateway that gives models away: what it is, what it costs you (nothing, but it may be logged), what is free
+    // right now, and one button. The list is asked for without a key, exactly as it will be used.
+    const freeCard = (c) => {
+      const have = byId[c.id];
+      const now = el("div.cf-now", el("div.cn-scan", el("span.spinner"), "Asking what is free right now…"));
+      const go = el("button.btn.primary", { type: "button", disabled: !!have }, have ? ico("check") : ico("plug"), have ? "Connected" : "Connect, no key");
+      go.addEventListener("click", async () => {
+        go.disabled = true;
+        const out = await guard(() => api.post("/api/providers", { catalog: c.id, id: c.id }), `${c.name} connected`);
+        if (out) finish(out); else go.disabled = false;
+      });
+      api.get(`/api/providers/free-models?catalog=${encodeURIComponent(c.id)}`).then((r) => {
+        if (!r.models?.length) { now.replaceChildren(el("div.cf-none", ico("alert"), r.error ? `Couldn't ask right now: ${r.error}` : "Nothing is free there at the moment.")); return; }
+        now.replaceChildren(el("div.cf-lbl", "Free right now"), el("div.cf-models", r.models.map((m, i) => el("span.cf-model", { style: `--i:${Math.min(i, 16)}`, title: m.id },
+          modelLogo(m.id, m.name) ? el("span.cf-logo", { html: modelLogo(m.id, m.name) }) : null, el("b", m.name.replace(/\s*\(free\)\s*$/i, "")),
+          el("small", [m.context ? fmtTokens(m.context) : null, m.image ? "images" : null, m.reasoning ? "thinks" : null].filter(Boolean).join(" · "))))));
+      }).catch((e) => now.replaceChildren(el("div.cf-none", ico("alert"), `Couldn't ask right now: ${e.message}`)));
+      return el("div.cn-free",
+        el("div.cf-head", mono(c.name, c.id, "", c.base_url), el("div.cf-title", el("b", c.name), el("span", have && !have.hasKey ? "Connected without a key" : "Free models, straight from its gateway")), go),
+        el("div.cf-facts", el("span", ico("user"), "No account"), el("span", ico("key"), "No key"), el("span", ico("clock"), "About 200 requests an hour"), el("span.warn", ico("eye"), "May be logged")),
+        el("p.cf-note", c.notice || ""),
+        now,
+        el("p.cf-foot", "Have a key for it? Connect, then add the key on its page to open its paid models too."));
+    };
     const drawList = () => {
       rail.querySelectorAll(".cn-cat").forEach((b) => b.classList.toggle("on", !query && b.dataset.cat === cat));
       const parts = [];
@@ -671,10 +697,15 @@ export async function modelsPane(pane, ctx, opts = {}) {
         const k = keyed.filter((c) => hit(`${c.name} ${c.id}`)).slice(0, 60);
         if (s.length) parts.push(el("div.cn-group", "Sign in"), ...signInItems().filter((_, i) => s.includes(SIGN_INS[i])));
         if (k.length) parts.push(el("div.cn-group", "API key"), ...keyItems(k));
+        const fr = free.filter((c) => hit(`${c.name} ${c.id} free`));
+        if (fr.length) parts.push(el("div.cn-group", "Free models"), ...fr.map((c) => entry({ id: c.id, title: c.name, url: c.base_url, sub: "Free models · no account, no key", on: !!byId[c.id],
+          click: () => { q.value = ""; query = ""; cat = "free"; drawList(); } })));
         if (!parts.length) parts.push(el("div.cn-empty", ico("search"), el("b", "No provider by that name"), el("span", "Add it as a custom endpoint if it speaks the OpenAI, Anthropic or Gemini API."),
           el("button.btn.sm", { type: "button", on: { click: () => { q.value = ""; query = ""; cat = "custom"; drawList(); } } }, ico("code"), "Custom endpoint")));
       } else if (cat === "signin") {
         parts.push(el("p.cn-lead", "Use a plan you already pay for, no API key. Anthropic doesn't allow Claude Pro or Max in other apps: use an API key for Claude, or Claude through Copilot."), ...signInItems());
+      } else if (cat === "free") {
+        parts.push(el("p.cn-lead", "Models you can use right now without an account, a plan or a key. Good for trying AFH and for everyday work that isn't private."), ...free.map(freeCard));
       } else if (cat === "key") {
         parts.push(el("p.cn-lead", "Paste a key from the provider's website. Keys stay on this computer."), ...keyItems(keyed.slice(0, 80)));
         if (keyed.length > 80) parts.push(el("div.cn-more", `${keyed.length - 80} more. Search to find them.`));

@@ -18,6 +18,10 @@ from afh.engine.types import ModelInfo, Provider, ProviderConfig
 # id, display name, wire protocol, base URL, env vars that may hold the key, docs link, adapter knobs.
 # ``needs_key`` False = local servers that accept any/no key.
 
+# Said wherever free hosted models are offered: nobody pays, so the companies behind them may keep what is sent.
+FREE_NOTICE = ("Free models, no account and no key. The companies that run them may log what you send and train on it, "
+               "so keep private things out. About 200 requests an hour, and the list changes as models come and go.")
+
 KNOWN: dict[str, dict] = {
     "openai": {
         "name": "OpenAI", "kind": "openai", "base_url": "https://api.openai.com/v1",
@@ -83,6 +87,18 @@ KNOWN: dict[str, dict] = {
         "headers": {"X-Title": "Agent Flow Harness"},
         "extra": {"effort_style": "openrouter"},  # ``{"reasoning": {"effort": ...}}``
         "login": "openrouter",  # sign in with the browser, or paste a key
+    },
+    # Kilo's gateway answers for its free models without an account or a key (its docs: "unauthenticated access for
+    # free models only", 200 requests an hour per address). AFH calls it as itself. Without a key only the models the
+    # gateway marks free are listed; a Kilo key opens the rest.
+    "kilo": {
+        "name": "Kilo Gateway", "kind": "openai", "base_url": "https://ai-gateway.kilo.ai/api/v1",
+        "env": ["KILO_API_KEY"], "docs": "https://kilo.ai/docs/gateway", "needs_key": False,
+        "headers": {"user-agent": "AFH (+https://agentflowharness.com)", "X-Title": "Agent Flow Harness"},
+        "extra": {"effort_style": "openrouter", "rows": "openrouter", "free_without_key": True},
+        "free": True,
+        "hint": "Free models work with no key. Paste a Kilo key only if you want its paid models too.",
+        "notice": FREE_NOTICE,
     },
     # Sign-in only (engine/auth.py): a subscription pays, there is no API key to paste.
     "chatgpt": {
@@ -316,6 +332,8 @@ _LHM = ["low", "high", "max"]
 _LMH = ["low", "medium", "high"]
 
 STATIC_MODELS: dict[str, list[ModelInfo]] = {
+    # Before the gateway's own list arrives (or when it can't be reached): its free router, which is always there.
+    "kilo": [_m("kilo-auto/free", "Auto Free", 256_000, 32_768, reasoning=True, image=False)],
     # Until the account's own list arrives (fetchAvailableModels replaces these).
     "antigravity": [
         _m("gemini-3.1-pro", "Gemini 3.1 Pro", 1_048_576, 65_535, reasoning=True, variants=["low", "high"]),  # sent as -low / -high
@@ -466,6 +484,39 @@ def guess_model(model_id: str, kind: str, name: str = "", context: int | None = 
         variants=default_variants(model_id, kind) if reasoning else [],
         input=["text", "image"] if supports_images(model_id) else ["text"],
     )
+
+
+def keyless_free(config: ProviderConfig) -> bool:
+    """A gateway that serves its free models without a key, used without one: only those models are listed."""
+    return bool(config.extra.get("free_without_key")) and not config.api_key and not config.auth
+
+
+def _zero(value) -> bool:
+    try:
+        return float(value) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def row_is_free(item: dict) -> bool:
+    """What the gateway says itself (``isFree``); a list without that flag: both prices are zero."""
+    if "isFree" in item:
+        return item["isFree"] is True
+    pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
+    return _zero(pricing.get("prompt")) and _zero(pricing.get("completion"))
+
+
+def from_row(model: ModelInfo, item: dict) -> ModelInfo:
+    """An OpenRouter-shaped row says what the model takes and whether it calls tools and reasons: no guessing."""
+    params = item.get("supported_parameters")
+    if isinstance(params, list):
+        model.tools = "tools" in params
+        model.reasoning = "reasoning" in params or "include_reasoning" in params
+        model.variants = list(_LMH) if "reasoning_effort" in params else []
+    inputs = (item.get("architecture") or {}).get("input_modalities") if isinstance(item.get("architecture"), dict) else None
+    if isinstance(inputs, list):
+        model.input = ["text", "image"] if "image" in inputs else ["text"]
+    return model
 
 
 def static_models(config: ProviderConfig) -> dict[str, ModelInfo]:

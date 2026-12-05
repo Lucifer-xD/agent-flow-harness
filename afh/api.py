@@ -1198,6 +1198,8 @@ def _provider_view(pid: str, p: dict) -> dict:
     out["params"] = p.get("params") or {}
     out["paramFields"] = (cat or {}).get("params", [])
     out["login"] = (cat or {}).get("login")
+    out["free"] = bool((cat or {}).get("free"))  # its free models work without a key
+    out["notice"] = (cat or {}).get("notice")
     return out
 
 
@@ -1206,7 +1208,8 @@ def providers():
     configured = provcfg.load()["providers"]
     catalog = [{"id": pid, "name": k["name"], "kind": k["kind"], "base_url": k["base_url"], "docs": k.get("docs"), "needsKey": k.get("needs_key", True),
                 "env": k.get("env", []), "configured": pid in configured, "customUrl": bool(k.get("custom_url")), "params": k.get("params", []),
-                "hint": k.get("hint"), "login": k.get("login"), "source": k.get("source"), "models": k.get("models_count") or len(STATIC_MODELS.get(pid, []))}
+                "hint": k.get("hint"), "login": k.get("login"), "source": k.get("source"), "models": k.get("models_count") or len(STATIC_MODELS.get(pid, [])),
+                "free": bool(k.get("free")), "notice": k.get("notice")}
                for pid, k in catalog_entries().items() if not k.get("shadow") or pid in configured]
     return {"catalog": catalog, "configured": sorted((_provider_view(pid, p) for pid, p in configured.items()), key=lambda p: p["name"].lower())}
 
@@ -1266,6 +1269,23 @@ async def save_provider(body: dict = Body(...)):
         log.info("refresh after save: %s", err)
     engine.publish({"type": "model.updated", "data": {}})
     return _provider_view(pid, provcfg.entry(pid) or entry)
+
+
+@app.get("/api/providers/free-models")
+async def free_models(catalog: str = "kilo"):
+    """What a free gateway gives away right now, asked without a key, so it can be seen before it is connected."""
+    from .engine.providers.catalog import config_from_catalog, make_provider
+
+    k = catalog_entries().get(catalog)
+    if not k or not k.get("free"):
+        raise ValueError(f"{catalog} has no free models to list")
+    cfg = config_from_catalog(catalog)
+    cfg.api_key, cfg.auth = "", {}
+    try:
+        models = await make_provider(cfg).list_models()
+    except Exception as err:
+        return {"models": [], "error": str(err)}
+    return {"models": [{"id": m.id, "name": m.name, "context": m.context, "tools": m.tools, "reasoning": m.reasoning, "image": "image" in m.input} for m in models]}
 
 
 LOCAL_SERVERS = [

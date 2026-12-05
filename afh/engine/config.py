@@ -284,7 +284,18 @@ def _model(d: dict) -> ModelInfo:
 
 
 OVERRIDABLE = ("name", "context", "output", "variants", "input", "reasoning")
-SELF_DESCRIBING = {"chatgpt", "antigravity"}  # providers whose model list carries context, effort levels and inputs
+SELF_DESCRIBING = {"chatgpt", "antigravity", "kilo"}  # providers whose model list carries context, effort levels and inputs
+
+
+def _keyless_free(p: dict, catalog: str | None) -> bool:
+    """A gateway that gives its free models away, set up without a key: its paid models must not be listed."""
+    from .providers.catalog import entries, env_key
+
+    if not ((p.get("extra") or {}).get("free_without_key") or (entries().get(catalog or "") or {}).get("extra", {}).get("free_without_key")):
+        return False
+    aid = p.get("active") or ""
+    acc = next((a for a in p.get("accounts") or [] if a.get("id") == aid), None) or p
+    return not (acc.get("api_key") or acc.get("auth") or env_key(catalog))
 
 
 def models_of(p: dict, pid: str | None = None) -> list[ModelInfo]:
@@ -299,7 +310,7 @@ def models_of(p: dict, pid: str | None = None) -> list[ModelInfo]:
     out: dict[str, ModelInfo] = {}
     # The endpoint's own list wins outright: guessed ids it did not list would fail when picked.
     # Without one, models.dev's list for this provider, else AFH's static one.
-    known = modelsdev.provider_models(pid, catalog) if not listed else []
+    known = modelsdev.provider_models(pid, catalog) if not listed and not _keyless_free(p, catalog) else []
     if known:
         out = {m.id: m for m in known}
     elif not listed:

@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.54.0 and phone app 2.6.0 (2026-12-05)
+
+**Free models: start with no account and no key**
+
+- **Free models:** a new Free models choice in Connect a provider. One click connects Kilo Gateway's free models with no account, no plan and no key, and AFH is ready to work. Kilo's gateway opens its free models to any app; AFH asks as itself.
+- **See what is free before you connect:** the card lists the models that are free right now, asked for live: the free router that picks one for you, and each model by name with its context size and whether it reads images and thinks.
+- **Only what is really free:** without a key AFH lists only the models the gateway marks free, the router first. Paid models never show up until you add a Kilo key of your own, so nothing fails with a payment error.
+- **What free costs, said plainly:** nobody pays for these models, so the companies that run them may log what you send and train on it. AFH says so on the card, before you connect: keep private things out. About 200 requests an hour, and the list changes as models come and go.
+- **Exact facts for each model:** context, tools, images and effort levels come from the gateway's own list instead of being guessed from the name.
+- **Everywhere:** in Settings, in the terminal app (/connect), in Rafiq's Plug in a provider page, and on the phone (2.6.0): a Free group at the top of Models, one tap, no key.
+- **Arabic:** every new screen, on the computer and on the phone.
+
 ## 1.53.0 and phone app 2.5.0 (2026-12-05)
 
 **Rafiq wakes up when something happens, and reaches you on Telegram**

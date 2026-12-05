@@ -51,6 +51,8 @@ class Provider {
     this.login,
     this.loginOnly = false,
     this.noKey = false,
+    this.free = false,
+    this.notice = '',
     this.local = false,
     this.noFetch = false,
     this.params = const [],
@@ -72,6 +74,8 @@ class Provider {
     login: j['login'] as String?,
     loginOnly: j['loginOnly'] == true,
     noKey: j['noKey'] == true,
+    free: j['free'] == true,
+    notice: j['notice'] as String? ?? '',
     local: j['local'] == true,
     noFetch: j['noFetch'] == true,
     params: [for (final p in (j['params'] as List? ?? const [])) Param(p['name'] as String, p['label'] as String, p['default'] as String? ?? '')],
@@ -92,6 +96,8 @@ class Provider {
     'login': ?login,
     if (loginOnly) 'loginOnly': true,
     if (noKey) 'noKey': true,
+    if (free) 'free': true,
+    if (notice.isNotEmpty) 'notice': notice,
     if (noFetch) 'noFetch': true,
     if (headers.isNotEmpty) 'headers': headers,
     'authHeader': authHeader,
@@ -109,6 +115,8 @@ class Provider {
   final String? login; // 'chatgpt' | 'copilot' | 'openrouter' | 'antigravity'…: the sign-in it takes (signin.dart)
   final bool loginOnly; // a subscription pays, there's no key to paste
   final bool noKey; // local servers that take any key, or none
+  final bool free; // a gateway that gives models away: connects with no account and no key
+  final String notice; // what free costs: said before connecting
   final bool local; // the default address is the desktop's own machine: the phone needs a LAN address
   final bool noFetch; // no usable /models: the built-in list is the list
   final List<Param> params;
@@ -144,8 +152,12 @@ class Provider {
     if (signedIn) return true;
     if (loginOnly) return false;
     if ((Settings.i.keys[id] ?? '').isNotEmpty) return true;
+    if (free && Settings.i.strings('free.on').contains(id)) return true;
     return needsAddress && (Settings.i.baseUrl(id) ?? '').isNotEmpty;
   }
+
+  /// Connected for its free models only: no key, so only what the gateway gives away is listed.
+  bool get keyless => free && !signedIn && (Settings.i.keys[id] ?? '').isEmpty;
 
   /// The address requests go to: the user's own, or the built-in one with its fields filled in.
   String baseUrl() {
@@ -188,6 +200,7 @@ const _looks = <String, _Look>{
   'antigravity': _Look(Color(0xFF4F8DF7), 'Gemini and Claude on your Google account'),
   'github-copilot': _Look(Color(0xFF8B949E), 'Use your GitHub Copilot plan'),
   'openrouter': _Look(Color(0xFF8B7CF6), 'Hundreds of models with one account', keys: 'https://openrouter.ai/keys', keyHint: 'sk-or-…'),
+  'kilo': _Look(Color(0xFFE8D44D), 'Free models with no account and no key', keys: 'https://kilo.ai/docs/gateway'),
   'kimi': _Look(Color(0xFF3B82F6), 'Kimi coding plan', keys: 'https://platform.kimi.ai'),
   'moonshot': _Look(Color(0xFF6366F1), 'Kimi models', keys: 'https://platform.moonshot.ai/console/api-keys', keyHint: 'sk-…'),
   'zai': _Look(Color(0xFF2563EB), 'GLM models', keys: 'https://z.ai/manage-apikey/apikey-list'),
@@ -312,7 +325,8 @@ class Listed {
 Future<Listed> listModels(Provider p) async {
   if (p.wire == Wire.chatgptWeb) return chatgptWebModels(p);
   if (p.wire == Wire.antigravity) return _antigravityModels(p);
-  return Listed(await fetchModels(p));
+  final about = <String, dynamic>{};
+  return Listed(await fetchModels(p, about: about), about);
 }
 
 const _agEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']; // weakest first
@@ -396,7 +410,7 @@ String _errorText(int status, String body) {
 }
 
 /// Fetches the models this key or sign-in can use.
-Future<List<String>> fetchModels(Provider p) async {
+Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) async {
   var (base, headers) = await _prepare(p);
   if (base.isEmpty) throw AiError(t('Enter the server address first.'));
   if (p.missingParams) throw AiError(t('Fill in every field above first.'));
@@ -441,7 +455,14 @@ Future<List<String>> fetchModels(Provider p) async {
     if (ids.isEmpty) throw AiError(t('ChatGPT listed no models for this plan.'));
     return ids; // already in ChatGPT's own order
   } else {
-    final items = j is List ? j : (j['data'] as List? ?? []);
+    var items = j is List ? j : (j['data'] as List? ?? []);
+    if (p.keyless) {
+      // no key: only the models the gateway marks free (a list without that mark: both prices zero), its router first
+      bool zero(Object? v) => double.tryParse('$v') == 0;
+      bool isFree(Object? m) =>
+          m is Map && (m.containsKey('isFree') ? m['isFree'] == true : (m['pricing'] is Map && zero(m['pricing']['prompt']) && zero(m['pricing']['completion'])));
+      items = [for (final m in items) if (isFree(m) && m['autoRouting'] != null) m, for (final m in items) if (isFree(m) && m['autoRouting'] == null) m];
+    }
     ids = [];
     for (final m in items) {
       if (m is String) {
@@ -455,6 +476,14 @@ Future<List<String>> fetchModels(Provider p) async {
         if ((caps['type'] ?? 'chat') != 'chat' || m['model_picker_enabled'] == false || (m['policy'] is Map && m['policy']['state'] == 'disabled')) continue;
       }
       ids.add(m['id'] as String);
+      if (p.free && about != null) {
+        // the gateway's own list says each model's name and whether it takes an effort level: nothing to guess
+        final takes = m['supported_parameters'];
+        about[m['id'] as String] = {
+          'name': '${m['name'] ?? ''}'.trim(),
+          'variants': takes is List && takes.contains('reasoning_effort') ? ['low', 'medium', 'high'] : <String>[],
+        };
+      }
     }
     if (p.id == 'openai') {
       ids.removeWhere(
@@ -468,7 +497,7 @@ Future<List<String>> fetchModels(Provider p) async {
     ids = ids.toSet().toList();
   }
   if (ids.isEmpty && p.fallback.isNotEmpty) return p.fallback;
-  if (p.id != 'openrouter' && p.login != 'copilot' && p.wire != Wire.anthropic) ids.sort((a, b) => b.compareTo(a));
+  if (p.id != 'openrouter' && !p.free && p.login != 'copilot' && p.wire != Wire.anthropic) ids.sort((a, b) => b.compareTo(a));
   return ids;
 }
 

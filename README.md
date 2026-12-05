@@ -14,7 +14,7 @@
   <a href="https://github.com/Lucifer-xD/agent-flow-harness/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lucifer-xD/agent-flow-harness?label=desktop&color=ff6a2a" /></a>
   <a href="https://agentflowharness.com/download"><img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6" /></a>
   <a href="https://agentflowharness.com/download"><img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-555555" /></a>
-  <a href="https://agentflowharness.com/download"><img alt="Android and iPhone 2.5.0" src="https://img.shields.io/badge/Android%20%7C%20iPhone-2.5.0-ff3d71" /></a>
+  <a href="https://agentflowharness.com/download"><img alt="Android and iPhone 2.6.0" src="https://img.shields.io/badge/Android%20%7C%20iPhone-2.6.0-ff3d71" /></a>
   <a href="https://github.com/Lucifer-xD/agent-flow-harness/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Lucifer-xD/agent-flow-harness/tests.yml?branch=main&label=tests" /></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/Lucifer-xD/agent-flow-harness?color=2ea44f" /></a>
 </p>
@@ -91,7 +91,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
   </picture>
 </p>
 
-**First run:** AFH opens *Models & accounts*. Sign in with a plan, paste an API key, or pick a local model (Ollama, LM Studio and friends need no key). Then open a project folder and ask for something.
+**First run:** AFH opens *Models & accounts*. Sign in with a plan, start with free models (one click, no account and no key), paste an API key, or pick a local model (Ollama, LM Studio and friends need no key). Then open a project folder and ask for something.
 
 ## A tour
 
@@ -206,6 +206,7 @@ The optional **AFH account** is only for reaching your computers and the web cha
   - **MiniMax Token Plan:** on minimax.io or minimax.cn.
   - **Poe** and **DigitalOcean:** sign in and AFH creates the key for you.
   - **ChatGPT with a code:** the same ChatGPT plan when there's no browser, such as over SSH.
+- **Free models with no account and no key:** one click connects [Kilo Gateway](https://kilo.ai/docs/gateway)'s free models, which it opens to any app. Only the models it marks free are listed until you add a key of your own. Nobody pays for them, so their providers may log what you send and train on it: keep private things out. About 200 requests an hour.
 - **Local models with no key:** Ollama, LM Studio, vLLM, llama.cpp and Jan. AFH finds the ones running on your computer.
 - **Any compatible endpoint:** anything that speaks the OpenAI, Anthropic or Gemini API.
 

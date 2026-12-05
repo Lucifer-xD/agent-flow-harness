@@ -401,6 +401,34 @@
 .cn-list > .cn-form { flex: none; margin: 0; }
 .cn-stage > .cn-form { margin: 14px 16px; overflow-y: auto; }
 .cn-form.in-fwd { animation: mv-fwd 0.32s var(--ease-out) both; }
+/* Free models: one card per gateway that gives models away */
+.cn-free { flex: none; display: flex; flex-direction: column; gap: 12px; margin: 2px 4px 10px; padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--sh-1);
+  animation: m-rise 0.36s var(--ease-out) both; }
+.cf-head { display: flex; align-items: center; gap: 12px; }
+.cf-head .pv-mono { width: 40px; height: 40px; border-radius: 11px; font-size: 14px; flex: none; }
+.cf-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cf-title b { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
+.cf-title > span { font-size: 12px; color: var(--text-3); }
+.cf-head .btn { flex: none; }
+.cf-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.cf-facts > span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.4px; font-weight: 560; color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 11%, transparent); }
+.cf-facts > span.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.cf-facts .ico { width: 12px; height: 12px; }
+.cf-note { margin: 0; font-size: 12.3px; line-height: 1.55; color: var(--text-2); }
+.cf-foot { margin: 0; font-size: 11.6px; color: var(--text-3); }
+.cf-now { border-top: 1px solid var(--line); padding-top: 10px; }
+.cf-now .cn-scan { padding: 6px 0; }
+.cf-lbl { margin-bottom: 8px; font-size: 10.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); }
+.cf-models { display: flex; flex-wrap: wrap; gap: 6px; }
+.cf-model { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 5px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line);
+  animation: m-rise 0.34s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 28ms); }
+.cf-model b { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-model small { font-size: 10.8px; color: var(--text-3); white-space: nowrap; }
+.cf-logo { display: inline-flex; width: 14px; height: 14px; flex: none; }
+.cf-logo svg { width: 100%; height: 100%; }
+.cf-none { display: flex; align-items: center; gap: 8px; font-size: 12.2px; color: var(--text-3); }
+.cf-none .ico { width: 14px; height: 14px; flex: none; }
 .modal.settings .card.cn-inline { padding-top: 16px; overflow: hidden; }
 .cn-inline .cn-search { margin: 0 16px 14px; }
 .cn-inline .cn-cols { height: 470px; }

@@ -889,12 +889,14 @@ export function openAgent(ctx, opts = {}) {
     const have = Object.fromEntries((providers.configured || []).map((p) => [p.id, p]));
     const cats = (providers.catalog || []).filter((c) => !c.configured);
     const signs = SIGN_INS.filter((x) => { const h = have[x.provider]; return !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
-    const keyed = cats.filter((c) => !signs.some((x) => x.provider === c.id))
+    const frees = cats.filter((c) => c.free);  // gateways that give models away: one click, nothing to paste
+    const keyed = cats.filter((c) => !c.free && !signs.some((x) => x.provider === c.id))
       .sort((a, b) => (FEATURED.indexOf(a.id) + 1 || 99) - (FEATURED.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));
     const tile = (id, label, sub, item, tag) => el("button.rq-prov", { type: "button", dataset: { n: `${label} ${id}`.toLowerCase() }, on: { click: () => pvPlug(item) } },
       providerMark(id, label, 46), el("span", el("b", label), el("small", sub)), tag ? el("em", tag) : null);
     const find = el("input.rq-find", { placeholder: "Search providers: OpenAI, Gemini, Kimi, Ollama…", spellcheck: false, autocomplete: "off" });
     const groups = [
+      frees.length ? [el("div.rq-lbl.st", "Free, no account and no key"), el("div.rq-provs.st", frees.map((c) => tile(c.id, c.name, "free models · one click", { id: c.id, name: c.name, cat: c, sign: null }, "free")))] : null,
       signs.length ? [el("div.rq-lbl.st", "Sign in with a plan you pay for"), el("div.rq-provs.st", signs.map((x) => tile(x.provider, x.name, x.sub, { id: x.provider, name: x.name, sign: x,
         cat: cats.find((c) => c.id === x.provider && c.needsKey !== false) || null }, x.warning ? "read first" : null)))] : null,
       keyed.length ? [el("div.rq-lbl.st", "With an API key, or on this computer"), el("div.rq-provs.st", keyed.map((c) => tile(c.id, c.name,
@@ -925,7 +927,7 @@ export function openAgent(ctx, opts = {}) {
       const key = el("input.rq-key", { type: "password", placeholder: needs ? "Paste your API key" : "No key needed (optional)", autocomplete: "off", spellcheck: false });
       const params = (c.params || []).map((x) => el("input.rq-key", { placeholder: x.label || x.name, value: x.default || "", spellcheck: false, dataset: { p: x.name } }));
       const url = c.customUrl ? el("input.rq-key", { placeholder: c.base_url || "https://…/v1", value: c.base_url || "", spellcheck: false }) : null;
-      const go = el("button.rq-big", { type: "button" }, ico("plug"), "Connect");
+      const go = el("button.rq-big", { type: "button" }, ico("plug"), c.free ? "Connect, no key" : "Connect");
       const connect = async () => {
         if (needs && !key.value.trim()) { key.focus(); R.poke(); return; }
         go.disabled = true;
@@ -937,7 +939,8 @@ export function openAgent(ctx, opts = {}) {
       };
       go.addEventListener("click", connect);
       key.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
-      ways.push(el("div.rq-way", el("b", needs ? "Paste a key" : "Connect it"), el("small", needs ? "Kept encrypted on this computer, out of the chat." : `${c.name} runs on this computer: nothing to pay, nothing leaves it.`),
+      ways.push(c.free ? el("div.rq-way", el("b", "Use its free models"), el("small", c.notice || "Free models, no account and no key."), go)
+        : el("div.rq-way", el("b", needs ? "Paste a key" : "Connect it"), el("small", needs ? "Kept encrypted on this computer, out of the chat." : `${c.name} runs on this computer: nothing to pay, nothing leaves it.`),
         params, url, key, c.docs ? el("button.ac-link", { type: "button", on: { click: () => native.openExternal(c.docs) } }, ico("external"), "Where do I get a key?") : null, go));
     }
     pvShell(
