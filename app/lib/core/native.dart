@@ -77,6 +77,59 @@ class Native {
   }
 }
 
+/// A call with the agent, as the phone knows calls. iPhone: it is reported to the system (CallKit), so it goes on
+/// with the app behind and sits in the Dynamic Island and on the lock screen, where it can be muted or hung up.
+/// Android: a notification keeps the microphone open while the app is behind.
+class CallLine {
+  static const _c = MethodChannel('afh/call');
+
+  /// Hung up, or muted, from outside the app (iPhone).
+  static void Function()? onHangUp;
+  static void Function(bool muted)? onMute;
+  static bool _on = false, _wired = false, _shown = false, _off = false;
+  static String _name = '';
+
+  /// It rings. On the iPhone the system hears of the call now, before its sound starts.
+  static Future<void> ringing(String name) async {
+    _name = name;
+    _off = !Settings.i.flag('rafiq.island', true);
+    if (_off || !Platform.isIOS || _on) return;
+    if (!_wired) {
+      _wired = true;
+      _c.setMethodCallHandler((c) async {
+        if (c.method == 'hangup') {
+          _on = false;
+          onHangUp?.call();
+        } else if (c.method == 'mute') {
+          onMute?.call(c.arguments == true);
+        }
+      });
+    }
+    try {
+      _on = await _c.invokeMethod<bool>('start', {'name': name}).timeout(const Duration(seconds: 4)) ?? false;
+    } catch (_) {
+      _on = false;
+    }
+  }
+
+  /// It picked up. Android: the microphone is allowed by now, so the notification that keeps it open can start.
+  static void pickedUp() {
+    if (Platform.isIOS) {
+      if (_on) _c.invokeMethod<void>('connected').catchError((_) {});
+    } else if (Platform.isAndroid && !_shown && !_off) {
+      _shown = true;
+      _channel.invokeMethod('callOn', {'title': t('On a call with {}', _name), 'text': t('Tap to go back to the call')}).catchError((_) => null);
+    }
+  }
+
+  static void end() {
+    if (Platform.isIOS && _on) _c.invokeMethod<void>('end').catchError((_) {});
+    if (Platform.isAndroid && _shown) _channel.invokeMethod('callOff').catchError((_) => null);
+    _on = false;
+    _shown = false;
+  }
+}
+
 /// Allow / Deny pressed on a notification while the app itself isn't running: answer from here.
 @pragma('vm:entry-point')
 Future<void> onNotificationAction(NotificationResponse r) async {

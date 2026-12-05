@@ -40,6 +40,16 @@ class MainActivity : FlutterFragmentActivity() {
                         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         result.success(true)
                     }
+                    "callOn" -> try { // a call is on: the microphone stays open with the app behind
+                        CallService.show(this@MainActivity, call.argument<String>("title") ?: "AFH", call.argument<String>("text") ?: "")
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                    "callOff" -> {
+                        stopService(Intent(this@MainActivity, CallService::class.java))
+                        result.success(true)
+                    }
                     "liveStop" -> {
                         stopService(Intent(this@MainActivity, LiveService::class.java))
                         result.success(true)
@@ -64,7 +74,10 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) stopService(Intent(this, LiveService::class.java))
+        if (isFinishing) {
+            stopService(Intent(this, LiveService::class.java))
+            stopService(Intent(this, CallService::class.java))
+        }
         super.onDestroy()
     }
 

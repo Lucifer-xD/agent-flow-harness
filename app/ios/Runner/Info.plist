@@ -77,7 +77,12 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Pick photos to show the AI.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate messages to AFH with your voice.</string>
+	<string>Dictate messages to AFH and talk on a call with your agent.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+	</array>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turn what you say into the text of your message.</string>
 	<key>NSFaceIDUsageDescription</key>

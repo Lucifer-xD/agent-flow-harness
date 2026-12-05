@@ -26,6 +26,7 @@ import { api, native } from "./api.js";
 import { createDevice } from "./device.js";
 import { fileIcon } from "./fileicons.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
+import { canCall, openCall } from "./rafiq-call.js";
 import { createRafiq } from "./rafiq3d.js";
 import { SIGN_INS, connectChatGPTWeb, signIn } from "./settings-models.js";
 import { openAccount } from "./settings-remote.js";
@@ -679,6 +680,7 @@ export function openAgent(ctx, opts = {}) {
 
   // Esc: the provider page, the welcome, a page, the desk over a narrow window, then back to AFH
   const onKey = (e) => {
+    if (root.querySelector(".rc")) return; // a call is on: its own Esc hangs up
     if (dev.shown()) { // its browser's window is open: Esc closes it, unless you are driving (then the page gets every key)
       if (e.key === "Escape" && !dev.driving() && !document.querySelector(".scrim")) { e.stopImmediatePropagation(); dev.close(); }
       return;
@@ -1408,9 +1410,17 @@ export function openAgent(ctx, opts = {}) {
 
   // ---- over the main's corner: tasks that run, his brain, and the desk's switch ----
   const toolsSig = () => JSON.stringify([deskOpen, running(), modelLabel(), modelInfo().provider, name()]);
+  /** Rings him: a live voice call from this computer (js/rafiq-call.js). */
+  const ringHim = (from) => {
+    if (!canCall()) { toast("This window can't use a microphone, so it can't make a call.", "err", 5000); return; }
+    if (chat?.error) { toast(chat.error, "err", 5000); return; }
+    openCall({ root, from, name, look: L, moving, paint: paintVars, flat: (l) => avatar(l, "awake", ".rq-own"),
+      chat: (c) => { if (c?.messages && !closing) { chat = c; render(); } }, done: () => { if (!closing) load(); } });
+  };
   const drawTools = () => {
     const m = modelInfo();
     tools.replaceChildren(
+      el("button.rq-tool.rq-ring", { type: "button", title: `Call ${name()}: talk to it out loud`, on: { click: (e) => ringHim(e.currentTarget) } }, el("span", { html: icon("phone") }), "Call"),
       running() ? el("button.rq-pill", { type: "button", on: { click: () => setView("tasks") } }, el("i"), `${running()} task${running() === 1 ? "" : "s"} running`) : null,
       el("button.rq-brain", { type: "button", title: `The model ${name()} thinks with. Only ${name()}: AFH's threads keep their own.`, on: { click: () => setView("brain") } },
         m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), m.variant ? el("em", effortLabel(m.variant)) : null),
@@ -1695,6 +1705,7 @@ export function openAgent(ctx, opts = {}) {
   sendBtn.addEventListener("click", () => send());
   // the + in the box: what you do with it besides talking
   plusBtn.addEventListener("click", () => popover(plusBtn, [
+    { title: `Call ${name()}`, sub: "Talk to it out loud, with a real voice", icon: "phone", onSelect: () => ringHim(tools.querySelector(".rq-ring")) },
     { title: "Photo or file", sub: "It looks at it, reads it or works on it", icon: "paperclip", onSelect: () => pick.click() },
     { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => draft("Remember this about me: ") },
     { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => draft("Remind me in 30 minutes to ") },

@@ -2161,6 +2161,60 @@ async def agent_chat_do(what: str, request: Request, body: dict = Body(default={
         return _peer_error(exc)
 
 
+@app.get("/api/agent/call")
+async def agent_call_ready(lang: str = "en"):
+    """Whether a live voice call can be made from this window, and the voices it can be made with."""
+    from .engine import livecall
+
+    p = livecall.provider(engine)
+    if p is None:
+        return {"live": False, "voices": []}
+    try:
+        return {"live": True, "voices": await livecall.voices(p, lang[:5] or "en")}
+    except livecall.CallError as exc:
+        return {"live": False, "voices": [], "error": str(exc)}
+
+
+@app.post("/api/agent/call/{what}")
+async def agent_call_do(what: str, request: Request, body: dict = Body(default={})):
+    """A live voice call with the agent from this window (engine/livecall.py): ``start`` answers the window's WebRTC
+    offer, ``tell`` writes a result into the call's chat, ``end`` hangs up. The microphone and the speaker are this
+    computer's, so it is not something the phone or the website can ask for."""
+    from .engine import livecall, peers
+
+    if what not in ("start", "tell", "end"):
+        raise KeyError(what)
+    if _away(request):
+        return JSONResponse({"error": "A call from the computer is made at the computer"}, status_code=403)
+    try:
+        if what == "start":
+            if livecall.provider(engine) is None:
+                raise livecall.CallError("The live voice needs ChatGPT (chat): sign in to it in Settings → Models & accounts.")
+            async def brief() -> str:
+                told = await peers.agent_call(engine, "call", {})
+                if not told.get("brief"):
+                    raise livecall.CallError("The computer your agent lives on needs AFH 1.51 or newer for a call.")
+                return told["brief"]
+
+            try:
+                offset = int(body.get("offset") or 0)
+            except (TypeError, ValueError):
+                offset = 0
+            return await livecall.start(engine, brief, str(body.get("sdp") or ""), voice=str(body.get("voice") or ""),
+                                        locale=str(body.get("locale") or "en-US")[:12], timezone=str(body.get("timezone") or "UTC")[:60],
+                                        offset_min=offset, again=str(body.get("again") or ""), chat=str(body.get("chat") or ""),
+                                        parent=str(body.get("parent") or ""))
+        if what == "tell":
+            return await livecall.tell(engine, str(body.get("id") or ""), str(body.get("text") or ""),
+                                       chat=str(body.get("chat") or ""), parent=str(body.get("parent") or ""))
+        await livecall.end(engine, str(body.get("id") or ""))
+        return {"ok": True}
+    except livecall.CallError as exc:
+        return JSONResponse({"error": str(exc), **({"limit": True} if exc.limit else {})}, status_code=400)
+    except peers.PeerError as exc:
+        return _peer_error(exc)
+
+
 @app.get("/api/agent/file")
 async def agent_file(path: str, full: bool = False):
     """A picture that was sent to the agent, as its chat shows it, wherever the agent lives."""

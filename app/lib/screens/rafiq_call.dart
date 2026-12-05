@@ -121,6 +121,14 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     r.addListener(_redraw);
     Voice.i.addListener(_redraw);
     _wave.addListener(_talk);
+    // the phone's own call screen (the Dynamic Island, the lock screen, a headset) can hang up and mute
+    CallLine.onHangUp = () {
+      if (mounted && !_over) _end();
+    };
+    CallLine.onMute = (m) {
+      final live = _live;
+      if (live != null && live.muted != m) live.mute(m);
+    };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!calmOf(context)) _wave.repeat();
       _ring();
@@ -130,6 +138,8 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
   @override
   void dispose() {
     _over = true;
+    CallLine.onHangUp = null;
+    CallLine.onMute = null;
     _clock?.cancel();
     r.removeListener(_redraw);
     Voice.i.removeListener(_redraw);
@@ -227,6 +237,12 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     final live = LiveVoice(onState: _liveState, onLine: _liveLine, onEnd: _liveEnd);
     _live = live; // a hang-up while it connects closes it
     try {
+      // the phone hears of the call first, so it can go on behind other apps
+      await CallLine.ringing(r.name);
+      if (!_is(turn)) {
+        CallLine.end();
+        return true;
+      }
       await r.keepCall();
       final brief = await r.callBrief().timeout(const Duration(seconds: 25));
       if (!_is(turn)) return true;
@@ -245,6 +261,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
         }
       }
       _why = e is AiError ? e.message : (e is ApiError ? e.message : (e is TimeoutException ? t('ChatGPT didn\'t answer in time.') : null));
+      CallLine.end(); // the phone's own voice carries the call: that one lives on the screen
       return false;
     }
     if (!_is(turn) || _live != live) {
@@ -254,6 +271,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
     // it picked up
     Tap.heavy();
     Native.awake(true);
+    CallLine.pickedUp();
     _since ??= DateTime.now();
     _clock ??= Timer.periodic(const Duration(seconds: 1), (_) => _redraw());
     _after = r.lastId;
@@ -425,6 +443,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
 
   /// The call goes on with the phone's own voice.
   void _toClassic(int turn, String? why) {
+    CallLine.end();
     _live = null;
     _task = false;
     _job++;
@@ -734,6 +753,7 @@ class _RafiqCallScreenState extends State<RafiqCallScreen> with SingleTickerProv
   /// The live voice is let go and what was said last is kept.
   void _hangUp() {
     Native.awake(false);
+    CallLine.end();
     final live = _live;
     _live = null;
     if (live != null) unawaited(live.end());

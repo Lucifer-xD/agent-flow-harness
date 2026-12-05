@@ -1,5 +1,120 @@
+import AVFoundation
+import CallKit
 import Flutter
 import UIKit
+
+/// A call with the user's agent, as the phone knows calls (CallKit). While it is on, the system keeps the app
+/// running behind other apps and shows the call in the Dynamic Island, the status bar and on the lock screen, where
+/// it can be muted or hung up. The sound itself is the WebRTC connection the Flutter side holds.
+final class CallLine: NSObject, CXProviderDelegate {
+  static let shared = CallLine()
+  var channel: FlutterMethodChannel?
+  private var provider: CXProvider?
+  private let controller = CXCallController()
+  private var id: UUID?
+
+  private func ready() -> CXProvider {
+    if let p = provider { return p }
+    let c: CXProviderConfiguration
+    if #available(iOS 14.0, *) { c = CXProviderConfiguration() } else { c = CXProviderConfiguration(localizedName: "AFH") }
+    c.supportsVideo = false
+    c.maximumCallGroups = 1
+    c.maximumCallsPerCallGroup = 1
+    c.supportedHandleTypes = [.generic]
+    c.includesCallsInRecents = false
+    let p = CXProvider(configuration: c)
+    p.setDelegate(self, queue: nil)
+    provider = p
+    return p
+  }
+
+  /// It rings: the phone is told a call to `name` is going out.
+  func start(_ name: String, done: @escaping (Bool) -> Void) {
+    if id != nil { return done(true) }
+    let p = ready()
+    let uuid = UUID()
+    let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: name))
+    action.isVideo = false
+    controller.request(CXTransaction(action: action)) { [weak self] error in
+      DispatchQueue.main.async {
+        guard let self = self, error == nil else { return done(false) }
+        self.id = uuid
+        let update = CXCallUpdate()
+        update.remoteHandle = CXHandle(type: .generic, value: name)
+        update.localizedCallerName = name
+        update.hasVideo = false
+        update.supportsHolding = false
+        update.supportsGrouping = false
+        update.supportsUngrouping = false
+        update.supportsDTMF = false
+        p.reportCall(with: uuid, updated: update)
+        p.reportOutgoingCall(with: uuid, startedConnectingAt: Date())
+        done(true)
+      }
+    }
+  }
+
+  /// It picked up: the call's clock starts.
+  func connected() {
+    if let uuid = id { provider?.reportOutgoingCall(with: uuid, connectedAt: Date()) }
+  }
+
+  /// Hung up in the app.
+  func end() {
+    guard let uuid = id else { return }
+    id = nil
+    controller.request(CXTransaction(action: CXEndCallAction(call: uuid))) { [weak self] error in
+      if error != nil { self?.provider?.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded) }
+    }
+  }
+
+  func providerDidReset(_ provider: CXProvider) {
+    if id != nil {
+      id = nil
+      channel?.invokeMethod("hangup", arguments: nil)
+    }
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+    // the call's sound goes both ways, as a voice chat (the WebRTC connection sets its own when it starts)
+    try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+    // hung up outside the app: the Dynamic Island, the lock screen, a headset
+    if id == action.callUUID {
+      id = nil
+      channel?.invokeMethod("hangup", arguments: nil)
+    }
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+    channel?.invokeMethod("mute", arguments: action.isMuted)
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+    tellWebRTC("audioSessionDidActivate:", audioSession)
+  }
+
+  func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    tellWebRTC("audioSessionDidDeactivate:", audioSession)
+  }
+
+  /// WebRTC keeps count of who holds the phone's sound: it is told when the system gives it to this call and takes
+  /// it back. Asked for by name, so this file builds whatever the WebRTC library calls its classes.
+  private func tellWebRTC(_ what: String, _ session: AVAudioSession) {
+    let shared = NSSelectorFromString("sharedInstance"), sel = NSSelectorFromString(what)
+    for name in ["RTCAudioSession", "LKRTCAudioSession"] {
+      guard let cls = NSClassFromString(name) as? NSObject.Type, cls.responds(to: shared),
+            let one = cls.perform(shared)?.takeUnretainedValue() as? NSObject, one.responds(to: sel) else { continue }
+      _ = one.perform(sel, with: session)
+      return
+    }
+  }
+}
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -26,6 +141,22 @@ import UIKit
         default: result(FlutterMethodNotImplemented)
         }
       }
+    let calls = FlutterMethodChannel(name: "afh/call", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    CallLine.shared.channel = calls
+    calls.setMethodCallHandler { call, result in
+      switch call.method {
+      case "start":
+        let name = ((call.arguments as? [String: Any])?["name"] as? String) ?? "AFH"
+        CallLine.shared.start(name) { ok in result(ok) }
+      case "connected":
+        CallLine.shared.connected()
+        result(nil)
+      case "end":
+        CallLine.shared.end()
+        result(nil)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
     FlutterMethodChannel(name: "afh/keyboard", binaryMessenger: engineBridge.applicationRegistrar.messenger())
       .setMethodCallHandler { call, result in
         if call.method == "awake" {

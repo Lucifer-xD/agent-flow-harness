@@ -1066,6 +1066,13 @@ class RafiqSettingsPage extends StatelessWidget {
                 : t('The iPhone lets AFH listen for a short while after you leave it. After that, messages wait until you open it.'),
             children: [
               ToggleTile(t('Tell me when it answers'), Settings.i.flag('rafiq.notify', true), (v) => Settings.i.put('rafiq.notify', v), icon: LucideIcons.bellRing, sub: t('And when it needs you')),
+              ToggleTile(
+                t('Calls go on outside the app'),
+                Settings.i.flag('rafiq.island', true),
+                (v) => Settings.i.put('rafiq.island', v),
+                icon: LucideIcons.phoneCall,
+                sub: Platform.isIOS ? t('A call stays on when you leave the app: in the Dynamic Island and on the lock screen') : t('A call stays on when you leave the app, with a notification to go back to it'),
+              ),
               if (Platform.isAndroid)
                 ToggleTile(
                   t('Stay in touch'),

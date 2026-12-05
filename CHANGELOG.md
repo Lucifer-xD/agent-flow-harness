@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.52.0 and phone app 2.4.0 (2026-12-05)
+
+**Call Rafiq from the computer, and a call that stays on**
+
+- **Call Rafiq from the computer:** the Call button in Rafiq's window rings it, like a real call: it rings, Rafiq picks up, and you talk. The voice is ChatGPT's own live voice model, through the ChatGPT (chat) sign-in of this computer: it hears you as you speak, answers at once, and you cut in just by talking. Rafiq stands on the call in 3D, with a halo that moves with its voice.
+- **It still does the work:** ask on the call for something that needs Rafiq's hands (the browser, your apps, files, a routine) and the voice says "On it", Rafiq does it, and the result goes back into the call and onto the screen.
+- **Voice, mute, hang up:** pick any voice your ChatGPT account has without losing the call, mute yourself with a ring that shows your microphone, hang up with the red button or Esc. If the connection drops, the call dials again by itself in the same conversation.
+- **What was said is kept:** the call's words land in Rafiq's one conversation, and the chat the call used leaves your ChatGPT history when you hang up, the same as on the phone.
+- **A call that stays on, on the phone (2.4.0):** on the iPhone a call with Rafiq is now a call the phone itself knows about: go to the home screen or another app and it goes on, in the Dynamic Island and on the lock screen, where you can mute or hang up. On Android a notification keeps the microphone open while AFH is behind another app, and a tap on it goes back to the call. Rafiq's settings have a switch for it.
+- **Arabic, light and dark:** every new screen and line.
+
 ## 1.51.0 and phone app 2.3.0 (2026-12-05)
 
 **A real voice for Rafiq, several accounts, one set of providers**
