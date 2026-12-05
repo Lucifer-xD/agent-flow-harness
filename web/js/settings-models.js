@@ -95,9 +95,9 @@ export function connectBrowserLogin(method, onDone) {
 }
 
 /** Connect the Gemini normal-chat lane: the warning first, then the browser's Google login, else a paste. */
-export async function connectGeminiWeb(onDone) {
+export async function connectGeminiWeb(onDone, { warned = false } = {}) {
   const meta = SIGN_INS.find((x) => x.method === "gemini-web");
-  if (!(await confirmDialog({ title: "Connect Gemini (web)?", body: meta.warning, confirm: "I understand, connect", danger: true }))) return;
+  if (!warned && !(await confirmDialog({ title: "Connect Gemini (web)?", body: meta.warning, confirm: "I understand, connect", danger: true }))) return;
   const status = el("div.signin-status");
   const paste = el("textarea.q-other", { rows: 4, placeholder: "Paste the gemini.google.com cookies: __Secure-1PSID and __Secure-1PSIDTS (a whole Cookie line works too)" });
   const pasteBox = el("div", { hidden: true, style: { marginTop: "12px" } },
@@ -490,6 +490,8 @@ export async function modelsPane(pane, ctx, opts = {}) {
         el("p", n > 1 ? "AFH uses one at a time, top first. Use, rename, reorder or turn off any of them." : p.free && !n ? "Its free models need no key. Add one only to open its paid models too." : "Add a second key or sign-in and AFH switches to it when this one nears its limit.")),
         el("div.ac-adds",
           signInMethod ? el("button.btn.sm", { type: "button", on: { click: () => signIn(signInMethod, { another: true, onDone: () => reload() }) } }, ico("plus"), "Sign in another") : null,
+          // the browser can hold up to eight Google accounts (/u/0 … /u/7): sign in all of them, or the ones ticked
+          p.login === "gemini-web" ? el("button.btn.sm", { type: "button", on: { click: () => connectGeminiWeb(() => reload(), { warned: true }) } }, ico("plus"), "Add Google accounts") : null,
           takesKey ? el("button.btn.sm", { type: "button", on: { click: () => addKey(p) } }, ico("key"), "Add key") : null)),
       list, autoRow));
 
