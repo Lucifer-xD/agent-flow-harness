@@ -202,7 +202,6 @@ const _looks = <String, _Look>{
   'github-copilot': _Look(Color(0xFF8B949E), 'Use your GitHub Copilot plan'),
   'openrouter': _Look(Color(0xFF8B7CF6), 'Hundreds of models with one account', keys: 'https://openrouter.ai/keys', keyHint: 'sk-or-…'),
   'kilo': _Look(Color(0xFFE8D44D), 'Free models with no account and no key', keys: 'https://kilo.ai/docs/gateway'),
-  'opencode': _Look(Color(0xFF5B6EF7), 'Free models from OpenCode\'s Zen gateway'),
   'kimi': _Look(Color(0xFF3B82F6), 'Kimi coding plan', keys: 'https://platform.kimi.ai'),
   'moonshot': _Look(Color(0xFF6366F1), 'Kimi models', keys: 'https://platform.moonshot.ai/console/api-keys', keyHint: 'sk-…'),
   'zai': _Look(Color(0xFF2563EB), 'GLM models', keys: 'https://z.ai/manage-apikey/apikey-list'),
@@ -220,23 +219,6 @@ const _looks = <String, _Look>{
   'vllm': _Look(Color(0xFF0EA5E9), 'vLLM on a server you run'),
   'custom': _Look(Color(0xFFBDB0A5), 'Any other OpenAI-compatible server'),
 };
-
-// ---- OpenCode Zen session management --------------------------------------------------------
-int _zenSesT = 0;
-String _zenSesV = '';
-
-String _zenSession() {
-  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  if (_zenSesT > 0 && now - _zenSesT < 1800) return _zenSesV;
-  _zenSesT = now;
-  _zenSesV = 'ses_${now.toRadixString(16)}${uuid4().replaceAll('-', '').substring(0, 16)}';
-  return _zenSesV;
-}
-
-String _zenReqId() {
-  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  return 'msg_${now.toRadixString(16)}${uuid4().replaceAll('-', '').substring(0, 16)}';
-}
 
 Color _hashColor(String id) {
   var h = 0;
@@ -332,10 +314,6 @@ Future<(String, Map<String, String>)> _prepare(Provider p, {bool force = false})
     case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb:
       if (key.isNotEmpty) h[p.authHeader] = '${p.authPrefix}$key';
       if (p.id == 'openrouter') h['HTTP-Referer'] = 'https://agentflowharness.com';
-  }
-  if (p.id == 'opencode') {
-    h['x-opencode-session'] = _zenSession();
-    h['x-opencode-request'] = _zenReqId();
   }
   return (p.baseUrl(), h);
 }
@@ -512,14 +490,8 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
     if (p.keyless) {
       // no key: only the models the gateway marks free (a list without that mark: both prices zero), its router first
       bool zero(Object? v) => double.tryParse('$v') == 0;
-      bool zenFree(Map m) => m['cost'] is Map && m['cost']['text'] is Map && zero(m['cost']['text']['input']?['price']) && zero(m['cost']['text']['output']?['price']);
       bool isFree(Object? m) =>
-          m is Map &&
-          (m.containsKey('isFree')
-              ? m['isFree'] == true
-              : m.containsKey('cost')
-              ? zenFree(m) && (m['recommended_api'] ?? 'chat-completions') == 'chat-completions'
-              : (m['pricing'] is Map && zero(m['pricing']['prompt']) && zero(m['pricing']['completion'])));
+          m is Map && (m.containsKey('isFree') ? m['isFree'] == true : (m['pricing'] is Map && zero(m['pricing']['prompt']) && zero(m['pricing']['completion'])));
       items = [for (final m in items) if (isFree(m) && m['autoRouting'] != null) m, for (final m in items) if (isFree(m) && m['autoRouting'] == null) m];
     }
     ids = [];
@@ -530,7 +502,7 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
       }
       if (m is! Map || m['id'] == null) continue;
       final caps = m['capabilities'];
-      if (caps is Map && !m.containsKey('cost')) {
+      if (caps is Map) {
         // GitHub Copilot: only the chat models this account may pick
         if ((caps['type'] ?? 'chat') != 'chat' || m['model_picker_enabled'] == false || (m['policy'] is Map && m['policy']['state'] == 'disabled')) continue;
       }
@@ -538,14 +510,9 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
       if (p.free && about != null) {
         // the gateway's own list says each model's name and whether it takes an effort level: nothing to guess
         final takes = m['supported_parameters'];
-        final zenEffort = caps is Map && caps['reasoning'] is Map ? caps['reasoning']['effort'] : null; // OpenCode Zen names its levels
         about[m['id'] as String] = {
           'name': '${m['name'] ?? ''}'.trim(),
-          'variants': zenEffort is List
-              ? [for (final e in zenEffort) '$e']
-              : takes is List && takes.contains('reasoning_effort')
-              ? ['low', 'medium', 'high']
-              : <String>[],
+          'variants': takes is List && takes.contains('reasoning_effort') ? ['low', 'medium', 'high'] : <String>[],
         };
       }
     }

@@ -359,7 +359,7 @@ def provider_config(pid: str) -> ProviderConfig | None:
 
 
 def _configs(account: str = "", only: str = "", all_: bool = False) -> list[ProviderConfig]:
-    from .providers.catalog import entries, env_key, render_url
+    from .providers.catalog import env_key, render_url
 
     out = []
     for pid, p in load()["providers"].items():
@@ -372,12 +372,9 @@ def _configs(account: str = "", only: str = "", all_: bool = False) -> list[Prov
         src = acc if acc is not None else p
         base = render_url(p.get("base_url", ""), p.get("params"))  # ${VAR} parts come from the setup fields or the environment
         key = src.get("api_key") or env_key(p.get("catalog"))
-        # Zen: the client headers and list settings follow the catalog, not what was saved when it was connected
-        wire = entries().get(p.get("catalog") or "") if (p.get("extra") or {}).get("zen") else None
-        wire = wire or p
         out.append(ProviderConfig(id=pid, name=p.get("name") or pid, kind=p.get("kind", "openai"), base_url=base, api_key=key,
-                                  headers=dict(wire.get("headers") or {}), models=models_of(p, pid), fetch_models=wire.get("fetch_models", True),
-                                  extra=dict(wire.get("extra") or {}), auth=dict(src.get("auth") or {}), account_id=acc["id"] if acc else "",
+                                  headers=dict(p.get("headers") or {}), models=models_of(p, pid), fetch_models=p.get("fetch_models", True),
+                                  extra=dict(p.get("extra") or {}), auth=dict(src.get("auth") or {}), account_id=acc["id"] if acc else "",
                                   account_label=account_label(acc) if acc else ""))
     return out
 

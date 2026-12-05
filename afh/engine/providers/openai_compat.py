@@ -18,10 +18,7 @@ Knobs read from ``config.extra``:
 
 from __future__ import annotations
 
-import base64
 import json
-import secrets
-import time
 from dataclasses import dataclass
 from typing import AsyncIterator
 
@@ -38,28 +35,6 @@ from afh.engine.types import ChatRequest, ModelInfo, ProviderConfig, ProviderEve
 # Kimi's thinking models lose the thread when their earlier reasoning is not sent back with each tool-call
 # turn: they forget what they already tried and start repeating themselves. Every Kimi and Moonshot endpoint
 # gets it, also ones added from models.dev (such as the China coding plan), which never had the setting.
-# ---- OpenCode Zen session management ---------------------------------------------------------
-# The Zen gateway requires x-opencode-session (rotating every 30 min) and x-opencode-request (per call).
-
-_zen_sessions: dict[str, tuple[float, str]] = {}
-
-
-def _zen_id(prefix: str) -> str:
-    ts = format(int(time.time()), "x")
-    rand = base64.urlsafe_b64encode(secrets.token_bytes(12)).decode()[:16]
-    return f"{prefix}{ts}{rand}"
-
-
-def _zen_session(provider_id: str) -> str:
-    now = time.time()
-    entry = _zen_sessions.get(provider_id)
-    if entry and now - entry[0] < 1800:
-        return entry[1]
-    sid = _zen_id("ses_")
-    _zen_sessions[provider_id] = (now, sid)
-    return sid
-
-
 _ECHO_HOSTS = ("kimi.com", "kimi.ai", "moonshot.ai", "moonshot.cn")
 
 
@@ -100,9 +75,6 @@ class OpenAICompatProvider:
             prefix = self.config.extra.get("auth_prefix", "Bearer ")
             h[self.config.extra.get("auth_header", "authorization")] = f"{prefix}{self.config.api_key}"
         h.update(self.config.headers)
-        if self.config.extra.get("zen"):
-            h["x-opencode-session"] = _zen_session(self.config.id)
-            h["x-opencode-request"] = _zen_id("msg_")
         return h
 
     def build_body(self, req: ChatRequest, include_usage: bool = True) -> dict:
@@ -340,9 +312,6 @@ class OpenAICompatProvider:
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else None
-            if self.config.extra.get("rows") == "zen":
-                fetched.extend(_zen_row(item, caps or {}))
-                continue
             if caps is not None:  # GitHub Copilot: only chat models this account may pick
                 if caps.get("type", "chat") != "chat" or item.get("model_picker_enabled") is False or (item.get("policy") or {}).get("state") == "disabled":
                     continue
@@ -361,21 +330,6 @@ class OpenAICompatProvider:
             model.cost = pricing.from_openrouter(item.get("pricing"))
             fetched.append(catalog.from_row(model, item) if rows else model)
         return catalog.merge_static(self.config, fetched)
-
-
-def _zen_row(item: dict, caps: dict) -> list[ModelInfo]:
-    """An OpenCode Zen row: only models served over chat completions, the wire this provider speaks."""
-    if item.get("type", "chat") != "chat" or item.get("recommended_api", "chat-completions") != "chat-completions":
-        return []
-    limit = item.get("limit") or {}
-    model = catalog.guess_model(str(item["id"]), "openai", name=item.get("name") or "", context=limit.get("context"), output=limit.get("output"))
-    model.tools = (caps.get("tools") or {}).get("supported", True) is not False
-    reasoning = caps.get("reasoning") or {}
-    model.reasoning = bool(reasoning.get("supported"))
-    model.variants = [e for e in reasoning.get("effort") or [] if isinstance(e, str)]
-    inputs = (item.get("modalities") or {}).get("input") or []
-    model.input = ["text", "image"] if any(str(i).startswith("image") for i in inputs) else ["text"]
-    return [model]
 
 
 def tool_spec(t: ToolSpec) -> dict:
