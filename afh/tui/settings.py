@@ -573,7 +573,7 @@ class Panes:
                     state = "resting until " + time.strftime("%H:%M", time.localtime((a.get("restUntil") or 0) / 1000))
                 bars = "  ".join(f"{w.get('label')} {round(w['usedPercent'])}%" for w in (a.get("windows") or [])[:3] if w.get("usedPercent") is not None)
                 items.append(Item(a.get("label") or "Account", ("acc", a), f"{'sign-in' if a.get('kind') == 'signin' else 'key'} · {state}" + (f" · {bars}" if bars else ""), "Accounts", a.get("state") == "active"))
-            if p.get("login") and p.get("login") not in ("openrouter", "poe", "digitalocean", "chatgpt-web"):
+            if p.get("login") and p.get("login") not in ("openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web"):
                 items.append(Item("Add another account (sign in)", ("signin", None), "", "Add"))
             items.append(Item("Add another API key", ("key", None), "", "Add"))
             if len(accs) > 1:

@@ -12,6 +12,7 @@ import '../core/line.dart';
 import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
+import '../core/signin.dart' show openVerify;
 import '../core/store.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
@@ -1239,6 +1240,12 @@ class _TheirsState extends State<_Theirs> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Note(failed, icon: LucideIcons.circleAlert, color: p.bad),
+                  ),
+                if (failed.isNotEmpty && '${asMap(m['verify'])['url'] ?? ''}'.startsWith('https://'))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Btn(t('Verify your account'), icon: LucideIcons.externalLink, kind: Kind.soft, small: true, wide: false,
+                        onTap: () => openVerify('${asMap(m['verify'])['url']}')),
                   ),
                 if (m['stopped'] == true)
                   Padding(

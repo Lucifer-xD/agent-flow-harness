@@ -160,7 +160,10 @@ class ProviderError(Exception):
 
     def to_dict(self) -> dict:
         e = self.ev
-        return {"type": e.get("kind") or "ProviderError", "message": e.get("message", ""), "status": e.get("status"), "response": e.get("response")}
+        out = {"type": e.get("kind") or "ProviderError", "message": e.get("message", ""), "status": e.get("status"), "response": e.get("response")}
+        if e.get("verify"):  # Google's account check: the error card's "Verify your account" button opens it
+            out["verify"] = e["verify"]
+        return out
 
 
 MAX_STEPS_NOTE = ("[AFH: this run has reached its step limit, so this is your last step and tools are off: any tool you call is not run. "

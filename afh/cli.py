@@ -314,6 +314,8 @@ class Turn:
         elif kind == "session.execution.failed" and own:
             error = d.get("error") or {}
             self.error = error.get("message") or error.get("type") or "The run failed"
+            if (error.get("verify") or {}).get("url"):
+                self.error += f"\nVerify your account: {error['verify']['url']}"
             self.ended = True
         elif kind == "session.execution.interrupted" and own:
             self.interrupted = self.ended = True

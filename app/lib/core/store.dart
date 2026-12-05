@@ -611,6 +611,7 @@ class Msg {
   String? model;
   DateTime at;
   String? error;
+  String? verify; // Google's "Verify your account" page for this error
   int? thoughtMs, tookMs;
   bool live = false; // being written right now (not saved)
   final List<Att> files;
@@ -623,6 +624,7 @@ class Msg {
     'model': ?model,
     'at': at.millisecondsSinceEpoch,
     'error': ?error,
+    'verify': ?verify,
     'thoughtMs': ?thoughtMs,
     'tookMs': ?tookMs,
     if (files.isNotEmpty) 'files': files.map((f) => f.toJson()).toList(),
@@ -643,7 +645,7 @@ class Msg {
       for (final p in (j['images'] as List? ?? const [])) Att(name: '$p'.split('/').last, label: 'Photo', mime: Media.mimeOf('$p')),
     ],
     steps: [for (final s in (j['steps'] as List? ?? const [])) ToolStep.fromJson(Map<String, dynamic>.from(s as Map))],
-  );
+  )..verify = j['verify'] as String?;
 }
 
 /// One tool the model used while answering.

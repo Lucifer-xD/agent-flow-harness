@@ -1710,6 +1710,64 @@ async def chatgpt_web_connect(body: dict = Body(...)):
     return {"ok": True, **info, "source": creds.get("source", ""), "warning": warning}
 
 
+async def _gemini_creds(body: dict) -> dict:
+    from .engine import gemini_import
+
+    if str(body.get("mode") or "chrome") == "paste":
+        return gemini_import.parse_paste(str(body.get("text") or ""))
+    return await gemini_import.browser_login(body.get("browser"))
+
+
+@app.post("/api/gemini-web/accounts")
+async def gemini_web_accounts(body: dict = Body(...)):
+    """The Google accounts the browser is signed in to (/u/0 … /u/7) that open Gemini, so the user can sign in all of
+    them or the ones they pick. Same modes as /connect. Returns {ok, accounts: [{index, account}], source}; saves nothing."""
+    from .engine import auth as provider_auth
+    from .engine import gemini_import
+
+    try:
+        creds = await _gemini_creds(body)
+        found = await provider_auth.gemini_accounts(creds.get("cookies") or {}, creds.get("ua") or "")
+    except gemini_import.ImportError_ as exc:
+        return {"ok": False, "reason": exc.reason, "error": str(exc)}
+    except Exception as exc:
+        return {"ok": False, "reason": "failed", "error": str(exc)}
+    have = {str((a.get("auth") or {}).get("account") or "").lower() for a in provcfg.accounts("gemini-chat")}
+    return {"ok": True, "source": creds.get("source", ""),
+            "accounts": [{"index": g["authuser"], "account": g.get("account") or "", "added": (g.get("account") or "").lower() in have}
+                         for g in found]}
+
+
+@app.post("/api/gemini-web/connect")
+async def gemini_web_connect(body: dict = Body(...)):
+    """Connect the Gemini normal-chat lane (gemini.google.com). mode "chrome" takes the Google login from the
+    browser (through the AFH extension, else the cookie file); mode "paste" takes {text}: the cookies. ``accounts``:
+    "all", a list of places in the browser's account list (/u/N), or nothing for the first one. Returns
+    {ok, account, accounts, source} or {ok:false, reason, error}, like /api/chatgpt-web/connect."""
+    from .engine import auth as provider_auth
+    from .engine import gemini_import
+
+    pick = body.get("accounts")
+    if pick not in (None, "all"):
+        pick = [int(n) for n in pick if str(n).isdigit() and 0 <= int(n) < provider_auth.GEMINI_ACCOUNTS] if isinstance(pick, list) else None
+    try:
+        creds = await _gemini_creds(body)
+        info = await provider_auth.import_gemini_web(creds, pick)
+    except gemini_import.ImportError_ as exc:
+        return {"ok": False, "reason": exc.reason, "error": str(exc)}
+    except Exception as exc:
+        return {"ok": False, "reason": "failed", "error": str(exc)}
+    engine.reload_providers()
+    warning = ""
+    try:
+        await engine.refresh_models("gemini-chat")
+    except Exception as err:
+        log.info("refresh after gemini-web connect: %s", err)
+        warning = f"Connected, but Gemini's model list didn't load: {err}"
+    engine.publish({"type": "model.updated", "data": {}})
+    return {"ok": True, **info, "source": creds.get("source", ""), "warning": warning}
+
+
 async def _browser_chatgpt_login(browser: str | None) -> dict:
     """The ChatGPT login from the user's browser. Through the AFH extension when it is connected (works
     with the browser open and with app-bound cookies); otherwise from the cookie file, which needs the

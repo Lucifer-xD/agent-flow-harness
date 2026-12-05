@@ -6,6 +6,8 @@
 //                 requests go to the Codex backend's Responses API
 //   chatgpt-web   the normal ChatGPT chat: the session of chatgpt.com itself, signed in to inside the
 //                 app (screens/chatgpt_signin.dart) or brought from a computer with a share code
+//   gemini-web    the Gemini chat (gemini.google.com): the Google cookies of a browser, brought from a computer
+//                 with a share code or pasted (Google refuses its sign-in page inside an app's web view)
 //   copilot       GitHub device code; the GitHub token buys short-lived Copilot tokens
 //   antigravity   browser (Google OAuth with Antigravity's client); the Google account's Antigravity
 //                 quota pays for Gemini and Claude models through Google's Cloud Code backend
@@ -45,6 +47,8 @@ const _chatgptPort = 1455; // the redirect URI registered for this client
 const chatgptBase = 'https://chatgpt.com/backend-api/codex';
 
 const chatgptWebBase = 'https://chatgpt.com';
+const geminiWebBase = 'https://gemini.google.com';
+const _chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const _sessionCookie = '__Secure-next-auth.session-token';
 
 const _copilotClient = 'Iv1.b507a08c87ecfe98';
@@ -88,7 +92,7 @@ const _digitaloceanClient = 'b1a6c5158156caac821fd1b30253ca8acb52454a48fa744420e
 const _digitaloceanPort = 1456; // the redirect URI registered for this client
 
 /// Sign-ins that keep refreshable tokens (the others end in an ordinary API key).
-const signedTypes = {'chatgpt-plan', 'chatgpt', 'copilot', 'antigravity', 'chatgpt-web', 'xai', 'minimax'};
+const signedTypes = {'chatgpt-plan', 'chatgpt', 'copilot', 'antigravity', 'chatgpt-web', 'gemini-web', 'xai', 'minimax'};
 
 /// Sign-ins that end in an ordinary API key, which may run out.
 const keyLogins = {'openrouter': 'OpenRouter', 'poe': 'Poe', 'digitalocean': 'DigitalOcean'};
@@ -779,6 +783,194 @@ Future<String> saveChatgptWeb(Provider p, {Map<String, dynamic>? session, String
   return '${auth['account']}';
 }
 
+// ---- Gemini (web): the Google cookies of gemini.google.com ----
+
+const _geminiKeep = {
+  '__Secure-1PSID', '__Secure-1PSIDTS', '__Secure-1PSIDCC', '__Secure-1PAPISID', '__Secure-3PSID', '__Secure-3PSIDTS', '__Secure-3PSIDCC',
+  '__Secure-3PAPISID', 'SID', 'HSID', 'SSID', 'APISID', 'SAPISID', 'NID', 'AEC', 'SIDCC', '__Secure-ENID', 'SOCS', 'OSID', '__Secure-OSID',
+};
+
+/// The Google cookies in a paste: a Cookie line, name=value lines, DevTools rows or a cookie-export JSON.
+Map<String, String> geminiCookies(String text) {
+  final jar = <String, String>{};
+  final s = text.trim();
+  if (s.startsWith('[') || s.startsWith('{')) {
+    try {
+      final d = jsonDecode(s);
+      if (d is List) {
+        for (final c in d) {
+          if (c is Map && _geminiKeep.contains('${c['name']}')) jar['${c['name']}'] = '${c['value'] ?? ''}';
+        }
+      } else if (d is Map) {
+        d.forEach((k, v) => _geminiKeep.contains('$k') && v is String ? jar['$k'] = v : null);
+      }
+    } catch (_) {}
+  }
+  if (jar.isEmpty) {
+    for (var line in s.split(RegExp(r'[\r\n]+'))) {
+      line = line.trim();
+      if (line.toLowerCase().startsWith('cookie:')) line = line.substring(7).trim();
+      final cells = line.split('\t');
+      if (cells.length > 1 && _geminiKeep.contains(cells[0].trim())) {
+        jar[cells[0].trim()] = cells[1].trim();
+        continue;
+      }
+      for (final part in line.split(';')) {
+        final i = part.indexOf('=');
+        if (i > 0 && _geminiKeep.contains(part.substring(0, i).trim())) jar[part.substring(0, i).trim()] = part.substring(i + 1).trim().replaceAll('"', '');
+      }
+    }
+  }
+  return jar;
+}
+
+String _cookieLine(Map jar) => jar.entries.where((e) => '${e.value}'.isNotEmpty).map((e) => '${e.key}=${e.value}').join('; ');
+
+String _wiz(String page, String key) => RegExp('"$key":\\s*"(.*?)"').firstMatch(page)?.group(1) ?? '';
+
+/// The saved cookies as [name, value, domain] rows (older sign-ins kept only {name: value}).
+List<List<String>> _geminiRows(Map<String, dynamic> auth) {
+  final rows = <List<String>>[
+    for (final r in (auth['jar'] as List? ?? const []))
+      if (r is List && r.length >= 3) ['${r[0]}', '${r[1]}', '${r[2]}'],
+  ];
+  if (rows.isEmpty) {
+    (auth['cookies'] as Map? ?? const {}).forEach((k, v) => rows.add(['$k', '$v', '$k' == 'OSID' || '$k' == '__Secure-OSID' ? 'gemini.google.com' : '.google.com']));
+  }
+  return rows;
+}
+
+bool _cookieFits(String domain, String host) => domain.startsWith('.') ? host == domain.substring(1) || host.endsWith(domain) : host == domain;
+
+/// Opens gemini.google.com/app with the cookies and reads the page's request values (SNlM0e and friends). When
+/// Gemini's own session (OSID) is old, Gemini sends the request through accounts.google.com's passive sign-in for a
+/// fresh one: each hop is followed by hand, with each cookie sent only to its own domain, and every cookie Google
+/// sets on the way is kept. Only a page that ends on gemini.google.com counts.
+Future<Map<String, dynamic>> _geminiSession(Map<String, dynamic> auth, {int? index}) async {
+  final rows = _geminiRows(auth);
+  final ua = '${auth['ua'] ?? _chromeUa}';
+  final at0 = index ?? ((auth['authuser'] as num?)?.toInt() ?? 0);
+  final client = HttpClient()..userAgent = ua;
+  var url = Uri.parse('$geminiWebBase${geminiPath(at0)}/app');
+  var page = '';
+  try {
+    for (var hop = 0; hop < 8; hop++) {
+      final req = await client.getUrl(url).timeout(_short);
+      req.followRedirects = false;
+      req.headers.set('cookie', rows.where((r) => _cookieFits(r[2], url.host)).map((r) => '${r[0]}=${r[1]}').join('; '));
+      req.headers.set('accept-language', 'en-US,en;q=0.9');
+      final res = await req.close().timeout(_short);
+      for (final line in res.headers['set-cookie'] ?? const <String>[]) {
+        final parts = line.split(';');
+        final eq = parts.first.indexOf('=');
+        if (eq <= 0) continue;
+        final name = parts.first.substring(0, eq).trim(), value = parts.first.substring(eq + 1).trim();
+        var domain = url.host;
+        for (final a in parts.skip(1)) {
+          final kv = a.trim();
+          if (kv.toLowerCase().startsWith('domain=')) domain = '.${kv.substring(7).trim().replaceFirst(RegExp(r'^\.'), '')}';
+        }
+        rows.removeWhere((r) => r[0] == name && r[2] == domain);
+        if (value.isNotEmpty) rows.add([name, value, domain]);
+      }
+      if (res.isRedirect) {
+        final loc = res.headers.value('location');
+        await res.drain<void>();
+        if (loc == null) break;
+        url = url.resolve(loc);
+        continue;
+      }
+      page = await res.transform(utf8.decoder).join();
+      break;
+    }
+  } finally {
+    client.close(force: true);
+  }
+  final at = _wiz(page, 'SNlM0e'), bl = _wiz(page, 'cfb2h');
+  if (at.isEmpty || url.host != 'gemini.google.com' || !(bl.startsWith('boq_assistant') || bl.startsWith('boq_gemini')) ||
+      (at0 > 0 && !url.path.startsWith('/u/$at0/'))) {
+    throw AiError('Gemini didn\'t accept that Google sign-in. Make sure you are signed in at gemini.google.com, then connect Gemini (web) again.');
+  }
+  final cookies = <String, String>{};
+  for (final r in [...rows.where((r) => r[2] != 'gemini.google.com'), ...rows.where((r) => r[2] == 'gemini.google.com')]) {
+    if (_cookieFits(r[2], 'gemini.google.com')) cookies[r[0]] = r[1];
+  }
+  return {
+    ...auth,
+    'type': 'gemini-web',
+    'ua': ua,
+    'jar': rows,
+    'cookies': cookies,
+    'access': at,
+    'bl': bl,
+    'fsid': _wiz(page, 'FdrFJe'),
+    'lang': _wiz(page, 'TuX5cc').isEmpty ? 'en' : _wiz(page, 'TuX5cc'),
+    'account': _wiz(page, 'oPEP7c').isEmpty ? (auth['account'] ?? '') : _wiz(page, 'oPEP7c'),
+    'authuser': at0,
+    'expires': _now() + 30 * 60,
+  };
+}
+
+/// Google keeps up to eight accounts signed in at once in one browser: /u/0 … /u/7.
+const geminiAccounts = 8;
+
+/// The address prefix of the Google account at that place in the browser's list ('' for the first).
+String geminiPath(Object? index) {
+  final n = index is num ? index.toInt() : int.tryParse('${index ?? ''}') ?? 0;
+  return n > 0 && n < geminiAccounts ? '/u/$n' : '';
+}
+
+/// Every Google account the pasted cookies are signed in to that opens Gemini, in the browser's order. The first is
+/// opened first (it renews Gemini's own session), the rest together; the same address twice is kept once.
+Future<List<Map<String, dynamic>>> geminiWebAccounts(String pasted) async {
+  final jar = geminiCookies(pasted);
+  if ((jar['__Secure-1PSID'] ?? '').length < 20) throw AiError('No __Secure-1PSID cookie found. Copy it (and __Secure-1PSIDTS) from gemini.google.com.');
+  final first = await _geminiSession({
+    'jar': [
+      for (final e in jar.entries) [e.key, e.value, e.key == 'OSID' || e.key == '__Secure-OSID' ? 'gemini.google.com' : '.google.com'],
+    ],
+    'ua': _chromeUa,
+  }, index: 0);
+  final rest = await Future.wait([
+    for (var n = 1; n < geminiAccounts; n++)
+      _geminiSession({'jar': first['jar'], 'ua': first['ua']}, index: n).then<Map<String, dynamic>?>((a) => a, onError: (_) => null),
+  ]);
+  final seen = <String>{};
+  return [
+    for (final a in [first, ...rest])
+      if (a != null && seen.add('${a['account']}'.toLowerCase().isEmpty ? '#${a['authuser']}' : '${a['account']}'.toLowerCase())) a,
+  ];
+}
+
+/// Saves the chosen Google accounts as this provider's accounts (the same account again only renews it). The phone
+/// moves to the next one when one runs out.
+Future<void> saveGeminiWebAccounts(Provider p, List<Map<String, dynamic>> chosen) async {
+  await Settings.i.addAccounts(p.id, [
+    for (final a in chosen) {'auth': a, if ('${a['account'] ?? ''}'.isNotEmpty) 'label': '${a['account']}'},
+  ]);
+}
+
+/// Opens Google's "Verify your account" page in the phone's browser.
+Future<void> openVerify(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || !RegExp(r'^(accounts|support|myaccount)\.google\.com$').hasMatch(uri.host)) return;
+  await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+/// Saves pasted gemini.google.com cookies as this provider's sign-in, once Gemini has accepted them.
+Future<String> saveGeminiWeb(Provider p, String pasted) async {
+  final jar = geminiCookies(pasted);
+  if ((jar['__Secure-1PSID'] ?? '').length < 20) throw AiError('No __Secure-1PSID cookie found. Copy it (and __Secure-1PSIDTS) from gemini.google.com.');
+  final auth = await _geminiSession({
+    'jar': [
+      for (final e in jar.entries) [e.key, e.value, e.key == 'OSID' || e.key == '__Secure-OSID' ? 'gemini.google.com' : '.google.com'],
+    ],
+    'ua': _chromeUa,
+  });
+  await Settings.i.setAuth(p.id, auth);
+  return '${auth['account']}';
+}
+
 /// Google's answer once it has turned Antigravity off for an account.
 bool antigravitySuspended(String body) =>
     RegExp(r'disabled in this account for violation of Terms of Service|submit an appeal to continue', caseSensitive: false).hasMatch(body);
@@ -821,6 +1013,8 @@ Future<Map<String, dynamic>> _refresh(Provider p, Map<String, dynamic> auth) asy
           .timeout(_short);
       if (res.statusCode >= 300) throw AiError('ChatGPT sign-in expired. Sign in again in You → Models.');
       return _chatgptTokens(_j(res), auth);
+    case 'gemini-web':
+      return _geminiSession(auth);
     case 'chatgpt-web':
       const gone = 'ChatGPT session expired. Sign in to ChatGPT again in You → Models.';
       if ('${auth['session_token'] ?? ''}'.length < 20) throw AiError(gone);
@@ -887,6 +1081,9 @@ Future<(String, Map<String, String>)> signedRequest(Provider p, {bool force = fa
           if ('${auth['account_id'] ?? ''}'.isNotEmpty) 'chatgpt-account-id': '${auth['account_id']}',
         },
       );
+    case 'gemini-web':
+      final gbase = '$geminiWebBase${geminiPath(auth['authuser'])}'; // /u/N: the Google account's place in the browser
+      return (gbase, {'cookie': _cookieLine(auth['cookies'] as Map? ?? const {}), 'user-agent': '${auth['ua'] ?? _chromeUa}', 'origin': geminiWebBase, 'referer': '$gbase/', 'x-same-domain': '1'});
     case 'antigravity':
       return (antigravityBase, {...base, 'user-agent': antigravityUa});
     case 'xai':

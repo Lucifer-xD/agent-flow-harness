@@ -13,6 +13,10 @@ export const SIGN_INS = [
   { method: "chatgpt-plan", provider: "chatgpt-plan", name: "ChatGPT plan (official)", sub: "OpenAI's own sign-in for apps like AFH: your Go, Plus, Pro or Business plan pays. Best for Rafiq", icon: "sparkle", site: "OpenAI" },
   { method: "chatgpt", provider: "chatgpt", name: "ChatGPT (Codex)", sub: "Use your Plus, Pro or Team plan — no API key", icon: "sparkle", alt: "chatgpt-device" },
   { method: "chatgpt-web", provider: "chatgpt-chat", name: "ChatGPT (chat)", sub: "The real GPT-6 family (Astra, Sol, Terra…) from your browser login — uses your ChatGPT plan, not your Codex credits", icon: "sparkle", custom: true },
+  { method: "gemini-web", provider: "gemini-chat", name: "Gemini (web)", sub: "Gemini's own chat models from your browser login (gemini.google.com); Gemini's sandbox is cut off, every step runs in AFH", icon: "globe", custom: true,
+    warning: "This uses your Google login from the browser the way the Gemini website does, which Google's terms don't allow for other apps. "
+      + "Google could stop it working, or limit or ban the Google account, without warning. AFH keeps it to temporary chats (nothing in your Gemini history) "
+      + "and turns Gemini's own sandbox off so every step runs on your computer. Use an account you can afford to lose, if you accept that risk." },
   { method: "copilot", provider: "github-copilot", name: "GitHub Copilot", sub: "Claude, GPT and Gemini through your Copilot plan", icon: "github", site: "GitHub" },
   { method: "xai", provider: "xai", name: "Grok (xAI)", sub: "Use your SuperGrok or X Premium+ plan — no API key", icon: "zap", site: "xAI",
     warning: "xAI lets your SuperGrok or X Premium+ plan pay only for its own Grok CLI, so AFH tells xAI it is the Grok CLI. xAI could stop this from working, or act on your account. Use it only if you accept that risk. An xAI API key has no such risk." },
@@ -83,6 +87,100 @@ export async function signIn(method, { onDone, another = false, via = "/api/auth
     }
   };
   if (login.status !== "pending") poll(); else timer = setTimeout(poll, 1500);
+}
+
+/** A sign-in that reads the browser's login (ChatGPT (chat), Gemini (web)). */
+export function connectBrowserLogin(method, onDone) {
+  return method === "gemini-web" ? connectGeminiWeb(onDone) : connectChatGPTWeb(onDone);
+}
+
+/** Connect the Gemini normal-chat lane: the warning first, then the browser's Google login, else a paste. */
+export async function connectGeminiWeb(onDone) {
+  const meta = SIGN_INS.find((x) => x.method === "gemini-web");
+  if (!(await confirmDialog({ title: "Connect Gemini (web)?", body: meta.warning, confirm: "I understand, connect", danger: true }))) return;
+  const status = el("div.signin-status");
+  const paste = el("textarea.q-other", { rows: 4, placeholder: "Paste the gemini.google.com cookies: __Secure-1PSID and __Secure-1PSIDTS (a whole Cookie line works too)" });
+  const pasteBox = el("div", { hidden: true, style: { marginTop: "12px" } },
+    el("p.lead", "AFH couldn't read your browser login automatically. In your browser, open ",
+      el("a", { href: "#", on: { click: (e) => { e.preventDefault(); native.openExternal("https://gemini.google.com"); } } }, "gemini.google.com"),
+      ", then DevTools → Application → Cookies → https://gemini.google.com. Copy __Secure-1PSID and __Secure-1PSIDTS as name=value lines."),
+    paste,
+    el("div.actions", { style: { marginTop: "10px" } }, el("span", { style: { flex: 1 } }),
+      el("button.btn.primary", { on: { click: () => submit("paste") } }, ico("check"), "Connect")));
+  const retry = el("button.btn", { hidden: true, on: { click: () => submit("chrome") } }, ico("refresh"), "Try the browser again");
+  const chooser = el("div.gw-accounts", { hidden: true });
+  const dlg = modal(el("div.m-body.signin", { style: { padding: "24px" } },
+    el("h2", "Connect Gemini (web)"),
+    el("p.lead", "Uses the Google login in your browser for Gemini's chat models. Every chat is temporary, and Gemini's own sandbox is cut off: what it does runs in AFH."),
+    status, chooser, pasteBox,
+    el("div.actions", el("span", { style: { flex: 1 } }), retry, el("button.btn.ghost", { on: { click: () => dlg.close() } }, "Cancel"))),
+    { small: true });
+
+  const body = (mode) => (mode === "paste" ? { mode, text: paste.value } : { mode });
+
+  // The browser can be signed in to several Google accounts (/u/0 … /u/7). Each one becomes its own account of
+  // Gemini (web), and AFH moves to the next when one runs out: sign in all of them, or only the ones ticked.
+  function choose(mode, list) {
+    const boxes = list.map((a) => el("input", { type: "checkbox", checked: !a.added, dataset: { index: a.index } }));
+    const count = () => boxes.filter((b) => b.checked).length;
+    const some = el("button.btn", { on: { click: () => connect(mode, boxes.filter((b) => b.checked).map((b) => Number(b.dataset.index))) } }, "Sign in the ticked ones");
+    const sync = () => { some.disabled = !count(); };
+    boxes.forEach((b) => b.addEventListener("change", sync));
+    sync();
+    status.replaceChildren(el("span", `Your browser is signed in to ${list.length} Google accounts that open Gemini.`));
+    chooser.replaceChildren(
+      el("div.gw-list", list.map((a, i) => el("label.gw-row", boxes[i],
+        el("span.gw-n", `/u/${a.index}`), el("span.gw-mail", a.account || `Account ${a.index + 1}`),
+        a.added ? el("span.pill-tag", "added") : null))),
+      el("div.actions", { style: { marginTop: "12px" } }, el("span", { style: { flex: 1 } }), some,
+        el("button.btn.primary", { on: { click: () => connect(mode, "all") } }, ico("check"), `Sign in all ${list.length}`)));
+    chooser.hidden = false;
+  }
+
+  async function connect(mode, accounts) {
+    chooser.hidden = true;
+    status.replaceChildren(el("span.spinner"), " Connecting…");
+    let r;
+    try {
+      r = await api.post("/api/gemini-web/connect", { ...body(mode), accounts });
+    } catch (e) {
+      status.replaceChildren(el("span.err-text", e.message));
+      return;
+    }
+    if (r.ok) {
+      dlg.close();
+      const n = (r.accounts || []).length;
+      toast(n > 1 ? `Connected ${n} Google accounts to Gemini (web)` : `Connected Gemini (web)${r.source ? ` (from ${r.source})` : ""}`, "ok");
+      if (r.warning) toast(r.warning, "err", 8000);
+      onDone?.({ providerID: "gemini-chat" });
+      return;
+    }
+    status.replaceChildren(el("span.err-text", r.error || "Couldn't connect"));
+    pasteBox.hidden = false;
+    if (r.reason === "locked") retry.hidden = false;
+  }
+
+  async function submit(mode) {
+    retry.hidden = true;
+    chooser.hidden = true;
+    status.replaceChildren(el("span.spinner"), mode === "chrome" ? " Reading your browser login…" : " Looking for your Google accounts…");
+    let r;
+    try {
+      r = await api.post("/api/gemini-web/accounts", body(mode));
+    } catch (e) {
+      status.replaceChildren(el("span.err-text", e.message));
+      return;
+    }
+    if (!r.ok) {
+      status.replaceChildren(el("span.err-text", r.error || "Couldn't connect"));
+      pasteBox.hidden = false;
+      if (r.reason === "locked") retry.hidden = false;
+      return;
+    }
+    if ((r.accounts || []).length > 1) return choose(mode, r.accounts);
+    return connect(mode, "all");
+  }
+  submit("chrome");
 }
 
 /** Connect the ChatGPT normal-chat lane: try the browser's saved login, fall back to pasting the token. */
@@ -380,7 +478,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
 
   function accountsTab(p) {
     const wrap = el("div");
-    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web"].includes(p.login) ? p.login : null;
+    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web"].includes(p.login) ? p.login : null;
     const known = data.catalog.find((c) => c.id === p.catalog);
     const takesKey = !p.login || (known && known.needsKey !== false && known.login !== p.login) || p.accounts?.some((a) => a.kind === "key");
     const n = p.accounts?.length || 0;
@@ -560,7 +658,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
     if (signedIn) {
       wrap.append(el("div.card",
         el("div.card-head", el("div", el("h3", "Sign-in"), el("p", p.account ? `Signed in as ${p.account}${(p.accounts?.length || 0) > 1 ? `, plus ${plural(p.accounts.length - 1, "more account")}` : ""}.` : "Signed in."))),
-        row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (p.login === "chatgpt-web" ? connectChatGPTWeb(afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
+        row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (["chatgpt-web", "gemini-web"].includes(p.login) ? connectBrowserLogin(p.login, afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
         row("Address", null, el("code.mv-code", p.base_url || ""))));
     } else {
       const box = el("div.card");
@@ -648,7 +746,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
     const list = el("div.cn-list");
     const stage = el("div.cn-stage", list);
     const finish = (out) => { close?.(); reload({ provider: out?.id || null, tab: "accounts" }); };
-    const doSignIn = (x) => { close?.(); x.custom ? connectChatGPTWeb(afterSignIn) : signIn(x.method, { onDone: afterSignIn }); };
+    const doSignIn = (x) => { close?.(); x.custom ? connectBrowserLogin(x.method, afterSignIn) : signIn(x.method, { onDone: afterSignIn }); };
     const keyForm = (c) => {
       const box = el("div.card.cn-form");
       stage.replaceChildren(box);

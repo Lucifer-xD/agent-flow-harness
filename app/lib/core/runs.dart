@@ -90,6 +90,7 @@ class Runs extends ChangeNotifier {
       }
     } on AiError catch (e) {
       r.msg.error = e.message;
+      r.msg.verify = e.verify;
     } catch (e) {
       r.msg.error = t('Something went wrong: {}', e);
     }

@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'chatgpt_web.dart';
+import 'gemini_web.dart';
 import 'crypt.dart' show uuid4;
 import 'relay.dart' show ApiError;
 import 'signin.dart';
@@ -18,7 +19,7 @@ import 'l10n.dart';
 import 'store.dart';
 import 'tools.dart';
 
-enum Wire { openai, anthropic, gemini, responses, antigravity, chatgptWeb }
+enum Wire { openai, anthropic, gemini, responses, antigravity, chatgptWeb, geminiWeb }
 
 /// The desktop's name for a wire format ("kind" in its providers.json); null for one the phone can't speak.
 Wire? wireOf(String kind) => switch (kind) {
@@ -28,10 +29,15 @@ Wire? wireOf(String kind) => switch (kind) {
   'responses' => Wire.responses,
   'antigravity' => Wire.antigravity,
   'chatgpt-web' => Wire.chatgptWeb,
+  'gemini-web' => Wire.geminiWeb,
   _ => null,
 };
 
-String wireName(Wire w) => w == Wire.chatgptWeb ? 'chatgpt-web' : w.name;
+String wireName(Wire w) => switch (w) {
+  Wire.chatgptWeb => 'chatgpt-web',
+  Wire.geminiWeb => 'gemini-web',
+  _ => w.name,
+};
 
 /// A field the provider's address is built from, like Azure's resource name.
 class Param {
@@ -260,8 +266,11 @@ Future<void> removeOwnProvider(String id) async {
 Provider providerById(String id) => providers.firstWhere((p) => p.id == id, orElse: () => providers.first);
 
 class AiError implements Exception {
-  AiError(this.message);
+  AiError(this.message, {this.verify});
   final String message;
+
+  /// Google's "Verify your account" page, when Google wants the account checked in a browser first.
+  final String? verify;
   @override
   String toString() => message;
 }
@@ -311,7 +320,7 @@ Future<(String, Map<String, String>)> _prepare(Provider p, {bool force = false})
       h.addAll({'x-api-key': key, 'anthropic-version': '2023-06-01'});
     case Wire.gemini:
       h['x-goog-api-key'] = key;
-    case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb:
+    case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb || Wire.geminiWeb:
       if (key.isNotEmpty) h[p.authHeader] = '${p.authPrefix}$key';
       if (p.id == 'openrouter') h['HTTP-Referer'] = 'https://agentflowharness.com';
   }
@@ -329,6 +338,7 @@ class Listed {
 /// Fetches the models this key or sign-in can use, with their names and effort levels where the list has them.
 Future<Listed> listModels(Provider p) async {
   if (p.wire == Wire.chatgptWeb) return chatgptWebModels(p);
+  if (p.wire == Wire.geminiWeb) return geminiWebModels(p);
   if (p.wire == Wire.antigravity) return _antigravityModels(p);
   final about = <String, dynamic>{};
   return Listed(await fetchModels(p, about: about), about);
@@ -364,7 +374,7 @@ Future<Listed> _antigravityModels(Provider p) async {
     await blockSignIn(p, res.body);
     throw AiError(t(antigravityBlocked));
   }
-  if (res.statusCode != 200) throw AiError(_errorText(res.statusCode, res.body));
+  if (res.statusCode != 200) throw httpFail(res.statusCode, res.body);
   final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
   final visible = <String>{
     for (final s in (data['agentModelSorts'] as List? ?? const []))
@@ -413,6 +423,22 @@ const _planErrors = {
   'subscription_sharing_invalid_user': 'Your ChatGPT plan sign-in ended. Sign in again in You → Models.',
 };
 
+/// Google's "Verify your account to continue" (403 VALIDATION_REQUIRED, from Antigravity): the link to the check
+/// in the browser, or null. Only Google's own sign-in and help pages count.
+String? verifyLink(String body) {
+  final m = RegExp(r'"validation_url"\s*:\s*"(https://(?:accounts|support|myaccount)\.google\.com/[^"]+)"').firstMatch(body);
+  return m?.group(1)?.replaceAll(r'&', '&').replaceAll(r'=', '=');
+}
+
+/// An HTTP refusal as an AiError, with the "Verify your account" link when Google asks for that.
+AiError httpFail(int status, String body) {
+  final v = verifyLink(body);
+  if (v != null) {
+    return AiError(t('Google wants you to verify this account before it continues. Tap Verify your account, finish the check with the same Google account, then try again.'), verify: v);
+  }
+  return AiError(_errorText(status, body));
+}
+
 String _errorText(int status, String body) {
   for (final e in _planErrors.entries) {
     if (body.contains(e.key)) return t(e.value);
@@ -460,7 +486,7 @@ Future<List<String>> fetchModels(Provider p, {Map<String, dynamic>? about}) asyn
   if ((res.statusCode == 404 || res.statusCode == 405 || p.noFetch) && res.statusCode != 401 && res.statusCode != 403 && p.fallback.isNotEmpty) {
     return p.fallback;
   }
-  if (res.statusCode != 200) throw AiError(_errorText(res.statusCode, res.body));
+  if (res.statusCode != 200) throw httpFail(res.statusCode, res.body);
   final j = jsonDecode(utf8.decode(res.bodyBytes));
   List<String> ids;
   if (p.wire == Wire.gemini) {
@@ -639,7 +665,7 @@ class Run {
               {'type': 'text', 'text': text},
             ],
           });
-        case Wire.chatgptWeb: // its own request and stream: chatgpt_web.dart
+        case Wire.chatgptWeb || Wire.geminiWeb: // its own request and stream: chatgpt_web.dart, gemini_web.dart
           break;
         case Wire.gemini || Wire.antigravity:
           _items.add({
@@ -697,7 +723,7 @@ class Run {
         ],
       },
     ],
-    Wire.chatgptWeb => const [],
+    Wire.chatgptWeb || Wire.geminiWeb => const [],
   };
 
   http.Request _request(String base, Map<String, String> headers, int round) {
@@ -785,8 +811,8 @@ class Run {
             'userAgent': 'antigravity',
             'requestId': 'agent-${uuid4()}',
           });
-      case Wire.chatgptWeb:
-        throw StateError('the ChatGPT web chat has its own request');
+      case Wire.chatgptWeb || Wire.geminiWeb:
+        throw StateError('the web chats have their own request');
     }
     req.headers.addAll(headers);
     req.headers['accept'] = 'text/event-stream';
@@ -800,13 +826,14 @@ class Run {
   Stream<Delta> start() async* {
     final p = provider;
     final msgs = history.where((m) => (m.text.trim().isNotEmpty || m.files.isNotEmpty) && m.error == null).toList();
-    if (p.wire == Wire.chatgptWeb) {
-      // the chat on chatgpt.com has no function calling: it answers in words (no phone tools on this lane)
+    if (p.wire == Wire.chatgptWeb || p.wire == Wire.geminiWeb) {
+      // the chat on chatgpt.com (or gemini.google.com) has no function calling: it answers in words (no phone tools on this lane)
       try {
         for (var moves = 0; ; moves++) {
           var wrote = false;
           try {
-            await for (final d in chatgptWebReply(p, model, effort, system, msgs, _client, () => _cancelled)) {
+            final reply = p.wire == Wire.geminiWeb ? geminiWebReply : chatgptWebReply;
+            await for (final d in reply(p, model, effort, system, msgs, _client, () => _cancelled)) {
               wrote = true;
               yield d;
             }
@@ -1013,7 +1040,7 @@ class Run {
           continue;
         }
       }
-      throw AiError(_errorText(res.statusCode, body));
+      throw httpFail(res.statusCode, body);
     }
     throw AiError(t('{} kept refusing the request.', p.name));
   }
@@ -1066,7 +1093,7 @@ class Run {
             for (final (i, c) in t.calls.indexed) {'type': 'tool_result', 'tool_use_id': c.id, 'content': results[i]},
           ],
         });
-      case Wire.chatgptWeb:
+      case Wire.chatgptWeb || Wire.geminiWeb:
         break;
       case Wire.gemini || Wire.antigravity:
         // the model's parts go back as they came: Gemini checks their thought signatures
@@ -1172,7 +1199,7 @@ class Run {
           default:
             return null;
         }
-      case Wire.chatgptWeb:
+      case Wire.chatgptWeb || Wire.geminiWeb:
         return null;
       case Wire.gemini || Wire.antigravity:
         if (j['response'] is Map) j = Map<String, dynamic>.from(j['response'] as Map); // Antigravity wraps each chunk
@@ -1237,7 +1264,7 @@ String titleFrom(String text) {
 List<String> effortsFor(Provider p, String model) {
   final about = Settings.i.info[p.id]?[model];
   final listed = about is Map ? List<String>.from(about['variants'] as List? ?? const []) : const <String>[];
-  if (listed.isNotEmpty || p.wire == Wire.antigravity || p.wire == Wire.chatgptWeb) return listed;
+  if (listed.isNotEmpty || p.wire == Wire.antigravity || p.wire == Wire.chatgptWeb || p.wire == Wire.geminiWeb) return listed;
   final m = model.toLowerCase();
   if (RegExp(r'claude.*(opus|sonnet|fable|haiku-[5-9])').hasMatch(m) && RegExp(r'(4-[5-9]|-5|-6)').hasMatch(m)) return const ['low', 'medium', 'high', 'max'];
   if (RegExp(r'gemini-(3|4)').hasMatch(m)) return const ['low', 'high'];

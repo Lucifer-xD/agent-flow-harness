@@ -28,6 +28,9 @@ SIGN_INS = [
     {"method": "chatgpt", "provider": "chatgpt", "name": "ChatGPT (Codex)", "sub": "Use your Plus, Pro or Team plan, no API key"},
     {"method": "chatgpt-device", "provider": "chatgpt", "name": "ChatGPT (Codex) with a code", "sub": "The same plan; type a code on any device. For SSH and servers", "site": "OpenAI"},
     {"method": "chatgpt-web", "provider": "chatgpt-chat", "name": "ChatGPT (chat)", "sub": "The normal chat models from your browser login", "custom": True},
+    {"method": "gemini-web", "provider": "gemini-chat", "name": "Gemini (web)", "sub": "Gemini's chat models from your browser login; its sandbox is cut off, every step runs in AFH", "custom": True,
+     "warning": "This uses your Google login from the browser the way the Gemini website does, which Google's terms don't allow for other apps. Google could stop it working, "
+                "or limit or ban the Google account, without warning. AFH keeps it to temporary chats and turns Gemini's own sandbox off. Use an account you can afford to lose."},
     {"method": "copilot", "provider": "github-copilot", "name": "GitHub Copilot", "sub": "Claude, GPT and Gemini through your Copilot plan", "site": "GitHub"},
     {"method": "xai", "provider": "xai", "name": "Grok (xAI)", "sub": "Use your SuperGrok or X Premium+ plan, no API key", "site": "xAI",
      "warning": "xAI lets your SuperGrok or X Premium+ plan pay only for its own Grok CLI, so AFH tells xAI it is the Grok CLI. xAI could stop this from working, or act on your account. Use it only if you accept that risk. An xAI API key has no such risk."},
@@ -418,7 +421,7 @@ class Actions:
         if x.get("warning") and not await self.push_screen_wait(Confirm(f"Sign in to {x['name']}?", x["warning"], "I understand, sign in", danger=True)):
             return
         if x.get("custom"):
-            await self.connect_chatgpt_web()
+            await (self.connect_gemini_web() if x["method"] == "gemini-web" else self.connect_chatgpt_web())
             return
         login = await self.api("POST", "/api/auth/login", {"method": x["method"], "another": another})
         if login.get("url"):
@@ -458,6 +461,39 @@ class Actions:
             out = await self.api("POST", "/api/chatgpt-web/connect", {"mode": "paste", "text": text}, timeout=120)
         if out.get("ok"):
             self.say(out.get("warning") or "Connected ChatGPT chat", 6 if out.get("warning") else 4)
+            await self.load_catalog()
+            self.draw_status()
+        else:
+            self.fail(out.get("error") or "Couldn't connect")
+
+    async def connect_gemini_web(self) -> None:
+        body: dict = {"mode": "chrome"}
+        found = await self.api("POST", "/api/gemini-web/accounts", body, timeout=120)
+        if not found.get("ok"):
+            text = await self.push_screen_wait(Prompt("Connect Gemini (web)", password=True, placeholder="__Secure-1PSID=…; __Secure-1PSIDTS=…", save="Connect",
+                                                      sub=(found.get("error") or "AFH couldn't read your browser login.") + " On gemini.google.com open DevTools, Application, "
+                                                          "Cookies, and copy __Secure-1PSID and __Secure-1PSIDTS here as name=value; name=value."))
+            if not text:
+                return
+            body = {"mode": "paste", "text": text}
+            found = await self.api("POST", "/api/gemini-web/accounts", body, timeout=120)
+            if not found.get("ok"):
+                self.fail(found.get("error") or "Couldn't connect")
+                return
+        accounts = found.get("accounts") or []
+        pick: Any = "all"
+        if len(accounts) > 1:  # the browser is signed in to several Google accounts (/u/0 … /u/7): all of them, or one
+            items = [Item(f"All {len(accounts)} accounts", "all", "AFH moves to the next one when one runs out")]
+            items += [Item(a.get("account") or f"Account {a['index'] + 1}", a["index"], f"/u/{a['index']}" + ("  added" if a.get("added") else ""))
+                      for a in accounts]
+            pick = await self.push_screen_wait(Picker("Which Google accounts?", items, search=False))
+            if pick is None:
+                return
+            pick = "all" if pick == "all" else [pick]
+        out = await self.api("POST", "/api/gemini-web/connect", body | {"accounts": pick}, timeout=120)
+        if out.get("ok"):
+            n = len(out.get("accounts") or [])
+            self.say(out.get("warning") or (f"Connected {n} Google accounts to Gemini (web)" if n > 1 else "Connected Gemini (web)"), 6 if out.get("warning") else 4)
             await self.load_catalog()
             self.draw_status()
         else:

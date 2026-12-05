@@ -60,6 +60,8 @@ CHATGPT_BASE = "https://chatgpt.com/backend-api/codex"
 # ~10-day access token is a GET /api/auth/session with the long-lived session cookie.
 CHATGPT_WEB_BASE = "https://chatgpt.com"
 CHATGPT_SESSION_COOKIE = "__Secure-next-auth.session-token"
+GEMINI_WEB_BASE = "https://gemini.google.com"
+GEMINI_WEB_TTL = 30 * 60  # the page's request token (SNlM0e) is fetched again after this
 
 # ---- GitHub Copilot ----
 # OpenAI's sign-in for open-source agents ("Sign in with ChatGPT", token sharing): no secret, no partner key.
@@ -128,6 +130,7 @@ PROVIDERS = {
     "chatgpt": {"id": "chatgpt", "catalog": "chatgpt"},
     "chatgpt-device": {"id": "chatgpt", "catalog": "chatgpt"},
     "chatgpt-web": {"id": "chatgpt-chat", "catalog": "chatgpt-chat"},
+    "gemini-web": {"id": "gemini-chat", "catalog": "gemini-chat"},
     "copilot": {"id": "github-copilot", "catalog": "github-copilot"},
     "antigravity": {"id": "antigravity", "catalog": "antigravity"},
     "xai": {"id": "xai", "catalog": "xai"},
@@ -723,6 +726,168 @@ async def import_chatgpt_web(creds: dict) -> dict:
     return {"account": auth["account"], "plan": auth.get("plan") or ""}
 
 
+def gemini_cookie_header(cookies: dict) -> str:
+    return "; ".join(f"{k}={v}" for k, v in (cookies or {}).items() if v)
+
+
+def _wiz(text: str, key: str) -> str:
+    found = re.search(r'"%s":\s*"(.*?)"' % key, text)
+    return found.group(1) if found else ""
+
+
+_GEMINI_DOMAINS = ("gemini.google.com", ".gemini.google.com", ".google.com", "google.com")
+
+
+def _gemini_jar(saved) -> httpx.Cookies:
+    """The saved cookies, each on its own domain, so a hop through accounts.google.com sends what the browser would."""
+    jar = httpx.Cookies()
+    rows = saved.items() if isinstance(saved, dict) else saved or []
+    for row in rows:
+        name, value, domain = (row[0], row[1], ".google.com") if len(row) == 2 else row[:3]
+        if name and value:
+            if domain.startswith("accounts.") or domain.startswith(".accounts."):
+                domain = "accounts.google.com"
+            jar.set(name, value, domain=domain if domain.startswith(".") or domain.count(".") > 1 else "." + domain, path="/")
+    return jar
+
+
+def _for_gemini(jar: httpx.Cookies) -> dict:
+    """The cookies a request to gemini.google.com carries (its own ones win over the .google.com ones)."""
+    out: dict = {}
+    for c in sorted(jar.jar, key=lambda c: c.domain.lstrip(".") == "gemini.google.com"):
+        if c.domain in _GEMINI_DOMAINS and c.value:
+            out[c.name] = c.value
+    return out
+
+
+GEMINI_ACCOUNTS = 8  # Google keeps up to this many accounts signed in at once in one browser: /u/0 … /u/7
+
+
+def gemini_path(index) -> str:
+    """The address prefix of the Google account at that place in the browser's account list ("" for the first)."""
+    try:
+        n = int(index or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return f"/u/{n}" if 0 < n < GEMINI_ACCOUNTS else ""
+
+
+def _gemini_values(resp: httpx.Response, index: int) -> dict | None:
+    """The page's own request values when it is Gemini, signed in, for the account asked for; else None. A place in
+    the list with no account sends Google back to the first one (or to a sign-in page): that doesn't count."""
+    if resp.status_code != 200 or resp.url.host != "gemini.google.com":
+        return None
+    if index and not resp.url.path.startswith(f"/u/{index}/"):
+        return None
+    at, bl = _wiz(resp.text, "SNlM0e"), _wiz(resp.text, "cfb2h")
+    if not at or not bl.startswith(("boq_assistant", "boq_gemini")):
+        return None
+    return {"access": at, "bl": bl, "fsid": _wiz(resp.text, "FdrFJe"), "lang": _wiz(resp.text, "TuX5cc") or "en",
+            "account": _wiz(resp.text, "oPEP7c"), "authuser": index}
+
+
+_gemini_transport: httpx.AsyncBaseTransport | None = None  # tests put a mock here
+
+
+def _gemini_client(saved, ua: str) -> httpx.AsyncClient:
+    from .dns_fallback import install as dns_fallback
+
+    dns_fallback()  # some routers don't answer for gemini.google.com; Chrome gets past that with secure DNS
+    headers = {"user-agent": ua, "accept": "text/html,application/xhtml+xml", "accept-language": "en-US,en;q=0.9"}
+    return httpx.AsyncClient(timeout=30, follow_redirects=True, cookies=_gemini_jar(saved), headers=headers, transport=_gemini_transport)
+
+
+def _gemini_kept(client: httpx.AsyncClient) -> dict:
+    return {"jar": [[c.name, c.value, c.domain] for c in client.cookies.jar if c.value], "cookies": _for_gemini(client.cookies)}
+
+
+async def _gemini_open(client: httpx.AsyncClient, index: int, rotate: bool) -> dict | None:
+    """Open the account's Gemini page. When Gemini's own session (OSID) is missing or old, Gemini sends the request
+    through accounts.google.com's passive sign-in, which hands out a fresh one: that hop is followed with each cookie
+    on its own domain, and every cookie Google sets on the way is kept. When it still isn't signed in, the
+    short-lived __Secure-1PSIDTS is rotated once, the way the browser does, and tried again."""
+    for attempt in range(2):
+        got = _gemini_values(await client.get(f"{GEMINI_WEB_BASE}{gemini_path(index)}/app"), index)
+        if got or attempt or not rotate:
+            return got
+        rot = await client.post("https://accounts.google.com/RotateCookies", content='[000,"-0000000000000000000"]',
+                                headers={"content-type": "application/json", "origin": "https://accounts.google.com"})
+        if rot.status_code != 200:
+            return None
+    return None
+
+
+GEMINI_SIGNED_OUT = ("Gemini didn't accept that Google sign-in. Open gemini.google.com in your browser, make sure you're "
+                     "signed in, then connect Gemini (web) again in Settings → Models.")
+
+
+async def _gemini_session(saved, ua: str, rotate: bool = True, index: int = 0) -> dict:
+    """Open gemini.google.com (the Google account at ``index`` in the browser's list, /u/N) with the browser's Google
+    cookies and read the page's own request values: SNlM0e (the "at" token every request carries), cfb2h (build
+    label), FdrFJe (session id), the language and the address. Only a page that ends on gemini.google.com counts."""
+    async with _gemini_client(saved, ua) as client:
+        got = await _gemini_open(client, int(index or 0), rotate)
+        if got:
+            return _gemini_kept(client) | got
+    raise RuntimeError(GEMINI_SIGNED_OUT if not index else
+                       f"Gemini didn't accept Google account {index + 1} of this browser (/u/{index}). Check it is still signed in "
+                       "at gemini.google.com, then sign it in again in Settings → Models.")
+
+
+async def gemini_accounts(saved, ua: str) -> list[dict]:
+    """Every Google account the browser is signed in to (/u/0 … /u/7) that opens Gemini, in the browser's order:
+    [{…the session values, authuser, account}]. The first one is opened first (it renews Gemini's own session for
+    all of them), the rest together. The same address twice is kept once."""
+    async with _gemini_client(saved, ua) as client:
+        first = await _gemini_open(client, 0, True)
+        if not first:
+            raise RuntimeError(GEMINI_SIGNED_OUT)
+
+        async def one(n: int) -> dict | None:
+            try:
+                return await _gemini_open(client, n, False)
+            except httpx.HTTPError:
+                return None
+
+        rest = await asyncio.gather(*(one(n) for n in range(1, GEMINI_ACCOUNTS)))
+        kept = _gemini_kept(client)
+    out, seen = [], set()
+    for got in [first, *rest]:
+        key = (got or {}).get("account", "").lower() or f"#{(got or {}).get('authuser')}"
+        if got and key not in seen:
+            seen.add(key)
+            out.append(kept | got)
+    return out
+
+
+async def import_gemini_web(creds: dict, pick=None) -> dict:
+    """Validate a Gemini web login (the browser's Google cookies, or a paste) and save it as the gemini-chat
+    provider. ``creds`` has ``cookies`` ([[name, value, domain], …] or {name: value}) and an optional ``ua``.
+    ``pick``: None for the browser's first Google account, "all" for every account it is signed in to, or a list of
+    places in its account list (/u/N). Each Google account becomes its own account of the provider, so AFH moves to
+    the next one when one runs out. The first one saved is put in use. Returns {account, accounts: [{index, account}]}."""
+    from .providers.pow import DEFAULT_UA
+
+    ua = creds.get("ua") or DEFAULT_UA
+    if pick is None:
+        found = [await _gemini_session(creds.get("cookies") or {}, ua)]
+    else:
+        found = await gemini_accounts(creds.get("cookies") or {}, ua)
+        if pick != "all":
+            want = {int(n) for n in pick}
+            found = [g for g in found if g["authuser"] in want]
+            if not found:
+                raise RuntimeError("None of the chosen Google accounts opened Gemini. Check they are signed in at gemini.google.com.")
+    token = _another.set(_another.get())
+    try:
+        for i, got in enumerate(found):
+            _save("gemini-web", {"auth": {"type": "gemini-web", "ua": ua, "expires": time.time() + GEMINI_WEB_TTL, **got}})
+            _another.set(True)  # the first one is put in use; the others wait their turn
+    finally:
+        _another.reset(token)
+    return {"account": found[0].get("account") or "", "accounts": [{"index": g["authuser"], "account": g.get("account") or ""} for g in found]}
+
+
 def _fresh_session(data: dict, old: str) -> str:
     """/api/auth/session hands back the session cookie with a later expiry; keep that one, so the
     login lasts as long as it does in the browser."""
@@ -873,6 +1038,9 @@ def _chatgpt_web_expiry(expires: Any) -> float:
 
 async def _refresh(config: ProviderConfig) -> dict:
     auth = config.auth
+    if auth.get("type") == "gemini-web":
+        got = await _gemini_session(auth.get("jar") or auth.get("cookies") or {}, auth.get("ua") or "", index=int(auth.get("authuser") or 0))
+        return auth | got | {"account": got.get("account") or auth.get("account", ""), "expires": time.time() + GEMINI_WEB_TTL}
     if auth.get("type") == "chatgpt-web":
         base = (config.base_url or CHATGPT_WEB_BASE).split("/backend-api")[0]
         headers = {"user-agent": auth.get("ua") or "", "accept": "*/*",
@@ -934,7 +1102,7 @@ async def _refresh(config: ProviderConfig) -> dict:
     return await _copilot_token(auth)
 
 
-SIGNED_IN = ("chatgpt-plan", "chatgpt", "copilot", "antigravity", "chatgpt-web", "xai", "minimax")
+SIGNED_IN = ("chatgpt-plan", "chatgpt", "copilot", "antigravity", "chatgpt-web", "gemini-web", "xai", "minimax")
 
 
 def outdated_client(config: ProviderConfig, status: int, body: str) -> bool:
@@ -996,6 +1164,10 @@ async def prepare(config: ProviderConfig, req: ChatRequest | None = None, force:
             config.auth = fresh
             provcfg.save_creds(config.id, config.account_id, {"auth": fresh})
             auth = fresh
+    if kind == "gemini-web":
+        base = GEMINI_WEB_BASE + gemini_path(auth.get("authuser"))  # /u/N: the Google account's place in the browser
+        return base, {"cookie": gemini_cookie_header(auth.get("cookies") or {}), "user-agent": auth.get("ua", ""),
+                      "origin": GEMINI_WEB_BASE, "referer": f"{base}/", "x-same-domain": "1"}
     if kind == "chatgpt-web":
         base = (config.base_url or CHATGPT_WEB_BASE).split("/backend-api")[0]
         h = {"authorization": f"Bearer {auth['access']}", "oai-device-id": auth.get("device_id", ""), "user-agent": auth.get("ua", ""),

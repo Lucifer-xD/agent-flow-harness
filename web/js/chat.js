@@ -1,7 +1,7 @@
 // Thread model + rendering. History (message.list) and live events share one shape,
 // so a single renderer draws both.
 
-import { api } from "./api.js";
+import { api, native } from "./api.js";
 import { designCard, renderDesignTool } from "./design.js";
 import { el, ico, icon, markdown, markdownDone, diffView, patchFromStrings, copyText, fmtDur, fmtTokens, basename, toast, progressRing } from "./ui.js";
 import { fileIcon } from "./fileicons.js";
@@ -1710,7 +1710,11 @@ export function errorCard(err, { model, onRetry, onChangeModel } = {}) {
   const text = `${e.type || ""} ${msg} ${e.status || ""}`;
   let title = e.type && !/error$/i.test(e.type) && !/^(http|network|blocked|auth|provider)$/i.test(e.type) ? e.type : "The run failed";
   let hint = "";
-  if (/ConnectionRefused|ECONNREFUSED|ENOTFOUND|fetch failed|unable to connect|network/i.test(text)) {
+  const verify = e.verify?.url && /^https:\/\/(accounts|support|myaccount)\.google\.com\//.test(e.verify.url) ? e.verify : null;
+  if (verify) {
+    title = "Google wants you to verify this account";
+    hint = "Google paused this account until it passes a quick check. Open it, sign in with the same Google account and finish the steps, then come back and press Retry.";
+  } else if (/ConnectionRefused|ECONNREFUSED|ENOTFOUND|fetch failed|unable to connect|network/i.test(text)) {
     title = "Couldn't reach the provider";
     hint = "The model's endpoint didn't answer. If it's a local server (Ollama, LM Studio, a bridge), make sure it's running; otherwise check the provider's base URL in Settings → Models & accounts.";
   } else if (/\b401\b|unauthori[sz]ed|invalid api key|authentication/i.test(text)) {
@@ -1743,7 +1747,9 @@ export function errorCard(err, { model, onRetry, onChangeModel } = {}) {
       hint ? el("div.err-hint", hint) : null,
       el("div.err-chips", model ? el("span.pill-tag", model) : null, e.status ? el("span.pill-tag", `HTTP ${e.status}`) : null, e.type && e.type !== title ? el("span.pill-tag", e.type) : null),
       details ? el("details", el("summary", "Raw response"), el("pre", details.slice(0, 4000))) : null,
-      onRetry || onChangeModel ? el("div.err-actions",
+      onRetry || onChangeModel || verify ? el("div.err-actions",
+        verify ? el("button.btn.primary.sm", { on: { click: () => native.openExternal(verify.url) } }, ico("external"), verify.label || "Verify your account") : null,
+        verify?.learn ? el("button.btn.ghost.sm", { on: { click: () => native.openExternal(verify.learn) } }, "Learn more") : null,
         onRetry ? el("button.btn.sm", { on: { click: onRetry } }, ico("refresh"), "Retry") : null,
         onChangeModel ? el("button.btn.ghost.sm", { on: { click: onChangeModel } }, ico("cpu"), "Change model") : null) : null)));
 }

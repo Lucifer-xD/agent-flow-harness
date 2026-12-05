@@ -706,6 +706,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
   Future<void> _signIn() async {
     FocusScope.of(context).unfocus();
     if (p.login == 'chatgpt-web') return _signInOnSite();
+    if (p.login == 'gemini-web') return _pasteGemini();
     if (p.login == 'antigravity' &&
         !await confirm(
           context,
@@ -741,6 +742,77 @@ class _ProviderScreenState extends State<ProviderScreen> {
         });
       }
     }
+  }
+
+  /// Gemini (web): Google refuses its sign-in page inside an app's web view, so the Google cookies come from a
+  /// browser (pasted here), or the whole provider comes from a computer with a share code.
+  Future<void> _pasteGemini() async {
+    if (!await confirm(context, t('Connect Gemini (web)?'), t('This uses your Google login from a browser the way the Gemini website does, which Google\'s terms don\'t allow for other apps. Google could stop it working, or limit or ban the Google account, without warning. AFH keeps it to temporary chats and turns Gemini\'s own sandbox off. Use an account you can afford to lose.'), t('I understand, connect'), danger: true)) return;
+    if (!mounted) return;
+    final text = await askText(
+      context,
+      t('Paste the gemini.google.com cookies'),
+      hint: t('__Secure-1PSID=…; __Secure-1PSIDTS=… (from DevTools → Application → Cookies on a computer, or share Gemini (web) from AFH on your computer)'),
+      action: t('Connect'),
+      lines: 4,
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      // the browser can be signed in to several Google accounts (/u/0 … /u/7): each becomes its own account here,
+      // and the phone moves to the next one when one runs out. Sign in all of them, or only the ones ticked.
+      final found = await geminiWebAccounts(text);
+      if (!mounted) return;
+      final chosen = found.length > 1 ? await _chooseGoogle(found) : found;
+      if (chosen == null || chosen.isEmpty) {
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      await saveGeminiWebAccounts(p, chosen);
+      await _check();
+    } on AiError catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Which of the browser's Google accounts to sign in: all of them, or the ones ticked.
+  Future<List<Map<String, dynamic>>?> _chooseGoogle(List<Map<String, dynamic>> found) {
+    final on = {for (final a in found) '${a['authuser']}'};
+    return sheet<List<Map<String, dynamic>>>(
+      context,
+      title: t('Which Google accounts?'),
+      (c) => StatefulBuilder(
+        builder: (c, set) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(gutter, 0, gutter, 24),
+          children: [
+            Text(t('This browser is signed in to {} Google accounts that open Gemini.', found.length), style: T.sub.copyWith(color: c.p.text2)),
+            const SizedBox(height: 12),
+            for (final a in found)
+              Tile(
+                '${a['account'] ?? ''}'.isEmpty ? t('Account {}', (a['authuser'] as num) + 1) : '${a['account']}',
+                sub: '/u/${a['authuser']}',
+                inset: 0,
+                onTap: () => set(() => on.contains('${a['authuser']}') ? on.remove('${a['authuser']}') : on.add('${a['authuser']}')),
+                trail: Toggle(on.contains('${a['authuser']}'), onChanged: (v) => set(() => v ? on.add('${a['authuser']}') : on.remove('${a['authuser']}'))),
+              ),
+            const SizedBox(height: 16),
+            Btn(t('Sign in all {}', found.length), icon: LucideIcons.check, onTap: () => Navigator.pop(c, found)),
+            const SizedBox(height: 8),
+            Btn(
+              t('Sign in the ticked ones'),
+              kind: Kind.soft,
+              onTap: on.isEmpty ? null : () => Navigator.pop(c, [for (final a in found) if (on.contains('${a['authuser']}')) a]),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// The normal ChatGPT chat: the user signs in on chatgpt.com, inside the app.
@@ -841,6 +913,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     ),
     'chatgpt' => t('Chat on your ChatGPT plan. No API key and no extra cost.'),
     'chatgpt-web' => t('The normal ChatGPT chat with your own account, the one on chatgpt.com. Not Codex.'),
+    'gemini-web' => t('The Gemini chat with your own Google account, the one on gemini.google.com. Paste its cookies, or share it from AFH on your computer.'),
     'copilot' => t('Sign in with the GitHub account that has Copilot, and chat on that plan.'),
     'antigravity' => t('Sign in with Google and use Gemini and Claude on your Antigravity plan. No API key.'),
     'xai' => t('Sign in with your SuperGrok or X Premium+ plan, or paste an API key below.'),
@@ -852,6 +925,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     'chatgpt-plan' => t('Continue with ChatGPT'),
     'chatgpt' => t('Sign in with ChatGPT'),
     'chatgpt-web' => t('Sign in to ChatGPT'),
+    'gemini-web' => t('Paste the Gemini login'),
     'copilot' => t('Sign in with GitHub'),
     'antigravity' => t('Sign in with Google'),
     'xai' => t('Sign in with xAI'),

@@ -177,8 +177,40 @@ def error_message(body: str, status: int | None = None) -> str:
 REQUEST_ID_HEADERS = {"x-request-id", "request-id", "cf-ray", "x-amzn-requestid", "x-goog-request-id", "openai-processing-ms", "x-oai-request-id"}
 
 
+VERIFY_HOSTS = ("accounts.google.com", "support.google.com", "myaccount.google.com")
+
+
+def verify_link(body: str) -> dict | None:
+    """Google's "Verify your account to continue" (403 VALIDATION_REQUIRED, seen from Antigravity's Cloud Code API):
+    the account has to pass a check in the browser first. Returns {url, label, learn} for the button that opens it,
+    or None. Only Google's own sign-in and help pages are taken."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    err = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(err, dict):
+        return None
+    for d in err.get("details") or []:
+        meta = d.get("metadata") if isinstance(d, dict) else None
+        if not isinstance(meta, dict) or (d.get("reason") != "VALIDATION_REQUIRED" and not meta.get("validation_url")):
+            continue
+        url = str(meta.get("validation_url") or "")
+        if urlsplit(url).scheme == "https" and urlsplit(url).hostname in VERIFY_HOSTS:
+            learn = str(meta.get("validation_learn_more_url") or "")
+            return {"url": url, "label": str(meta.get("validation_url_link_text") or "Verify your account")[:60],
+                    "learn": learn if urlsplit(learn).scheme == "https" and urlsplit(learn).hostname in VERIFY_HOSTS else ""}
+    return None
+
+
+VERIFY_TEXT = ("Google wants you to verify this account before it lets it continue. Press Verify your account, finish the "
+               "check in the browser with the same Google account, then press Retry.")
+
+
 def http_error(status: int, body: str, headers: Any = None) -> ProviderEvent:
     ev: ProviderEvent = {"type": "error", "message": error_message(body, status), "status": status, "kind": "http", "response": body[:2000]}
+    if link := verify_link(body):  # a check in the browser, not a broken sign-in: the error card shows a button for it
+        ev |= {"verify": link, "message": VERIFY_TEXT}
     try:  # when the limit lifts: engine/limits.py reads these to know how long an account rests
         kept = {k.lower(): v for k, v in (headers or {}).items() if k.lower() == "retry-after" or k.lower().startswith(("x-ratelimit-reset", "anthropic-ratelimit-", "x-codex-"))
                 or k.lower() in REQUEST_ID_HEADERS}  # the request's id: what a provider asks for when you report a problem

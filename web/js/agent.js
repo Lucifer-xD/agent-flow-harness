@@ -28,7 +28,7 @@ import { fileIcon } from "./fileicons.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { canCall, openCall } from "./rafiq-call.js";
 import { createRafiq } from "./rafiq3d.js";
-import { SIGN_INS, connectChatGPTWeb, signIn } from "./settings-models.js";
+import { SIGN_INS, connectBrowserLogin, signIn } from "./settings-models.js";
 import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
 import { ago, confirmDialog, copyText, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
@@ -931,7 +931,7 @@ export function openAgent(ctx, opts = {}) {
     const c = item.cat, ways = [];
     if (item.sign) {
       ways.push(el("div.rq-way", el("b", "Sign in"), el("small", item.sign.sub || "Use the plan you already pay for. A window opens, you sign in, done."),
-        el("button.rq-big.c", { type: "button", on: { click: () => (item.sign.custom ? connectChatGPTWeb(() => done(item.sign.provider))
+        el("button.rq-big.c", { type: "button", on: { click: () => (item.sign.custom ? connectBrowserLogin(item.sign.method, () => done(item.sign.provider))
           // the plan signs in on Rafiq's own machine (one sign-in per machine, nothing copied), its page opened here
           : signIn(item.sign.method, { onDone: () => done(item.sign.provider), ...(item.sign.method === "chatgpt-plan" ? { via: "/api/agent/home-login" } : {}) })) } },
           ico("user"), `Sign in with ${item.sign.name}`)));
@@ -1599,7 +1599,9 @@ export function openAgent(ctx, opts = {}) {
     const parts = (b.live && !(b.steps || []).length ? [] : chunks(b.text)).map((t) => markdownDone(t))
       .filter((h) => /<(img|pre|code|table|hr)\b/.test(h) || h.replace(/<[^>]*>/g, "").trim());
     const dots = b.live && chat?.state !== "waiting";
-    const extras = [b.live ? null : needCards(b), b.error ? el("div.ac-err", ico("alert"), el("span", b.error)) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
+    const extras = [b.live ? null : needCards(b), b.error ? el("div.ac-err", ico("alert"), el("span", b.error),
+      /^https:\/\/(accounts|support|myaccount)\.google\.com\//.test(b.verify?.url || "")
+        ? el("button.ac-ghost", { type: "button", on: { click: () => native.openExternal(b.verify.url) } }, ico("external"), b.verify.label || "Verify your account") : null) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
       work ? remembered(b) : null, dots ? typing() : work && !b.live ? trail(b) : null].filter(Boolean);
     if (!parts.length && !extras.length) return el("div.ac-msg.agent", { hidden: true }); // steps with no words yet: nothing to show
     // the user's reaction to it (it reads the newest few), and its quick replies under its newest message

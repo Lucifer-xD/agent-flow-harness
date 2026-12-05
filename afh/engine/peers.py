@@ -900,7 +900,9 @@ def _bubble(m: dict) -> dict | None:
         text, replies = companion.chips(text)
         if not text and not steps and not failed and not react and not want:
             return None
+        verify = (err or {}).get("verify") if failed else None
         return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "did": [_step_text(p) for p in tools], "error": failed,
+                **({"verify": verify} if isinstance(verify, dict) and verify.get("url") else {}),
                 "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want, **({"chips": replies} if replies else {}),
                 **({"voice": True} if (m.get("metadata") or {}).get("voice") else {})}
     if kind == "synthetic" and (m.get("metadata") or {}).get("label"):

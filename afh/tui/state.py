@@ -252,7 +252,10 @@ def apply_event(t: Thread, ev: dict) -> Change | None:
         if is_stop(d.get("error")):
             m["stopped"] = True
         else:
-            m["error"] = (d.get("error") or {}).get("message")
+            err = d.get("error") or {}
+            m["error"] = err.get("message")
+            if (err.get("verify") or {}).get("url"):  # Google's account check: the link to open (terminals make it clickable)
+                m["error"] = f"{m['error']}\nVerify your account: {err['verify']['url']}"
         return Change(msg=m["id"])
     if kind == "session.step.ended":
         m = t.assistant(d.get("assistantMessageID"))

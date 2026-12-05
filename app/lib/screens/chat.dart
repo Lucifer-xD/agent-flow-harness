@@ -9,6 +9,7 @@ import '../core/ai.dart';
 import '../core/l10n.dart';
 import '../core/native.dart';
 import '../core/runs.dart';
+import '../core/signin.dart' show openVerify;
 import '../core/store.dart';
 import '../core/voice.dart';
 import '../ui/badge.dart';
@@ -537,6 +538,11 @@ class _Reply extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Note(m.error!, icon: LucideIcons.circleAlert, color: p.bad, action: last ? t('Try again') : null, onTap: onAgain),
+            ),
+          if (m.error != null && m.verify != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Btn(t('Verify your account'), icon: LucideIcons.externalLink, kind: Kind.soft, small: true, wide: false, onTap: () => openVerify(m.verify!)),
             ),
           if (!live && m.text.isNotEmpty)
             Transform.translate(
