@@ -108,7 +108,7 @@ KNOWN: dict[str, dict] = {
         "env": [], "docs": "https://opencode.ai", "needs_key": False,
         "headers": {
             "authorization": "Bearer public",
-            "user-agent": "opencode/1.15.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.13",
+            "user-agent": "opencode/1.19.6 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.13",
             "x-opencode-client": "cli",
             "x-opencode-project": "global",
         },
