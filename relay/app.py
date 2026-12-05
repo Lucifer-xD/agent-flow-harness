@@ -710,7 +710,7 @@ async def oauth_token(key: str, request: Request):
 # whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
 
 
-PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|memory|routine|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
+PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|memory|routine|trigger|channel|models|model|vault|apps|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop))?)?")
 
 
 def current_computer(request: Request) -> sqlite3.Row | None:
@@ -746,6 +746,32 @@ async def peer(cid: str, path: str, request: Request):
     if not PEER_PATH.fullmatch(path):  # nothing that could be read as another path on the computer ("../sessions")
         return err("Not something one computer can ask another", 404)
     return await pipe(comp, request, "api/peer/" + path, peer={"id": me["id"], "name": me["name"]})
+
+
+# ---- a trigger's link: anything may open it, and it wakes that computer's agent ----------------------
+#
+# The agent on a computer can wait on a private link (afh/engine/triggers.py, kind "hook"): a service's webhook, a
+# script or a phone shortcut opens it, and the agent is woken with what was sent. No account is asked for: the long
+# random key in the address is the permission, and all it can do is reach /api/hook/<key> on that one computer,
+# which knows its own keys and answers 404 for any other. Small bodies only, and not many a minute.
+
+HOOK_KEY = re.compile(r"[A-Za-z0-9_-]{16,80}")
+HOOK_BODY = 64 * 1024
+
+
+@app.api_route("/relay/hook/{cid}/{key}", methods=["GET", "POST"])
+async def hook(cid: str, key: str, request: Request):
+    if not HOOK_KEY.fullmatch(key) or not re.fullmatch(r"[A-Za-z0-9_]{1,64}", cid):
+        return err("No such link", 404)
+    if limited(f"hook:{cid}", 60, 60) or limited(f"hook-ip:{client_ip(request)}", 120, 60):
+        return err("Too many calls to this link - wait a minute", 429)
+    if int(request.headers.get("content-length") or 0) > HOOK_BODY or len(await request.body()) > HOOK_BODY:
+        return err("Too much to send to this link (64 KB at most)", 413)
+    with db() as con:
+        comp = con.execute("SELECT * FROM computers WHERE id = ?", (cid,)).fetchone()
+    if not comp:
+        return err("No such link", 404)
+    return await pipe(comp, request, "api/hook/" + key)
 
 
 # ---- chat on the website: a pass-through to model providers and the web ------------------------

@@ -34,6 +34,7 @@ from . import memory as memmod
 from . import vault as vaultmod
 from . import permissions as perm
 from . import schedules
+from . import channels, triggers
 from .types import PermissionDenied, ToolContext, ToolResult, ToolSpec, event, new_id, now_ms
 
 if TYPE_CHECKING:
@@ -467,6 +468,10 @@ PERSONA = (
     "right away (for \"in 10 minutes\" use every \"once\" with in_minutes 10). It is the only way anything happens later: do not look up the "
     "time first, and never say a reminder is set until the tool said Saved. When it comes due, its words arrive in this conversation as a "
     "message marked [Routine · name]; do it then and tell the user what came of it.\n"
+    "- When the user wants to hear about, or have something done, WHEN something happens (a mail from someone arrives, a page changes "
+    "or says something, a file lands in a folder, another service calls) call the trigger tool right away: it is the only way you find "
+    "out on your own. Never say you will keep an eye on something until the tool said Saved. When it happens, it arrives here as a "
+    "message marked [Trigger · name] with what happened; do then what was asked and tell the user.\n"
     "- Your browser is a real one on this computer, with DevTools (`network`, `sources`, `storage`). The user watches it live beside this "
     "conversation, pointer and all, and can take it over to click and type themselves (to sign in somewhere for you, say); when a result "
     "says they handed it back, look at the page again before you go on.{vault}{apps}\n"
@@ -831,6 +836,8 @@ def _bubble(m: dict) -> dict | None:
             return {"id": m["id"], "role": "note", "kind": "checkin", "text": "Daily check-in", "at": at}
         if text.startswith(ROUTINE_MARK) and "]" in text:
             return {"id": m["id"], "role": "note", "kind": "routine", "text": "Routine · " + text[len(ROUTINE_MARK):text.index("]")], "at": at}
+        if text.startswith(triggers.MARK) and "]" in text:
+            return {"id": m["id"], "role": "note", "kind": "trigger", "text": "Trigger · " + text[len(triggers.MARK):text.index("]")], "at": at}
         files = [{"name": str(f.get("name") or ""), "mime": str(f.get("mime") or ""), "path": str(f.get("path") or "")}
                  for f in m.get("files") or [] if isinstance(f, dict)]
         voice = text.startswith(VOICE_MARK)
@@ -909,7 +916,7 @@ def chat_view(engine: "Engine") -> dict:
     out: dict[str, Any] = {"profile": {"name": p["name"], "instructions": p["instructions"], "born": p["born"], "look": p["look"], "personality": p["personality"]}, "host": info(engine),
                            "state": "idle", "doing": "", "messages": [], "waiting": [], "thread": sid,
                            "memory": memory_facts(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
-                           "abilities": abilities(engine)}
+                           "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public()}
     if not sid:
         return out
     bubbles = [b for b in (_bubble(m) for m in engine.store.recent_messages(sid, CHAT_KEEP * 6)) if b]
@@ -922,9 +929,9 @@ def chat_view(engine: "Engine") -> dict:
             bubbles = [b for b in bubbles if b["id"] != live["id"]] + [live]
     bubbles = _fold_steps(bubbles)
     _put_reactions(bubbles)
-    # a check-in that found nothing to say leaves no trace
+    # a check-in, or a trigger, that found nothing to say leaves no trace
     bubbles = [b for i, b in enumerate(bubbles)
-               if not (b.get("kind") == "checkin" and (i + 1 >= len(bubbles) and not running or i + 1 < len(bubbles) and bubbles[i + 1]["role"] != "agent"))]
+               if not (b.get("kind") in ("checkin", "trigger") and (i + 1 >= len(bubbles) and not running or i + 1 < len(bubbles) and bubbles[i + 1]["role"] != "agent"))]
     waiting = [{"id": r.id, "action": r.action, "resources": [str(x)[:200] for x in (r.resources or [])][:3], "metadata": r.metadata}
                for r in engine.pending.values() if r.session_id == sid]
     last = bubbles[-1] if bubbles else {}
@@ -1290,7 +1297,7 @@ def home() -> str:
 
 async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid: str = "") -> dict:
     """One request to the agent's conversation, wherever the agent lives. `what`: view, send, stop, answer, profile,
-    memory, routine, screen, pulse."""
+    memory, routine, trigger, channel, screen, pulse."""
     where = home()
     body = body or {}
     if where == HOME_SELF:
@@ -1308,6 +1315,10 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             return memory_change(engine, body)
         if what == "routine":
             return await routine_change(engine, body)
+        if what == "trigger":
+            return await triggers.change(engine, body)
+        if what == "channel":
+            return await channels.change(engine, body)
         if what == "screen":
             return await screen(engine)
         if what == "pulse":
@@ -1339,8 +1350,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
                                                           **({"voice": True} if body.get("voice") else {})}, timeout=120 if attach else 25)
     if what == "file":
         return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
-    if what in ("stop", "memory", "routine", "models", "model", "vault", "call"):
-        return await call("POST", base + "chat/" + what, body)
+    if what in ("stop", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call"):
+        return await call("POST", base + "chat/" + what, body, timeout=60 if what in ("trigger", "channel") else 40.0)
     if what == "device":
         return await call("POST", base + "device", body, timeout=25)
     if what == "answer":

@@ -79,6 +79,13 @@ class Rafiq extends ChangeNotifier {
   List<String> get memory => [for (final m in (view['memory'] as List? ?? const [])) '$m'];
   List<J> get routines => asList(view['routines']);
   String get checkin => '${view['checkin'] ?? ''}';
+
+  /// What wakes it when something happens (a mail, a page, a file, a link). Null when its computer's AFH is too old for them.
+  List<J>? get triggers => view['triggers'] == null ? null : asList(view['triggers']);
+
+  /// Its Telegram bot, where it reaches the user with AFH closed: {on, bot, paired, who, link}.
+  J get telegram => asMap(asMap(view['channels'])['telegram']);
+  bool get hasChannels => view['channels'] != null;
   String get thread => '${view['thread'] ?? Settings.i.str('rafiq.thread')}';
 
   /// Is this thread on that computer the agent's own conversation?
@@ -334,6 +341,8 @@ class Rafiq extends ChangeNotifier {
   Future<void> setProfile(J fields) => _do('profile', fields);
   Future<void> setMemory(J change) => _do('memory', change);
   Future<void> setRoutine(J change) => _do('routine', change);
+  Future<void> setTrigger(J change) => _do('trigger', change);
+  Future<void> setChannel(J change) => _do('channel', change);
   Future<J> models() async => asMap(await pc!.post('/api/agent/chat/models'));
   Future<void> setModel(J ref) => _do('model', ref);
   Future<J> appsDo(J body) async {

@@ -102,6 +102,7 @@ String stepWords(String tool) {
     'write': 'Writing a file',
     'edit': 'Editing a file',
     'routine': 'Setting a routine',
+    'trigger': 'Setting a trigger',
     'identity': 'Changing its look',
     'vault': 'Opening its vault',
     'agent': 'Handing work on',
@@ -1008,7 +1009,7 @@ class _NoteLine extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(kind == 'checkin' ? LucideIcons.sunrise : kind == 'routine' ? LucideIcons.calendarClock : LucideIcons.info, size: 13, color: p.text3),
+              Icon(kind == 'checkin' ? LucideIcons.sunrise : kind == 'routine' ? LucideIcons.calendarClock : kind == 'trigger' ? LucideIcons.radar : LucideIcons.info, size: 13, color: p.text3),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(kind == 'checkin' ? t('Daily check-in') : text, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),

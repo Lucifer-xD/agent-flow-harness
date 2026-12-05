@@ -192,6 +192,10 @@ class Engine:
 
         self.scheduler = Scheduler(self._start_scheduled, lambda ev: self.publish(event(ev["type"], None, **ev["data"])))
         self.scheduler.start()
+        from . import channels, triggers
+
+        triggers.WATCH.start(self)  # what wakes the personal agent when something happens
+        channels.start(self)  # where it reaches the user outside AFH (Telegram)
         self.github.start()
 
     async def _start_scheduled(self, job: dict) -> str:
@@ -286,6 +290,10 @@ class Engine:
             log.exception("plugins stop")
         if getattr(self, "scheduler", None):
             self.scheduler.stop()
+        from . import channels, triggers
+
+        triggers.WATCH.stop()
+        channels.stop()
         self.github.stop()
         from .tools.browser import MANAGER as browser
         from .tools.chrome import CHROME
@@ -588,8 +596,10 @@ class Engine:
                 tools.append(AgentTool(self))
             if origin == "agent":  # the personal agent keeps its own timetable (reminders, jobs that come back) and its own face
                 from .peers import IdentityTool, RoutineTool
+                from .triggers import TriggerTool
 
                 tools.append(RoutineTool(self))
+                tools.append(TriggerTool(self))
                 tools.append(IdentityTool(self))
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user

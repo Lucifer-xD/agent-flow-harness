@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.53.0 and phone app 2.5.0 (2026-12-05)
+
+**Rafiq wakes up when something happens, and reaches you on Telegram**
+
+- **Triggers:** tell Rafiq "when a mail from Sara arrives, tell me what she wants" and it keeps watch by itself. It looks every few minutes without using the model at all, and wakes up only when something new is there. Then it does what you asked and tells you.
+- **Four things it can wait for:** something new in a connected app (a mail, an event, a file), a web page that changes or starts showing a phrase ("In stock"), a file landing in a folder, and a private link that anything can open: a shop's webhook, a script, an iPhone Shortcut.
+- **The lookout:** a new Triggers page in Rafiq's window with a radar of everything on watch, what woke it last, a switch for each, Look now, and the link to copy. If a trigger can't look three times in a row, Rafiq tells you once instead of failing silently.
+- **Quiet when nothing matters:** a trigger that fires for something that doesn't need you leaves no message. Triggers only read: Rafiq refuses to put a tool that sends, deletes or changes things on a timer.
+- **Rafiq on Telegram:** connect a Telegram bot of your own (Settings → Reach you anywhere: paste the token from @BotFather, open the bot, press Start). Write to Rafiq from Telegram, send it photos and files, answer its questions with buttons, and hear from it there when a routine, a trigger or a check-in has something for you, with AFH closed on every device. Only the chat you paired is answered, and the token stays on the computer Rafiq lives on.
+- **On the phone (2.5.0):** Routines now has two sides, On time and When it happens: the radar, the four kinds, every trigger with its switch, and Telegram, all from the phone.
+- **A privacy page:** the website gets a Privacy page that says what is kept where, and how data from Google and other connected apps is used.
+- **Arabic, light and dark:** every new screen on the phone.
+
 ## 1.52.1 and phone app 2.4.1 (2026-12-05)
 
 **Gmail and Google apps, one click**

@@ -55,8 +55,23 @@
 
     <div class="wrap section" style="padding-top:0">
       <div class="tl">
-        <article class="panel rel latest" id="v1.52.1" data-reveal>
-          <div class="rel-head"><h2>1.52.1 and phone app 2.4.1</h2><time datetime="2026-12-05">Dec 5, 2026</time><span class="badge green">Latest</span></div>
+        <article class="panel rel latest" id="v1.53.0" data-reveal>
+          <div class="rel-head"><h2>1.53.0 and phone app 2.5.0</h2><time datetime="2026-12-05">Dec 5, 2026</time><span class="badge green">Latest</span></div>
+          <p class="title">Rafiq wakes up when something happens, and reaches you on Telegram</p>
+          <ul>
+            <li><b>Triggers:</b> tell Rafiq "when a mail from Sara arrives, tell me what she wants" and it keeps watch by itself. It looks every few minutes without using the model at all, and wakes up only when something new is there. Then it does what you asked and tells you.</li>
+            <li><b>Four things it can wait for:</b> something new in a connected app (a mail, an event, a file), a web page that changes or starts showing a phrase ("In stock"), a file landing in a folder, and a private link that anything can open: a shop's webhook, a script, an iPhone Shortcut.</li>
+            <li><b>The lookout:</b> a new Triggers page in Rafiq's window with a radar of everything on watch, what woke it last, a switch for each, Look now, and the link to copy. If a trigger can't look three times in a row, Rafiq tells you once instead of failing silently.</li>
+            <li><b>Quiet when nothing matters:</b> a trigger that fires for something that doesn't need you leaves no message. Triggers only read: Rafiq refuses to put a tool that sends, deletes or changes things on a timer.</li>
+            <li><b>Rafiq on Telegram:</b> connect a Telegram bot of your own (Settings → Reach you anywhere: paste the token from @BotFather, open the bot, press Start). Write to Rafiq from Telegram, send it photos and files, answer its questions with buttons, and hear from it there when a routine, a trigger or a check-in has something for you, with AFH closed on every device. Only the chat you paired is answered, and the token stays on the computer Rafiq lives on.</li>
+            <li><b>On the phone (2.5.0):</b> Routines now has two sides, On time and When it happens: the radar, the four kinds, every trigger with its switch, and Telegram, all from the phone.</li>
+            <li><b>A privacy page:</b> the website gets a Privacy page that says what is kept where, and how data from Google and other connected apps is used.</li>
+            <li><b>Arabic, light and dark:</b> every new screen on the phone.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="v1.52.1" data-reveal>
+          <div class="rel-head"><h2>1.52.1 and phone app 2.4.1</h2><time datetime="2026-12-05">Dec 5, 2026</time></div>
           <p class="title">Gmail and Google apps, one click</p>
           <ul>
             <li><b>Gmail and the Google apps in one click:</b> Connect on Gmail, Drive, Calendar, Docs, Sheets, Slides or Tasks opens Google's own sign-in page, you approve, and it is connected. AFH has its own Google client now, so there is nothing to make in Google Cloud first. Google shows its "hasn't verified this app" notice until its review is done.</li>

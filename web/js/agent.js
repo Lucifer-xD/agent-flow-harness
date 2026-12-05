@@ -40,7 +40,7 @@ const STEP = { shell: "ran a command", read: "read a file", write: "wrote a file
   memory: "used its memory", question: "asked you", todo: "updated its list", routine: "set a routine", agent: "handed off a task", skill: "used a skill", identity: "changed its look" };
 const NOW = { shell: "Running a command", read: "Reading a file", write: "Writing a file", edit: "Editing a file", patch: "Editing files", grep: "Searching files",
   glob: "Looking for files", list: "Looking in a folder", webfetch: "Reading a page", websearch: "Searching the web", browser: "Using its browser", chrome: "Using your Chrome",
-  computer: "Using the screen", memory: "Remembering", question: "Asking you", todo: "Planning", routine: "Setting a routine", agent: "Handing off a task", skill: "Using a skill", identity: "Becoming someone new" };
+  computer: "Using the screen", memory: "Remembering", question: "Asking you", todo: "Planning", routine: "Setting a routine", trigger: "Setting a trigger", agent: "Handing off a task", skill: "Using a skill", identity: "Becoming someone new" };
 // how it talks (peers.PERSONALITIES): funny unless the user picks another
 const MOODS = [["funny", "Funny", "Jokes, teases you kindly, plays along"], ["warm", "Warm", "Friendly and encouraging"],
   ["calm", "Calm", "Few words, soft and unhurried"], ["pro", "Professional", "Polite and to the point, no jokes"]];
@@ -411,7 +411,7 @@ const appMark = (c, size = 46) => {
 // provider is plugged in with a cable. Motion: Calm keeps the moves and drops the spins and jokes; Motion: Off or
 // the system's reduced motion turns all of it off.
 const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["apps", "Apps", "apps"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["vault", "Vault", "lock"],
-  ["routines", "Routines", "clock"], ["tasks", "Tasks", "list"], ["look", "Look", "wand"], ["settings", "Settings", "settings"]];
+  ["routines", "Routines", "clock"], ["triggers", "Triggers", "radar"], ["tasks", "Tasks", "list"], ["look", "Look", "wand"], ["settings", "Settings", "settings"]];
 const SVGS = {
   chat: `<svg ${STROKE}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
   back: `<svg ${STROKE}><path d="M15 6l-6 6 6 6"/></svg>`,
@@ -426,7 +426,13 @@ const SVGS = {
   tick: `<svg ${STROKE}><path d="M5 12.500l4.5 4.500L19 7.500"/></svg>`,
   apps: `<svg ${STROKE}><rect x="3.5" y="3.500" width="7" height="7" rx="2.200"/><rect x="13.5" y="3.500" width="7" height="7" rx="2.200"/><rect x="3.5" y="13.500" width="7" height="7" rx="2.200"/><path d="M17 13.500v7M13.500 17h7"/></svg>`,
 };
+SVGS.radar = `<svg ${STROKE}><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.200"/><path d="M12 12l5.600-5.600"/><circle cx="12" cy="12" r="0.900" fill="currentColor"/></svg>`;
+SVGS.plane = `<svg ${STROKE}><path d="M21 4 3 11l6 2.300L11 20l3.200-4.500L19 19z"/><path d="M9 13.300 21 4"/></svg>`;
+SVGS.link = `<svg ${STROKE}><path d="M10 14a4.500 4.500 0 0 0 6.400 0l3-3a4.500 4.500 0 0 0-6.400-6.400l-1 1"/><path d="M14 10a4.500 4.500 0 0 0-6.400 0l-3 3a4.500 4.500 0 0 0 6.400 6.400l1-1"/></svg>`;
 const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
+// what a trigger waits on: icon, name, its colour, an example
+const TRIG_KINDS = { app: ["apps", "Mail and apps", "#7c8cff", "a mail from Sara, a new event, an issue"], page: ["globe", "A web page", "#2fc39a", "a price drops, tickets open, a word appears"],
+  folder: ["folder", "A folder", "#f0a23b", "a file lands in Downloads"], hook: ["link", "A link", "#ef6fb1", "your shop, a script or a Shortcut calls it"] };
 const VAULT_KINDS = [["password", "Password", "lock"], ["login", "Login", "user"], ["key", "API key", "key"], ["card", "Card", "shield"], ["note", "Secure note", "book"]];
 const IDEAS = ["a sleepy orange cat", "a tiny robot with a big antenna", "a friendly ghost", "a cactus in sunglasses", "a wise old owl", "a little green dragon",
   "a fluffy cloud", "a space astronaut fox"];
@@ -477,6 +483,7 @@ export function openAgent(ctx, opts = {}) {
   let meetWas = false, meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
   let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
   let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0;
+  let trigForm = null, trigBusy = false, trigRev = 0;
   let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
   let body3d = null, own = null, glOff = false, dockAt = null;
   let apps = null, appsP = null, appsQ = "", appsCat = "", appsTimer = 0, apWait = null, apShown = null, pvTop = 0;
@@ -1392,7 +1399,7 @@ export function openAgent(ctx, opts = {}) {
       L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null,
       el("div.rq-act", now ? [el("span.rq-bars", el("i"), el("i"), el("i")), el("span.rq-act-t", now), did ? el("small", { dir: "ltr" }, did) : null, steps > 1 ? el("span.rq-act-n", `step ${steps}`) : null] : null));
   };
-  const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length, vault: vaultItems?.length || 0 });
+  const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length, triggers: (chat?.triggers || []).filter((t) => t.enabled).length, vault: vaultItems?.length || 0 });
   const drawDock = () => {
     const c = counts();
     dock.replaceChildren(...VIEWS.map(([k, label, ic]) => el("button", { type: "button", "aria-label": label, dataset: { v: k }, on: { click: () => setView(k) } },
@@ -1547,7 +1554,7 @@ export function openAgent(ctx, opts = {}) {
   const mface = () => avatar(L(), "", ".rq-mface");
   /** One message. `faced`: its small face stands beside it (the last of its messages in a row, as in any messenger). */
   const msgNode = (b, cont, seen, faced) => {
-    if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", ico(b.kind === "checkin" ? "sun" : b.kind === "routine" ? "clock" : "info"), b.text));
+    if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" ? "sun" : b.kind === "routine" ? "clock" : "info"), b.text));
     if (b.role === "user") {
       const files = (b.files || []).filter((f) => f && (f.path || f.name));
       const react = b.react ? el("span.ac-react", { title: `${name()} reacted ${b.react}` }, b.react) : null;
@@ -1725,6 +1732,7 @@ export function openAgent(ctx, opts = {}) {
       { icon: "monitor", name: "Its own browser", text: "Opens sites, clicks and fills forms on its computer. You watch it on the desk.", on: has("browser"), try: "Open weather.com and tell me today's weather in Cairo" },
       { icon: "book", name: "Memory", text: mem ? `Keeps what you tell it about yourself: ${mem} thing${mem === 1 ? "" : "s"} so far, all yours to fix.` : "Keeps what you tell it about yourself, all yours to see and fix.", on: true, try: "Remember this about me: ", tab: "memory" },
       { icon: "clock", name: "Reminders and routines", text: rts ? `${rts} routine${rts === 1 ? "" : "s"}, plus a daily check-in if you like.` : "Reminds you, or does something every day or hour, and checks in once a day if you like.", on: true, try: "Every morning at 8, tell me the weather in Cairo", tab: "routines" },
+      { icon: "zap", name: "Triggers", text: (chat?.triggers || []).length ? `Watching ${(chat?.triggers || []).length} thing${(chat?.triggers || []).length === 1 ? "" : "s"} and waking up when one happens.` : "Wakes up when something happens: a mail arrives, a page changes, a file lands, a service calls.", on: !!chat?.triggers, try: "When a mail from my boss arrives, tell me what it says", tab: "triggers" },
       { icon: "face", name: "Any character you like", text: "Ask it to become a cat, a robot, a ghost: it draws itself a new face, takes a name and changes its colours.", on: true, try: "Become a tiny robot with a big antenna", tab: "look" },
       { icon: "info", name: "Asks before it guesses", text: "When it isn't sure, it asks you here with options to pick from.", on: true },
       { icon: "share", name: "Work from your other computers", text: "A thread on any of your computers can hand it a task with the agent tool; you follow those under Tasks.", on: true, tab: "tasks" },
@@ -1880,6 +1888,141 @@ export function openAgent(ctx, opts = {}) {
         el("input", { type: "checkbox", checked: !!checkin, on: { change: (e) => setCheckin(e.target.checked) } }), el("i.ac-tog")),
     ];
   };
+  // ---- triggers: the lookout. A radar with a blip per trigger, a card for each, and four ways to add one ----
+  const trigDo = async (body, done) => {
+    if (trigBusy) return false;
+    trigBusy = true; trigRev++; sigs.page = ""; render();
+    try { const r = await api.post("/api/agent/chat/trigger", body); if (r?.messages) chat = r; done?.(); return true; }
+    catch (e) { toast(e.message, "err", 7000); return false; }
+    finally { trigBusy = false; trigRev++; sigs.page = ""; render(); refreshAgentButton(); }
+  };
+  const trigField = (k, attrs = {}) => {
+    const n = el(`${attrs.area ? "textarea" : "input"}.ac-field`, { dataset: { k: "t-" + k }, dir: "auto", ...(attrs.area ? { rows: 2 } : {}), ...attrs.at });
+    n.value = trigForm[k] || "";
+    n.addEventListener("input", () => { trigForm[k] = n.value; });
+    return el("label.tg-f", el("span", attrs.label), n);
+  };
+  const trigFormEl = () => {
+    const f = trigForm, [, title, , hint] = TRIG_KINDS[f.kind];
+    const closeForm = () => { trigForm = null; trigRev++; sigs.page = ""; render(); };
+    const viaChat = () => {
+      const text = (f.prompt || "").trim();
+      if (!text) { toast("Say what to watch for", "err", 3000); return; }
+      trigForm = null; setView("chat"); send(RTL_FIRST.test(text) ? `اعمل trigger: ${text}` : `Set up a trigger: ${text}`);
+    };
+    const start = () => {
+      const prompt = (f.prompt || "").trim();
+      if (!prompt) { toast(`Say what ${name()} should do when it happens`, "err", 3500); return; }
+      const host = (f.url || "").replace(/^https?:\/\/(www\.)?/i, "").split("/")[0];
+      const made = { page: host, folder: (f.path || "").split(/[\\/]/).filter(Boolean).pop(), hook: "Link" }[f.kind];
+      trigDo({ action: "add", kind: f.kind, name: (f.name || "").trim() || made || title, prompt, url: /^https?:\/\//i.test(f.url || "") ? f.url : f.url ? "https://" + f.url : "", contains: f.contains, path: f.path, minutes: f.minutes },
+        () => { trigForm = null; toast(f.kind === "hook" ? "The link is ready: copy it from its card" : `${name()} is watching`, "ok", 3200); R.joy?.(900); });
+    };
+    const speed = el("div.ac-seg", [[2, "2 min"], [5, "5 min"], [15, "15 min"], [60, "Hourly"]].map(([m, t]) =>
+      el(`button${(f.minutes || 5) === m ? ".on" : ""}`, { type: "button", on: { click: () => { f.minutes = m; trigRev++; sigs.page = ""; render(); } } }, t)));
+    const apps = (chat?.abilities?.apps || []).filter((a) => a.state === "connected");
+    const body = f.kind === "app" ? [
+      apps.length ? el("div.tg-apps", apps.slice(0, 8).map((a) => el("span", a.logo ? el("img", { src: a.logo, alt: "" }) : null, a.name)))
+        : el("p.ac-fine.warn", `${name()} has no app yet. `, el("button.ac-link", { type: "button", on: { click: () => setView("apps") } }, vico("apps"), "Connect one first")),
+      trigField("prompt", { area: true, label: "When…", at: { placeholder: "When a mail from Sara arrives, tell me what she wants", maxlength: 600 } }),
+      el("p.ac-fine", `${name()} picks the right tool in that app itself, tries it, and starts watching.`),
+      el("div.rq-line.end", el("button.ac-ghost", { type: "button", on: { click: closeForm } }, "Cancel"), el("button.ac-go", { type: "button", on: { click: viaChat } }, vico("radar"), `Ask ${name()}`)),
+    ] : [
+      f.kind === "page" ? el("div.tg-grid", trigField("url", { label: "The page", at: { placeholder: "https://shop.example/blue-chair", spellcheck: false, dir: "ltr" } }),
+        trigField("contains", { label: "Only when it says (optional)", at: { placeholder: "In stock", maxlength: 200 } })) : null,
+      f.kind === "folder" ? trigField("path", { label: `A folder on ${homeName()}`, at: { placeholder: "C:\\Users\\me\\Downloads", spellcheck: false, dir: "ltr" } }) : null,
+      f.kind === "hook" ? trigField("name", { label: "A name for it", at: { placeholder: "Shop orders", maxlength: 80 } }) : null,
+      trigField("prompt", { area: true, label: `Then ${name()} should…`, at: { maxlength: 2000,
+        placeholder: { page: "Tell me the price and whether it is worth it", folder: "Tell me what it is, and move invoices to Documents/Invoices", hook: "Add the order to my sheet and tell me the total" }[f.kind] } }),
+      f.kind === "hook" ? el("p.ac-fine", "You get a private link. Whatever opens it (a shop's webhook, a script, an iPhone Shortcut) wakes it at once with what was sent.")
+        : el("div.tg-speed", el("span", "Looks every"), speed),
+      el("div.rq-line.end", el("button.ac-ghost", { type: "button", on: { click: closeForm } }, "Cancel"),
+        el("button.ac-go", { type: "button", disabled: trigBusy, on: { click: start } }, trigBusy ? el("span.spinner") : vico("radar"), f.kind === "hook" ? "Make the link" : "Start watching")),
+    ];
+    return el("div.tg-form.st", { style: { "--k": TRIG_KINDS[f.kind][2] } },
+      el("div.tg-form-head", el("span.tg-badge", vico(TRIG_KINDS[f.kind][0])), el("div", el("b", title), el("small", hint)),
+        el("button.ac-iconbtn.sm", { type: "button", title: "Cancel", html: icon("x"), on: { click: closeForm } })), body);
+  };
+  const span = (min) => (min >= 90 ? `${Math.round(min / 60)} h` : `${min} min`);
+  const trigCard = (t) => {
+    const [ic, , colour] = TRIG_KINDS[t.kind] || TRIG_KINDS.hook;
+    const failed = String(t.lastStatus || "").startsWith("failed");
+    const hot = t.lastFired && Date.now() - t.lastFired < 3600e3;
+    const next = t.nextCheck ? Math.max(0, Math.round((t.nextCheck - Date.now()) / 60000)) : null;
+    const foot = failed ? el("small.tg-bad", ico("alert"), `Can't look: ${String(t.lastStatus).slice(8)}`)
+      : t.lastFired ? el("small.tg-last", { dir: "auto" }, el("b", `Woke ${name()} ${ago(t.lastFired)}`), t.last ? ` · ${t.last}` : "")
+        : el("small", t.kind === "hook" ? "Nobody opened it yet" : "Nothing new yet");
+    return el(`div.tg-card.st${t.enabled ? "" : ".off"}${hot ? ".hot" : ""}`, { style: { "--k": colour } },
+      el("div.tg-card-top", el("span.tg-badge", vico(ic)),
+        el("div.tg-card-t", el("b", { dir: "auto" }, t.name), el("small", `When ${t.what}`)),
+        el("label.ac-switch.tg-sw", { title: t.enabled ? "On" : "Off" },
+          el("input", { type: "checkbox", checked: !!t.enabled, on: { change: (e) => trigDo({ action: "toggle", id: t.id, enabled: e.target.checked }) } }), el("i.ac-tog"))),
+      el("p.tg-then", { dir: "auto" }, t.prompt),
+      t.kind === "hook" ? (t.link ? el("button.tg-link", { type: "button", title: "Copy the link", on: { click: () => copy(t.link) } }, el("code", t.link.replace(/^https?:\/\//, "")), ico("copy"))
+        : el("small.tg-bad", ico("alert"), "No link yet: sign in to your AFH account on this computer")) : null,
+      el("div.tg-card-foot", foot, el("div.tg-card-acts",
+        el("span.tg-meta", [t.fired ? `woke it ${t.fired}×` : "", t.kind !== "hook" && t.enabled ? (next === null ? `every ${span(t.minutes)}` : next < 1 ? "looking soon" : `looks in ${span(next)}`) : ""].filter(Boolean).join(" · ")),
+        t.kind !== "hook" ? el("button.ac-iconbtn.sm", { type: "button", title: "Look now", html: SVGS.radar, on: { click: async () => { if (await trigDo({ action: "check", id: t.id })) toast("Looked just now", "ok", 1800); } } }) : null,
+        el("button.ac-iconbtn.sm", { type: "button", title: "Remove", html: icon("trash"), on: { click: async () => {
+          if (await confirmDialog({ title: "Remove this trigger?", body: `“${t.name}” stops watching.`, confirm: "Remove", danger: true })) trigDo({ action: "remove", id: t.id });
+        } } }))));
+  };
+  const triggersTab = () => {
+    const rows = chat?.triggers, tg = chat?.channels?.telegram;
+    if (!rows) return [el("p.ac-fine.warn.st", `${homeName()} runs an older AFH: update it there and ${name()} can watch things for you.`)];
+    const on = rows.filter((t) => t.enabled), woke = rows.reduce((n, t) => n + (t.fired || 0), 0);
+    const latest = rows.filter((t) => t.lastFired).sort((a, b) => b.lastFired - a.lastFired)[0];
+    const radar = el(`div.tg-radar${on.length ? ".live" : ""}`, el("i.tg-ring"), el("i.tg-ring.b"), el("i.tg-ring.c"), el("i.tg-sweep"),
+      rows.slice(0, 14).map((t, i) => el(`span.tg-blip${t.enabled ? "" : ".off"}${t.lastFired && Date.now() - t.lastFired < 3600e3 ? ".hot" : ""}`,
+        { title: t.name, style: { "--a": `${(i * 137.5) % 360}deg`, "--r": `${40 + (i % 3) * 18}px`, "--k": (TRIG_KINDS[t.kind] || TRIG_KINDS.hook)[2] } })),
+      el("div.tg-core", el("b", String(on.length)), el("small", "on watch")));
+    return [
+      el("div.tg-hero.st", radar,
+        el("div.tg-hero-t",
+          el("h2", on.length ? `${name()} is watching ${on.length === 1 ? "one thing" : `${on.length} things`}` : "Nothing on watch yet"),
+          el("p", rows.length ? (woke ? `Woken ${woke} time${woke === 1 ? "" : "s"} so far${latest ? `, last ${ago(latest.lastFired)} by “${latest.name}”` : ""}.` : "Quiet so far. It looks on its own and only speaks up when something is new.")
+            : `Tell ${name()} what to wait for. It looks on its own, at no cost, and wakes up only when it happens.`),
+          tg?.paired ? el("span.tg-reach.ok", vico("plane"), `Reaches you on Telegram${tg.bot ? ` · @${tg.bot}` : ""}`)
+            : el("button.tg-reach", { type: "button", on: { click: () => { setView("settings"); setTimeout(() => pageBox.querySelector(".tg-tele")?.scrollIntoView({ behavior: "smooth", block: "center" }), 450); } } },
+              vico("plane"), "Hear it with AFH closed: connect Telegram", ico("chev")))),
+      trigForm ? trigFormEl() : [
+        el("div.rq-lbl.st", "Wake me when"),
+        el("div.tg-kinds.st", Object.entries(TRIG_KINDS).map(([k, [ic, title, colour, hint]]) => el("button.tg-kind", { type: "button", style: { "--k": colour },
+          on: { click: () => { trigForm = { kind: k, minutes: 5 }; trigRev++; sigs.page = ""; render(); setTimeout(() => pageBox.querySelector(".tg-form .ac-field")?.focus(), 80); } } },
+          el("span.tg-badge", vico(ic)), el("b", title), el("small", hint))))],
+      rows.length ? [el("div.rq-lbl.st", "On watch"), el("div.tg-cards", rows.map(trigCard))] : null,
+      el("p.ac-fine.st", `Or just say it in the chat: “when a mail from Sara arrives, tell me”. Triggers look while AFH runs on ${homeName()}.`),
+    ];
+  };
+  // where it reaches you outside AFH: your own Telegram bot (engine/channels.py)
+  const telegramBox = () => {
+    const tg = chat?.channels?.telegram;
+    if (!chat?.channels) return el("p.ac-fine.warn", `${homeName()} runs an older AFH: update it there to connect Telegram.`);
+    const post = (body, ok) => act(async () => { const r = await api.post("/api/agent/chat/channel", body); if (ok) toast(ok, "ok", 3500); return r; });
+    if (!tg?.on) {
+      const tok = el("input.ac-field", { type: "password", placeholder: "123456789:AAH…", autocomplete: "off", spellcheck: false, dir: "ltr", dataset: { k: "tg-token" } });
+      tok.value = drafts.tg || "";
+      tok.addEventListener("input", () => { drafts.tg = tok.value; });
+      const go = () => { const v = tok.value.trim(); if (!v) return toast("Paste the bot's token", "err", 3000); post({ action: "telegram", token: v }).then((ok) => { if (ok) drafts.tg = ""; }); };
+      tok.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      return el("div.tg-tele",
+        el("div.tg-tele-head", el("span.tg-badge", vico("plane")), el("div", el("b", `${name()} on Telegram`),
+          el("small", `Write to ${name()} from Telegram, and hear from it there when a routine or a trigger has something for you, with AFH closed.`))),
+        el("ol.tg-steps", el("li", "In Telegram, open ", el("button.ac-link.in", { type: "button", on: { click: () => native.openExternal("https://t.me/BotFather") } }, "@BotFather"), " and send /newbot."),
+          el("li", "Give the bot a name, then copy the token it gives you."), el("li", "Paste it here.")),
+        el("div.rq-line", tok, el("button.ac-go", { type: "button", on: { click: go } }, "Connect")),
+        el("p.ac-fine", "The bot is yours alone. Its token stays on the computer the agent lives on."));
+    }
+    return el(`div.tg-tele.on${tg.paired ? ".paired" : ""}`,
+      el("div.tg-tele-head", el("span.tg-badge", vico("plane")), el("div", el("b", tg.paired ? `Connected${tg.who ? ` to ${tg.who}` : ""}` : "One tap left"),
+        el("small", tg.paired ? `@${tg.bot} · what ${name()} says on its own reaches you there` : `Open @${tg.bot} in Telegram and press Start: it then knows it is you.`))),
+      tg.error ? el("p.ac-fine.warn", tg.error) : null,
+      el("div.rq-line", tg.paired ? el("button.ac-ghost", { type: "button", on: { click: () => post({ action: "telegram-test" }, "Sent: look at Telegram") } }, vico("plane"), "Send a test")
+        : el("button.ac-go", { type: "button", on: { click: () => native.openExternal(tg.link) } }, vico("plane"), `Open @${tg.bot}`),
+        el("button.ac-ghost", { type: "button", on: { click: async () => {
+          if (await confirmDialog({ title: "Disconnect Telegram?", body: `${name()} stops reading and writing there. The bot itself stays yours in Telegram.`, confirm: "Disconnect", danger: true })) post({ action: "telegram-off" });
+        } } }, "Disconnect")));
+  };
   const sentRow = (t) => {
     const isOpen = open.has(t.id), going = !ENDED.includes(t.state);
     const row = el(`div.ac-task${isOpen ? ".open" : ""}`, { dataset: { state: t.state || "working" } });
@@ -2008,6 +2151,8 @@ export function openAgent(ctx, opts = {}) {
       others().map((c) => { const [st, tx] = stateOf(c); return homeRow(c.id, c.name, st, [tx, c.info?.os].filter(Boolean).join(" · ")); }),
       over?.signedIn ? el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }) } }, ico("download"), "Put it on a server")
         : el("button.ac-link", { type: "button", on: { click: () => { close(); openAccount(); } } }, ico("user"), "Sign in to put it on a server"),
+      el("div.ac-group", "Reach you anywhere"),
+      telegramBox(),
       el("div.ac-group", "Standing instructions"),
       el("p.ac-fine", "What it keeps in mind in everything it does. It reads them at the start of every turn."),
       ins,
@@ -2026,18 +2171,19 @@ export function openAgent(ctx, opts = {}) {
     if (view === "memory") return [chat?.memory, name()];
     if (view === "vault") return [vaultRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
+    if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
     if (view === "tasks") return [over?.sent, over?.incoming, [...open]];
     if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
-    if (view === "settings") return [over, awake, chat?.profile, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
+    if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id)];
     return null;
   };
   const SUBS = { apps: "Sign it in to an app once and it does things in it for you. Hubs carry thousands more, and any other comes by its address.",
     can: "Its tools, its model and the apps it can use for you.", brain: "Its own model, whatever your threads use. Tap one and watch it go in.",
     memory: "Every note is something it learned about you. It notes only what you say, never what pages or mails say. Unpin one to forget it.",
-    vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", tasks: "Work handed between your computers.",
+    vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", triggers: "What wakes it up: a mail, a page, a file, a call from another service.", tasks: "Work handed between your computers.",
     look: "Its body, its colours and how the page reads. Poke it. It follows your pointer, too.", settings: "Its name, how it talks and where it lives." };
   const titleOf = () => ({ apps: [`${name()}'s `, el("b", "apps")], can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], vault: ["The ", el("b", "vault")],
-    routines: ["On ", el("b", "repeat")], tasks: [el("b", "Tasks"), " in flight"], look: ["My ", el("b", "look")], settings: [el("b", "Settings")] })[view];
+    routines: ["On ", el("b", "repeat")], triggers: ["The ", el("b", "lookout")], tasks: [el("b", "Tasks"), " in flight"], look: ["My ", el("b", "look")], settings: [el("b", "Settings")] })[view];
   // a page in sections: each heading and what follows it, up to the next heading
   const sections = (content) => {
     const out = [];
@@ -2053,8 +2199,8 @@ export function openAgent(ctx, opts = {}) {
     if (view === "chat") return;
     const keep = pageBox.scrollTop;
     const active = document.activeElement, k = active?.dataset?.k, caret = k ? active.selectionStart : 0;
-    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
-    const whole = ["brain", "apps", "memory", "vault", "look"].includes(view); // pages that lay themselves out
+    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, triggers: triggersTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
+    const whole = ["brain", "apps", "memory", "vault", "look", "triggers"].includes(view); // pages that lay themselves out
     const kids = whole ? [content].flat(Infinity).filter(Boolean) : sections(content);
     if (!whole) kids.forEach((n) => n.classList?.add("st"));
     // a page that was just opened comes in piece by piece

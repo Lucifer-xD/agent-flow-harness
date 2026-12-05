@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="Mostafa Adel">
+  <title>Privacy · Agent Flow Harness</title>
+  <meta name="description" content="What Agent Flow Harness keeps, where it keeps it, and what happens with data from apps you connect, such as Gmail and Google Drive.">
+  <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
+  <meta name="agent:method" content="GET">
+  <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
+  <meta name="agent:documentation" content="https://agentflowharness.com/llms.txt">
+  <!-- seo -->
+  <link rel="canonical" href="https://agentflowharness.com/privacy">
+  <meta property="og:url" content="https://agentflowharness.com/privacy">
+  <meta property="og:site_name" content="Agent Flow Harness">
+  <meta property="og:image" content="https://agentflowharness.com/assets/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:title" content="Privacy · Agent Flow Harness">
+  <meta property="og:description" content="What Agent Flow Harness keeps, where it keeps it, and what happens with data from apps you connect, such as Gmail and Google Drive.">
+  <meta property="og:type" content="website">
+  <!-- /seo -->
+  <meta name="theme-color" content="#f6f5f3">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/pages.css">
+  <link rel="stylesheet" href="/world.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body data-page="privacy" data-scene="docs">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <header data-nav></header>
+
+  <main>
+    <div class="world w-banner" data-view="docs">
+      <canvas id="world" aria-hidden="true"></canvas>
+      <section class="page-hero">
+        <p class="kicker" data-reveal>Privacy</p>
+        <h1 class="display" data-reveal style="--d:.08s">Your data stays <span class="grad-text">yours.</span></h1>
+        <p class="lead" data-reveal style="--d:.16s">What AFH keeps, where it keeps it, and what happens with data from the apps you connect. Last updated Dec 5, 2026.</p>
+      </section>
+    </div>
+
+    <div class="wrap section" style="padding-top:0">
+      <div class="tl">
+        <article class="panel rel major" id="short" data-reveal>
+          <div class="rel-head"><h2>The short version</h2></div>
+          <ul>
+            <li>AFH runs on your own computer. Your chats, files, provider keys and sign-ins are kept there, in your <code>.afh</code> folder, and not on our servers.</li>
+            <li>What you write goes to the AI model provider you chose, straight from your computer, and nowhere else.</li>
+            <li>There are no ads, no tracking scripts and no cookies for tracking. Nothing is sold.</li>
+            <li>Data from an app you connect (Gmail, Google Drive, Calendar and others) is used only to do what you asked your agent to do.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="computer" data-reveal>
+          <div class="rel-head"><h2>On your computer</h2></div>
+          <ul>
+            <li><b>What is kept there:</b> threads and messages, undo snapshots, settings, your providers and their keys, your agent's memory, routines and triggers, and the sign-ins of the apps you connected.</li>
+            <li><b>What leaves it:</b> your messages and the context they need go to the model provider you picked. The app also checks for updates, refreshes the list of models once a day, and uses web search or voice if you turn them on.</li>
+            <li><b>No telemetry:</b> the app does not report what you do. Error reports are off until you turn them on. When on, a short report about an error or a crash is sent, with file paths, names, keys and tokens removed, and never your code, prompts or replies. Reports are kept for up to 180 days.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="account" data-reveal>
+          <div class="rel-head"><h2>An AFH account (optional)</h2></div>
+          <p>An account is only needed to reach your computer from your phone or the website.</p>
+          <ul>
+            <li><b>What our server keeps:</b> your e-mail address, your password as a one-way hash, and the list of your computers (the name you gave each, when it was last online and its AFH version). Sign-in tokens are kept as hashes.</li>
+            <li><b>What passes through and is not kept:</b> when you use the phone app or the website, your requests travel through our server to your own computer and the answers travel back. Their content is not stored or logged.</li>
+            <li><b>A trigger's link:</b> what is sent to a private trigger link is passed to your computer and not kept.</li>
+            <li><b>Plugins:</b> a plugin you publish to the store is public, with the name you publish it under.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="google" data-reveal>
+          <div class="rel-head"><h2>Google and other apps you connect</h2></div>
+          <p>Your agent can use apps such as Gmail, Google Drive, Calendar, Docs, Sheets, Slides and Tasks, only after you press Connect and approve on the app's own sign-in page.</p>
+          <ul>
+            <li><b>What AFH can reach:</b> only what the permissions you approved allow. For Gmail that is reading mail, writing drafts and organising mail. Each Google app has its own sign-in with only the permissions it needs.</li>
+            <li><b>Where the sign-in is kept:</b> on the computer your agent lives on, and nowhere else. Our server adds AFH's client secret when the sign-in code is exchanged with Google and passes Google's answer straight back to your computer. It keeps and logs nothing of it.</li>
+            <li><b>How the data is used:</b> what your agent reads from an app goes from that app to your computer, and to the AI model provider you chose, only to do the task you gave it (for example, "tell me when a mail from Sara arrives"). It is not stored on our servers.</li>
+            <li><b>What it is never used for:</b> advertising, selling, building profiles, or training AI models by AFH. No person at AFH can read it.</li>
+            <li><b>Google's rules:</b> AFH's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</li>
+            <li><b>Taking it back:</b> press Disconnect on the app in your agent's Apps page, which deletes its sign-in from your computer, or remove AFH at <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="telegram" data-reveal>
+          <div class="rel-head"><h2>Telegram</h2></div>
+          <ul>
+            <li>If you connect a Telegram bot, it is a bot you made yourself. Its token is kept on the computer your agent lives on.</li>
+            <li>Messages between you and your agent on Telegram travel through Telegram, under Telegram's own privacy policy. Only the chat you paired is answered.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="site" data-reveal>
+          <div class="rel-head"><h2>This website</h2></div>
+          <ul>
+            <li>No tracking scripts and no advertising cookies. The site keeps your theme and, if you sign in, your session in your browser.</li>
+            <li>The server's access log is turned into daily totals: downloads, visits and apps in use. Visitors are counted by a salted hash, and addresses are not kept in those totals. The raw log is deleted after about two weeks.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="delete" data-reveal>
+          <div class="rel-head"><h2>Deleting your data</h2></div>
+          <ul>
+            <li><b>On your computer:</b> delete a thread in the app, or delete the <code>.afh</code> folder to remove everything.</li>
+            <li><b>Your account:</b> <a href="/account">Account</a> → Delete account removes your e-mail, your password hash and your computers from our server at once.</li>
+            <li><b>Connected apps:</b> Disconnect removes the sign-in from your computer.</li>
+          </ul>
+        </article>
+
+        <article class="panel rel" id="contact" data-reveal>
+          <div class="rel-head"><h2>Questions</h2></div>
+          <p>AFH is made by Mostafa Adel. For anything about privacy, open an issue at <a href="https://github.com/Lucifer-xD/agent-flow-harness/issues" rel="noopener">github.com/Lucifer-xD/agent-flow-harness</a>. If this page changes, the date at the top changes with it.</p>
+        </article>
+      </div>
+    </div>
+  </main>
+
+  <footer data-footer></footer>
+  <script src="/js/layout.js"></script>
+  <script type="module" src="/js/page.js"></script>
+  <script type="module" src="/js/world.js"></script>
+</body>
+</html>

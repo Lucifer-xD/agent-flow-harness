@@ -2146,7 +2146,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile", "memory", "routine", "models", "model", "vault", "apps", "call"):
+    if what not in ("send", "stop", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call"):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
@@ -2353,6 +2353,19 @@ def agent_task_forget(tid: str):
     return {"ok": True}
 
 
+@app.api_route("/api/hook/{key}", methods=["GET", "POST"])
+async def agent_hook(key: str, request: Request):
+    """A hook trigger's link was opened (engine/triggers.py): through the AFH server's /relay/hook/ from anywhere, or
+    on this computer itself. The key in the address is the whole of its permission: it wakes the agent, nothing else."""
+    from .engine import triggers
+
+    body = (await request.body())[:triggers.HOOK_MOST].decode("utf-8", "replace")
+    said = "\n".join(x for x in (request.url.query[:1000], body) if x.strip())
+    if not await triggers.hooked(engine, key, said):
+        raise KeyError("hook")
+    return {"ok": True}
+
+
 # ---- what another computer of the same account may ask of this one (engine/peers.py) ----------------
 #
 # Reached only through the relay's /relay/api/peer/ path: afh/cloud.py adds x-afh-peer to a request the relay
@@ -2420,6 +2433,14 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return peers.memory_change(engine, body)
     if what == "routine":
         return await peers.routine_change(engine, body)
+    if what == "trigger":
+        from .engine import triggers
+
+        return await triggers.change(engine, body)
+    if what == "channel":
+        from .engine import channels
+
+        return await channels.change(engine, body)
     if what == "models":
         return peers.models(engine)
     if what == "model":

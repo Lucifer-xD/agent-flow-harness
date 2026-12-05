@@ -469,3 +469,33 @@ def test_the_relay_lets_through_every_request_one_afh_answers_another(relay):
         assert relay.PEER_PATH.fullmatch(p), p
     for p in ("sessions", "chat/apps/x", "chat/../sessions", "settings"):
         assert not relay.PEER_PATH.fullmatch(p) and not cloud.PEER_PATH.fullmatch("/api/peer/" + p), p
+
+
+def test_a_triggers_link_reaches_that_computers_hook_and_nothing_else(relay):
+    """Anything may open /relay/hook/<computer>/<key>: no account. It reaches /api/hook/<key> on that computer only."""
+    key = "k" * 32
+    with TestClient(relay.app) as c:
+        c.post("/relay/api/signup", json={"email": "h@example.com", "password": "correct horse"})
+        session = c.post("/relay/api/signin", json={"email": "h@example.com", "password": "correct horse", "kind": "desktop"}).json()["token"]
+        comp = c.post("/relay/api/computers", json={"name": "PC"}, headers={"authorization": f"Bearer {session}"}).json()
+        outside = TestClient(relay.app)  # a service on the internet: no sign-in at all
+        assert outside.post(f"/relay/hook/{comp['id']}/{key}", json={"x": 1}).status_code == 503  # the computer is off
+        assert outside.get(f"/relay/hook/c_nobody/{key}").status_code == 404
+        assert outside.get(f"/relay/hook/{comp['id']}/short").status_code == 404
+        assert outside.post(f"/relay/hook/{comp['id']}/{key}", content=b"x" * 70_000).status_code == 413
+        with c.websocket_connect("/relay/agent", headers={"authorization": f"Bearer {comp['token']}"}) as ws:
+            seen = []
+
+            def answer():
+                req = json.loads(ws.receive_text())
+                seen.append(req)
+                body = base64.b64encode(b'{"ok":true}').decode()
+                ws.send_text(json.dumps({"t": "res", "id": req["id"], "status": 200, "headers": {"content-type": "application/json"}, "body": body, "end": True}))
+
+            t = threading.Thread(target=answer)
+            t.start()
+            r = c.post(f"/relay/hook/{comp['id']}/{key}?shop=1", json={"order": 7}, cookies={})
+            t.join(timeout=5)
+            assert r.status_code == 200 and r.json() == {"ok": True}
+            assert seen[0]["path"] == f"/api/hook/{key}" and seen[0]["query"] == "shop=1" and "peer" not in seen[0]
+            assert json.loads(base64.b64decode(seen[0]["body"])) == {"order": 7}

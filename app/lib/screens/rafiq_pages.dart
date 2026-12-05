@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -617,10 +618,679 @@ class _ConnectBtn extends StatelessWidget {
   }
 }
 
+// ---- on its own: routines (on time) and triggers (when something happens) -------------------
+
+class RafiqRoutinesPage extends StatefulWidget {
+  const RafiqRoutinesPage({super.key, required this.accent, required this.onAsk});
+  final Color accent;
+  final ValueChanged<String> onAsk;
+  @override
+  State<RafiqRoutinesPage> createState() => _RafiqRoutinesPageState();
+}
+
+class _RafiqRoutinesPageState extends State<RafiqRoutinesPage> {
+  static int _at = 0; // stays on the side that was open
+
+  @override
+  Widget build(BuildContext context) {
+    final r = Rafiq.i;
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 4),
+          child: Seg(
+            [t('On time'), t('When it happens')],
+            _at,
+            (i) => setState(() => _at = i),
+            icons: const [LucideIcons.clock, LucideIcons.radar],
+            badges: [r.routines.where((j) => j['enabled'] != false).length, (r.triggers ?? const []).where((j) => j['enabled'] != false).length],
+          ),
+        ),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            switchInCurve: Curves.easeOutCubic,
+            child: KeyedSubtree(
+              key: ValueKey(_at),
+              child: _at == 0 ? _RoutinesList(accent: widget.accent, onAsk: widget.onAsk) : _TriggersList(accent: widget.accent, onAsk: widget.onAsk),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// what a trigger waits on: its icon, name, colour and an example
+const _trigKinds = <String, (IconData, String, Color, String)>{
+  'app': (LucideIcons.layoutGrid, 'Mail and apps', Color(0xFF7C8CFF), 'a mail from Sara, a new event'),
+  'page': (LucideIcons.globe, 'A web page', Color(0xFF2FC39A), 'a price drops, a word appears'),
+  'folder': (LucideIcons.folder, 'A folder', Color(0xFFF0A23B), 'a file lands in Downloads'),
+  'hook': (LucideIcons.link, 'A link', Color(0xFFEF6FB1), 'a shop, a script or a Shortcut calls it'),
+};
+
+int _ms(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+
+/// What a trigger waits for, in the phone's own language (its computer says it in English).
+String _trigWhat(J j) {
+  final says = '${j['contains'] ?? ''}';
+  final host = '${j['url'] ?? ''}'.replaceFirst(RegExp(r'^https?://(www\.)?', caseSensitive: false), '').split('/').first;
+  final folder = '${j['path'] ?? ''}'.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull ?? '';
+  return switch ('${j['kind']}') {
+    'app' when '${j['app'] ?? ''}'.isNotEmpty => t('something new shows up in {}', '${j['app']}'),
+    'page' when host.isNotEmpty => says.isEmpty ? t('{} changes', host) : t('“{}” shows up on {}', says, host),
+    'folder' when folder.isNotEmpty => t('a file lands in {}', folder),
+    'hook' => t('its link is opened'),
+    _ => '${j['what'] ?? ''}',
+  };
+}
+
+/// The lookout's radar: a ring per distance, a beam that goes round while something is on watch, a dot per trigger.
+class _Radar extends StatefulWidget {
+  const _Radar({required this.triggers, required this.accent});
+  final List<J> triggers;
+  final Color accent;
+  double get size => 118;
+  @override
+  State<_Radar> createState() => _RadarState();
+}
+
+class _RadarState extends State<_Radar> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 4800));
+
+  bool get _live => widget.triggers.any((j) => j['enabled'] != false);
+
+  void _sync() {
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (_live && !still) {
+      if (!_c.isAnimating) _c.repeat();
+    } else {
+      _c.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Radar old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final on = widget.triggers.where((j) => j['enabled'] != false).length;
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _c,
+                builder: (_, _) => CustomPaint(painter: _RadarPaint(widget.triggers, widget.accent, p.line, p.text3, _live ? _c.value : -1)),
+              ),
+            ),
+          ),
+          Container(
+            width: widget.size * .34,
+            height: widget.size * .34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle, border: Border.all(color: p.line)),
+            child: Text('$on', style: T.h2.copyWith(color: p.text, height: 1)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RadarPaint extends CustomPainter {
+  _RadarPaint(this.triggers, this.accent, this.line, this.off, this.turn);
+  final List<J> triggers;
+  final Color accent, line, off;
+  final double turn; // 0..1 round the dial, -1 when nothing is on watch
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero), r = size.width / 2;
+    canvas.drawCircle(c, r, Paint()..shader = RadialGradient(colors: [accent.withValues(alpha: .2), accent.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: c, radius: r)));
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = line;
+    for (final f in [1.0, .68, .36]) {
+      canvas.drawCircle(c, r * f - .5, ring);
+    }
+    canvas.drawLine(Offset(c.dx, 0), Offset(c.dx, size.height), ring);
+    canvas.drawLine(Offset(0, c.dy), Offset(size.width, c.dy), ring);
+    if (turn >= 0) {
+      final a = turn * 2 * math.pi;
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(a);
+      canvas.drawCircle(
+        Offset.zero,
+        r,
+        Paint()..shader = SweepGradient(colors: [accent.withValues(alpha: 0), accent.withValues(alpha: 0), accent.withValues(alpha: .5)], stops: const [0, .78, 1]).createShader(Rect.fromCircle(center: Offset.zero, radius: r)),
+      );
+      canvas.restore();
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final (i, j) in triggers.take(14).indexed) {
+      final a = (i * 137.5) * math.pi / 180, d = r * (.46 + (i % 3) * .17);
+      final at = c + Offset(math.cos(a), math.sin(a)) * d;
+      final live = j['enabled'] != false;
+      final colour = live ? (_trigKinds['${j['kind']}'] ?? _trigKinds['hook']!).$3 : off;
+      if (live) canvas.drawCircle(at, 7, Paint()..color = colour.withValues(alpha: .28));
+      canvas.drawCircle(at, 3.6, Paint()..color = colour);
+      final fired = _ms(j['lastFired']);
+      if (live && fired > 0 && now - fired < 3600000 && turn >= 0) {
+        final t = (turn * 3) % 1; // a ring that widens, for one that woke it within the hour
+        canvas.drawCircle(
+          at,
+          4 + 9 * t,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4
+            ..color = colour.withValues(alpha: 1 - t),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RadarPaint old) => old.turn != turn || old.triggers != triggers || old.accent != accent;
+}
+
+class _TriggersList extends StatelessWidget {
+  const _TriggersList({required this.accent, required this.onAsk});
+  final Color accent;
+  final ValueChanged<String> onAsk;
+
+  Future<bool> _change(BuildContext context, J body) async {
+    try {
+      await Rafiq.i.setTrigger(body);
+      return true;
+    } catch (e) {
+      if (context.mounted) _oops(context, e);
+      return false;
+    }
+  }
+
+  Future<void> _new(BuildContext context, String kind) async {
+    final r = Rafiq.i;
+    if (kind == 'app') {
+      final text = await askText(context, t('When…'), hint: t('When a mail from Sara arrives, tell me what she wants'), action: t('Ask {}', r.name), lines: 3);
+      if (text != null && text.trim().isNotEmpty) onAsk(t('Set up a trigger: {}', text.trim()));
+      return;
+    }
+    final (_, title, colour, _) = _trigKinds[kind]!;
+    final body = await sheet<J>(context, (x) => _TrigForm(kind: kind, colour: colour), title: t(title));
+    if (body == null || !context.mounted) return;
+    if (await _change(context, body) && context.mounted) toast(context, kind == 'hook' ? t('The link is ready: tap the card to copy it') : t('{} is watching', r.name), icon: LucideIcons.radar);
+  }
+
+  String _status(J j) {
+    final st = '${j['lastStatus'] ?? ''}';
+    if (st.startsWith('failed')) return t('Can\'t look: {}', st.substring(st.indexOf(':') + 1).trim());
+    final fired = _ms(j['lastFired']);
+    if (fired > 0) {
+      final last = '${j['last'] ?? ''}';
+      return t('Woke it {}', ago(DateTime.fromMillisecondsSinceEpoch(fired))) + (last.isEmpty ? '' : ' · $last');
+    }
+    return j['kind'] == 'hook' ? t('Nobody opened it yet') : t('Nothing new yet');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final list = r.triggers;
+    final pad = EdgeInsets.fromLTRB(gutter, 8, gutter, 30 + MediaQuery.paddingOf(context).bottom);
+    if (list == null) {
+      return ListView(
+        padding: pad,
+        children: [
+          Panel(
+            r: 22,
+            pad: const EdgeInsets.fromLTRB(18, 22, 18, 22),
+            child: Column(
+              children: [
+                Icon(LucideIcons.radar, size: 30, color: p.text3),
+                const SizedBox(height: 10),
+                Text(t('Update AFH on {}\'s computer', r.name), style: T.h3.copyWith(color: p.text)),
+                const SizedBox(height: 4),
+                Text(t('Then it can watch things for you and wake up when they happen.'), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text2)),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    final on = list.where((j) => j['enabled'] != false).length;
+    final woke = list.fold<int>(0, (n, j) => n + _ms(j['fired']));
+    final tg = r.telegram;
+    final paired = tg['paired'] == true;
+    return ListView(
+      padding: pad,
+      children: [
+        Rise(
+          0,
+          child: Panel(
+            r: 26,
+            pad: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            child: Row(
+              children: [
+                _Radar(triggers: list, accent: accent),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        on == 0 ? t('Nothing on watch yet') : on == 1 ? t('{} is watching one thing', r.name) : t('{} is watching {} things', r.name, on),
+                        style: T.h2.copyWith(color: p.text),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        woke > 0 ? t('Woken {} times so far.', woke) : t('It looks on its own and wakes up only when something happens.'),
+                        style: T.small.copyWith(color: p.text2),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Rise(
+          1,
+          child: Panel(
+            r: 20,
+            pad: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
+            onTap: r.hasChannels ? () => openRafiqTelegram(context, accent) : null,
+            color: paired ? p.good.withValues(alpha: .1) : null,
+            child: Row(
+              children: [
+                Icon(LucideIcons.send, size: 18, color: paired ? p.good : const Color(0xFF29A9EB)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    paired ? t('Reaches you on Telegram') + ('${tg['bot'] ?? ''}'.isEmpty ? '' : ' · @${tg['bot']}') : t('Hear it with AFH closed: connect Telegram'),
+                    style: T.label.copyWith(color: paired ? p.good : p.text),
+                  ),
+                ),
+                Icon(LucideIcons.chevronRight, size: 17, color: p.text3),
+              ],
+            ),
+          ),
+        ),
+        Head(t('Wake me when')),
+        Rise(
+          2,
+          child: GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.5,
+            children: [
+              for (final e in _trigKinds.entries)
+                Panel(
+                  r: 22,
+                  pad: const EdgeInsets.all(14),
+                  onTap: r.online ? () => _new(context, e.key) : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(color: e.value.$3.withValues(alpha: .17), borderRadius: BorderRadius.circular(12)),
+                        child: Icon(e.value.$1, size: 18, color: e.value.$3),
+                      ),
+                      const Spacer(),
+                      Text(t(e.value.$2), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text)),
+                      const SizedBox(height: 1),
+                      Text(t(e.value.$4), maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (list.isNotEmpty) Head(t('On watch'), count: list.length),
+        for (final (i, j) in list.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Rise(
+              i + 3,
+              child: Builder(
+                builder: (context) {
+                  final (icon, _, colour, _) = _trigKinds['${j['kind']}'] ?? _trigKinds['hook']!;
+                  final live = j['enabled'] != false;
+                  final bad = '${j['lastStatus'] ?? ''}'.startsWith('failed');
+                  final link = '${j['link'] ?? ''}';
+                  return Opacity(
+                    opacity: live ? 1 : .55,
+                    child: Panel(
+                      r: 22,
+                      pad: const EdgeInsetsDirectional.fromSTEB(14, 13, 12, 13),
+                      onTap: () => actions(context, title: '${j['name'] ?? ''}', [
+                        if (j['kind'] != 'hook') Act(t('Look now'), LucideIcons.radar, () => _change(context, {'action': 'check', 'id': j['id']})),
+                        if (link.isNotEmpty)
+                          Act(t('Copy its link'), LucideIcons.copy, () async {
+                            await Clipboard.setData(ClipboardData(text: link));
+                            if (context.mounted) toast(context, t('Copied'), icon: LucideIcons.check);
+                          }),
+                        Act(t('Remove'), LucideIcons.trash2, () => _change(context, {'action': 'remove', 'id': j['id']}), danger: true),
+                      ]),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(color: colour.withValues(alpha: .17), borderRadius: BorderRadius.circular(13)),
+                                child: Icon(icon, size: 18, color: colour),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${j['name'] ?? t('Trigger')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text)),
+                                    const SizedBox(height: 1),
+                                    Text(t('When {}', _trigWhat(j)), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Toggle(live, onChanged: (v) => _change(context, {'action': 'toggle', 'id': j['id'], 'enabled': v})),
+                            ],
+                          ),
+                          if ('${j['prompt'] ?? ''}'.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text('${j['prompt']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text)),
+                          ],
+                          if (j['kind'] == 'hook' && link.isEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(t('No link yet: its computer is not signed in to an AFH account'), style: T.tiny.copyWith(color: p.bad)),
+                          ],
+                          const SizedBox(height: 9),
+                          Row(
+                            children: [
+                              Container(width: 6, height: 6, decoration: BoxDecoration(color: bad ? p.bad : _ms(j['lastFired']) > 0 ? colour : p.text3, shape: BoxShape.circle)),
+                              const SizedBox(width: 7),
+                              Expanded(child: Text(_status(j), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: bad ? p.bad : p.text3))),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        const SizedBox(height: 4),
+        Text(t('Or just say it in the chat: "when a mail from Sara arrives, tell me".'), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text3)),
+      ],
+    );
+  }
+}
+
+/// A new trigger of one kind: a page, a folder or a link. Pops with what to send, or nothing.
+class _TrigForm extends StatefulWidget {
+  const _TrigForm({required this.kind, required this.colour});
+  final String kind;
+  final Color colour;
+  @override
+  State<_TrigForm> createState() => _TrigFormState();
+}
+
+class _TrigFormState extends State<_TrigForm> {
+  final _name = TextEditingController(), _url = TextEditingController(), _says = TextEditingController(), _path = TextEditingController(), _then = TextEditingController();
+  int _minutes = 5;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _url, _says, _path, _then]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _go() {
+    final kind = widget.kind;
+    final then = _then.text.trim();
+    var url = _url.text.trim();
+    if (then.isEmpty || (kind == 'page' && url.isEmpty) || (kind == 'folder' && _path.text.trim().isEmpty)) {
+      toast(context, kind == 'page' && url.isEmpty ? t('Give the page\'s address') : kind == 'folder' && _path.text.trim().isEmpty ? t('Give the folder') : t('Say what to do when it happens'), bad: true);
+      return;
+    }
+    if (url.isNotEmpty && !url.startsWith(RegExp(r'https?://', caseSensitive: false))) url = 'https://$url';
+    final host = url.replaceFirst(RegExp(r'^https?://(www\.)?', caseSensitive: false), '').split('/').first;
+    final folder = _path.text.trim().split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull ?? '';
+    final name = _name.text.trim().isNotEmpty ? _name.text.trim() : switch (kind) { 'page' => host, 'folder' => folder, _ => t('Link') };
+    Navigator.pop<J>(context, {
+      'action': 'add',
+      'kind': kind,
+      'name': name,
+      'prompt': then,
+      if (kind == 'page') ...{'url': url, 'contains': _says.text.trim(), 'minutes': _minutes},
+      if (kind == 'folder') ...{'path': _path.text.trim(), 'minutes': 2},
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final kind = widget.kind;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 16 + MediaQuery.paddingOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (kind == 'page') ...[
+              Field(_url, label: t('The page'), hint: 'https://shop.example/blue-chair', type: TextInputType.url, auto: true, code: true),
+              const SizedBox(height: 12),
+              Field(_says, label: t('Only when it says (optional)'), hint: t('In stock')),
+              const SizedBox(height: 12),
+            ],
+            if (kind == 'folder') ...[
+              Field(_path, label: t('A folder on {}\'s computer', r.name), hint: r'C:\Users\me\Downloads', auto: true, code: true),
+              const SizedBox(height: 12),
+            ],
+            if (kind == 'hook') ...[
+              Field(_name, label: t('A name for it'), hint: t('Shop orders'), auto: true),
+              const SizedBox(height: 12),
+            ],
+            Field(
+              _then,
+              label: t('Then {} should…', r.name),
+              hint: switch (kind) { 'page' => t('Tell me the price and whether it is worth it'), 'folder' => t('Tell me what it is'), _ => t('Add the order to my sheet and tell me the total') },
+              lines: 2,
+              maxLines: 6,
+            ),
+            const SizedBox(height: 12),
+            if (kind == 'page') ...[
+              Seg([t('5 min'), t('15 min'), t('Hourly')], _minutes == 5 ? 0 : _minutes == 15 ? 1 : 2, (i) => setState(() => _minutes = const [5, 15, 60][i])),
+              const SizedBox(height: 6),
+              Text(t('How often it looks'), textAlign: TextAlign.center, style: T.tiny.copyWith(color: p.text3)),
+            ],
+            if (kind == 'hook')
+              Text(t('You get a private link. Whatever opens it (a shop\'s webhook, a script, an iPhone Shortcut) wakes it at once with what was sent.'), style: T.small.copyWith(color: p.text2)),
+            const SizedBox(height: 14),
+            Btn(kind == 'hook' ? t('Make the link') : t('Start watching'), icon: LucideIcons.radar, onTap: _go),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---- Telegram: where it reaches you with AFH closed -----------------------------------------
+
+Future<void> openRafiqTelegram(BuildContext context, Color accent) =>
+    sheet<void>(context, (ctx) => Look(pal: ctx.p.withAccent(rafiqInk(accent, ctx.p)), child: const _TelegramSheet()), title: t('{} on Telegram', Rafiq.i.name));
+
+class _TelegramSheet extends StatefulWidget {
+  const _TelegramSheet();
+  @override
+  State<_TelegramSheet> createState() => _TelegramSheetState();
+}
+
+class _TelegramSheetState extends State<_TelegramSheet> {
+  final _token = TextEditingController();
+  bool _busy = false;
+  Timer? _wait;
+
+  @override
+  void initState() {
+    super.initState();
+    // after the bot is opened in Telegram, the page here learns it on its own
+    _wait = Timer.periodic(const Duration(seconds: 4), (_) {
+      final tg = Rafiq.i.telegram;
+      if (mounted && tg['on'] == true && tg['paired'] != true) unawaited(Rafiq.i.refresh());
+    });
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _token.dispose();
+    super.dispose();
+  }
+
+  Future<void> _do(J body, {String? done}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await Rafiq.i.setChannel(body);
+      if (mounted && done != null) toast(context, done, icon: LucideIcons.send);
+    } catch (e) {
+      if (mounted) _oops(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _open(String link) async {
+    final u = Uri.tryParse(link);
+    if (u != null) await launchUrl(u, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Rafiq.i,
+      builder: (context, _) {
+        final p = context.p;
+        final r = Rafiq.i;
+        final tg = r.telegram;
+        final on = tg['on'] == true, paired = tg['paired'] == true;
+        final bot = '${tg['bot'] ?? ''}';
+        const blue = Color(0xFF29A9EB);
+        Widget step(int n, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: blue.withValues(alpha: .16), shape: BoxShape.circle),
+                child: Text('$n', style: T.tiny.copyWith(color: blue)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(text, style: T.small.copyWith(color: p.text2))),
+            ],
+          ),
+        );
+        return Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 16 + MediaQuery.paddingOf(context).bottom),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(color: (paired ? p.good : blue).withValues(alpha: .16), borderRadius: BorderRadius.circular(16)),
+                      child: Icon(paired ? LucideIcons.check : LucideIcons.send, size: 22, color: paired ? p.good : blue),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Text(
+                        paired
+                            ? t('Connected. What {} says on its own reaches you on @{}, and you can write to it there.', r.name, bot)
+                            : on
+                            ? t('One tap left: open @{} in Telegram and press Start, so it knows it is you.', bot)
+                            : t('Write to {} from Telegram, and hear from it there when a routine or a trigger has something for you, with AFH closed.', r.name),
+                        style: T.small.copyWith(color: p.text2),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if ('${tg['error'] ?? ''}'.isNotEmpty) ...[Text('${tg['error']}', style: T.small.copyWith(color: p.bad)), const SizedBox(height: 12)],
+                if (!on) ...[
+                  step(1, t('In Telegram, open @BotFather and send /newbot.')),
+                  step(2, t('Give the bot a name, then copy the token it gives you.')),
+                  step(3, t('Paste it here.')),
+                  const SizedBox(height: 4),
+                  Btn(t('Open @BotFather'), icon: LucideIcons.externalLink, kind: Kind.soft, onTap: () => _open('https://t.me/BotFather')),
+                  const SizedBox(height: 12),
+                  Field(_token, hint: '123456789:AAH…', secret: true, code: true, onDone: () => _do({'action': 'telegram', 'token': _token.text.trim()})),
+                  const SizedBox(height: 12),
+                  Btn(t('Connect'), busy: _busy, onTap: () => _token.text.trim().isEmpty ? toast(context, t('Paste the bot\'s token'), bad: true) : _do({'action': 'telegram', 'token': _token.text.trim()})),
+                  const SizedBox(height: 10),
+                  Text(t('The bot is yours alone. Its token stays on the computer {} lives on.', r.name), textAlign: TextAlign.center, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+                ] else ...[
+                  if (!paired) Btn(t('Open @{}', bot), icon: LucideIcons.send, onTap: () => _open('${tg['link'] ?? 'https://t.me/$bot'}')) else Btn(t('Send a test'), icon: LucideIcons.send, kind: Kind.soft, busy: _busy, onTap: () => _do({'action': 'telegram-test'}, done: t('Sent: look at Telegram'))),
+                  const SizedBox(height: 10),
+                  Btn(t('Disconnect'), kind: Kind.ghost, onTap: () => _do({'action': 'telegram-off'})),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 // ---- routines --------------------------------------------------------------------------------
 
-class RafiqRoutinesPage extends StatelessWidget {
-  const RafiqRoutinesPage({super.key, required this.accent, required this.onAsk});
+class _RoutinesList extends StatelessWidget {
+  const _RoutinesList({required this.accent, required this.onAsk});
   final Color accent;
   final ValueChanged<String> onAsk;
 
@@ -1061,6 +1731,24 @@ class RafiqSettingsPage extends StatelessWidget {
               for (final c in others) Tile(c.name, sub: t('Talk to the one here instead'), icon: LucideIcons.arrowLeftRight, onTap: () => Rafiq.i.moveTo(c)),
             ],
           ),
+          if (r.hasChannels) ...[
+            Head(t('Reach you anywhere')),
+            Group(
+              note: t('What {} says on its own (a routine, a trigger, a check-in) also reaches you there, with AFH closed. You can write to it from there too.', r.name),
+              children: [
+                Tile(
+                  t('Telegram'),
+                  sub: r.telegram['paired'] == true
+                      ? t('Connected · @{}', '${r.telegram['bot'] ?? ''}')
+                      : r.telegram['on'] == true
+                      ? t('One tap left: open the bot and press Start')
+                      : t('Not connected'),
+                  icon: LucideIcons.send,
+                  onTap: () => openRafiqTelegram(context, accent),
+                ),
+              ],
+            ),
+          ],
           Head(t('On this phone')),
           Group(
             note: Platform.isAndroid
