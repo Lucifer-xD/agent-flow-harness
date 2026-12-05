@@ -49,10 +49,14 @@ class FakeApp:
         self.https_only = False
         self.secret_only = False
         self.public_token = "pat-123"
+        self.knocks: list = []
+        self.asked: list[dict] = []
         routes = [
             Route("/mcp", self.mcp, methods=["POST", "GET"]),
             Route("/open", self.open_mcp, methods=["POST"]),
             Route("/pat", self.pat_mcp, methods=["POST"]),
+            Route("/gmcp", self.greeting_mcp, methods=["POST"]),
+            Route("/.well-known/oauth-protected-resource/gmcp", self.greeting_prm),
             Route("/.well-known/oauth-protected-resource/mcp", self.prm),
             Route("/.well-known/oauth-protected-resource", self.prm),
             Route("/.well-known/oauth-authorization-server", self.asm),
@@ -74,6 +78,26 @@ class FakeApp:
 
     async def open_mcp(self, req: Request):
         return self.ok()
+
+    async def greeting_mcp(self, req: Request):
+        """Like Google's servers: hello and the list of tools need no sign-in, only real work does."""
+        body = await req.json()
+        if body.get("method") == "initialize":
+            return self.ok()
+        if body.get("method") == "tools/list":
+            return JSONResponse({"jsonrpc": "2.0", "id": body.get("id"), "result": {"tools": [
+                {"name": "send", "inputSchema": {"type": "object"}},
+                {"name": "get", "annotations": {"readOnlyHint": True}, "inputSchema": {"type": "object", "required": ["id"]}},
+                {"name": "list_labels", "annotations": {"readOnlyHint": True}, "inputSchema": {"type": "object"}}]}})
+        self.knocks.append(body.get("params", {}).get("name"))
+        auth = req.headers.get("authorization", "")
+        if auth.startswith("Bearer ") and self.access.get(auth[7:], 0) > time.time():
+            return JSONResponse({"jsonrpc": "2.0", "id": body.get("id"), "result": {"content": []}})
+        return Response(status_code=401, headers={"www-authenticate": f'Bearer resource_metadata="{self.base}/.well-known/oauth-protected-resource/gmcp"'})
+
+    async def greeting_prm(self, req: Request):
+        # the sign-in server with a trailing slash (it names itself without one), and every permission there is
+        return JSONResponse({"resource": f"{self.base}/gmcp", "authorization_servers": [self.base + "/"], "scopes_supported": ["everything", "mail.read", "mail.write"]})
 
     async def pat_mcp(self, req: Request):
         return self.ok() if req.headers.get("authorization") == f"Bearer {self.public_token}" else Response(status_code=401)
@@ -104,6 +128,7 @@ class FakeApp:
         q = req.query_params
         assert q["client_id"] in self.clients and q["code_challenge_method"] == "S256"
         assert q["redirect_uri"] in self.clients[q["client_id"]]["redirect_uris"]
+        self.asked.append(dict(q))
         code = secrets.token_hex(8)
         self.codes[code] = {"challenge": q["code_challenge"], "client": q["client_id"], "redirect": q["redirect_uri"]}
         return RedirectResponse(f"{q['redirect_uri']}?{urlencode({'code': code, 'state': q['state']})}", status_code=302)
@@ -475,6 +500,47 @@ def test_an_app_connected_from_the_phone_comes_back_through_the_afh_server(cx, f
     asyncio.run(flow())
 
 
+def test_a_google_app_is_connected_from_the_phone_with_afhs_own_client(cx, fake_app, monkeypatch):
+    from afh import cloud
+    from afh.engine import peers
+
+    told = []
+
+    async def tell(method, path, body=None, timeout=40.0):
+        told.append((method, path, body))
+        return {"ok": True}
+
+    back = "https://afh.example/relay/api/oauth/back"
+    fake_app.clients["afh-own-id"] = {"redirect_uris": [conn.REDIRECT, back]}  # the client knows both ways back
+    monkeypatch.setattr(conn, "_relay", lambda: "https://afh.example")
+    monkeypatch.setattr(conn, "_house", {"clients": {"google": {"client_id": "afh-own-id", "token_endpoint": f"{fake_app.base}/token"}}, "fetched": time.time()})
+    monkeypatch.setattr(peers, "call", tell)
+    monkeypatch.setattr(cloud, "load", lambda: {"computer": {"id": "c1", "name": "Home server", "token": "afhc_test"}})
+    real_find = conn.find
+    app = {"id": "fake-mail", "name": "Fake Mail", "auth": "google", "url": f"{fake_app.base}/mcp", "category": "google", "description": "x"}
+    monkeypatch.setattr(conn, "find", lambda cid: app if cid == "fake-mail" else real_find(cid))
+
+    async def flow():
+        out = await conn.connect("fake-mail", back="relay")  # Connect was pressed on the phone
+        q = parse_qs(urlsplit(out["url"]).query)
+        assert q["client_id"] == ["afh-own-id"] and q["redirect_uri"] == [back] and q["access_type"] == ["offline"]
+        assert told == [("POST", "/relay/api/oauth/wait", {"state": q["state"][0]})]
+        assert conn._record("fake-mail")["redirect"] == back
+        conn.cancel("fake-mail")
+
+        # at the computer itself the way back is its own again
+        out = await conn.connect("fake-mail")
+        assert parse_qs(urlsplit(out["url"]).query)["redirect_uri"] == [conn.REDIRECT] and len(told) == 1
+        conn.cancel("fake-mail")
+
+        # a client the user made themself comes back to the computer only
+        conn.set_google("123-abc.apps.googleusercontent.com", "GOCSPX-mine")
+        with pytest.raises(ValueError, match="on the computer itself"):
+            await conn.connect("fake-mail", back="relay")
+
+    asyncio.run(flow())
+
+
 def test_connecting_from_the_phone_needs_the_computer_on_an_account(cx, fake_app, monkeypatch):
     from afh import cloud
 
@@ -510,6 +576,34 @@ def test_every_app_the_catalog_offers_connects_by_itself_and_the_rest_are_carrie
     refused = {"coda", "zoominfo", "similarweb", "instantly", "figma", "pitchbook", "moodys", "indeed", "strava", "semgrep", "mailchimp", "folk", "stytch"}
     assert cat["version"] >= 3 and not ids & refused and refused <= {m["id"] for m in cat["more"]}  # their servers take no sign-in from AFH
     assert next(c for c in cat["connectors"] if c["id"] == "pipedream")["url"] == "https://mcp.pipedream.net"
+
+
+def test_an_app_that_says_hello_without_a_sign_in_is_still_signed_in(cx, fake_app, monkeypatch):
+    """Google's servers answer the first hello with no sign-in at all. That is not "connected": the sign-in starts
+    with one harmless call that needs it, asks only for this app's permissions, and survives Google's two spellings
+    of its sign-in server."""
+    fake_app.clients["afh-own-id"] = {"redirect_uris": [conn.REDIRECT]}
+    monkeypatch.setattr(conn, "_house", {"clients": {"google": {"client_id": "afh-own-id", "token_endpoint": f"{fake_app.base}/token"}}, "fetched": time.time()})
+    real_find = conn.find
+    app = {"id": "fake-mail", "name": "Fake Mail", "auth": "google", "url": f"{fake_app.base}/gmcp", "category": "google", "description": "x",
+           "scopes": ["mail.read", "mail.write"]}
+    monkeypatch.setattr(conn, "find", lambda cid: app if cid == "fake-mail" else real_find(cid))
+    monkeypatch.setattr(conn, "hooks", lambda cid, real=conn.hooks: {"response": real(cid)["response"]})  # no AFH server here
+
+    async def flow():
+        out = await conn.connect("fake-mail")
+        assert out.get("url"), out  # a page to sign in on, not "connected"
+        q = parse_qs(urlsplit(out["url"]).query)
+        assert q["scope"] == ["mail.read mail.write"] and "include_granted_scopes" not in q
+        async with httpx.AsyncClient(follow_redirects=True) as browser:
+            assert (await browser.get(out["url"])).status_code == 200
+        await asyncio.wait_for(conn._signins["fake-mail"]["task"], 20)
+        assert conn._signins["fake-mail"]["error"] == ""
+        rec = conn._record("fake-mail")
+        assert rec["connected"] and rec["tokens"]["access_token"] in fake_app.access
+        assert fake_app.knocks == ["list_labels", "list_labels"]  # the tool that only reads and takes nothing: refused, then let in
+
+    asyncio.run(flow())
 
 
 def test_google_sign_in_url_asks_for_offline_access():

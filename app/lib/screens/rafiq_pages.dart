@@ -506,7 +506,9 @@ class _AppSheetState extends State<_AppSheet> {
     final auth = '${c['auth']}';
     final a = widget.accent;
     final tools = (c['tools'] as num?)?.toInt() ?? 0;
-    final needsGoogle = auth == 'google';
+    // AFH's own Google client signs in from anywhere; a client the user made themself only at the computer
+    final signsIn = auth == 'oauth' || (auth == 'google' && widget.google['house'] == true && widget.google['own'] != true);
+    final needsGoogle = auth == 'google' && !signsIn;
     final tokenInfo = asMap(c['token']);
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 18 + MediaQuery.viewInsetsOf(context).bottom),
@@ -530,14 +532,14 @@ class _AppSheetState extends State<_AppSheet> {
                 const SizedBox(height: 12),
               ],
               _ConnectBtn(
-                label: auth == 'oauth' ? t('Connect') : (auth == 'token' ? t('Connect') : t('Add to {}', r.name)),
+                label: signsIn || auth == 'token' ? t('Connect') : t('Add to {}', r.name),
                 accent: a,
                 busy: _busy,
                 onTap: () => _run(() => widget.onConnect(_token.text.trim())),
               ),
               const SizedBox(height: 10),
               Text(
-                auth == 'oauth'
+                signsIn
                     ? t('{} opens its sign-in page here. Approve it and you are done: the sign-in is kept on {}, where {} lives.', '${c['name']}', r.host?.name ?? '', r.name)
                     : auth == 'token'
                     ? t('The token is kept on {}, where {} lives.', r.host?.name ?? '', r.name)

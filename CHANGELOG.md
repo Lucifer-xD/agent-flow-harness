@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.52.1 and phone app 2.4.1 (2026-12-05)
+
+**Gmail and Google apps, one click**
+
+- **Gmail and the Google apps in one click:** Connect on Gmail, Drive, Calendar, Docs, Sheets, Slides or Tasks opens Google's own sign-in page, you approve, and it is connected. AFH has its own Google client now, so there is nothing to make in Google Cloud first. Google shows its "hasn't verified this app" notice until its review is done.
+- **From the phone too (2.4.1):** Connect on a Google app in Rafiq's Apps on the phone opens the sign-in right there and hands it to the computer Rafiq lives on. No computer needs to be in front of you.
+- **Why it never connected before:** Google's servers greet any caller without a sign-in, so AFH took the greeting for "connected" and never opened the sign-in page. It now asks for one harmless read first, which is what starts the sign-in and proves it afterwards.
+- **Only the permissions each app needs:** Gmail is asked for reading, drafting and organising mail, not the whole mailbox, and each Google app keeps a sign-in of its own.
+- **Steadier on a bad connection:** asking the AFH server for its clients is tried again at once when the connection doesn't open.
+
 ## 1.52.0 and phone app 2.4.0 (2026-12-05)
 
 **Call Rafiq from the computer, and a call that stays on**

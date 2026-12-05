@@ -155,8 +155,17 @@ async def house(key: str = "google", fresh: bool = False) -> dict:
     if fresh or time.time() - _house["fetched"] > HOUSE_TTL:
         _house["fetched"] = time.time()
         try:
-            async with httpx2.AsyncClient(timeout=8) as client:
-                r = await client.get(_relay() + "/relay/api/oauth/clients", headers={"accept": "application/json"})
+            async with httpx2.AsyncClient(timeout=httpx2.Timeout(8, connect=4)) as client:
+                for attempt in range(3):  # a connection that doesn't open is tried again at once: it is one small request
+                    try:
+                        r = await client.get(_relay() + "/relay/api/oauth/clients", headers={"accept": "application/json"})
+                        break
+                    except httpx2.ConnectError:
+                        if attempt == 2:
+                            raise
+                    except httpx2.ConnectTimeout:
+                        if attempt == 2:
+                            raise
             got = r.json().get("clients") if r.status_code == 200 else None
             if isinstance(got, dict):
                 clean = {str(k)[:40]: {"client_id": str(v["client_id"]), "token_endpoint": str(v["token_endpoint"])} for k, v in got.items()
@@ -177,7 +186,7 @@ async def ready() -> None:
     moment for the AFH server's answer; later ones use what is known and ask again in the background."""
     if not _house["fetched"]:
         try:
-            await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(house())), 4)
+            await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(house())), 9)
         except (asyncio.TimeoutError, Exception):  # noqa: BLE001 - the list still shows, with what is known
             pass
     elif time.time() - _house["fetched"] > HOUSE_TTL:
@@ -239,7 +248,27 @@ def hooks(cid: str) -> dict:
             request.url = httpx2.URL(_relay() + "/relay/api/oauth/google/token")
             request.headers["host"] = request.url.netloc.decode("ascii")
 
-    return {"request": [by_way_of_afh]}
+    async def one_spelling(response: httpx2.Response) -> None:
+        # What the app says about its sign-in, made usable. Google names its sign-in server with a trailing slash
+        # where it is listed and without one where it names itself: the two must be the same word. And it lists
+        # every permission it knows (all of the mailbox); AFH asks only for the ones this app is given here.
+        if response.status_code != 200 or "/.well-known/oauth-protected-resource" not in response.url.path:
+            return
+        try:
+            await response.aread()
+            data = json.loads(response.content)
+            if not isinstance(data, dict):
+                return
+            servers = data.get("authorization_servers")
+            if isinstance(servers, list):
+                data["authorization_servers"] = [x[:-1] if isinstance(x, str) and x.endswith("/") and urlsplit(x).path == "/" else x for x in servers]
+            if c.get("scopes"):
+                data["scopes_supported"] = list(c["scopes"])
+            response._content = json.dumps(data).encode("utf-8")
+        except (ValueError, httpx2.HTTPError):
+            pass
+
+    return {"request": [by_way_of_afh], "response": [one_spelling]}
 
 
 # ---- the catalog ----------------------------------------------------------------------------------
@@ -410,7 +439,7 @@ class _Storage:
             ours = await house("google")
             if not ours:
                 return None
-            return OAuthClientInformationFull(client_id=ours["client_id"], redirect_uris=[REDIRECT], token_endpoint_auth_method="none",
+            return OAuthClientInformationFull(client_id=ours["client_id"], redirect_uris=[_redirect(self.cid, self.box)], token_endpoint_auth_method="none",
                                               grant_types=["authorization_code", "refresh_token"])  # the secret is added on the AFH server
         info = _record(self.cid, self.box).get("client")
         if not info or _redirect(self.cid, self.box) not in [str(u) for u in info.get("redirect_uris") or []]:
@@ -447,7 +476,7 @@ def _google_url(url: str) -> str:
     """Google gives a refresh token only for offline access with a fresh consent."""
     parts = urlsplit(url)
     q = dict(parse_qsl(parts.query))
-    q.update(access_type="offline", prompt="consent", include_granted_scopes="true")
+    q.update(access_type="offline", prompt="consent")  # each app keeps a sign-in of its own, with its own permissions
     return urlunsplit(parts._replace(query=urlencode(q)))
 
 
@@ -476,7 +505,48 @@ async def _probe(c: dict, url: str, auth: httpx2.Auth | None, headers: dict | No
         if r.status_code in (404, 405) or url.rstrip("/").endswith("/sse"):
             async with client.stream("GET", url, headers={"accept": "text/event-stream"}) as s:
                 return s
+        if auth is not None and r.status_code == 200 and not r.request.headers.get("authorization"):
+            # it said hello without asking who is there (Google's servers do): only real work needs the sign-in,
+            # so ask for a little of it. That answer is the one that starts the sign-in, or proves it.
+            knocked, plain = await _knock(client, url, accept)
+            # a refusal after the sign-in means it was not accepted (403 only for a call that asked for nothing:
+            # one that had to name a made-up thing can be refused for that thing alone)
+            if knocked is not None and (knocked.status_code == 401 or (plain and knocked.status_code == 403)):
+                return knocked
         return r
+
+
+def _rpc(r: httpx2.Response) -> dict:
+    text = r.text
+    if "text/event-stream" in r.headers.get("content-type", ""):
+        text = next((line[5:].strip() for line in text.splitlines() if line.startswith("data:")), "")
+    got = json.loads(text)
+    return got if isinstance(got, dict) else {}
+
+
+async def _knock(client: httpx2.AsyncClient, url: str, accept: dict) -> tuple[httpx2.Response | None, bool]:
+    """One harmless call that needs the sign-in: a tool that only reads, best one that takes nothing (``plain``),
+    else one asked about a thing that does not exist. None when the server has no tool that only reads (or lists
+    none): then there is nothing to prove it with, and its hello stands."""
+    try:
+        listed = await client.post(url, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers=accept)
+        if listed.status_code in (401, 403):
+            return listed, True
+        tools = (_rpc(listed).get("result") or {}).get("tools") or []
+    except (ValueError, httpx2.HTTPError):
+        return None, True
+    reads = [t for t in tools if isinstance(t, dict) and (t.get("annotations") or {}).get("readOnlyHint")]
+    reads.sort(key=lambda t: len((t.get("inputSchema") or {}).get("required") or []))
+    if not reads:
+        return None, True
+    t = reads[0]
+    schema = t.get("inputSchema") or {}
+    args = {}
+    for name in schema.get("required") or []:
+        kind = ((schema.get("properties") or {}).get(name) or {}).get("type")
+        args[str(name)] = {"integer": 1, "number": 1, "boolean": False, "array": [], "object": {}}.get(kind, "afh-sign-in-check")
+    r = await client.post(url, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": str(t.get("name")), "arguments": args}}, headers=accept)
+    return r, not args
 
 
 def _server_name(r: httpx2.Response) -> str:
@@ -584,8 +654,9 @@ async def connect(cid: str, *, token: str = "", carry: Any = None, back: str = "
         return {"connected": True}
     if c["auth"] == "google" and not _own_google() and not await house("google"):
         raise ValueError("Set up Google once first: make your Google client and paste its ID and secret")
-    if c["auth"] == "google" and back == "relay":
-        raise ValueError(f"{c['name']} is connected on the computer itself for now: open AFH there and press Connect")
+    if c["auth"] == "google" and back == "relay" and _own_google():
+        # a client the user made themself comes back to this computer only; AFH's own knows the AFH server too
+        raise ValueError(f"{c['name']} is connected on the computer itself: open AFH there and press Connect")
     # one sign-in waits at a time (they share the way back): starting another lets go of the one before it
     open_ones = [s["task"] for s in _signins.values() if not s["task"].done()]
     for task in open_ones:
@@ -597,8 +668,9 @@ async def connect(cid: str, *, token: str = "", carry: Any = None, back: str = "
 
     if carry:  # a fresh sign-in every time: what is carried is never mixed with this computer's own
         _update(cid, "carry", tokens=None, expires_at=None, client=None, redirect=None, method=None)
-    elif c["auth"] == "oauth":
+    elif c["auth"] == "oauth" or (c["auth"] == "google" and not _own_google()):
         # where the browser is decides the way back, and a client is registered for one way back only
+        # (AFH's own Google client knows both: this computer's, and the AFH server's for a sign-in on the phone)
         rec = _record(cid)
         if back == "relay":
             from .. import cloud
