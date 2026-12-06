@@ -2413,6 +2413,8 @@ export function openAgent(ctx, opts = {}) {
       healthCard(),
       el("label.ac-switch", el("span", el("b", "Tell me when something is wrong"), el("small", "A full disk, memory running out, a busy processor, a model that keeps failing: once, in the chat and on Telegram")),
         el("input", { type: "checkbox", checked: cs().health !== false, on: { change: (e) => setCs({ health: e.target.checked }) } }), el("i.ac-tog")),
+      cs().browser ? el("div.ac-group", "Its browser") : null,
+      cs().browser ? browserBox() : null,
       el("div.ac-group", "Reach you anywhere"),
       pushBox(),
       telegramBox(),
@@ -2428,6 +2430,17 @@ export function openAgent(ctx, opts = {}) {
       el("div.ac-group", "Start over"),
       resetBox(),
     ];
+  };
+  // its browser: a plain Chrome it uses like a person (sites see an ordinary browser), or DevTools (faster, seen as automated)
+  const browserBox = () => {
+    const b = cs().browser || {};
+    if (!b.normal) return el("p.ac-fine", `Its browser here is driven over DevTools. The normal browser, which sites see as an ordinary Chrome, runs when ${name()} lives on a server.`);
+    const normal = b.mode !== "devtools";
+    return el("div.ac-rule", el("span", el("b", "How it browses"), el("small", normal
+      ? "Normal: a plain Chrome it uses with the mouse and keyboard, like a person. Sites see an ordinary browser. Slower: it works from what it sees."
+      : "DevTools: faster, and it can read a page's code, network and storage. Sites can tell the browser is automated, and some refuse it (Google's sign-in, Cloudflare's checks).")),
+      el("div.ac-seg", [["normal", "Normal"], ["devtools", "DevTools"]].map(([v, t]) =>
+        el(`button${(normal ? "normal" : "devtools") === v ? ".on" : ""}`, { type: "button", on: { click: () => setCs({ browser: v }) } }, t))));
   };
   const cs = () => chat?.companion || {};
   const setCs = (patch) => act(() => api.post("/api/agent/chat/companion", patch));

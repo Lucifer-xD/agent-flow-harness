@@ -336,6 +336,33 @@ List<Widget> rafiqCompanionSections(BuildContext context, Color accent) {
         ToggleTile(t('Tell me when something is wrong'), c['health'] != false, (v) => set({'health': v}), icon: LucideIcons.heartPulse, sub: t('A full disk, no memory left, its model failing')),
       ],
     ),
+    // its browser: a plain Chrome it uses like a person (sites see an ordinary browser), or DevTools (faster, seen as automated)
+    if (c['browser'] is Map) ...[
+      Head(t('Its browser')),
+      Group(
+        children: [
+          if (asMap(c['browser'])['normal'] == true) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Seg([t('Normal'), t('DevTools')], asMap(c['browser'])['mode'] == 'devtools' ? 1 : 0, (i) => set({'browser': i == 0 ? 'normal' : 'devtools'})),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+              child: Text(
+                asMap(c['browser'])['mode'] == 'devtools'
+                    ? t('Faster, and it can read a page\'s code, network and storage. Sites can tell the browser is automated, and some refuse it (Google\'s sign-in, Cloudflare\'s checks).')
+                    : t('A plain Chrome it uses with the mouse and keyboard, like a person. Sites see an ordinary browser. Slower: it works from what it sees.'),
+                style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400),
+              ),
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Text(t('Its browser here is driven over DevTools. The normal browser, which sites see as an ordinary Chrome, runs when {} lives on a server.', r.name), style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+            ),
+        ],
+      ),
+    ],
     Head(t('Start over')),
     Group(
       children: [

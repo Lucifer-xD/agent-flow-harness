@@ -4,8 +4,9 @@ The two are website logins: no official sign-in page hands an app a token, and a
 its own browser. So the agent's browser (on its server, or the computer it lives on) opens the site's sign-in page,
 the user signs in there themselves through the live view with Take control (any account, Google or e-mail), and
 AFH reads the login the browser now holds, the way the computer's "from my browser" import does. Nothing is typed
-for the user. On a server with no screen the browser opens as a real window on AFH's own Xvfb screen: Google and
-Cloudflare refuse a headless browser.
+for the user. Where it can (a server with Xvfb and xdotool) the sign-in runs in the normal browser (tools/xscreen.py),
+a plain Chrome with no DevTools attached, whatever the browser setting: Google refuses to sign in a browser that
+DevTools drives ("This browser or app may not be secure"). Elsewhere it opens as a real window, never headless.
 """
 
 from __future__ import annotations
@@ -41,6 +42,12 @@ async def start(engine: "Engine", sid: str, provider: str):
     from .tools import browser as br
 
     pid = _which(provider)
+    if br.MANAGER.can_normal():
+        br.MANAGER.signing = True
+        tab = await br.MANAGER.tab(sid, store.load_settings())
+        await tab.send("Page.navigate", {"url": SITES[pid]})
+        br.LAST_URL[sid] = SITES[pid]
+        return tab
     tab = peers._browser_tab(sid)
     managed = tab is None or (br.MANAGER.tabs.get(sid) or (None, None))[1] is tab
     if managed and (tab is None or not br.MANAGER.visible) and br.MANAGER.can_window():
@@ -67,14 +74,25 @@ async def _ua(tab) -> str:
     return "" if "Headless" in ua else ua
 
 
-async def _cookies(tab, urls: list[str]) -> list[dict]:
-    got = await tab.send("Network.getCookies", {"urls": urls}, 15)
-    return [c for c in got.get("cookies") or [] if isinstance(c, dict)]
+def _getter(tab):
+    """How to ask this tab's browser for its cookies: DevTools directly, or the normal browser through its profile."""
+    from .. import store
+    from .tools import browser as br
+
+    if tab is not None and tab is br.MANAGER.screen:
+        return lambda urls: br.MANAGER.cookies(urls, store.load_settings())
+
+    async def ask(urls: list[str]) -> list[dict]:
+        got = await tab.send("Network.getCookies", {"urls": urls}, 15)
+        return [c for c in got.get("cookies") or [] if isinstance(c, dict)]
+
+    return ask
 
 
 async def read(tab, provider: str) -> dict:
     """The login the browser holds now, in the form the importers take. ImportError_ when it isn't signed in yet."""
     pid = _which(provider)
+    _cookies = (lambda t, urls: _getter(t)(urls))
     where = "the agent's browser"
     if pid == "chatgpt-chat":
         jar = {str(c.get("name")): str(c.get("value") or "") for c in await _cookies(tab, [chrome_import.CHATGPT + "/"])
@@ -89,7 +107,9 @@ async def read(tab, provider: str) -> dict:
             creds = gemini_import._checked(jar, where)
         except gemini_import.ImportError_ as exc:
             raise gemini_import.ImportError_("not_found", "Not signed in to Google yet. Finish signing in, then tap I'm signed in.") from exc
-    ua = await _ua(tab)
+    from .tools import browser as br
+
+    ua = "" if tab is br.MANAGER.screen else await _ua(tab)
     if ua:
         creds["ua"] = ua
     creds["source"] = where
@@ -100,9 +120,10 @@ async def finish(engine: "Engine", sid: str, provider: str) -> dict:
     """Save the login the browser holds as the provider. {ok, account, …} or {ok: false, error}."""
     from . import auth as provider_auth
     from . import peers
+    from .tools import browser as br
 
     pid = _which(provider)
-    tab = peers._browser_tab(sid)
+    tab = peers._browser_tab(sid) or br.MANAGER.screen
     if tab is None:
         return {"ok": False, "reason": "closed", "error": "The browser was closed. Start the sign-in again."}
     try:
@@ -113,6 +134,7 @@ async def finish(engine: "Engine", sid: str, provider: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         log.info("browser sign-in to %s: %s", pid, exc)
         return {"ok": False, "reason": "failed", "error": str(exc)}
+    br.MANAGER.signing = False  # the browser goes back to the mode the settings say, next time it is used
     engine.reload_providers()
     warning = ""
     try:

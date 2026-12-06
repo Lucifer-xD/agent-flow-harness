@@ -346,6 +346,7 @@ async def control(engine: "Engine", body: dict) -> dict:
     sid = peers.main_thread(engine)
     SEEN[sid] = time.monotonic()
     if op == "release":
+        br.MANAGER.signing = False  # a sign-in given up
         release(sid)
         return _state(engine, sid, peers._browser_tab(sid))
     if op == "signin":  # ChatGPT (chat) / Gemini (web): the user signs in to the site in this browser (engine/browser_signin.py)

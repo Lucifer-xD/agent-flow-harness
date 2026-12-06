@@ -226,6 +226,19 @@ class BrowserManager:
         self.lock = asyncio.Lock()
         self.xvfb: subprocess.Popen | None = None  # a screen of its own on a server with none (see _screen)
         self.display = ""
+        self.screen = None  # the normal browser (xscreen.Screen): a plain Chrome used like a person, instead of DevTools
+        self.signing = False  # a sign-in is under way: the normal browser whatever the setting (browser_signin.py)
+
+    def can_normal(self) -> bool:
+        """The normal browser needs a screen of AFH's own (a server: Xvfb) and xdotool for the mouse and keyboard."""
+        return self.screenless() and bool(shutil.which("Xvfb")) and bool(shutil.which("xdotool"))
+
+    def mode(self, settings: dict | None) -> str:
+        """"normal" or "devtools": the setting (Settings → the agent → Its browser), normal by default where it can run."""
+        want = str(((settings or {}).get("browser") or {}).get("mode") or "")
+        if self.signing or want == "normal" or (not want and self.can_normal()):
+            return "normal" if self.can_normal() else "devtools"
+        return "devtools"
 
     @staticmethod
     def screenless() -> bool:
@@ -250,7 +263,9 @@ class BrowserManager:
         for n in range(90, 130):
             if os.path.exists(f"/tmp/.X{n}-lock"):
                 continue
-            proc = subprocess.Popen([exe, f":{n}", "-screen", "0", f"{VIEWPORT[0]}x{VIEWPORT[1]}x24", "-nolisten", "tcp"],
+            fb = self._fb_dir()
+            fb.mkdir(parents=True, exist_ok=True)
+            proc = subprocess.Popen([exe, f":{n}", "-screen", "0", f"{VIEWPORT[0]}x{VIEWPORT[1]}x24", "-nolisten", "tcp", "-fbdir", str(fb)],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for _ in range(40):
                 if os.path.exists(f"/tmp/.X11-unix/X{n}") or proc.poll() is not None:
@@ -267,12 +282,104 @@ class BrowserManager:
 
         return store.AFH_DIR / "browser-profile"
 
+    def _fb_dir(self) -> Path:
+        from afh import store
+
+        return store.AFH_DIR / "screen"
+
+    async def _drop_tabs(self) -> None:
+        for sid in list(self.tabs):
+            await self.close_tab(sid)
+        self.tabs.clear()
+
+    async def _open_screen(self, settings: dict, url: str = "") -> None:
+        """The normal browser: Chrome as anyone starts it, on the Xvfb screen, with no DevTools port."""
+        from afh.engine.tools import xscreen
+
+        exes = find_browsers(settings)
+        if not exes:
+            raise ToolError("No Chrome found on this server.")
+        exe = exes[0]
+        env = {**os.environ, **(await self._screen())}
+        profile = self._profile() / Path(exe).stem.lower()  # the same profile as DevTools mode: one set of sign-ins
+        profile.mkdir(parents=True, exist_ok=True)
+        await self._close_stale(profile / "DevToolsActivePort")
+        args = [exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--password-store=basic",
+                "--window-position=0,0", f"--window-size={VIEWPORT[0]},{VIEWPORT[1]}", "--disable-features=Translate",
+                "--use-angle=swiftshader", "--enable-unsafe-swiftshader", url or "about:blank"]
+        if os.environ.get("AFH_BROWSER_NO_SANDBOX"):
+            args[1:1] = ["--no-sandbox", "--disable-dev-shm-usage"]
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        screen = xscreen.Screen(proc, self.display, self._fb_dir() / "Xvfb_screen0", VIEWPORT)
+        screen.url = url
+        for _ in range(60):  # its window is up once the screen has more than one colour
+            await asyncio.sleep(0.25)
+            if proc.poll() is not None:
+                raise ToolError(f"{Path(exe).name} exited right after starting (code {proc.returncode})")
+            try:
+                img = await asyncio.to_thread(screen._image)
+                if len(img.getcolors(2) or []) != 1:
+                    break
+            except Exception:  # noqa: BLE001 - nothing drawn yet
+                pass
+        self.screen = screen
+        log.info("browser started: %s in normal mode on %s", Path(exe).name, self.display)
+
+    async def _close_screen(self) -> None:
+        if self.screen is not None:
+            await self.screen.close()
+        self.screen = None
+
+    async def cookies(self, urls: list[str], settings: dict) -> list[dict]:
+        """The cookies the browser holds for these addresses. The normal browser has no DevTools to ask: it is closed (so it
+        writes them to the profile), the same profile is opened for a moment with DevTools to read them, and the normal
+        browser comes back where it was."""
+        async with self.lock:
+            back = self.screen.url if self.screen is not None else None
+            if back is not None:
+                await self._drop_tabs()
+                await self._close_screen()
+            try:
+                if not self.port or not await self._alive():
+                    await self._start_devtools(settings, False)
+                async with httpx.AsyncClient(timeout=10) as client:
+                    info = (await client.put(f"http://127.0.0.1:{self.port}/json/new?about:blank")).json()
+                cdp = await CDP.connect(info["webSocketDebuggerUrl"])
+                try:
+                    got = await cdp.send("Network.getCookies", {"urls": urls}, 15)
+                finally:
+                    await cdp.close()
+                    try:
+                        async with httpx.AsyncClient(timeout=5) as client:
+                            await client.get(f"http://127.0.0.1:{self.port}/json/close/{info['id']}")
+                    except httpx.HTTPError:
+                        pass
+                return [c for c in got.get("cookies") or [] if isinstance(c, dict)]
+            finally:
+                if back is not None:
+                    await self._stop_devtools()
+                    await self._open_screen(settings, back if back.startswith("http") else "")
+
     async def _ensure(self, settings: dict) -> None:
+        if self.mode(settings) == "normal":
+            if self.screen is not None and not self.screen.closed:
+                return
+            if self.port or self.tabs:
+                await self._drop_tabs()
+                await self._stop_devtools()
+            await self._open_screen(settings)
+            return
+        if self.screen is not None:
+            await self._drop_tabs()
+            await self._close_screen()
         visible = bool((settings.get("browser") or {}).get("visible"))
         # a window on AFH's own invisible screen stays: nobody sees it, and the sites that refused headless keep working
         if self.port and (visible == self.visible or (self.visible and self.xvfb is not None)) and await self._alive():
             return
         await self.shutdown()
+        await self._start_devtools(settings, visible)
+
+    async def _start_devtools(self, settings: dict, visible: bool) -> None:
         exes = find_browsers(settings)
         if not exes:
             raise ToolError("No Chrome or Edge found on this computer. Install one, or set its path in Settings → Agent → Browser.")
@@ -350,6 +457,9 @@ class BrowserManager:
         """The thread's tab. ``window``: in a real browser window even if the settings say headless (a sign-in)."""
         async with self.lock:
             await self._ensure({**settings, "browser": {**(settings.get("browser") or {}), "visible": True}} if window else settings)
+            if self.screen is not None:
+                self.tabs[sid] = ("screen", self.screen)
+                return self.screen
             if sid in self.tabs:
                 if not self.tabs[sid][1].closed:
                     return self.tabs[sid][1]
@@ -370,6 +480,8 @@ class BrowserManager:
         if not entry:
             return
         target, cdp = entry
+        if target == "screen":  # the normal browser's one window stays; the thread just lets go of it
+            return
         await cdp.close()
         try:
             async with httpx.AsyncClient(timeout=5) as client:
@@ -378,8 +490,14 @@ class BrowserManager:
             pass
 
     async def shutdown(self) -> None:
-        for sid in list(self.tabs):
-            await self.close_tab(sid)
+        await self._drop_tabs()
+        await self._close_screen()
+        await self._stop_devtools()
+        if self.xvfb and self.xvfb.poll() is None:
+            self.xvfb.terminate()
+        self.xvfb = None
+
+    async def _stop_devtools(self) -> None:
         if self.browser_ws:
             await self._close_browser(self.browser_ws)
         if self.proc and self.proc.poll() is None:
@@ -391,9 +509,6 @@ class BrowserManager:
         self.proc = None
         self.port = None
         self.browser_ws = None
-        if self.xvfb and self.xvfb.poll() is None:
-            self.xvfb.terminate()
-        self.xvfb = None
 
     async def _alive(self) -> bool:
         try:
@@ -1304,6 +1419,9 @@ class BrowserTool(BaseTool):
         errors = [line for line in page.console if line.startswith(("[error]", "[exception]"))]
         note = "\n\nConsole errors on this page:\n" + "\n".join(errors[-10:]) if errors else ""
         size = len(base64.b64decode(data)) // 1024
+        if getattr(page, "fb", None) is not None:  # the normal browser (xscreen.py): the whole window, address bar included
+            note += ("\n\nNormal browser (sites see an ordinary Chrome): this is its whole window, address bar included. Click, type, "
+                     "press, scroll and zoom with x,y from this picture; the page's code and text can't be read here.")
         return ToolResult(text=f"{summary}. Screenshot attached ({w}×{h}, {size} KB; x,y on it are page coordinates).{note}",
                           images=[uri], metadata={"screenshot": True})
 

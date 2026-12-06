@@ -55,8 +55,21 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.60.2">
-          <header class="cl-side"><h2><a href="#v1.60.2">1.60.2</a></h2><span>phone app 2.10.3</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.61.0">
+          <header class="cl-side"><h2><a href="#v1.61.0">1.61.0</a></h2><span>phone app 2.11.0</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Rafiq's normal browser: sites see an ordinary Chrome</p>
+            <ul>
+              <li><b>Two ways for Rafiq to browse, your choice:</b> on a server, Rafiq's browser is now <b>Normal</b> by default: a plain Chrome with nothing automating it from inside. Rafiq looks at the screen and uses a real mouse and keyboard on it, like a person at a computer, so sites see an ordinary browser and the ones that refused Rafiq (Google's sign-in, ChatGPT's, Cloudflare's checks) open for it. <b>DevTools</b> is the old way: faster, and it can read a page's code, network and storage, but sites can tell it is automated. Switch any time in <b>Rafiq → Settings → Its browser</b>, on the computer or the phone. Your sign-ins are kept across both.</li>
+              <li><b>Sign-ins always use the normal browser:</b> signing in to ChatGPT or Gemini in Rafiq's browser now opens the normal one, whichever you picked, because Google refuses to sign in a browser that DevTools drives ("This browser or app may not be secure").</li>
+              <li><b>What it means for Rafiq's work:</b> in the normal browser Rafiq works from what it sees, so browsing is slower and it needs a model that understands pictures (ChatGPT, Gemini and Claude do). A "not a robot" check is left for you to tap from the live view.</li>
+              <li><b>On the server:</b> installing or updating Rafiq adds what the normal browser needs (xvfb and xdotool).</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.60.2">
+          <header class="cl-side"><h2><a href="#v1.60.2">1.60.2</a></h2><span>phone app 2.10.3</span><time datetime="2026-12-06">Dec 6, 2026</time></header>
           <div class="cl-body">
             <p class="title">Sign in to ChatGPT and Gemini from the phone alone</p>
             <ul>

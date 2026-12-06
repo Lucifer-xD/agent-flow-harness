@@ -97,7 +97,20 @@ def settings() -> dict:
     brief = raw.get("brief") if _TIME.match(str(raw.get("brief") or "")) else ""
     memory = raw.get("memory") if raw.get("memory") in MEMORY_SIZES else "balanced"
     return {"rules": rules, "quiet": quiet, "cap": cap, "brief": brief, "memory": memory,
-            **{k: bool(raw.get(k, DEFAULTS[k])) for k in ("learn", "chips", "health")}}
+            **{k: bool(raw.get(k, DEFAULTS[k])) for k in ("learn", "chips", "health")}, "browser": browser_view()}
+
+
+def browser_view() -> dict:
+    """Its browser: ``mode`` normal (a plain Chrome it uses like a person, which sites see as an ordinary browser) or
+    devtools (driven over DevTools: faster, reads the page's code, but sites can tell it is automated); ``normal``:
+    whether this machine can run the normal one (a server with Xvfb and xdotool, tools/xscreen.py)."""
+    from .. import store
+    from .tools import browser as br
+
+    s = store.load_settings()
+    want = str((s.get("browser") or {}).get("mode") or "")
+    can = br.MANAGER.can_normal()
+    return {"mode": "normal" if can and want != "devtools" else "devtools", "normal": can}
 
 
 def set_settings(engine: "Engine | None", patch: dict) -> dict:
@@ -126,10 +139,21 @@ def set_settings(engine: "Engine | None", patch: dict) -> dict:
     for k in ("learn", "chips", "health"):
         if k in patch:
             cur[k] = bool(patch[k])
+    if "browser" in patch:
+        from .. import store
+        from .tools import browser as br
+
+        mode = str(patch.get("browser") or "")
+        if mode not in ("normal", "devtools"):
+            raise ValueError("Its browser is normal or devtools")
+        if mode == "normal" and not br.MANAGER.can_normal():
+            raise ValueError("The normal browser runs on a server (Linux with Xvfb and xdotool). Update or install it there from AFH.")
+        store.save_settings({"browser": {"mode": mode}})  # used the next time the browser is used: it switches then
     data = _load()
+    cur.pop("browser", None)  # kept in AFH's own settings, not here
     data["settings"] = cur
     _save(data)
-    return cur
+    return {**cur, "browser": browser_view()}
 
 
 # ---- rules ----------------------------------------------------------------------------------------------

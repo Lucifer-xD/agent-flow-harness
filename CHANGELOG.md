@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.61.0 and phone app 2.11.0 (2026-12-06)
+
+**Rafiq's normal browser: sites see an ordinary Chrome**
+
+- **Two ways for Rafiq to browse, your choice:** on a server, Rafiq's browser is now **Normal** by default: a plain Chrome with nothing automating it from inside. Rafiq looks at the screen and uses a real mouse and keyboard on it, like a person at a computer, so sites see an ordinary browser and the ones that refused Rafiq (Google's sign-in, ChatGPT's, Cloudflare's checks) open for it. **DevTools** is the old way: faster, and it can read a page's code, network and storage, but sites can tell it is automated. Switch any time in **Rafiq → Settings → Its browser**, on the computer or the phone. Your sign-ins are kept across both.
+- **Sign-ins always use the normal browser:** signing in to ChatGPT or Gemini in Rafiq's browser now opens the normal one, whichever you picked, because Google refuses to sign in a browser that DevTools drives ("This browser or app may not be secure").
+- **What it means for Rafiq's work:** in the normal browser Rafiq works from what it sees, so browsing is slower and it needs a model that understands pictures (ChatGPT, Gemini and Claude do). A "not a robot" check is left for you to tap from the live view.
+- **On the server:** installing or updating Rafiq adds what the normal browser needs (xvfb and xdotool).
+
 ## 1.60.2 and phone app 2.10.3 (2026-12-06)
 
 **Sign in to ChatGPT and Gemini from the phone alone**
