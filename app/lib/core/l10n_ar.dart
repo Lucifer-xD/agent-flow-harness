@@ -1386,6 +1386,8 @@ const Map<String, String> ar = {
   'Reading…': 'بيقرا…',
   'Typing…': 'بيكتب…',
   'Seen': 'شافها',
+  'Seen {}': 'شافها {}',
+  'Delivered': 'وصلت',
   'Sending': 'بيتبعت',
   'Characters': 'الشخصيات',
   'Shape': 'الشكل',

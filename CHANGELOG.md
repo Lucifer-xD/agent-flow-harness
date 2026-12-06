@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.5 and phone app 2.13.3 (2026-12-06)
+
+**Rafiq works like a person you text**
+
+- **One approval mode:** the sessions Rafiq starts on your computer run in your Default approval mode from Settings → General. With Full access they never stop to ask. The separate "Those tasks run" choice is now that same setting.
+- **It hands work off and goes quiet:** Rafiq sends the job, says one short line ("sent it, waiting for it to finish") and stops there. AFH follows the session in the background and brings Rafiq back when it finishes, or as soon as it stops to ask something. Then Rafiq tells you in a few lines what was done.
+- **Real Seen:** the ticks turn to Seen only when Rafiq really started on your message, and "Seen 10:42" shows when. "Reading…" starts at that moment too, not on a timer.
+- **Times on every message**, like a chat app: yours with their ticks, and Rafiq's, on the phone and on the desktop.
+
 ## 1.63.4 (2026-12-06)
 
 **Rafiq picks the model, the project and the folder**

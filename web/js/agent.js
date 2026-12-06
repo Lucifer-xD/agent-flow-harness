@@ -611,7 +611,18 @@ export function openAgent(ctx, opts = {}) {
   const mood = () => chat?.profile?.personality || "funny";
   const busy = () => chat?.state === "working" || chat?.state === "waiting";
   // after you send, he reads it first (a moment that grows with how much you wrote), then he types
-  const reading = () => chat?.state === "working" && !chat.doing && Date.now() - sentAt < readFor && !liveText();
+  let readId = null, readAt = 0;
+  // he reads your newest message for a moment once he really started on it (the seen time from his computer); an older
+  // AFH there does not say, and then it is a moment after you sent it
+  const reading = () => {
+    const msgs = chat?.messages || [];
+    if (!msgs.some((b) => b.role === "user" && b.seen)) return chat?.state === "working" && !chat.doing && Date.now() - sentAt < readFor && !liveText();
+    const u = [...msgs].reverse().find((b) => b.role === "user");
+    if (!u?.seen) return false;
+    if (readId === null) { readId = u.id; return false; } // read before this page opened
+    if (u.id !== readId) { readId = u.id; readAt = Date.now(); clearTimeout(readTimer); readTimer = setTimeout(() => { sigs.meta = ""; render(); }, (readFor || 1300) + 30); }
+    return chat?.state === "working" && !chat.doing && Date.now() - readAt < (readFor || 1300) && !liveText();
+  };
   const liveText = () => { const m = chat?.messages?.at?.(-1); return !!(m?.role === "agent" && m.live && m.text); };
   const baseState = () => {
     const remote = remoteHome();
@@ -1675,7 +1686,7 @@ export function openAgent(ctx, opts = {}) {
   const TICKS = '<svg class="ac-ticks" viewBox="0 0 18 12" aria-hidden="true"><circle class="clock" cx="6" cy="6" r="4.6"/><path class="t1" d="M1.5 6.5 4.6 9.5 10.5 2.5"/><path class="t2" d="M7.2 9 7.7 9.5 13.6 2.5"/></svg>';
   /** The line under your message: its time and its ticks (sending, sent, delivered, seen), and his face with "Seen" on the newest. */
   const metaOf = (b, tick, seenBy) => el(`div.ac-meta.${tick}`, b.at ? el("span", clock(b.at)) : null, el("span", { html: TICKS, title: { sending: "Sending", sent: "Sent", delivered: "Delivered", seen: "Seen" }[tick] }),
-    seenBy ? el("span.ac-seenby", mface(), "Seen") : null);
+    seenBy ? el("span.ac-seenby", mface(), b.seen ? `Seen ${clock(b.seen)}` : "Seen") : null);
   const msgNode = (b, cont, seen, faced) => {
     if (b.role === "note" && b.kind === "fold") {
       // older messages folded into its notes (companion.py): a click shows the notes, word for word
@@ -1719,7 +1730,8 @@ export function openAgent(ctx, opts = {}) {
       n.style.setProperty("--d", i);
       return n;
     })) : null;
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), extras, felt, replies));
+    const at = !b.live && b.at && parts.length ? el("time.ac-atime", clock(b.at)) : null;
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), at, extras, felt, replies));
   };
   const drawThread = () => {
     const msgs = chat?.messages || [];
@@ -1735,8 +1747,10 @@ export function openAgent(ctx, opts = {}) {
     // it is "seen" a moment after it is delivered, never at the same instant, as with a person
     const answered = msgs.slice(lastUser + 1).some((b) => b.role === "agent" && (b.text || (b.steps || []).length));
     const settled = Date.now() - sentAt > 900;
-    const lastTick = msgs[lastUser]?.id === "pending" ? "sending" : answered || (busy() && settled) ? "seen" : busy() ? "delivered" : "delivered";
-    if (busy() && !settled) { clearTimeout(readTimer); readTimer = setTimeout(() => render(), 920 - (Date.now() - sentAt)); }
+    const real = msgs.some((b) => b.role === "user" && b.seen); // his computer says when he really started on each one
+    const lastTick = msgs[lastUser]?.id === "pending" ? "sending" : real ? (msgs[lastUser]?.seen ? "seen" : "delivered")
+      : answered || (busy() && settled) ? "seen" : "delivered";
+    if (!real && busy() && !settled) { clearTimeout(readTimer); readTimer = setTimeout(() => render(), 920 - (Date.now() - sentAt)); }
     for (const [i, b] of msgs.entries()) {
       const day = dayLabel(b.at);
       if (day && (day !== prevDay || (prevAt && b.at - prevAt > 45 * 60e3))) {
@@ -1747,7 +1761,8 @@ export function openAgent(ctx, opts = {}) {
       }
       if (b.at) prevAt = b.at;
       const cont = b.role === "agent" && prevRole === "agent";
-      const seen = b.role === "user" && i === lastUser ? lastTick : "";
+      // every message of yours has its time and ticks, like a chat app; "Seen 10:42" with his face goes under the newest
+      const seen = b.role !== "user" ? "" : i === lastUser ? lastTick : b.id === "pending" ? "sending" : !real || b.seen ? "seen" : "delivered";
       if (b.role === "user") b.last = i === lastUser;
       const next = msgs[i + 1];
       const faced = b.role === "agent" && (next ? next.role !== "agent" : !tailBusy);

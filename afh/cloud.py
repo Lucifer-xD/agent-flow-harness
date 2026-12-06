@@ -60,13 +60,20 @@ def relay_url(cfg: dict | None = None) -> str:
     return ((cfg or {}).get("relay") or RELAY).rstrip("/")
 
 
+def _task_mode() -> str:
+    from .engine import peers
+
+    return peers.task_mode()
+
+
 def status() -> dict:
+    _task_mode()  # an old tasks.mode moves into Settings before cloud.json is read here
     cfg = load()
     comp = cfg.get("computer") or {}
     return {"signedIn": bool(comp.get("token")), "email": cfg.get("email") or "", "computer": {"id": comp.get("id"), "name": comp.get("name")} if comp else None,
             "enabled": bool(cfg.get("enabled")), "state": state["status"], "error": state["error"], "since": state["since"],
             "relay": relay_url(cfg), "accountUrl": relay_url(cfg) + "/account",
-            "tasks": {"accept": bool((cfg.get("tasks") or {}).get("accept")), "mode": (cfg.get("tasks") or {}).get("mode") or "ask",
+            "tasks": {"accept": bool((cfg.get("tasks") or {}).get("accept")), "mode": _task_mode(),
                       "projects": bool((cfg.get("tasks") or {}).get("projects"))},
             "link": link["pending"], "linkError": link["error"]}
 

@@ -156,8 +156,9 @@ async function accountCard(box) {
       draw();
     };
     const mode = el("select.inp", { style: { maxWidth: "260px" }, on: { change: (e) => save({ mode: e.target.value }) } },
-      el("option", { value: "ask", selected: tasks.mode !== "full" }, "Ask me before risky steps"),
-      el("option", { value: "full", selected: tasks.mode === "full" }, "Work on their own"));
+      el("option", { value: "ask", selected: tasks.mode === "ask" }, "Ask first"),
+      el("option", { value: "full", selected: tasks.mode === "full" }, "Full access"),
+      el("option", { value: "readonly", selected: tasks.mode === "readonly" }, "Read only"));
     return el("div.card", { style: { marginTop: "14px" } },
       el("div.card-head", el("div", el("h3", "Your other computers"), el("p", "AFH on another computer of this account can hand this one a task: your laptop asks your server to watch a deploy, or Rafiq on your server asks this PC to fix something in one of your projects. Each task is a thread here that you can open, answer, pause and stop."))),
       el("div.row", el("div.rl", el("b", "Take tasks from my other computers"), el("span", tasks.accept ? "On — they can start tasks here and read the results of the tasks they started, nothing else" : "Off — no other computer can start anything here")),
@@ -165,7 +166,9 @@ async function accountCard(box) {
       tasks.accept ? el("div.row", el("div.rl", el("b", "…and work in my projects"), el("span", tasks.projects
         ? "On — a task (from Rafiq too) may work in one of the projects in your sidebar: fix a bug, run the tests, build"
         : "Off — tasks work only in AFH's own folder “agent”")), toggle(!!tasks.projects, (on) => save({ projects: on }))) : null,
-      tasks.accept ? el("div.row", el("div.rl", el("b", "Those tasks run"), el("span", tasks.mode === "full" ? "Without asking: right for a server that is only your agent" : "Like a thread in Ask mode: edits and commands wait for your yes, here or on your phone")), mode) : null,
+      tasks.accept ? el("div.row", el("div.rl", el("b", "Those tasks run in"), el("span", (tasks.mode === "full" ? "Full access: no approvals, like your own threads"
+        : tasks.mode === "readonly" ? "Read only: they can look but change nothing"
+        : "Ask first: edits and commands wait for your yes, here or on your phone") + ". This is your Default approval mode in Settings → General: one setting for both")), mode) : null,
       el("div.note", { style: { margin: "4px 16px 14px" } }, "This switch can only be changed on this computer, never from the phone or from another computer. To send a task from here, just ask in a thread: “have my server check that the site loads”."));
   };
   draw();

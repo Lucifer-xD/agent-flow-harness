@@ -131,6 +131,41 @@ def test_a_task_nobody_waits_for_reports_back_and_wakes_the_thread_that_sent_it(
     assert laptop.store.get_session(sid)["metadata"]["afh"]["peerWakes"] == 1
 
 
+def test_a_task_that_stops_to_ask_brings_the_thread_back_before_it_ends(account, tmp_path, monkeypatch):
+    e = make_engine(FakeProvider(["It wants to run the deploy script; shall I let it?"]))
+    states = [{"state": "working"}, {"state": "waiting", "waiting": [{"action": "bash", "resources": ["npm run deploy"]}]}]
+    calls = []
+
+    async def fetch(row):
+        calls.append(row["id"])
+        return states[min(len(calls) - 1, 1)]
+
+    monkeypatch.setattr(peers, "fetch", fetch)
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+        peers._remember(e, sid, {"id": "t1", "computer": "c_server", "name": "Server", "title": "Deploy", "task": "Deploy", "sent": peers.now_ms(),
+                                 "state": "working", "delivered": False})
+        peers.watch(e, peers.find("t1"))
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            if e.runs.get(sid) and e.runs[sid].task and e.runs[sid].task.done():
+                break
+        e.peer_watch["t1"].cancel()
+        return sid
+
+    sid = asyncio.run(go())
+    note = [n for n in notices(e, sid) if (n.get("metadata") or {}).get("notice") == "agent"]
+    assert len(note) == 1 and note[0]["metadata"]["label"] == "Server is waiting for an answer: Deploy" and "bash npm run deploy" in note[0]["text"]
+    replies = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"]
+    assert "".join(p.get("text", "") for p in replies[-1]["content"]) == "It wants to run the deploy script; shall I let it?"
+
+
+def test_sending_tells_the_model_to_say_one_line_and_go_quiet(account, tmp_path, monkeypatch):
+    assert "end your turn" in peers.PERSONA and "ومستني" in peers.PERSONA
+
+
 def test_a_finished_task_wakes_an_idle_thread_only_a_few_times_in_a_row(account, tmp_path, monkeypatch):
     laptop, server, _ = two_computers(monkeypatch, [], [])
 
@@ -251,12 +286,30 @@ def test_the_tool_is_offered_on_an_account_only_and_never_inside_a_task_from_a_c
 
 
 def test_the_switch_is_kept_on_this_computer(account):
+    peers.store.save_settings({"defaultMode": "ask"})
     assert peers.config() == {"accept": False, "mode": "ask", "projects": False}  # off until the user turns it on here
     assert peers.set_config(accept=True) == {"accept": True, "mode": "ask", "projects": False} and cloud.status()["tasks"] == {"accept": True, "mode": "ask", "projects": False}
     assert peers.set_config(mode="full") == {"accept": True, "mode": "full", "projects": False}
+    assert peers.store.load_settings()["defaultMode"] == "full"  # one approval mode: the one in Settings
     assert peers.set_config(projects=True)["projects"] is True and cloud.status()["tasks"]["projects"] is True
     with pytest.raises(ValueError):
         peers.set_config(mode="anything")
+
+
+def test_tasks_run_in_the_default_approval_mode_of_settings(account):
+    peers.store.save_settings({"defaultMode": "full"})
+    assert peers.config()["mode"] == "full" and cloud.status()["tasks"]["mode"] == "full"
+    peers.store.save_settings({"defaultMode": "readonly"})
+    assert peers.config()["mode"] == "readonly"
+    # an old mode of the tasks' own: a Settings choice the user made wins, and the old field goes
+    peers.store.save_settings({"defaultMode": "full"})
+    cloud.save({**cloud.load(), "tasks": {"accept": True, "mode": "ask"}})
+    assert peers.config() == {"accept": True, "mode": "full", "projects": False} and "mode" not in cloud.load()["tasks"]
+
+
+def test_an_old_full_task_mode_moves_into_untouched_settings(account):
+    cloud.save({**cloud.load(), "tasks": {"accept": True, "mode": "full"}})  # a server that is only the agent
+    assert cloud.status()["tasks"]["mode"] == "full" and peers.store.load_settings()["defaultMode"] == "full"
     # all a peer may ask for, whatever path the relay sends (a ".." would be read as another path of the local API)
     ok = ["/api/peer/info", "/api/peer/tasks", "/api/peer/tasks/ses_01ab", "/api/peer/tasks/ses_01ab/message", "/api/peer/tasks/ses_01ab/stop"]
     bad = ["/api/sessions", "/api/peer/../sessions", "/api/peer/tasks/x/../../settings", "/api/peer/tasks/a/b/c", "/api/cloud", "/api/peer/info/"]
@@ -298,7 +351,7 @@ def test_a_task_with_no_computer_named_goes_to_the_one_the_user_calls_their_agen
         peers._pick(rows, "")
     peers.set_agent("c_b")
     assert peers._pick(rows, "")["name"] == "Server" and peers._pick(rows, "office")["name"] == "Office"
-    assert peers.config() == {"accept": False, "mode": "ask", "projects": False}  # naming an agent does not touch this computer's own switch
+    assert peers.config() == {"accept": False, "mode": "full", "projects": False}  # naming an agent does not touch this computer's own switch
 
 
 def test_tasks_still_running_when_afh_closed_are_followed_again(account, tmp_path, monkeypatch):
@@ -916,3 +969,11 @@ def test_every_message_gets_a_reaction():
             {"role": "user", "text": "still writing?"}, {"role": "agent", "text": "Sure", "live": True, "steps": [], "error": ""}]
     peers._put_reactions(msgs)
     assert [m.get("react") for m in msgs if m["role"] == "user"] == ["🙏", "😂", None]
+
+
+def test_a_message_is_seen_when_the_agent_really_started_on_it():
+    raw = [{"id": "u1", "type": "user", "time": {"created": 100}}, {"id": "a1", "type": "assistant", "time": {"created": 140}},
+           {"id": "u2", "type": "user", "time": {"created": 200}}, {"id": "u3", "type": "user", "time": {"created": 210}}]
+    assert peers._seen_at(raw) == {"u1": 140}  # u2 and u3 are only delivered: nothing started on them yet
+    assert peers._seen_at(raw, live=230) == {"u1": 140, "u2": 230, "u3": 230}  # the step on them began at 230
+    assert peers._seen_at(raw, live=205) == {"u1": 140, "u2": 205}  # u3 came while that step was under way: not read yet

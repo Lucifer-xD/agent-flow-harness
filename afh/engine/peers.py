@@ -45,7 +45,7 @@ log = logging.getLogger("afh.peers")
 
 ACTION = "agent"
 ORIGIN = "peer"  # the `origin` of a thread whose prompts another computer writes
-MODES = ("ask", "full")  # how a task from another computer runs here: asking this computer's user, or on its own
+MODES = ("ask", "full", "readonly")  # how a task from another computer runs here: AFH's own default approval mode (Settings)
 ANSWER_LIMIT = 24_000  # characters of a report handed back in one go
 WAIT_MOST = 600  # seconds one tool call may wait for a task
 POLL = 3.0
@@ -65,10 +65,25 @@ def workspace():
 # ---- this computer's switch -------------------------------------------------------------------
 
 
+def task_mode() -> str:
+    """The approval mode a task from another computer (or from Rafiq) runs in: the user's default approval mode in AFH's
+    Settings, the same one their own new threads get. Before 1.63.5 tasks had a mode of their own (cloud.json tasks.mode);
+    a "full" there, where Settings were never touched (a server that is only the agent), moves into Settings once."""
+    cfg = cloud.load()
+    old = (cfg.get("tasks") or {}).get("mode")
+    if old is not None:
+        raw = store._read_json(store.SETTINGS_PATH, {})
+        if old == "full" and "defaultMode" not in raw:
+            store.save_settings({"defaultMode": "full"})
+        cfg["tasks"] = {k: v for k, v in cfg["tasks"].items() if k != "mode"}
+        cloud.save(cfg)
+    mode = store.load_settings().get("defaultMode")
+    return mode if mode in MODES else "ask"
+
+
 def config() -> dict:
     cfg = cloud.load().get("tasks") or {}
-    return {"accept": bool(cfg.get("accept")), "mode": cfg.get("mode") if cfg.get("mode") in MODES else "ask",
-            "projects": bool(cfg.get("projects"))}
+    return {"accept": bool(cfg.get("accept")), "mode": task_mode(), "projects": bool(cfg.get("projects"))}
 
 
 def set_config(accept: bool | None = None, mode: str | None = None, projects: bool | None = None) -> dict:
@@ -78,10 +93,11 @@ def set_config(accept: bool | None = None, mode: str | None = None, projects: bo
         tasks["accept"] = bool(accept)
     if projects is not None:  # tasks may also work in the user's project folders (desk.folder_for)
         tasks["projects"] = bool(projects)
-    if mode is not None:
+    if mode is not None:  # the one approval mode of this AFH (Settings → Default approval mode)
         if mode not in MODES:
             raise ValueError(f"mode must be one of: {', '.join(MODES)}")
-        tasks["mode"] = mode
+        tasks.pop("mode", None)
+        store.save_settings({"defaultMode": mode})
     cfg["tasks"] = tasks
     cloud.save(cfg)
     return config()
@@ -433,9 +449,17 @@ async def _watch(engine: "Engine", tid: str) -> None:
                     absorb(engine, row, v, delivered=True)
                 return
             absorb(engine, row, v)
-            if v.get("state") == "waiting" and not told_waiting and thread:
+            if v.get("state") != "waiting":
+                told_waiting = False
+            elif not told_waiting and thread:  # it stopped to ask: the thread that sent it hears now, not when it ends
                 told_waiting = True
-                _note(engine, thread, f"{row['name']} is waiting for your approval: {row['title']}", "")
+                asks = "; ".join(" ".join([str(w.get("action") or "")] + [str(x) for x in (w.get("resources") or [])[:1]]).strip()[:200]
+                                for w in (v.get("waiting") or [])[:3] if isinstance(w, dict))
+                _note(engine, thread, f"{row['name']} is waiting for an answer: {row['title']}",
+                      f"[The task you sent to the user's computer \"{row['name']}\" (id {row['id']}, \"{row['title']}\") stopped and is "
+                      f"waiting for an answer there{': ' + asks if asks else ''}. Tell the user in a line or two what it wants. If it is a "
+                      "question you can answer from what you know, answer it with `reply` instead.]")
+                _wake(engine, thread)
     finally:
         engine.peer_watch.pop(tid, None)
 
@@ -456,9 +480,15 @@ def deliver(engine: "Engine", sid: str, task: dict, v: dict) -> None:
     word = {"done": "finished", "failed": "failed", "stopped": "was stopped"}.get(v.get("state"), "ended")
     text = f"[The task you sent to the user's computer \"{task['name']}\" (id {task['id']}, \"{task['title']}\") {word}.]\n\n{describe(v, task['name'])}"
     _note(engine, sid, f"{task['name']} {word}: {task['title']}", text)
+    _wake(engine, sid)
+
+
+def _wake(engine: "Engine", sid: str) -> None:
+    """The thread carries on by itself with what just came in, if it was idle (a few times in a row at most without the
+    user writing, so two computers cannot keep each other busy all night). A running thread reads it at its next step."""
     session = engine.store.get_session(sid)
     if not session or engine.is_running(sid):
-        return  # a running thread reads the note at its next step
+        return
     wakes = int((((session.get("metadata") or {}).get("afh") or {}).get("peerWakes")) or 0)
     if wakes >= WAKES:
         return
@@ -523,6 +553,11 @@ PERSONA = (
     "- This computer is yours to work on: its shell, files, network and browser, inside your own folder. Finish what you were asked; do not "
     "stop halfway to ask whether to continue.\n"
     "- Before anything that cannot be undone, spends money, or speaks to other people in the user's name, ask first.\n"
+    "- Work you hand to one of the user's computers (the agent tool's `send`) runs there on its own and can take minutes. Send it, tell "
+    "the user in ONE short line that you sent it and are waiting (\"بعته للجهاز ومستني يخلص\"), and end your turn: no checking on it, "
+    "no narrating. AFH follows it for you and brings you back here when it finishes, or when it stops to ask something. Then tell the "
+    "user what was done in a few short lines, like a friend texting back (\"خلص: عمل كذا وكذا، والتيستات عدّت\"), with the values that "
+    "matter and no task ids, computer names in bold or other technical noise. If it asks something only the user can answer, ask them.\n"
     "- Use the memory tool to keep what the user tells you about themselves, how they like things done, the people they mention and the jobs "
     "that come back. Start every fact with one of these labels, so the user sees your memory in order: \"About:\" (who they are, their work, "
     "where they live), \"Preference:\" (how they like things done), \"Person:\" (someone they mention, and who that is to them), "
@@ -945,6 +980,23 @@ def _app_tags(text: str) -> tuple[str, list[dict]]:
     return text, out[:3]
 
 
+def _seen_at(raw: list[dict], live: int | None = None) -> dict[str, int]:
+    """When the agent read each of the user's messages: the start of its first step after that message (the step being
+    written now, for the newest ones). A message it has not started on yet is only delivered, not read."""
+    seen: dict[str, int] = {}
+    waiting: list[tuple[str, int]] = []
+    for m in raw:
+        at = (m.get("time") or {}).get("created") or 0
+        if m.get("type") == "user":
+            waiting.append((m["id"], at))
+        elif m.get("type") == "assistant" and at:
+            seen.update({u: max(at, sent) for u, sent in waiting})
+            waiting = []
+    if live:  # a message written while a step was already under way is read when the next step starts, not before it was sent
+        seen.update({u: live for u, sent in waiting if live >= sent})
+    return seen
+
+
 def _bubble(m: dict) -> dict | None:
     kind = m.get("type")
     at = (m.get("time") or {}).get("created")
@@ -1083,9 +1135,14 @@ def chat_view(engine: "Engine") -> dict:
                            "brief": companion.settings()["brief"], "desk": _desk_view()}
     if not sid:
         return out
-    bubbles = [b for b in (_bubble(m) for m in engine.store.recent_messages(sid, CHAT_KEEP * 6)) if b]
+    raw = engine.store.recent_messages(sid, CHAT_KEEP * 6)
+    bubbles = [b for b in (_bubble(m) for m in raw) if b]
     running = engine.is_running(sid)
     run = engine.runs.get(sid)
+    seen = _seen_at(raw, (((run.msg or {}).get("time") or {}).get("created") if running and run else None))
+    for b in bubbles:
+        if b["role"] == "user" and seen.get(b["id"]):
+            b["seen"] = seen[b["id"]]  # the moment the agent really started on it: the read ticks and "Seen 10:42"
     if running and run and run.msg:  # the step being written right now, as far as it has come: the page shows it growing
         live = _bubble(run.msg)
         if live:
@@ -2312,7 +2369,7 @@ class AgentTool:
         v = await self._wait(ctx, record, v, input.get("wait"))
         head = f"Task sent to \"{target['name']}\". Its id: {v['id']}\n"
         if v.get("state") not in ENDED:
-            head += "It keeps running there. Its report will be added to this thread when it ends; `check` reads it sooner.\n"
+            head += "It keeps running there. Now tell the user in one short line that you sent it and are waiting for it, and end your turn: don't `check` on it. AFH follows it and brings you back here with its report when it ends, or sooner if it stops to ask something.\n"
         return ToolResult(head + describe(v, target["name"]), metadata={"task": record["id"], "computer": target["name"], "state": v.get("state")})
 
     async def _send_line(self, ctx: ToolContext, input: dict, c: dict, task: str) -> ToolResult:
@@ -2345,7 +2402,9 @@ class AgentTool:
         if v.get("state") == "sent":
             head += "It hasn't been picked up yet (the computer asks every few seconds while AFH runs there).\n"
         elif v.get("state") not in ENDED:
-            head += "It keeps running there as a thread the user can open. Its report will be added here when it ends; `check` reads it sooner.\n"
+            head += "It keeps running there as a thread the user can open.\n"
+        if v.get("state") not in ENDED:
+            head += "Now tell the user in one short line that you sent it and are waiting for it, and end your turn: don't `check` on it. AFH follows it and brings you back here with its report when it ends, or sooner if it stops to ask something.\n"
         return ToolResult(head + (describe(v, record["name"]) if v.get("state") != "sent" else ""),
                           metadata={"task": tid, "computer": record["name"], "state": v.get("state")})
 

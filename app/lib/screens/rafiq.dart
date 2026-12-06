@@ -151,7 +151,35 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
 
   Rafiq get r => Rafiq.i;
 
-  bool get _reading => _sentAt != null && DateTime.now().difference(_sentAt!) < _readFor && (r.working || r.sending.isNotEmpty);
+  String _readId = '';
+  DateTime _readAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _readSeeded = false;
+
+  /// It is reading your newest message: for a moment after it really started on it (the server's seen time), until
+  /// its first words come. An older AFH there says nothing about it: then, for a moment after you sent it.
+  bool get _reading {
+    final msgs = r.messages;
+    if (!msgs.any((m) => m['role'] == 'user' && m['seen'] != null)) {
+      return _sentAt != null && DateTime.now().difference(_sentAt!) < _readFor && (r.working || r.sending.isNotEmpty);
+    }
+    final i = msgs.lastIndexWhere((m) => m['role'] == 'user');
+    if (i < 0 || r.sending.isNotEmpty || msgs[i]['seen'] == null) return false;
+    final id = '${msgs[i]['id']}';
+    if (!_readSeeded || id == _readId) {
+      if (!_readSeeded) {
+        _readSeeded = true;
+        _readId = id;
+        return false; // read before this screen opened
+      }
+    } else {
+      _readId = id;
+      _readAt = DateTime.now();
+      _readTimer?.cancel();
+      _readTimer = Timer(_readFor + const Duration(milliseconds: 30), () => mounted ? setState(() {}) : null);
+    }
+    if (msgs.skip(i + 1).any((m) => m['role'] == 'agent' && '${m['text'] ?? ''}'.isNotEmpty)) return false;
+    return DateTime.now().difference(_readAt) < _readFor;
+  }
 
   void _feelIt(String what, [double strength = 1]) => setState(() => _feel = (what, strength, ++_feelN));
 
@@ -832,10 +860,12 @@ class _Chat extends StatelessWidget {
     // quick replies go under its newest words, while nothing came after them (a note after them doesn't count)
     final tail = msgs.lastWhere((m) => m['role'] == 'user' || m['role'] == 'agent', orElse: () => const {});
     final chipsFor = tail['role'] == 'agent' && tail['live'] != true && !r.working && r.sending.isEmpty ? '${tail['id']}' : '';
-    // the ticks go under your newest message only: delivered, then seen once it has read it
+    // ticks on every message of yours: delivered (it is on its computer), then seen once it really started on it, with
+    // the time it did; "Seen 10:42" and its face go under your newest one
     final lastMine = r.sending.isNotEmpty ? -1 : msgs.lastIndexWhere((m) => m['role'] == 'user');
+    final real = msgs.any((m) => m['role'] == 'user' && m['seen'] != null);
     final answered = lastMine >= 0 && msgs.skip(lastMine + 1).any((m) => m['role'] == 'agent');
-    final seen = lastMine >= 0 && !reading && (answered || r.state == 'working' || r.state == 'waiting');
+    bool seenAt(int i) => real ? msgs[i]['seen'] != null : i < lastMine || (i == lastMine && !reading && (answered || r.state == 'working' || r.state == 'waiting'));
     for (final (i, m) in msgs.indexed) {
       final next = i + 1 < msgs.length ? msgs[i + 1] : null;
       final role = '${m['role']}';
@@ -847,7 +877,10 @@ class _Chat extends StatelessWidget {
             react: styled(r.look, '${m['react'] ?? ''}'),
             files: _shots(m['files']),
             voice: m['voice'] == true,
-            tick: i == lastMine ? (seen ? 'seen' : 'delivered') : '',
+            tick: seenAt(i) ? 'seen' : 'delivered',
+            newest: i == lastMine,
+            at: (m['at'] as num?)?.toInt(),
+            seenAt: (m['seen'] as num?)?.toInt(),
             key: ValueKey('u${m['id']}'),
           ),
         );
@@ -859,7 +892,7 @@ class _Chat extends StatelessWidget {
       }
     }
     for (final (n, (id, text, files)) in r.sending.indexed) {
-      items.add(_Mine(text, accent: accent, waiting: true, tick: n == r.sending.length - 1 ? 'sending' : '', files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
+      items.add(_Mine(text, accent: accent, waiting: true, tick: 'sending', newest: n == r.sending.length - 1, files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
     }
     final lastLive = msgs.isNotEmpty && msgs.last['live'] == true && '${msgs.last['text'] ?? ''}'.isNotEmpty;
     if (!reading && ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting'))) {
@@ -1002,11 +1035,16 @@ List<Shot> _shots(dynamic files) {
 }
 
 class _Mine extends StatelessWidget {
-  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false, this.files = const [], this.voice = false, this.tick = ''});
+  const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false, this.files = const [], this.voice = false, this.tick = '',
+      this.newest = false, this.at, this.seenAt});
   final String text, react;
 
-  /// '' | sending | delivered | seen: shown under the newest one.
+  /// sending | delivered | seen: in the corner of every message, and spelled out under the [newest] one.
   final String tick;
+  final bool newest;
+
+  /// When you sent it, and when it read it (ms since the epoch, from its computer).
+  final int? at, seenAt;
   final Color accent;
 
   /// [voice]: said on a call.
@@ -1047,7 +1085,7 @@ class _Mine extends StatelessWidget {
               )
             else ...[
               SizedBox(height: react.isEmpty ? 5 : 15),
-              if (tick.isNotEmpty) _meta(context),
+              if (newest) _meta(context),
             ],
           ],
         ),
@@ -1077,7 +1115,10 @@ class _Mine extends StatelessWidget {
               const SizedBox(width: 5),
               RafiqFace(Rafiq.i.look, size: 15, alive: false, floor: false),
               const SizedBox(width: 3),
-              Text(t('Seen'), style: T.tiny.copyWith(color: p.text3, fontSize: 11)),
+              Text(seenAt == null ? t('Seen') : t('Seen {}', clockOf(context, seenAt!)), style: T.tiny.copyWith(color: p.text3, fontSize: 11)),
+            ] else if (tick == 'delivered') ...[
+              const SizedBox(width: 4),
+              Text(t('Delivered'), style: T.tiny.copyWith(color: p.text3, fontSize: 11)),
             ] else if (tick == 'sending') ...[
               const SizedBox(width: 4),
               Text(t('Sending'), style: T.tiny.copyWith(color: p.text3, fontSize: 11)),
@@ -1094,8 +1135,8 @@ class _Mine extends StatelessWidget {
     final w = MediaQuery.sizeOf(context).width;
     final bubble = _bubbleOnly(context, p, on, w);
     return Padding(
-      padding: flush ? EdgeInsetsDirectional.fromSTEB(0, 6, 0, tick.isEmpty ? (react.isEmpty ? 5 : 15) : 3) : EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, tick.isEmpty ? (react.isEmpty ? 5 : 15) : 3),
-      child: tick.isEmpty
+      padding: flush ? EdgeInsetsDirectional.fromSTEB(0, 6, 0, !newest ? (react.isEmpty ? 5 : 15) : 3) : EdgeInsetsDirectional.fromSTEB(56, 7, gutter - 4, !newest ? (react.isEmpty ? 5 : 15) : 3),
+      child: !newest
           ? bubble
           : Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -1131,21 +1172,35 @@ class _Mine extends StatelessWidget {
                     borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(7)),
                     boxShadow: [BoxShadow(color: accent.withValues(alpha: p.dark ? .22 : .3), blurRadius: 18, offset: const Offset(0, 6))],
                   ),
-                  child: () {
-                    final dir = isRtl(text) ? TextDirection.rtl : TextDirection.ltr;
-                    final words = Text(text, textDirection: dir, style: T.body.copyWith(color: on, height: 1.42, fontSize: 15.5));
-                    if (!voice) return words;
-                    // said on a call: a small phone before the words, on the side they start from
-                    return Row(
+                  child: Stamped(
+                    stamp: Row(
                       mainAxisSize: MainAxisSize.min,
-                      textDirection: dir,
                       children: [
-                        Icon(LucideIcons.phone, size: 14, color: on.withValues(alpha: .72)),
-                        const SizedBox(width: 7),
-                        Flexible(child: words),
+                        if (at != null) Text(clockOf(context, at!), style: T.tiny.copyWith(color: on.withValues(alpha: .72), fontSize: 10.5)),
+                        const SizedBox(width: 3),
+                        Icon(
+                          tick == 'sending' ? LucideIcons.clock3 : LucideIcons.checkCheck,
+                          size: 13,
+                          color: tick == 'seen' ? on : on.withValues(alpha: .5),
+                        ),
                       ],
-                    );
-                  }(),
+                    ),
+                    child: () {
+                      final dir = isRtl(text) ? TextDirection.rtl : TextDirection.ltr;
+                      final words = Text(text, textDirection: dir, style: T.body.copyWith(color: on, height: 1.42, fontSize: 15.5));
+                      if (!voice) return words;
+                      // said on a call: a small phone before the words, on the side they start from
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        textDirection: dir,
+                        children: [
+                          Icon(LucideIcons.phone, size: 14, color: on.withValues(alpha: .72)),
+                          const SizedBox(width: 7),
+                          Flexible(child: words),
+                        ],
+                      );
+                    }(),
+                  ),
                 ),
               ),
               if (react.isNotEmpty)
@@ -1386,7 +1441,12 @@ class _TheirsState extends State<_Theirs> {
                         borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomEnd: Radius.circular(22), bottomStart: Radius.circular(7)),
                         border: Border.all(color: p.line),
                       ),
-                      child: Md(text, live: live, style: T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5)),
+                      child: live || m['at'] == null
+                          ? Md(text, live: live, style: T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5))
+                          : Stamped(
+                              stamp: Text(clockOf(context, (m['at'] as num).toInt()), style: T.tiny.copyWith(color: p.text3, fontSize: 10.5)),
+                              child: Md(text, style: T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5)),
+                            ),
                     ),
                   ),
                 if ('${m['felt'] ?? ''}'.isNotEmpty)
@@ -1834,4 +1894,28 @@ class _NowBar extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// A time of day the way this phone shows them (12 or 24 hours, its own digits): 10:42 PM, ١٠:٤٢ م.
+String clockOf(BuildContext context, int ms) => MaterialLocalizations.of(context).formatTimeOfDay(
+  TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(ms)),
+  alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+);
+
+/// A message with its time (and ticks) tucked in its bottom corner, like a chat app: under the words, at the end.
+class Stamped extends StatelessWidget {
+  const Stamped({super.key, required this.child, required this.stamp});
+  final Widget child, stamp;
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 76),
+        child: Padding(padding: const EdgeInsets.only(bottom: 15), child: child),
+      ),
+      PositionedDirectional(end: -4, bottom: -3, child: stamp),
+    ],
+  );
 }
