@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.3 (2026-12-06)
+
+**Rafiq can hand work to your computer**
+
+- **Fixed:** Rafiq's own chat didn't have the tool that lists your computers and starts tasks on them, unless its machine was on an AFH account. A Rafiq on your server reached by your computer's own line (no account) couldn't see your computer at all. Rafiq now always has it: it lists the computers that reach it, starts AFH sessions there, follows them, writes to them, pauses and stops them.
+
 ## 1.63.2 (2026-12-06)
 
 **Rafiq on your server sees your computer again**

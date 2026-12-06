@@ -603,10 +603,11 @@ class Engine:
                 from .threads import ThreadsTool
 
                 tools.append(ThreadsTool(self))
-            if origin not in ("peer", "agent") and (cloud.load().get("computer") or {}).get("token"):
+            if origin == "agent" or (origin != "peer" and (cloud.load().get("computer") or {}).get("token")):
                 # The user's other computers, their always-on agent among them. Only for a computer that is on an AFH
                 # account, so no model is offered a tool that can only fail; a task that came from a computer does
-                # not send tasks on, so two of them cannot hand one back and forth.
+                # not send tasks on, so two of them cannot hand one back and forth. Rafiq itself always has it: its
+                # desk is the user's computers that reach it down their own line, with no account at all (desk.py).
                 from .peers import AgentTool
 
                 tools.append(AgentTool(self))
