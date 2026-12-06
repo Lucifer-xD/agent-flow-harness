@@ -2,9 +2,13 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/deploy-website.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts/deploy-website.ps1 -PagesOnly
+#   powershell -ExecutionPolicy Bypass -File scripts/deploy-website.ps1 -InstallOnly
 #
 # -PagesOnly is for a change to the site alone: it leaves out downloads/, keeps the files already
 # on the VPS, and so uploads a few MB instead of the installers.
+#
+# -InstallOnly finishes a deploy whose upload went through but whose connection dropped before the
+# install: it packs and uploads nothing, and installs the archive that is already on the VPS.
 #
 # Packs website/ (pages, SDKs, downloads/ with the installer and latest.yml, plus the installer's
 # .blockmap from desktop/dist), unpacks it into /var/www/afh, keeps only the current installer,
@@ -13,13 +17,26 @@
 # must already point at the VPS); if that fails, the running nginx config is left as it was.
 # Uses this computer's SSH key for the server in AFH_SERVER or deploy\server.local (user@host).
 
-param([switch]$PagesOnly)
+param([switch]$PagesOnly, [switch]$InstallOnly)
 
 $ErrorActionPreference = "Continue"  # ssh/tar write progress to stderr; exit codes are checked instead
 $root = Split-Path -Parent $PSScriptRoot
 $serverFile = Join-Path $root "deploy\server.local"
 $hostname = if ($env:AFH_SERVER) { $env:AFH_SERVER } elseif (Test-Path $serverFile) { (Get-Content $serverFile -Raw).Trim() } else { throw "Set AFH_SERVER, or put user@host in deploy\server.local" }
-$ssh = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
+$ssh = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=30")
+
+# The connection to the VPS drops now and then, often right after a long upload. A step that only
+# copies a file is safe to repeat; the install is repeated only when ssh itself could not connect (255).
+function Invoke-Step([string]$what, [scriptblock]$step, [switch]$OnlyIfNoConnection) {
+  for ($n = 1; $n -le 8; $n++) {
+    & $step
+    if ($LASTEXITCODE -eq 0) { return }
+    if ($OnlyIfNoConnection -and $LASTEXITCODE -ne 255) { break }
+    Write-Host "    ${what}: no connection (try $n of 8), waiting"
+    Start-Sleep -Seconds 20
+  }
+  throw "$what failed"
+}
 $site = "/var/www/afh"
 $domain = "agentflowharness.com"
 
@@ -31,6 +48,7 @@ $map = Join-Path $root ("desktop\dist\" + $installer.Name + ".blockmap")
 if (Test-Path $map) { Copy-Item $map $downloads -Force }  # lets the updater fetch only what changed
 
 $tmp = Join-Path $env:TEMP "afh-website.tgz"
+if (-not $InstallOnly) {
 Write-Host ("==> Packing website ({0}, {1:N0} MB installer)" -f $installer.Name, ($installer.Length / 1MB))
 # The pages link styles and scripts under /v/<stamp>/ (nginx serves the same files there), so each
 # deploy gets new addresses and nobody sees new pages with yesterday's cached CSS. The rewrite
@@ -77,8 +95,13 @@ for ($try = 1; $try -le 8 -and -not $sent; $try++) {
 }
 Remove-Item $batch -ErrorAction SilentlyContinue
 if (-not $sent) { throw "upload failed" }
-scp @ssh -q (Join-Path $root "deploy\afh-website.nginx") "${hostname}:/tmp/"
-if ($LASTEXITCODE -ne 0) { throw "scp failed" }
+} else {
+  if (-not (Test-Path $tmp)) { throw "-InstallOnly needs the archive of the last deploy ($tmp)" }
+  $script:got = "0"
+  Invoke-Step "size check" { $script:got = ssh @ssh $hostname 'stat -c %s /tmp/afh-website.tgz 2>/dev/null || echo 0' }
+  if ([int64]$script:got -ne (Get-Item $tmp).Length) { throw "The archive on the VPS is not the whole one: run the deploy without -InstallOnly" }
+}
+Invoke-Step "nginx file copy" { scp @ssh -q (Join-Path $root "deploy\afh-website.nginx") "${hostname}:/tmp/" }
 
 Write-Host "==> Installing on the VPS"
 # A full deploy replaces downloads/ with the local one, but keeps the promo videos uploaded to the server by hand.
@@ -135,10 +158,8 @@ ls -la $site/downloads
 # Sent as a file, not piped: PowerShell's pipe would prepend a byte-order mark and CR line ends.
 $script = Join-Path $env:TEMP "afh-install.sh"
 [IO.File]::WriteAllText($script, ($remote -replace "`r", ""), (New-Object Text.UTF8Encoding $false))
-scp @ssh -q $script "${hostname}:/tmp/afh-install.sh"
-if ($LASTEXITCODE -ne 0) { throw "scp failed" }
-ssh @ssh $hostname 'bash /tmp/afh-install.sh; s=$?; rm -f /tmp/afh-install.sh; exit $s'
-if ($LASTEXITCODE -ne 0) { throw "remote install failed" }
+Invoke-Step "install script copy" { scp @ssh -q $script "${hostname}:/tmp/afh-install.sh" }
+Invoke-Step "remote install" { ssh @ssh $hostname 'bash /tmp/afh-install.sh; s=$?; rm -f /tmp/afh-install.sh; exit $s' } -OnlyIfNoConnection
 Remove-Item $script -ErrorAction SilentlyContinue
 Remove-Item $tmp -ErrorAction SilentlyContinue
 Write-Host "Done: https://$domain" -ForegroundColor Green
