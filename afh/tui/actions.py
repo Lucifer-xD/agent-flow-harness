@@ -31,6 +31,10 @@ SIGN_INS = [
     {"method": "gemini-web", "provider": "gemini-chat", "name": "Gemini (web)", "sub": "Gemini's chat models from your browser login; its sandbox is cut off, every step runs in AFH", "custom": True,
      "warning": "This uses your Google login from the browser the way the Gemini website does, which Google's terms don't allow for other apps. Google could stop it working, "
                 "or limit or ban the Google account, without warning. AFH keeps it to temporary chats and turns Gemini's own sandbox off. Use an account you can afford to lose."},
+    {"method": "muse-web", "provider": "muse-chat", "name": "Muse (web)", "sub": "Muse Spark from your muse.ai login; its own tools are cut off, every step runs in AFH", "custom": True,
+     "warning": "This uses your muse.ai login from the browser the way the muse.ai website does, which Meta's terms may not allow for other apps. Meta could stop it working, "
+                "or limit or ban the account, without warning. AFH keeps it to side chats of their own (never your Main chat) and joins your Muse as a device named AFH, "
+                "so Muse works on your computer only through AFH. Use an account you can afford to lose."},
     {"method": "copilot", "provider": "github-copilot", "name": "GitHub Copilot", "sub": "Claude, GPT and Gemini through your Copilot plan", "site": "GitHub"},
     {"method": "xai", "provider": "xai", "name": "Grok (xAI)", "sub": "Use your SuperGrok or X Premium+ plan, no API key", "site": "xAI",
      "warning": "xAI lets your SuperGrok or X Premium+ plan pay only for its own Grok CLI, so AFH tells xAI it is the Grok CLI. xAI could stop this from working, or act on your account. Use it only if you accept that risk. An xAI API key has no such risk."},
@@ -421,7 +425,7 @@ class Actions:
         if x.get("warning") and not await self.push_screen_wait(Confirm(f"Sign in to {x['name']}?", x["warning"], "I understand, sign in", danger=True)):
             return
         if x.get("custom"):
-            await (self.connect_gemini_web() if x["method"] == "gemini-web" else self.connect_chatgpt_web())
+            await {"gemini-web": self.connect_gemini_web, "muse-web": self.connect_muse_web}.get(x["method"], self.connect_chatgpt_web)()
             return
         login = await self.api("POST", "/api/auth/login", {"method": x["method"], "another": another})
         if login.get("url"):
@@ -461,6 +465,22 @@ class Actions:
             out = await self.api("POST", "/api/chatgpt-web/connect", {"mode": "paste", "text": text}, timeout=120)
         if out.get("ok"):
             self.say(out.get("warning") or "Connected ChatGPT chat", 6 if out.get("warning") else 4)
+            await self.load_catalog()
+            self.draw_status()
+        else:
+            self.fail(out.get("error") or "Couldn't connect")
+
+    async def connect_muse_web(self) -> None:
+        out = await self.api("POST", "/api/muse-web/connect", {"mode": "chrome"}, timeout=120)
+        if not out.get("ok"):
+            text = await self.push_screen_wait(Prompt("Connect Muse (web)", password=True, placeholder="hatch_sess=…; hatch_vml=…", save="Connect",
+                                                      sub=(out.get("error") or "AFH couldn't read your browser login.") + " On muse.ai open DevTools, Application, "
+                                                          "Cookies, and copy its cookies here as name=value; name=value (hatch_sess at least)."))
+            if not text:
+                return
+            out = await self.api("POST", "/api/muse-web/connect", {"mode": "paste", "text": text}, timeout=120)
+        if out.get("ok"):
+            self.say(out.get("warning") or "Connected Muse (web)", 6 if out.get("warning") else 4)
             await self.load_catalog()
             self.draw_status()
         else:

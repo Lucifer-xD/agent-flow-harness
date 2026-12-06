@@ -1491,4 +1491,23 @@ const Map<String, String> ar = {
   'On my PC, run the tests in my project and fix what fails.': 'على كمبيوتري، شغّل الاختبارات في مشروعي وأصلح ما يفشل.',
   'Waiting to start': 'في انتظار البدء',
   'Waiting for a yes': 'ينتظر الموافقة',
+  // Muse (web)
+  'Muse (web) on the phone reads words only for now. Pick another model to send a picture.': 'يقرأ Muse (ويب) على الهاتف النصوص فقط حاليًا. اختر نموذجًا آخر لإرسال صورة.',
+  'Muse stopped answering.': 'توقف Muse عن الرد.',
+  'Muse stopped the request.': 'أوقف Muse الطلب.',
+  'No hatch_sess cookie found. Copy it from muse.ai (DevTools → Application → Cookies) on a computer.': 'لم يتم العثور على ملف تعريف الارتباط hatch_sess. انسخه من muse.ai (DevTools ← Application ← Cookies) على كمبيوتر.',
+  'The connection to your Muse closed.': 'أُغلق الاتصال بـ Muse الخاص بك.',
+  'The secure handshake with your Muse failed.': 'فشل الاتصال الآمن بـ Muse الخاص بك.',
+  'Your muse.ai sign-in has ended. Connect Muse (web) again.': 'انتهى تسجيل دخولك إلى muse.ai. اربط Muse (ويب) مرة أخرى.',
+  "muse.ai didn't say which Muse is yours. Open muse.ai in a browser once, then try again.": 'لم يحدد muse.ai أي Muse يخصك. افتح muse.ai في متصفح مرة، ثم حاول مجددًا.',
+  'Connect Muse (web)?': 'ربط Muse (ويب)؟',
+  "This uses your muse.ai login the way the muse.ai website does, which Meta's terms may not allow for other apps. Meta could stop it working or limit the account without warning. AFH always talks to Muse in a side chat of its own (never your main chat) and keeps Muse's own browser and tools off, so the work happens through AFH.":
+      'يستخدم هذا تسجيل دخولك إلى muse.ai كما يفعل موقع muse.ai، وقد لا تسمح شروط Meta بذلك للتطبيقات الأخرى. قد توقفه Meta أو تقيّد الحساب دون تحذير. يتحدث AFH دائمًا مع Muse في محادثة جانبية خاصة به (وليس محادثتك الرئيسية أبدًا) ويُبقي متصفح Muse وأدواته مغلقة، فيتم العمل عبر AFH.',
+  'Paste the muse.ai cookies': 'الصق ملفات تعريف الارتباط من muse.ai',
+  'hatch_sess=… (from DevTools → Application → Cookies on muse.ai on a computer, or share Muse (web) from AFH on your computer)':
+      'hatch_sess=… (من DevTools ← Application ← Cookies في muse.ai على كمبيوتر، أو شارك Muse (ويب) من AFH على كمبيوترك)',
+  'Muse Spark on your own muse.ai account, with its free limits. AFH always uses a side chat, never your main Muse chat.':
+      'Muse Spark على حسابك في muse.ai، بحدوده المجانية. يستخدم AFH دائمًا محادثة جانبية، وليس محادثة Muse الرئيسية أبدًا.',
+  'Sign in to Muse': 'سجّل الدخول إلى Muse',
+  "Muse Spark, Meta's agent model, on your muse.ai account": 'Muse Spark، نموذج الوكيل من Meta، على حسابك في muse.ai',
 };

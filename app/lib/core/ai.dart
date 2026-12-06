@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 
 import 'chatgpt_web.dart';
 import 'gemini_web.dart';
+import 'muse_web.dart';
 import 'crypt.dart' show uuid4;
 import 'relay.dart' show ApiError;
 import 'signin.dart';
@@ -19,7 +20,7 @@ import 'l10n.dart';
 import 'store.dart';
 import 'tools.dart';
 
-enum Wire { openai, anthropic, gemini, responses, antigravity, chatgptWeb, geminiWeb }
+enum Wire { openai, anthropic, gemini, responses, antigravity, chatgptWeb, geminiWeb, museWeb }
 
 /// The desktop's name for a wire format ("kind" in its providers.json); null for one the phone can't speak.
 Wire? wireOf(String kind) => switch (kind) {
@@ -30,12 +31,14 @@ Wire? wireOf(String kind) => switch (kind) {
   'antigravity' => Wire.antigravity,
   'chatgpt-web' => Wire.chatgptWeb,
   'gemini-web' => Wire.geminiWeb,
+  'muse-web' => Wire.museWeb,
   _ => null,
 };
 
 String wireName(Wire w) => switch (w) {
   Wire.chatgptWeb => 'chatgpt-web',
   Wire.geminiWeb => 'gemini-web',
+  Wire.museWeb => 'muse-web',
   _ => w.name,
 };
 
@@ -210,6 +213,7 @@ const _looks = <String, _Look>{
   'chatgpt-plan': _Look(Color(0xFF10A37F), 'OpenAI\'s own sign-in for apps: your ChatGPT plan pays'),
   'chatgpt': _Look(Color(0xFF10A37F), 'Use your ChatGPT Plus, Pro or Team plan'),
   'chatgpt-chat': _Look(Color(0xFF10A37F), 'The normal ChatGPT chat, on your own account'),
+  'muse-chat': _Look(Color(0xFF7B61FF), "Muse Spark, Meta's agent model, on your muse.ai account"),
   'antigravity': _Look(Color(0xFF4F8DF7), 'Gemini and Claude on your Google account'),
   'github-copilot': _Look(Color(0xFF8B949E), 'Use your GitHub Copilot plan'),
   'openrouter': _Look(Color(0xFF8B7CF6), 'Hundreds of models with one account', keys: 'https://openrouter.ai/keys', keyHint: 'sk-or-…'),
@@ -326,7 +330,7 @@ Future<(String, Map<String, String>)> _prepare(Provider p, {bool force = false})
       h.addAll({'x-api-key': key, 'anthropic-version': '2023-06-01'});
     case Wire.gemini:
       h['x-goog-api-key'] = key;
-    case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb || Wire.geminiWeb:
+    case Wire.openai || Wire.responses || Wire.antigravity || Wire.chatgptWeb || Wire.geminiWeb || Wire.museWeb:
       if (key.isNotEmpty) h[p.authHeader] = '${p.authPrefix}$key';
       if (p.id == 'openrouter') h['HTTP-Referer'] = 'https://agentflowharness.com';
   }
@@ -345,6 +349,7 @@ class Listed {
 Future<Listed> listModels(Provider p) async {
   if (p.wire == Wire.chatgptWeb) return chatgptWebModels(p);
   if (p.wire == Wire.geminiWeb) return geminiWebModels(p);
+  if (p.wire == Wire.museWeb) return museWebModels(p);
   if (p.wire == Wire.antigravity) return _antigravityModels(p);
   final about = <String, dynamic>{};
   return Listed(await fetchModels(p, about: about), about);
@@ -671,7 +676,7 @@ class Run {
               {'type': 'text', 'text': text},
             ],
           });
-        case Wire.chatgptWeb || Wire.geminiWeb: // its own request and stream: chatgpt_web.dart, gemini_web.dart
+        case Wire.chatgptWeb || Wire.geminiWeb || Wire.museWeb: // its own request and stream: chatgpt_web.dart, gemini_web.dart
           break;
         case Wire.gemini || Wire.antigravity:
           _items.add({
@@ -729,7 +734,7 @@ class Run {
         ],
       },
     ],
-    Wire.chatgptWeb || Wire.geminiWeb => const [],
+    Wire.chatgptWeb || Wire.geminiWeb || Wire.museWeb => const [],
   };
 
   http.Request _request(String base, Map<String, String> headers, int round) {
@@ -817,7 +822,7 @@ class Run {
             'userAgent': 'antigravity',
             'requestId': 'agent-${uuid4()}',
           });
-      case Wire.chatgptWeb || Wire.geminiWeb:
+      case Wire.chatgptWeb || Wire.geminiWeb || Wire.museWeb:
         throw StateError('the web chats have their own request');
     }
     req.headers.addAll(headers);
@@ -832,13 +837,17 @@ class Run {
   Stream<Delta> start() async* {
     final p = provider;
     final msgs = history.where((m) => (m.text.trim().isNotEmpty || m.files.isNotEmpty) && m.error == null).toList();
-    if (p.wire == Wire.chatgptWeb || p.wire == Wire.geminiWeb) {
+    if (p.wire == Wire.chatgptWeb || p.wire == Wire.geminiWeb || p.wire == Wire.museWeb) {
       // the chat on chatgpt.com (or gemini.google.com) has no function calling: it answers in words (no phone tools on this lane)
       try {
         for (var moves = 0; ; moves++) {
           var wrote = false;
           try {
-            final reply = p.wire == Wire.geminiWeb ? geminiWebReply : chatgptWebReply;
+            final reply = switch (p.wire) {
+              Wire.geminiWeb => geminiWebReply,
+              Wire.museWeb => museWebReply,
+              _ => chatgptWebReply,
+            };
             await for (final d in reply(p, model, effort, system, msgs, _client, () => _cancelled)) {
               wrote = true;
               yield d;
@@ -1099,7 +1108,7 @@ class Run {
             for (final (i, c) in t.calls.indexed) {'type': 'tool_result', 'tool_use_id': c.id, 'content': results[i]},
           ],
         });
-      case Wire.chatgptWeb || Wire.geminiWeb:
+      case Wire.chatgptWeb || Wire.geminiWeb || Wire.museWeb:
         break;
       case Wire.gemini || Wire.antigravity:
         // the model's parts go back as they came: Gemini checks their thought signatures
@@ -1205,7 +1214,7 @@ class Run {
           default:
             return null;
         }
-      case Wire.chatgptWeb || Wire.geminiWeb:
+      case Wire.chatgptWeb || Wire.geminiWeb || Wire.museWeb:
         return null;
       case Wire.gemini || Wire.antigravity:
         if (j['response'] is Map) j = Map<String, dynamic>.from(j['response'] as Map); // Antigravity wraps each chunk
@@ -1270,7 +1279,7 @@ String titleFrom(String text) {
 List<String> effortsFor(Provider p, String model) {
   final about = Settings.i.info[p.id]?[model];
   final listed = about is Map ? List<String>.from(about['variants'] as List? ?? const []) : const <String>[];
-  if (listed.isNotEmpty || p.wire == Wire.antigravity || p.wire == Wire.chatgptWeb || p.wire == Wire.geminiWeb) return listed;
+  if (listed.isNotEmpty || p.wire == Wire.antigravity || p.wire == Wire.chatgptWeb || p.wire == Wire.geminiWeb || p.wire == Wire.museWeb) return listed;
   final m = model.toLowerCase();
   if (RegExp(r'claude.*(opus|sonnet|fable|haiku-[5-9])').hasMatch(m) && RegExp(r'(4-[5-9]|-5|-6)').hasMatch(m)) return const ['low', 'medium', 'high', 'max'];
   if (RegExp(r'gemini-(3|4)').hasMatch(m)) return const ['low', 'high'];

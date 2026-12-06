@@ -1720,6 +1720,35 @@ async def chatgpt_web_connect(body: dict = Body(...)):
     return {"ok": True, **info, "source": creds.get("source", ""), "warning": warning}
 
 
+@app.post("/api/muse-web/connect")
+async def muse_web_connect(body: dict = Body(...)):
+    """Connect the Muse lane (muse.ai). mode "chrome" takes the muse.ai login from the browser (through the AFH
+    extension, else the cookie file); mode "paste" takes {text}: the cookies. Returns {ok, account, source} or
+    {ok:false, reason, error}, like /api/gemini-web/connect."""
+    from .engine import auth as provider_auth
+    from .engine import muse_import
+
+    try:
+        if str(body.get("mode") or "chrome") == "paste":
+            creds = muse_import.parse_paste(str(body.get("text") or ""))
+        else:
+            creds = await muse_import.browser_login(body.get("browser"))
+        info = await provider_auth.import_muse_web(creds)
+    except muse_import.ImportError_ as exc:
+        return {"ok": False, "reason": exc.reason, "error": str(exc)}
+    except Exception as exc:
+        return {"ok": False, "reason": "failed", "error": str(exc)}
+    engine.reload_providers()
+    warning = ""
+    try:
+        await engine.refresh_models("muse-chat")
+    except Exception as err:
+        log.info("refresh after muse-web connect: %s", err)
+        warning = f"Connected, but Muse's model list didn't load: {err}"
+    engine.publish({"type": "model.updated", "data": {}})
+    return {"ok": True, **info, "source": creds.get("source", ""), "warning": warning}
+
+
 async def _gemini_creds(body: dict) -> dict:
     from .engine import gemini_import
 

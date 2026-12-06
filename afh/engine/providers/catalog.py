@@ -123,6 +123,11 @@ KNOWN: dict[str, dict] = {
         "env": [], "docs": "https://gemini.google.com",
         "extra": {}, "login": "gemini-web", "login_only": True, "needs_key": False,
     },
+    "muse-chat": {
+        "name": "Muse (web)", "kind": "muse-web", "base_url": "https://muse.ai",
+        "env": [], "docs": "https://muse.ai",
+        "extra": {}, "login": "muse-web", "login_only": True, "needs_key": False,
+    },
     "github-copilot": {
         "name": "GitHub Copilot", "kind": "openai", "base_url": "https://api.githubcopilot.com",
         "env": [], "docs": "https://docs.github.com/en/copilot", "extra": {"max_tokens_param": "max_tokens"},
@@ -578,6 +583,10 @@ def make_provider(config: ProviderConfig, transport: httpx.AsyncBaseTransport | 
         from afh.engine.providers.gemini_web import GeminiWebProvider
 
         return GeminiWebProvider(config, transport=transport)
+    if config.kind == "muse-web":
+        from afh.engine.providers.muse_web import MuseWebProvider
+
+        return MuseWebProvider(config, transport=transport)
     if config.kind == "anthropic":
         return AnthropicProvider(config, transport=transport)
     if config.kind == "gemini":

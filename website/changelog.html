@@ -55,8 +55,22 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.62.0">
-          <header class="cl-side"><h2><a href="#v1.62.0">1.62.0</a></h2><span>phone app 2.12.0</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.63.0">
+          <header class="cl-side"><h2><a href="#v1.63.0">1.63.0</a></h2><span>phone app 2.13.0</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Muse (web): Muse Spark on your own muse.ai account</p>
+            <ul>
+              <li><b>A new sign-in provider:</b> <b>Muse (web)</b> uses Meta's Muse Spark model with your own muse.ai account and its generous free limits, the way ChatGPT (chat) and Gemini (web) use theirs. Connect it in Settings → Models &amp; accounts → Add muse.ai account: AFH takes the muse.ai login from your browser through the AFH extension, or you paste its cookies. On the phone: You → Models → Muse (web), sign in in Rafiq's browser or paste the cookies.</li>
+              <li><b>Always its own side chat:</b> AFH never writes in your main Muse chat. Every AFH or Rafiq conversation gets a separate Muse chat with a fresh context, and the next message of the same conversation goes on in that same chat.</li>
+              <li><b>AFH's tools, not Muse's:</b> AFH connects to your Muse as a device named "AFH" and hands Muse its own tools (files, terminal, browser, Rafiq's apps). Muse's own browser, code runner and other devices stay out of the work: when Muse starts one of them, AFH stops it and asks for AFH's tool instead. Web search and reading pages are allowed. A step that runs longer than Muse waits is reported as still running, and its result arrives as the next message.</li>
+              <li><b>On the phone:</b> Muse (web) answers in words in the phone's chats, with the same separate side chat for each conversation.</li>
+              <li>Meta's terms may not allow other apps to use the muse.ai login. AFH warns before connecting; use an account you can afford to lose.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.62.0">
+          <header class="cl-side"><h2><a href="#v1.62.0">1.62.0</a></h2><span>phone app 2.12.0</span><time datetime="2026-12-06">Dec 6, 2026</time></header>
           <div class="cl-body">
             <p class="title">Pause, "it needs you", Rafiq on your PC, and "show it once"</p>
             <ul>

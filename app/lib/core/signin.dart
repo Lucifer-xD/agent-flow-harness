@@ -93,7 +93,7 @@ const _digitaloceanClient = 'b1a6c5158156caac821fd1b30253ca8acb52454a48fa744420e
 const _digitaloceanPort = 1456; // the redirect URI registered for this client
 
 /// Sign-ins that keep refreshable tokens (the others end in an ordinary API key).
-const signedTypes = {'chatgpt-plan', 'chatgpt', 'copilot', 'antigravity', 'chatgpt-web', 'gemini-web', 'xai', 'minimax'};
+const signedTypes = {'chatgpt-plan', 'chatgpt', 'copilot', 'antigravity', 'chatgpt-web', 'gemini-web', 'muse-web', 'xai', 'minimax'};
 
 /// Sign-ins that end in an ordinary API key, which may run out.
 const keyLogins = {'openrouter': 'OpenRouter', 'poe': 'Poe', 'digitalocean': 'DigitalOcean'};

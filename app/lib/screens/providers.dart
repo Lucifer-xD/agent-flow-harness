@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/ai.dart';
 import '../core/l10n.dart';
+import '../core/muse_web.dart' show museWebAuth;
 import '../core/provshare.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
@@ -797,17 +798,18 @@ class _ProviderScreenState extends State<ProviderScreen> {
 
   Future<void> _signIn() async {
     FocusScope.of(context).unfocus();
-    if ((p.login == 'chatgpt-web' || p.login == 'gemini-web') && Rafiq.i.pc != null && Rafiq.i.online) {
+    if ((p.login == 'chatgpt-web' || p.login == 'gemini-web' || p.login == 'muse-web') && Rafiq.i.pc != null && Rafiq.i.online) {
       final r = Rafiq.i;
       return actions(context, title: t('Sign in to {}', p.name), [
         Act(t("In {}'s browser", r.name), LucideIcons.globe, _signInAtRafiq, sub: t('Sign in on the website yourself, with any account (Google too). No computer needed.')),
         p.login == 'chatgpt-web'
             ? Act(t('On this phone'), LucideIcons.smartphone, _signInOnSite, sub: t("chatgpt.com inside the app: e-mail, Apple or Microsoft. Google doesn't work here."))
-            : Act(t('Paste the cookies'), LucideIcons.clipboardPaste, _pasteGemini, sub: t("From a computer's browser.")),
+            : Act(t('Paste the cookies'), LucideIcons.clipboardPaste, p.login == 'muse-web' ? _pasteMuse : _pasteGemini, sub: t("From a computer's browser.")),
       ]);
     }
     if (p.login == 'chatgpt-web') return _signInOnSite();
     if (p.login == 'gemini-web') return _pasteGemini();
+    if (p.login == 'muse-web') return _pasteMuse();
     if (p.login == 'antigravity' &&
         !await confirm(
           context,
@@ -851,11 +853,16 @@ class _ProviderScreenState extends State<ProviderScreen> {
   Future<void> _signInAtRafiq() async {
     final r = Rafiq.i, pc = r.pc;
     if (pc == null) return;
-    final id = p.login == 'gemini-web' ? 'gemini-chat' : 'chatgpt-chat';
+    final id = switch (p.login) {
+      'gemini-web' => 'gemini-chat',
+      'muse-web' => 'muse-chat',
+      _ => 'chatgpt-chat',
+    };
     if (p.login == 'gemini-web' &&
         !await confirm(context, t('Connect Gemini (web)?'), t('This uses your Google login from a browser the way the Gemini website does, which Google\'s terms don\'t allow for other apps. Google could stop it working, or limit or ban the Google account, without warning. AFH keeps it to temporary chats and turns Gemini\'s own sandbox off. Use an account you can afford to lose.'), t('I understand, connect'), danger: true)) {
       return;
     }
+    if (p.login == 'muse-web' && !await _museWarned()) return;
     if (!mounted) return;
     final link = DeviceLink(pc)..start();
     setState(() {
@@ -921,6 +928,43 @@ class _ProviderScreenState extends State<ProviderScreen> {
         return;
       }
       await saveGeminiWebAccounts(p, chosen);
+      await _check();
+    } on AiError catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e.message);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// Muse (web): muse.ai's own sign-in, used the way its website uses it, which Meta's terms may not allow.
+  Future<bool> _museWarned() => confirm(
+    context,
+    t('Connect Muse (web)?'),
+    t("This uses your muse.ai login the way the muse.ai website does, which Meta's terms may not allow for other apps. Meta could stop it working or limit the account without warning. AFH always talks to Muse in a side chat of its own (never your main chat) and keeps Muse's own browser and tools off, so the work happens through AFH."),
+    t('I understand, connect'),
+    danger: true,
+  );
+
+  /// Muse (web): the muse.ai cookies pasted from a computer's browser (or the provider shared from AFH there).
+  Future<void> _pasteMuse() async {
+    if (!await _museWarned() || !mounted) return;
+    final text = await askText(
+      context,
+      t('Paste the muse.ai cookies'),
+      hint: t('hatch_sess=… (from DevTools → Application → Cookies on muse.ai on a computer, or share Muse (web) from AFH on your computer)'),
+      action: t('Connect'),
+      lines: 4,
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final auth = await museWebAuth(text);
+      await Settings.i.addAccounts(p.id, [
+        {'auth': auth, 'label': '${auth['account']}'},
+      ]);
       await _check();
     } on AiError catch (e) {
       Tap.heavy();
@@ -1063,6 +1107,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     'chatgpt' => t('Chat on your ChatGPT plan. No API key and no extra cost.'),
     'chatgpt-web' => t('The normal ChatGPT chat with your own account, the one on chatgpt.com. Not Codex.'),
     'gemini-web' => t('The Gemini chat with your own Google account, the one on gemini.google.com. Paste its cookies, or share it from AFH on your computer.'),
+    'muse-web' => t('Muse Spark on your own muse.ai account, with its free limits. AFH always uses a side chat, never your main Muse chat.'),
     'copilot' => t('Sign in with the GitHub account that has Copilot, and chat on that plan.'),
     'antigravity' => t('Sign in with Google and use Gemini and Claude on your Antigravity plan. No API key.'),
     'xai' => t('Sign in with your SuperGrok or X Premium+ plan, or paste an API key below.'),
@@ -1075,6 +1120,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     'chatgpt' => t('Sign in with ChatGPT'),
     'chatgpt-web' => t('Sign in to ChatGPT'),
     'gemini-web' => t('Paste the Gemini login'),
+    'muse-web' => t('Sign in to Muse'),
     'copilot' => t('Sign in with GitHub'),
     'antigravity' => t('Sign in with Google'),
     'xai' => t('Sign in with xAI'),

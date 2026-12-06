@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from . import chrome_import, gemini_import
+from . import chrome_import, gemini_import, muse_import
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -24,14 +24,15 @@ log = logging.getLogger("afh.browser_signin")
 SITES = {
     "chatgpt-chat": "https://chatgpt.com/auth/login",
     "gemini-chat": "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com%2Fapp",
+    "muse-chat": "https://muse.ai/",
 }
-NAMES = {"chatgpt-chat": "ChatGPT", "gemini-chat": "Gemini"}
+NAMES = {"chatgpt-chat": "ChatGPT", "gemini-chat": "Gemini", "muse-chat": "Muse"}
 
 
 def _which(provider: str) -> str:
     pid = str(provider or "")
     if pid not in SITES:
-        raise ValueError("Sign-in in the browser is for ChatGPT (chat) and Gemini (web)")
+        raise ValueError("Sign-in in the browser is for ChatGPT (chat), Gemini (web) and Muse (web)")
     return pid
 
 
@@ -100,6 +101,13 @@ async def read(tab, provider: str) -> dict:
         if len(chrome_import.join_session(jar)) <= 20:
             raise chrome_import.ImportError_("not_found", "Not signed in to ChatGPT yet. Finish signing in on chatgpt.com, then tap I'm signed in.")
         creds = chrome_import._from_jar(jar)
+    elif pid == "muse-chat":
+        jar = [[str(c.get("name") or ""), str(c.get("value") or ""), str(c.get("domain") or "")]
+               for c in await _cookies(tab, [muse_import.SITE + "/"])]
+        try:
+            creds = muse_import._checked(jar, where)
+        except muse_import.ImportError_ as exc:
+            raise muse_import.ImportError_("not_found", "Not signed in to muse.ai yet. Finish signing in, then tap I'm signed in.") from exc
     else:
         jar = [[str(c.get("name") or ""), str(c.get("value") or ""), str(c.get("domain") or "")]
                for c in await _cookies(tab, [gemini_import.GEMINI + "/", gemini_import.ACCOUNTS + "/"])]
@@ -128,8 +136,13 @@ async def finish(engine: "Engine", sid: str, provider: str) -> dict:
         return {"ok": False, "reason": "closed", "error": "The browser was closed. Start the sign-in again."}
     try:
         creds = await read(tab, pid)
-        info = await (provider_auth.import_chatgpt_web(creds) if pid == "chatgpt-chat" else provider_auth.import_gemini_web(creds, "all"))
-    except (chrome_import.ImportError_, gemini_import.ImportError_) as exc:
+        if pid == "chatgpt-chat":
+            info = await provider_auth.import_chatgpt_web(creds)
+        elif pid == "muse-chat":
+            info = await provider_auth.import_muse_web(creds)
+        else:
+            info = await provider_auth.import_gemini_web(creds, "all")
+    except (chrome_import.ImportError_, gemini_import.ImportError_, muse_import.ImportError_) as exc:
         return {"ok": False, "reason": exc.reason, "error": str(exc)}
     except Exception as exc:  # noqa: BLE001
         log.info("browser sign-in to %s: %s", pid, exc)

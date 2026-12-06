@@ -275,7 +275,7 @@ def _signed_out(cfg: Any, ev: dict) -> bool:
     """A browser sign-in (Gemini web, ChatGPT chat) this account lost: the others may still work. Antigravity
     never moves (Google turns it off account by account, so the next one would be at the same risk)."""
     t = ((getattr(cfg, "auth", None) or {}).get("type") or "")
-    return ev.get("kind") == "auth" and t in ("gemini-web", "chatgpt-web")
+    return ev.get("kind") == "auth" and t in ("gemini-web", "chatgpt-web", "muse-web")
 
 
 def on_refusal(provider: Any, ev: dict) -> bool:

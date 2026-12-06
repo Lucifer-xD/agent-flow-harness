@@ -131,6 +131,7 @@ PROVIDERS = {
     "chatgpt-device": {"id": "chatgpt", "catalog": "chatgpt"},
     "chatgpt-web": {"id": "chatgpt-chat", "catalog": "chatgpt-chat"},
     "gemini-web": {"id": "gemini-chat", "catalog": "gemini-chat"},
+    "muse-web": {"id": "muse-chat", "catalog": "muse-chat"},
     "copilot": {"id": "github-copilot", "catalog": "github-copilot"},
     "antigravity": {"id": "antigravity", "catalog": "antigravity"},
     "xai": {"id": "xai", "catalog": "xai"},
@@ -886,6 +887,28 @@ async def import_gemini_web(creds: dict, pick=None) -> dict:
     finally:
         _another.reset(token)
     return {"account": found[0].get("account") or "", "accounts": [{"index": g["authuser"], "account": g.get("account") or ""} for g in found]}
+
+
+async def import_muse_web(creds: dict) -> dict:
+    """Validate a muse.ai login (the browser's muse.ai cookies, or a paste) and save it as the muse-chat provider.
+    ``creds`` has ``cookies`` ([[name, value, domain], …]) and an optional ``ua``. Checks that the account has a Muse
+    (its VM) and that muse.ai hands out a connection to it; nothing is sent to Muse itself. Returns {account}."""
+    import hashlib
+
+    from . import muse_client
+
+    jar = [list(c)[:3] for c in creds.get("cookies") or [] if isinstance(c, (list, tuple)) and len(c) >= 2]
+    ua = creds.get("ua") or muse_client.UA
+    async with muse_client.http_client(jar, ua) as client:
+        try:
+            vm = await muse_client.find_vm(client)
+            await muse_client.gateway_token(client, vm)
+        except muse_client.MuseError as exc:
+            raise RuntimeError(str(exc)) from None
+    tag = hashlib.sha256(vm["vmName"].encode()).hexdigest()[:12]  # the same Muse again renews it
+    label = f"muse.ai · {tag[:6]}"
+    _save("muse-web", {"auth": {"type": "muse-web", "cookies": jar, "ua": ua, "account": label, "account_id": tag}})
+    return {"account": label}
 
 
 def _fresh_session(data: dict, old: str) -> str:

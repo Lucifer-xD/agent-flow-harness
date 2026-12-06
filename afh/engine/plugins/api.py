@@ -13,7 +13,7 @@ from ... import __version__, store
 from .host import HOOKS, PluginTool, Reg, data_root
 
 PERMISSION_ACTIONS = ("edit", "shell", "read", "web", "mcp")
-BUILTIN_KINDS = ("openai", "anthropic", "gemini", "responses", "antigravity", "chatgpt-web", "gemini-web")
+BUILTIN_KINDS = ("openai", "anthropic", "gemini", "responses", "antigravity", "chatgpt-web", "gemini-web", "muse-web")
 
 
 class PluginAPI:

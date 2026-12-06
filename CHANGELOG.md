@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.0 and phone app 2.13.0 (2026-12-06)
+
+**Muse (web): Muse Spark on your own muse.ai account**
+
+- **A new sign-in provider:** **Muse (web)** uses Meta's Muse Spark model with your own muse.ai account and its generous free limits, the way ChatGPT (chat) and Gemini (web) use theirs. Connect it in Settings → Models & accounts → Add muse.ai account: AFH takes the muse.ai login from your browser through the AFH extension, or you paste its cookies. On the phone: You → Models → Muse (web), sign in in Rafiq's browser or paste the cookies.
+- **Always its own side chat:** AFH never writes in your main Muse chat. Every AFH or Rafiq conversation gets a separate Muse chat with a fresh context, and the next message of the same conversation goes on in that same chat.
+- **AFH's tools, not Muse's:** AFH connects to your Muse as a device named "AFH" and hands Muse its own tools (files, terminal, browser, Rafiq's apps). Muse's own browser, code runner and other devices stay out of the work: when Muse starts one of them, AFH stops it and asks for AFH's tool instead. Web search and reading pages are allowed. A step that runs longer than Muse waits is reported as still running, and its result arrives as the next message.
+- **On the phone:** Muse (web) answers in words in the phone's chats, with the same separate side chat for each conversation.
+- Meta's terms may not allow other apps to use the muse.ai login. AFH warns before connecting; use an account you can afford to lose.
+
 ## 1.62.0 and phone app 2.12.0 (2026-12-06)
 
 **Pause, "it needs you", Rafiq on your PC, and "show it once"**

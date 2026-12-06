@@ -17,6 +17,10 @@ export const SIGN_INS = [
     warning: "This uses your Google login from the browser the way the Gemini website does, which Google's terms don't allow for other apps. "
       + "Google could stop it working, or limit or ban the Google account, without warning. AFH keeps it to temporary chats (nothing in your Gemini history) "
       + "and turns Gemini's own sandbox off so every step runs on your computer. Use an account you can afford to lose, if you accept that risk." },
+  { method: "muse-web", provider: "muse-chat", name: "Muse (web)", sub: "Muse Spark, Meta's agent model, from your muse.ai login. Muse's own tools are cut off: it works on your computer only through AFH", icon: "sparkle", custom: true,
+    warning: "This uses your muse.ai login from the browser the way the muse.ai website does, which Meta's terms may not allow for other apps. "
+      + "Meta could stop it working, or limit or ban the account, without warning. AFH keeps every conversation in a side chat of its own (never your Main chat) "
+      + "and joins your Muse as a device named AFH, so Muse works on your computer only through AFH. Use an account you can afford to lose, if you accept that risk." },
   { method: "copilot", provider: "github-copilot", name: "GitHub Copilot", sub: "Claude, GPT and Gemini through your Copilot plan", icon: "github", site: "GitHub" },
   { method: "xai", provider: "xai", name: "Grok (xAI)", sub: "Use your SuperGrok or X Premium+ plan — no API key", icon: "zap", site: "xAI",
     warning: "xAI lets your SuperGrok or X Premium+ plan pay only for its own Grok CLI, so AFH tells xAI it is the Grok CLI. xAI could stop this from working, or act on your account. Use it only if you accept that risk. An xAI API key has no such risk." },
@@ -91,7 +95,53 @@ export async function signIn(method, { onDone, another = false, via = "/api/auth
 
 /** A sign-in that reads the browser's login (ChatGPT (chat), Gemini (web)). */
 export function connectBrowserLogin(method, onDone) {
+  if (method === "muse-web") return connectMuseWeb(onDone);
   return method === "gemini-web" ? connectGeminiWeb(onDone) : connectChatGPTWeb(onDone);
+}
+
+/** Connect the Muse lane (muse.ai): the warning first, then the browser's muse.ai login, else a paste. */
+export async function connectMuseWeb(onDone, { warned = false } = {}) {
+  const meta = SIGN_INS.find((x) => x.method === "muse-web");
+  if (!warned && !(await confirmDialog({ title: "Connect Muse (web)?", body: meta.warning, confirm: "I understand, connect", danger: true }))) return;
+  const status = el("div.signin-status");
+  const paste = el("textarea.q-other", { rows: 4, placeholder: "Paste the muse.ai cookies (hatch_sess at least; a whole Cookie line works too)" });
+  const pasteBox = el("div", { hidden: true, style: { marginTop: "12px" } },
+    el("p.lead", "AFH couldn't read your browser login automatically. In your browser, open ",
+      el("a", { href: "#", on: { click: (e) => { e.preventDefault(); native.openExternal("https://muse.ai"); } } }, "muse.ai"),
+      ", then DevTools → Application → Cookies → https://muse.ai. Copy its cookies as name=value lines (hatch_sess at least)."),
+    paste,
+    el("div.actions", { style: { marginTop: "10px" } }, el("span", { style: { flex: 1 } }),
+      el("button.btn.primary", { on: { click: () => submit("paste") } }, ico("check"), "Connect")));
+  const retry = el("button.btn", { hidden: true, on: { click: () => submit("chrome") } }, ico("refresh"), "Try the browser again");
+  const dlg = modal(el("div.m-body.signin", { style: { padding: "24px" } },
+    el("h2", "Connect Muse (web)"),
+    el("p.lead", "Uses the muse.ai login in your browser for Muse Spark. Every conversation gets a side chat of its own, never your Main chat, and Muse works on your computer only through AFH."),
+    status, pasteBox,
+    el("div.actions", el("span", { style: { flex: 1 } }), retry, el("button.btn.ghost", { on: { click: () => dlg.close() } }, "Cancel"))),
+    { small: true });
+
+  async function submit(mode) {
+    retry.hidden = true;
+    status.replaceChildren(el("span.spinner"), mode === "chrome" ? " Reading your browser login…" : " Connecting…");
+    let r;
+    try {
+      r = await api.post("/api/muse-web/connect", mode === "paste" ? { mode, text: paste.value } : { mode });
+    } catch (e) {
+      status.replaceChildren(el("span.err-text", e.message));
+      return;
+    }
+    if (r.ok) {
+      dlg.close();
+      toast(`Connected Muse (web)${r.source ? ` (from ${r.source})` : ""}`, "ok");
+      if (r.warning) toast(r.warning, "err", 8000);
+      onDone?.({ providerID: "muse-chat" });
+      return;
+    }
+    status.replaceChildren(el("span.err-text", r.error || "Couldn't connect"));
+    pasteBox.hidden = false;
+    if (r.reason === "locked") retry.hidden = false;
+  }
+  submit("chrome");
 }
 
 /** Connect the Gemini normal-chat lane: the warning first, then the browser's Google login, else a paste. */
@@ -478,7 +528,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
 
   function accountsTab(p) {
     const wrap = el("div");
-    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web"].includes(p.login) ? p.login : null;
+    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web", "muse-web"].includes(p.login) ? p.login : null;
     const known = data.catalog.find((c) => c.id === p.catalog);
     const takesKey = !p.login || (known && known.needsKey !== false && known.login !== p.login) || p.accounts?.some((a) => a.kind === "key");
     const n = p.accounts?.length || 0;
@@ -492,6 +542,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
           signInMethod ? el("button.btn.sm", { type: "button", on: { click: () => signIn(signInMethod, { another: true, onDone: () => reload() }) } }, ico("plus"), "Sign in another") : null,
           // the browser can hold up to eight Google accounts (/u/0 … /u/7): sign in all of them, or the ones ticked
           p.login === "gemini-web" ? el("button.btn.sm", { type: "button", on: { click: () => connectGeminiWeb(() => reload(), { warned: true }) } }, ico("plus"), "Add Google accounts") : null,
+          p.login === "muse-web" ? el("button.btn.sm", { type: "button", on: { click: () => connectMuseWeb(() => reload(), { warned: true }) } }, ico("plus"), "Add muse.ai account") : null,
           takesKey ? el("button.btn.sm", { type: "button", on: { click: () => addKey(p) } }, ico("key"), "Add key") : null)),
       list, autoRow));
 
@@ -660,7 +711,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
     if (signedIn) {
       wrap.append(el("div.card",
         el("div.card-head", el("div", el("h3", "Sign-in"), el("p", p.account ? `Signed in as ${p.account}${(p.accounts?.length || 0) > 1 ? `, plus ${plural(p.accounts.length - 1, "more account")}` : ""}.` : "Signed in."))),
-        row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (["chatgpt-web", "gemini-web"].includes(p.login) ? connectBrowserLogin(p.login, afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
+        row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (["chatgpt-web", "gemini-web", "muse-web"].includes(p.login) ? connectBrowserLogin(p.login, afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
         row("Address", null, el("code.mv-code", p.base_url || ""))));
     } else {
       const box = el("div.card");
