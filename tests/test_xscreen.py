@@ -184,3 +184,14 @@ def test_a_sign_in_in_the_normal_browser_reads_the_login_through_its_profile(scr
 def test_closing_lets_chrome_write_its_cookies_first(screen):
     asyncio.run(screen.close())
     assert screen.proc.code == 0 and screen.closed  # asked to quit (TERM), not killed
+
+
+def test_a_chrome_stopped_by_a_restart_does_not_ask_to_restore_its_pages(tmp_path):
+    import json
+
+    prefs = tmp_path / "Default" / "Preferences"
+    prefs.parent.mkdir()
+    prefs.write_text(json.dumps({"profile": {"exit_type": "Crashed", "exited_cleanly": False, "name": "x"}}), encoding="utf-8")
+    br.BrowserManager._clean_exit(tmp_path)
+    assert json.loads(prefs.read_text(encoding="utf-8"))["profile"] == {"exit_type": "Normal", "exited_cleanly": True, "name": "x"}
+    br.BrowserManager._clean_exit(tmp_path / "none")  # a new profile: nothing to mark

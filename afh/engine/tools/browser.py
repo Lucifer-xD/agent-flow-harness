@@ -304,6 +304,7 @@ class BrowserManager:
         profile = self._profile() / Path(exe).stem.lower()  # the same profile as DevTools mode: one set of sign-ins
         profile.mkdir(parents=True, exist_ok=True)
         await self._close_stale(profile / "DevToolsActivePort")
+        self._clean_exit(profile)
         args = [exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--password-store=basic",
                 "--window-position=0,0", f"--window-size={VIEWPORT[0]},{VIEWPORT[1]}", "--disable-features=Translate",
                 "--use-angle=swiftshader", "--enable-unsafe-swiftshader", url or "about:blank"]
@@ -324,6 +325,19 @@ class BrowserManager:
                 pass
         self.screen = screen
         log.info("browser started: %s in normal mode on %s", Path(exe).name, self.display)
+
+    @staticmethod
+    def _clean_exit(profile: Path) -> None:
+        """Chrome stopped by a restart of AFH asks "Restore pages?" over the page: mark its last exit as a normal one."""
+        prefs = profile / "Default" / "Preferences"
+        try:
+            data = json.loads(prefs.read_text(encoding="utf-8"))
+            prof = data.setdefault("profile", {})
+            if prof.get("exit_type") != "Normal" or prof.get("exited_cleanly") is False:
+                prof["exit_type"], prof["exited_cleanly"] = "Normal", True
+                prefs.write_text(json.dumps(data), encoding="utf-8")
+        except (OSError, ValueError, AttributeError):
+            pass
 
     async def _close_screen(self) -> None:
         if self.screen is not None:

@@ -191,6 +191,7 @@ class Screen:
     async def go(self, url: str) -> None:
         """Type an address into the address bar, like a person does."""
         self.url = url
+        self._event("Page.frameNavigated", {"frame": {"url": url}})  # the live view's address bar
         await self._xdo("key", "--clearmodifiers", "ctrl+l")
         await self._xdo("type", "--delay", "4", "--", url)
         await self._xdo("key", "Return")
