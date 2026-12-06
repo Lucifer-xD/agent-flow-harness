@@ -177,13 +177,13 @@ Future<void> sendTo(Pc pc, Provider p, {List<Map<String, dynamic>>? known}) asyn
 
 /// What a sync did.
 class Synced {
-  int sent = 0, brought = 0;
+  int sent = 0, brought = 0, removed = 0;
 }
 
 /// Makes the providers of this phone and of a computer one set. What the phone has goes there (its
 /// accounts are added to a provider that is already there, nothing of the computer's is replaced), and
 /// what the computer has comes here, with every account. Keys and sign-ins travel sealed. A provider the
-/// user removed from this phone is not brought back by itself.
+/// user removed from this phone is not brought back by itself, and it is removed there too.
 Future<Synced> syncProviders(Pc pc) async {
   final out = Synced();
   if (!pc.computer.atLeast(1, 50)) return out;
@@ -199,6 +199,34 @@ Future<Synced> syncProviders(Pc pc) async {
   final got = Map<String, dynamic>.from(state['got'] as Map? ?? const {});
   final gone = s.strings('sync.gone').toSet();
   final there = await computerProviders(pc);
+  // one set: what the user removed on this phone goes from there too (the ChatGPT plan stays, it is that machine's own sign-in)
+  final freeOn = s.strings('free.on').toSet();
+  bool here(String id) => (s.accounts[id] ?? const []).isNotEmpty || freeOn.contains(id);
+  for (final x in [...there]) {
+    final id = '${x['id']}';
+    if (!gone.contains(id) || id == 'chatgpt-plan' || here(id)) continue;
+    try {
+      await pc.delete('/api/providers/${Uri.encodeComponent(id)}');
+      there.remove(x);
+      sent.remove(id);
+      got.remove(id);
+      out.removed++;
+    } catch (_) {}
+  }
+  // the free ones (no key, no account) are one set too
+  for (final p in providers) {
+    if (!p.free || (s.accounts[p.id] ?? const []).isNotEmpty) continue; // with a key it travels like any other
+    final onThere = there.any((x) => x['id'] == p.id);
+    if (freeOn.contains(p.id) && !onThere) {
+      try {
+        await pc.post('/api/providers', {'catalog': p.id});
+        out.sent++;
+      } catch (_) {}
+    } else if (onThere && !freeOn.contains(p.id) && !gone.contains(p.id)) {
+      s.put('free.on', {...s.strings('free.on'), p.id}.toList(), quiet: true);
+      out.brought++;
+    }
+  }
   final ids = {for (final x in there) '${x['id']}'};
   for (final p in [...providers]) {
     if ((s.accounts[p.id] ?? const []).isEmpty || p.login == 'chatgpt-plan') continue; // one sign-in per device (see HostPlanSignIn)

@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 2.13.1 (2026-12-06)
+
+**One set of providers for AFH and Rafiq, really**
+
+- **Removed on the phone, removed from Rafiq:** a provider you disconnect in AFH on the phone now goes from Rafiq's machine too, so Rafiq's model list no longer keeps providers you can't remove. Only the model choice stays separate: one for AFH, one for Rafiq. Rafiq's own ChatGPT plan sign-in stays, it belongs to that machine.
+- **Free models in both or in neither:** Kilo Gateway's free models are on for AFH and Rafiq together; turning them on from Rafiq's model list turns them on in AFH too.
+- **Why Google Antigravity isn't in Rafiq's list:** Rafiq's model list now says it: Google's terms allow Antigravity only in Antigravity itself and Google turns accounts off for it, and Rafiq works all day. Your Antigravity models stay in AFH.
+
 ## 1.63.0 and phone app 2.13.0 (2026-12-06)
 
 **Muse (web): Muse Spark on your own muse.ai account**

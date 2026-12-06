@@ -1029,6 +1029,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
     await Settings.i.removeAccounts(p.id);
     if (p.free) Settings.i.put('free.on', Settings.i.strings('free.on').where((x) => x != p.id).toList(), quiet: true);
     Settings.i.put('sync.gone', {...Settings.i.strings('sync.gone'), p.id}.toList(), quiet: true); // not brought back from a computer by itself
+    unawaited(Rafiq.i.shareProviders(force: true)); // and it goes from Rafiq's machine too: one set
     await Settings.i.setShared(p.id, null);
     if (p.needsAddress) Settings.i.setBaseUrl(p.id, null);
     if (p.login == 'chatgpt-web') await ChatgptSignInScreen.forget();

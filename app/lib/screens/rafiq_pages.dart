@@ -2077,6 +2077,10 @@ class _RafiqExtrasState extends State<_RafiqExtras> {
     setState(() => _freeBusy = true);
     try {
       await pc.post('/api/providers', {'catalog': 'kilo'});
+      // one set of providers: they are on in AFH on this phone too, and no longer taken as removed here
+      final s = Settings.i;
+      s.put('free.on', {...s.strings('free.on'), 'kilo'}.toList(), quiet: true);
+      s.put('sync.gone', [for (final x in s.strings('sync.gone')) if (x != 'kilo') x], quiet: true);
       try {
         await pc.post('/api/providers/kilo/refresh');
       } catch (_) {} // the list it ships with is enough to start
@@ -2110,7 +2114,9 @@ class _RafiqExtrasState extends State<_RafiqExtras> {
     final models = asList(d['models']);
     final plan = !models.any((m) => m['providerID'] == 'chatgpt-plan');
     final free = !models.any((m) => m['providerID'] == 'kilo');
-    if (!plan && !free) return const SizedBox();
+    // the phone's providers are Rafiq's too, all but Google Antigravity: say why its models are missing here
+    final ag = (Settings.i.accounts['antigravity'] ?? const []).isNotEmpty;
+    if (!plan && !free && !ag) return const SizedBox();
     return Padding(
       padding: const EdgeInsets.fromLTRB(gutter, 6, gutter, 0),
       child: Group(
@@ -2130,6 +2136,12 @@ class _RafiqExtrasState extends State<_RafiqExtras> {
               icon: LucideIcons.gift,
               trail: _freeBusy ? const Pulse(size: 16) : Icon(LucideIcons.chevronRight, size: 16, color: p.text3),
               onTap: _freeBusy ? null : _useFree,
+            ),
+          if (ag)
+            Tile(
+              t('Google Antigravity is for AFH only'),
+              sub: t("{} doesn't run on it: Google's terms allow it only in Antigravity itself, and Google turns accounts off for it. Your Antigravity models stay in AFH.", Rafiq.i.name),
+              icon: LucideIcons.shield,
             ),
         ],
       ),

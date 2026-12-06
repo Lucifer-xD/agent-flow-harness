@@ -261,12 +261,12 @@ class _Channel {
       final first = Completer<List<int>>();
       _Channel? ch;
       void ended() {
-        if (ch != null) return ch!._onDone();
+        if (ch != null) return ch._onDone();
         if (!first.isCompleted) first.completeError(StateError('closed'));
       }
 
       ws.listen((m) {
-        if (ch != null) return ch!._onData(m);
+        if (ch != null) return ch._onData(m);
         if (!first.isCompleted && m is List<int>) first.complete(m);
       }, onDone: ended, onError: (Object _) => ended(), cancelOnError: true);
       try {

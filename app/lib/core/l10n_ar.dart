@@ -1510,4 +1510,8 @@ const Map<String, String> ar = {
       'Muse Spark على حسابك في muse.ai، بحدوده المجانية. يستخدم AFH دائمًا محادثة جانبية، وليس محادثة Muse الرئيسية أبدًا.',
   'Sign in to Muse': 'سجّل الدخول إلى Muse',
   "Muse Spark, Meta's agent model, on your muse.ai account": 'Muse Spark، نموذج الوكيل من Meta، على حسابك في muse.ai',
+  // Rafiq and Google Antigravity
+  'Google Antigravity is for AFH only': 'Google Antigravity لـ AFH فقط',
+  "{} doesn't run on it: Google's terms allow it only in Antigravity itself, and Google turns accounts off for it. Your Antigravity models stay in AFH.":
+      'لا يعمل {} عليه: شروط Google تسمح به داخل Antigravity نفسه فقط، وتوقف Google الحسابات بسببه. تبقى نماذج Antigravity في AFH.',
 };
