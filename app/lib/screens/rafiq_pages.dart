@@ -67,20 +67,13 @@ class AppMark extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.lerp(colour, Colors.white, .16)!, colour, Color.lerp(colour, Colors.black, .18)!],
-        ),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(colour, Colors.white, .16)!, colour, Color.lerp(colour, Colors.black, .18)!]),
         borderRadius: BorderRadius.circular(size * .3),
         boxShadow: [BoxShadow(color: colour.withValues(alpha: .35), blurRadius: size * .3, offset: Offset(0, size * .1))],
       ),
       child: svg != null
           ? SvgPicture.string(svg, width: size * .52, height: size * .52, colorFilter: ColorFilter.mode(ink, BlendMode.srcIn))
-          : Text(
-              letters.isEmpty ? '?' : letters,
-              style: TextStyle(fontFamily: 'Geist', fontSize: size * (letters.length > 1 ? .34 : .44), height: 1, fontWeight: FontWeight.w700, color: ink),
-            ),
+          : Text(letters.isEmpty ? '?' : letters, style: TextStyle(fontFamily: 'Geist', fontSize: size * (letters.length > 1 ? .34 : .44), height: 1, fontWeight: FontWeight.w700, color: ink)),
     );
   }
 }
@@ -224,8 +217,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
       var got = await Rafiq.i.appsDo({'op': 'custom', 'url': url});
       if (!mounted) return;
       if (got['needs'] == 'token') {
-        final token =
-            (await askText(context, t('This app wants an access token'), hint: t('Paste the token from the app'), action: t('Connect')))?.trim() ?? '';
+        final token = (await askText(context, t('This app wants an access token'), hint: t('Paste the token from the app'), action: t('Connect')))?.trim() ?? '';
         if (token.isEmpty || !mounted) return;
         got = await Rafiq.i.appsDo({'op': 'custom', 'url': url, 'token': token});
         if (!mounted) return;
@@ -253,13 +245,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
       context,
       (ctx) => Look(
         pal: ctx.p.withAccent(rafiqInk(widget.accent, ctx.p)),
-        child: _AppSheet(
-          c,
-          accent: widget.accent,
-          google: asMap(_data?['google']),
-          onConnect: (token) => _connect(c, token: token),
-          onDo: _do,
-        ),
+        child: _AppSheet(c, accent: widget.accent, google: asMap(_data?['google']), onConnect: (token) => _connect(c, token: token), onDo: _do),
       ),
     );
   }
@@ -270,37 +256,19 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
     final a = widget.accent;
     final r = Rafiq.i;
     if (_data == null) {
-      return _error != null
-          ? Center(
-              child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _error!, action: t('Try again'), onTap: _load),
-            )
-          : const Center(child: Pulse(size: 22));
+      return _error != null ? Center(child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _error!, action: t('Try again'), onTap: _load)) : const Center(child: Pulse(size: 22));
     }
     final all = _all;
-    final mine = [
-      for (final c in all)
-        if (c['state'] != 'off') c,
-    ];
-    final cats = [
-      for (final c in asList(_data!['categories']))
-        if (all.any((x) => x['category'] == c['id'])) c,
-    ];
+    final mine = [for (final c in all) if (c['state'] != 'off') c];
+    final cats = [for (final c in asList(_data!['categories'])) if (all.any((x) => x['category'] == c['id'])) c];
     final q = _q.trim().toLowerCase();
     final address = q.startsWith('http://') || q.startsWith('https://'); // an address, not a name: it is connected as typed
     final shown = [
       for (final c in all)
         if (c['state'] == 'off' || q.isNotEmpty)
-          if (q.isEmpty
-              ? (_cat == 'all' || c['category'] == _cat)
-              : ('${c['name']}'.toLowerCase().contains(q) || '${c['description'] ?? ''}'.toLowerCase().contains(q)))
-            c,
+          if (q.isEmpty ? (_cat == 'all' || c['category'] == _cat) : ('${c['name']}'.toLowerCase().contains(q) || '${c['description'] ?? ''}'.toLowerCase().contains(q))) c,
     ];
-    final more = q.isEmpty
-        ? const <J>[]
-        : [
-            for (final m in asList(_data!['more']))
-              if ('${m['name']}'.toLowerCase().contains(q)) m,
-          ];
+    final more = q.isEmpty ? const <J>[] : [for (final m in asList(_data!['more'])) if ('${m['name']}'.toLowerCase().contains(q)) m];
     return CustomScrollView(
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -330,12 +298,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 10),
-            child: Field(
-              _search,
-              hint: t('Search {} apps…', all.length + asList(_data!['more']).length),
-              icon: LucideIcons.search,
-              onChanged: (v) => setState(() => _q = v),
-            ),
+            child: Field(_search, hint: t('Search {} apps…', all.length + asList(_data!['more']).length), icon: LucideIcons.search, onChanged: (v) => setState(() => _q = v)),
           ),
         ),
         if (q.isEmpty)
@@ -347,11 +310,7 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
                 padding: const EdgeInsets.symmetric(horizontal: gutter),
                 children: [
                   Pill(t('All'), on: _cat == 'all', onTap: () => setState(() => _cat = 'all')),
-                  for (final c in cats)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 8),
-                      child: Pill(_catName(c), on: _cat == c['id'], max: 260, onTap: () => setState(() => _cat = '${c['id']}')),
-                    ),
+                  for (final c in cats) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Pill(_catName(c), on: _cat == c['id'], max: 260, onTap: () => setState(() => _cat = '${c['id']}'))),
                 ],
               ),
             ),
@@ -444,11 +403,7 @@ class _Plugged extends StatelessWidget {
                   child: Container(
                     width: 18,
                     height: 18,
-                    decoration: BoxDecoration(
-                      color: ok ? accent : (bad ? p.bad : p.fill2),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: p.bg, width: 2.5),
-                    ),
+                    decoration: BoxDecoration(color: ok ? accent : (bad ? p.bad : p.fill2), shape: BoxShape.circle, border: Border.all(color: p.bg, width: 2.5)),
                     child: ok
                         ? Icon(LucideIcons.check, size: 10, color: onRafiq(accent))
                         : bad
@@ -459,19 +414,8 @@ class _Plugged extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              '${c['name']}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: T.tiny.copyWith(color: p.text),
-            ),
-            if (!ok)
-              Text(
-                _stateWords(st),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: T.tiny.copyWith(color: bad ? p.bad : p.text3, fontSize: 10, fontWeight: FontWeight.w400),
-              ),
+            Text('${c['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text)),
+            if (!ok) Text(_stateWords(st), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: bad ? p.bad : p.text3, fontSize: 10, fontWeight: FontWeight.w400)),
           ],
         ),
       ),
@@ -497,15 +441,7 @@ class _AppCard extends StatelessWidget {
           color: p.surface,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: p.line),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.alphaBlend(colour.withValues(alpha: p.dark ? .16 : .1), p.surface),
-              p.surface,
-            ],
-            stops: const [0, .7],
-          ),
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.alphaBlend(colour.withValues(alpha: p.dark ? .16 : .1), p.surface), p.surface], stops: const [0, .7]),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,20 +463,10 @@ class _AppCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 11),
-            Text(
-              '${c['name']}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: T.h3.copyWith(color: p.text),
-            ),
+            Text('${c['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text)),
             const SizedBox(height: 3),
             Expanded(
-              child: Text(
-                '${c['description'] ?? ''}',
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: T.tiny.copyWith(color: p.text2, fontWeight: FontWeight.w400, height: 1.35),
-              ),
+              child: Text('${c['description'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2, fontWeight: FontWeight.w400, height: 1.35)),
             ),
           ],
         ),
@@ -600,31 +526,16 @@ class _AppSheetState extends State<_AppSheet> {
           const SizedBox(height: 14),
           Text('${c['name']}', style: T.title.copyWith(color: p.text)),
           const SizedBox(height: 6),
-          Text(
-            '${c['description'] ?? ''}',
-            textAlign: TextAlign.center,
-            style: T.sub.copyWith(color: p.text2),
-          ),
+          Text('${c['description'] ?? ''}', textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text2)),
           const SizedBox(height: 18),
           if (st == 'off' || st == 'signin' || st == 'error') ...[
-            if (st != 'off' && '${c['error'] ?? ''}'.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Note('${c['error']}', icon: LucideIcons.circleAlert, color: p.bad),
-              ),
+            if (st != 'off' && '${c['error'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Note('${c['error']}', icon: LucideIcons.circleAlert, color: p.bad)),
             if (needsGoogle)
               Note(t('Google apps are connected on the computer for now: open AFH on {} → {} → Apps.', r.host?.name ?? '', r.name), icon: LucideIcons.monitor)
             else ...[
               if (auth == 'token') ...[
                 Field(_token, hint: '${tokenInfo['label'] ?? t('Access token')}', icon: LucideIcons.keyRound, secret: true),
-                if ('${tokenInfo['help'] ?? ''}'.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      '${tokenInfo['help']}',
-                      style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400),
-                    ),
-                  ),
+                if ('${tokenInfo['help'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${tokenInfo['help']}', style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400))),
                 const SizedBox(height: 12),
               ],
               _ConnectBtn(
@@ -636,12 +547,7 @@ class _AppSheetState extends State<_AppSheet> {
               const SizedBox(height: 10),
               Text(
                 signsIn
-                    ? t(
-                        '{} opens its sign-in page here. Approve it and you are done: the sign-in is kept on {}, where {} lives.',
-                        '${c['name']}',
-                        r.host?.name ?? '',
-                        r.name,
-                      )
+                    ? t('{} opens its sign-in page here. Approve it and you are done: the sign-in is kept on {}, where {} lives.', '${c['name']}', r.host?.name ?? '', r.name)
                     : auth == 'token'
                     ? t('The token is kept on {}, where {} lives.', r.host?.name ?? '', r.name)
                     : t('No sign-in needed.'),
@@ -652,11 +558,7 @@ class _AppSheetState extends State<_AppSheet> {
           ] else if (st == 'signing-in') ...[
             const Pulse(size: 22),
             const SizedBox(height: 12),
-            Text(
-              t('Waiting for you to approve on {}\'s page…', '${c['name']}'),
-              textAlign: TextAlign.center,
-              style: T.sub.copyWith(color: p.text),
-            ),
+            Text(t('Waiting for you to approve on {}\'s page…', '${c['name']}'), textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text)),
             const SizedBox(height: 14),
             Btn(t('Cancel'), kind: Kind.soft, busy: _busy, onTap: () => _run(() => widget.onDo({'op': 'cancel', 'id': c['id']}))),
           ] else ...[
@@ -667,7 +569,11 @@ class _AppSheetState extends State<_AppSheet> {
                   sub: st == 'connected' ? (tools > 0 ? t('{} new tools for {}', tools, r.name) : t('Its tools show up as soon as it lists them')) : null,
                   lead: Dot(st == 'connected' ? a : p.warn, size: 10),
                 ),
-                ToggleTile(t('{} may use it', r.name), st != 'paused', (v) => _run(() => widget.onDo({'op': 'enabled', 'id': c['id'], 'enabled': v}))),
+                ToggleTile(
+                  t('{} may use it', r.name),
+                  st != 'paused',
+                  (v) => _run(() => widget.onDo({'op': 'enabled', 'id': c['id'], 'enabled': v})),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -677,14 +583,7 @@ class _AppSheetState extends State<_AppSheet> {
               icon: LucideIcons.unplug,
               busy: _busy,
               onTap: () async {
-                if (!await confirm(
-                  context,
-                  t('Disconnect {}?', '${c['name']}'),
-                  t('{} forgets its sign-in. You can connect it again any time.', r.name),
-                  t('Disconnect'),
-                  danger: true,
-                ))
-                  return;
+                if (!await confirm(context, t('Disconnect {}?', '${c['name']}'), t('{} forgets its sign-in. You can connect it again any time.', r.name), t('Disconnect'), danger: true)) return;
                 await _run(() => widget.onDo({'op': 'disconnect', 'id': c['id']}));
               },
             ),
@@ -709,11 +608,7 @@ class _ConnectBtn extends StatelessWidget {
       child: Container(
         height: 54,
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: accent,
-          borderRadius: BorderRadius.circular(19),
-          boxShadow: [BoxShadow(color: accent.withValues(alpha: .42), blurRadius: 22, offset: const Offset(0, 7))],
-        ),
+        decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(19), boxShadow: [BoxShadow(color: accent.withValues(alpha: .42), blurRadius: 22, offset: const Offset(0, 7))]),
         child: busy
             ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: on))
             : Row(
@@ -860,11 +755,7 @@ class _RadarState extends State<_Radar> with SingleTickerProviderStateMixin {
             width: widget.size * .34,
             height: widget.size * .34,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: p.surface,
-              shape: BoxShape.circle,
-              border: Border.all(color: p.line),
-            ),
+            decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle, border: Border.all(color: p.line)),
             child: Text('$on', style: T.h2.copyWith(color: p.text, height: 1)),
           ),
         ],
@@ -882,11 +773,7 @@ class _RadarPaint extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero), r = size.width / 2;
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()..shader = RadialGradient(colors: [accent.withValues(alpha: .2), accent.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: c, radius: r)),
-    );
+    canvas.drawCircle(c, r, Paint()..shader = RadialGradient(colors: [accent.withValues(alpha: .2), accent.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: c, radius: r)));
     final ring = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
@@ -904,11 +791,7 @@ class _RadarPaint extends CustomPainter {
       canvas.drawCircle(
         Offset.zero,
         r,
-        Paint()
-          ..shader = SweepGradient(
-            colors: [accent.withValues(alpha: 0), accent.withValues(alpha: 0), accent.withValues(alpha: .5)],
-            stops: const [0, .78, 1],
-          ).createShader(Rect.fromCircle(center: Offset.zero, radius: r)),
+        Paint()..shader = SweepGradient(colors: [accent.withValues(alpha: 0), accent.withValues(alpha: 0), accent.withValues(alpha: .5)], stops: const [0, .78, 1]).createShader(Rect.fromCircle(center: Offset.zero, radius: r)),
       );
       canvas.restore();
     }
@@ -962,14 +845,9 @@ class _TriggersList extends StatelessWidget {
       return;
     }
     final (_, title, colour, _) = _trigKinds[kind]!;
-    final body = await sheet<J>(
-      context,
-      (x) => _TrigForm(kind: kind, colour: colour),
-      title: t(title),
-    );
+    final body = await sheet<J>(context, (x) => _TrigForm(kind: kind, colour: colour), title: t(title));
     if (body == null || !context.mounted) return;
-    if (await _change(context, body) && context.mounted)
-      toast(context, kind == 'hook' ? t('The link is ready: tap the card to copy it') : t('{} is watching', r.name), icon: LucideIcons.radar);
+    if (await _change(context, body) && context.mounted) toast(context, kind == 'hook' ? t('The link is ready: tap the card to copy it') : t('{} is watching', r.name), icon: LucideIcons.radar);
   }
 
   String _status(J j) {
@@ -1002,11 +880,7 @@ class _TriggersList extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(t('Update AFH on {}\'s computer', r.name), style: T.h3.copyWith(color: p.text)),
                 const SizedBox(height: 4),
-                Text(
-                  t('Then it can watch things for you and wake up when they happen.'),
-                  textAlign: TextAlign.center,
-                  style: T.small.copyWith(color: p.text2),
-                ),
+                Text(t('Then it can watch things for you and wake up when they happen.'), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text2)),
               ],
             ),
           ),
@@ -1034,11 +908,7 @@ class _TriggersList extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        on == 0
-                            ? t('Nothing on watch yet')
-                            : on == 1
-                            ? t('{} is watching one thing', r.name)
-                            : t('{} is watching {} things', r.name, on),
+                        on == 0 ? t('Nothing on watch yet') : on == 1 ? t('{} is watching one thing', r.name) : t('{} is watching {} things', r.name, on),
                         style: T.h2.copyWith(color: p.text),
                       ),
                       const SizedBox(height: 4),
@@ -1067,9 +937,7 @@ class _TriggersList extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    paired
-                        ? t('Reaches you on Telegram') + ('${tg['bot'] ?? ''}'.isEmpty ? '' : ' · @${tg['bot']}')
-                        : t('Hear it with AFH closed: connect Telegram'),
+                    paired ? t('Reaches you on Telegram') + ('${tg['bot'] ?? ''}'.isEmpty ? '' : ' · @${tg['bot']}') : t('Hear it with AFH closed: connect Telegram'),
                     style: T.label.copyWith(color: paired ? p.good : p.text),
                   ),
                 ),
@@ -1105,19 +973,9 @@ class _TriggersList extends StatelessWidget {
                         child: Icon(e.value.$1, size: 18, color: e.value.$3),
                       ),
                       const Spacer(),
-                      Text(
-                        t(e.value.$2),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.row.copyWith(color: p.text),
-                      ),
+                      Text(t(e.value.$2), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text)),
                       const SizedBox(height: 1),
-                      Text(
-                        t(e.value.$4),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400),
-                      ),
+                      Text(t(e.value.$4), maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
                     ],
                   ),
                 ),
@@ -1166,19 +1024,9 @@ class _TriggersList extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      '${j['name'] ?? t('Trigger')}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: T.row.copyWith(color: p.text),
-                                    ),
+                                    Text('${j['name'] ?? t('Trigger')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text)),
                                     const SizedBox(height: 1),
-                                    Text(
-                                      t('When {}', _trigWhat(j)),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: T.tiny.copyWith(color: p.text2),
-                                    ),
+                                    Text(t('When {}', _trigWhat(j)), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),
                                   ],
                                 ),
                               ),
@@ -1188,12 +1036,7 @@ class _TriggersList extends StatelessWidget {
                           ),
                           if ('${j['prompt'] ?? ''}'.isNotEmpty) ...[
                             const SizedBox(height: 10),
-                            Text(
-                              '${j['prompt']}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: T.small.copyWith(color: p.text),
-                            ),
+                            Text('${j['prompt']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text)),
                           ],
                           if (j['kind'] == 'hook' && link.isEmpty) ...[
                             const SizedBox(height: 8),
@@ -1202,27 +1045,9 @@ class _TriggersList extends StatelessWidget {
                           const SizedBox(height: 9),
                           Row(
                             children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: bad
-                                      ? p.bad
-                                      : _ms(j['lastFired']) > 0
-                                      ? colour
-                                      : p.text3,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
+                              Container(width: 6, height: 6, decoration: BoxDecoration(color: bad ? p.bad : _ms(j['lastFired']) > 0 ? colour : p.text3, shape: BoxShape.circle)),
                               const SizedBox(width: 7),
-                              Expanded(
-                                child: Text(
-                                  _status(j),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: T.tiny.copyWith(color: bad ? p.bad : p.text3),
-                                ),
-                              ),
+                              Expanded(child: Text(_status(j), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: bad ? p.bad : p.text3))),
                             ],
                           ),
                         ],
@@ -1234,11 +1059,7 @@ class _TriggersList extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 4),
-        Text(
-          t('Or just say it in the chat: "when a mail from Sara arrives, tell me".'),
-          textAlign: TextAlign.center,
-          style: T.small.copyWith(color: p.text3),
-        ),
+        Text(t('Or just say it in the chat: "when a mail from Sara arrives, tell me".'), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text3)),
       ],
     );
   }
@@ -1254,11 +1075,7 @@ class _TrigForm extends StatefulWidget {
 }
 
 class _TrigFormState extends State<_TrigForm> {
-  final _name = TextEditingController(),
-      _url = TextEditingController(),
-      _says = TextEditingController(),
-      _path = TextEditingController(),
-      _then = TextEditingController();
+  final _name = TextEditingController(), _url = TextEditingController(), _says = TextEditingController(), _path = TextEditingController(), _then = TextEditingController();
   int _minutes = 5;
 
   @override
@@ -1274,27 +1091,13 @@ class _TrigFormState extends State<_TrigForm> {
     final then = _then.text.trim();
     var url = _url.text.trim();
     if (then.isEmpty || (kind == 'page' && url.isEmpty) || (kind == 'folder' && _path.text.trim().isEmpty)) {
-      toast(
-        context,
-        kind == 'page' && url.isEmpty
-            ? t('Give the page\'s address')
-            : kind == 'folder' && _path.text.trim().isEmpty
-            ? t('Give the folder')
-            : t('Say what to do when it happens'),
-        bad: true,
-      );
+      toast(context, kind == 'page' && url.isEmpty ? t('Give the page\'s address') : kind == 'folder' && _path.text.trim().isEmpty ? t('Give the folder') : t('Say what to do when it happens'), bad: true);
       return;
     }
     if (url.isNotEmpty && !url.startsWith(RegExp(r'https?://', caseSensitive: false))) url = 'https://$url';
     final host = url.replaceFirst(RegExp(r'^https?://(www\.)?', caseSensitive: false), '').split('/').first;
     final folder = _path.text.trim().split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull ?? '';
-    final name = _name.text.trim().isNotEmpty
-        ? _name.text.trim()
-        : switch (kind) {
-            'page' => host,
-            'folder' => folder,
-            _ => t('Link'),
-          };
+    final name = _name.text.trim().isNotEmpty ? _name.text.trim() : switch (kind) { 'page' => host, 'folder' => folder, _ => t('Link') };
     Navigator.pop<J>(context, {
       'action': 'add',
       'kind': kind,
@@ -1327,41 +1130,25 @@ class _TrigFormState extends State<_TrigForm> {
               Field(_path, label: t('A folder on {}\'s computer', r.name), hint: r'C:\Users\me\Downloads', auto: true, code: true),
               const SizedBox(height: 12),
             ],
-            if (kind == 'hook') ...[Field(_name, label: t('A name for it'), hint: t('Shop orders'), auto: true), const SizedBox(height: 12)],
+            if (kind == 'hook') ...[
+              Field(_name, label: t('A name for it'), hint: t('Shop orders'), auto: true),
+              const SizedBox(height: 12),
+            ],
             Field(
               _then,
               label: t('Then {} should…', r.name),
-              hint: switch (kind) {
-                'page' => t('Tell me the price and whether it is worth it'),
-                'folder' => t('Tell me what it is'),
-                _ => t('Add the order to my sheet and tell me the total'),
-              },
+              hint: switch (kind) { 'page' => t('Tell me the price and whether it is worth it'), 'folder' => t('Tell me what it is'), _ => t('Add the order to my sheet and tell me the total') },
               lines: 2,
               maxLines: 6,
             ),
             const SizedBox(height: 12),
             if (kind == 'page') ...[
-              Seg(
-                [t('5 min'), t('15 min'), t('Hourly')],
-                _minutes == 5
-                    ? 0
-                    : _minutes == 15
-                    ? 1
-                    : 2,
-                (i) => setState(() => _minutes = const [5, 15, 60][i]),
-              ),
+              Seg([t('5 min'), t('15 min'), t('Hourly')], _minutes == 5 ? 0 : _minutes == 15 ? 1 : 2, (i) => setState(() => _minutes = const [5, 15, 60][i])),
               const SizedBox(height: 6),
-              Text(
-                t('How often it looks'),
-                textAlign: TextAlign.center,
-                style: T.tiny.copyWith(color: p.text3),
-              ),
+              Text(t('How often it looks'), textAlign: TextAlign.center, style: T.tiny.copyWith(color: p.text3)),
             ],
             if (kind == 'hook')
-              Text(
-                t('You get a private link. Whatever opens it (a shop\'s webhook, a script, an iPhone Shortcut) wakes it at once with what was sent.'),
-                style: T.small.copyWith(color: p.text2),
-              ),
+              Text(t('You get a private link. Whatever opens it (a shop\'s webhook, a script, an iPhone Shortcut) wakes it at once with what was sent.'), style: T.small.copyWith(color: p.text2)),
             const SizedBox(height: 14),
             Btn(kind == 'hook' ? t('Make the link') : t('Start watching'), icon: LucideIcons.radar, onTap: _go),
           ],
@@ -1373,11 +1160,8 @@ class _TrigFormState extends State<_TrigForm> {
 
 // ---- Telegram: where it reaches you with AFH closed -----------------------------------------
 
-Future<void> openRafiqTelegram(BuildContext context, Color accent) => sheet<void>(
-  context,
-  (ctx) => Look(pal: ctx.p.withAccent(rafiqInk(accent, ctx.p)), child: const _TelegramSheet()),
-  title: t('{} on Telegram', Rafiq.i.name),
-);
+Future<void> openRafiqTelegram(BuildContext context, Color accent) =>
+    sheet<void>(context, (ctx) => Look(pal: ctx.p.withAccent(rafiqInk(accent, ctx.p)), child: const _TelegramSheet()), title: t('{} on Telegram', Rafiq.i.name));
 
 class _TelegramSheet extends StatefulWidget {
   const _TelegramSheet();
@@ -1449,9 +1233,7 @@ class _TelegramSheetState extends State<_TelegramSheet> {
                 child: Text('$n', style: T.tiny.copyWith(color: blue)),
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: Text(text, style: T.small.copyWith(color: p.text2)),
-              ),
+              Expanded(child: Text(text, style: T.small.copyWith(color: p.text2))),
             ],
           ),
         );
@@ -1477,10 +1259,7 @@ class _TelegramSheetState extends State<_TelegramSheet> {
                             ? t('Connected. What {} says on its own reaches you on @{}, and you can write to it there.', r.name, bot)
                             : on
                             ? t('One tap left: open @{} in Telegram and press Start, so it knows it is you.', bot)
-                            : t(
-                                'Write to {} from Telegram, and hear from it there when a routine or a trigger has something for you, with AFH closed.',
-                                r.name,
-                              ),
+                            : t('Write to {} from Telegram, and hear from it there when a routine or a trigger has something for you, with AFH closed.', r.name),
                         style: T.small.copyWith(color: p.text2),
                       ),
                     ),
@@ -1497,30 +1276,11 @@ class _TelegramSheetState extends State<_TelegramSheet> {
                   const SizedBox(height: 12),
                   Field(_token, hint: '123456789:AAH…', secret: true, code: true, onDone: () => _do({'action': 'telegram', 'token': _token.text.trim()})),
                   const SizedBox(height: 12),
-                  Btn(
-                    t('Connect'),
-                    busy: _busy,
-                    onTap: () => _token.text.trim().isEmpty
-                        ? toast(context, t('Paste the bot\'s token'), bad: true)
-                        : _do({'action': 'telegram', 'token': _token.text.trim()}),
-                  ),
+                  Btn(t('Connect'), busy: _busy, onTap: () => _token.text.trim().isEmpty ? toast(context, t('Paste the bot\'s token'), bad: true) : _do({'action': 'telegram', 'token': _token.text.trim()})),
                   const SizedBox(height: 10),
-                  Text(
-                    t('The bot is yours alone. Its token stays on the computer {} lives on.', r.name),
-                    textAlign: TextAlign.center,
-                    style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400),
-                  ),
+                  Text(t('The bot is yours alone. Its token stays on the computer {} lives on.', r.name), textAlign: TextAlign.center, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
                 ] else ...[
-                  if (!paired)
-                    Btn(t('Open @{}', bot), icon: LucideIcons.send, onTap: () => _open('${tg['link'] ?? 'https://t.me/$bot'}'))
-                  else
-                    Btn(
-                      t('Send a test'),
-                      icon: LucideIcons.send,
-                      kind: Kind.soft,
-                      busy: _busy,
-                      onTap: () => _do({'action': 'telegram-test'}, done: t('Sent: look at Telegram')),
-                    ),
+                  if (!paired) Btn(t('Open @{}', bot), icon: LucideIcons.send, onTap: () => _open('${tg['link'] ?? 'https://t.me/$bot'}')) else Btn(t('Send a test'), icon: LucideIcons.send, kind: Kind.soft, busy: _busy, onTap: () => _do({'action': 'telegram-test'}, done: t('Sent: look at Telegram'))),
                   const SizedBox(height: 10),
                   Btn(t('Disconnect'), kind: Kind.ghost, onTap: () => _do({'action': 'telegram-off'})),
                 ],
@@ -1551,23 +1311,14 @@ class _RoutinesList extends StatelessWidget {
   Future<void> _pickTime(BuildContext context) async {
     final r = Rafiq.i;
     final now = r.checkin.contains(':') ? r.checkin.split(':') : ['9', '00'];
-    final got = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: int.tryParse(now[0]) ?? 9, minute: int.tryParse(now[1]) ?? 0),
-    );
+    final got = await showTimePicker(context: context, initialTime: TimeOfDay(hour: int.tryParse(now[0]) ?? 9, minute: int.tryParse(now[1]) ?? 0));
     if (got == null || !context.mounted) return;
     await _change(context, {'action': 'checkin', 'time': '${got.hour.toString().padLeft(2, '0')}:${got.minute.toString().padLeft(2, '0')}'});
   }
 
   Future<void> _new(BuildContext context) async {
     final r = Rafiq.i;
-    final text = await askText(
-      context,
-      t('A new routine'),
-      hint: t('Every weekday at 8, check my inbox and tell me what matters'),
-      action: t('Ask {}', r.name),
-      lines: 3,
-    );
+    final text = await askText(context, t('A new routine'), hint: t('Every weekday at 8, check my inbox and tell me what matters'), action: t('Ask {}', r.name), lines: 3);
     if (text != null && text.trim().isNotEmpty) onAsk(t('Set up a routine: {}', text.trim()));
   }
 
@@ -1604,9 +1355,7 @@ class _RoutinesList extends StatelessWidget {
                         Text(t('Daily check-in'), style: T.row.copyWith(color: p.text)),
                         const SizedBox(height: 2),
                         Text(
-                          on
-                              ? t('Every day at {}. Tap to change.', r.checkin)
-                              : t('Once a day it looks at what it knows and tells you if something is worth your time.'),
+                          on ? t('Every day at {}. Tap to change.', r.checkin) : t('Once a day it looks at what it knows and tells you if something is worth your time.'),
                           style: T.small.copyWith(color: p.text2),
                         ),
                       ],
@@ -1632,11 +1381,7 @@ class _RoutinesList extends StatelessWidget {
                   const SizedBox(height: 10),
                   Text(t('Nothing on a schedule yet'), style: T.h3.copyWith(color: p.text)),
                   const SizedBox(height: 4),
-                  Text(
-                    t('Tell {} what to do and when, in plain words. It runs even when your phone is off.', r.name),
-                    textAlign: TextAlign.center,
-                    style: T.small.copyWith(color: p.text2),
-                  ),
+                  Text(t('Tell {} what to do and when, in plain words. It runs even when your phone is off.', r.name), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text2)),
                 ],
               ),
             ),
@@ -1660,35 +1405,18 @@ class _RoutinesList extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              '${j['name'] ?? t('Routine')}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: T.row.copyWith(color: p.text),
-                            ),
+                            Text('${j['name'] ?? t('Routine')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text)),
                             const SizedBox(height: 2),
                             Row(
                               children: [
                                 Icon(LucideIcons.clock, size: 12, color: accent),
                                 const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    '${j['when'] ?? ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: T.tiny.copyWith(color: p.text2),
-                                  ),
-                                ),
+                                Flexible(child: Text('${j['when'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2))),
                               ],
                             ),
                             if ('${j['prompt'] ?? ''}'.isNotEmpty) ...[
                               const SizedBox(height: 5),
-                              Text(
-                                '${j['prompt']}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: T.small.copyWith(color: p.text3),
-                              ),
+                              Text('${j['prompt']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
                             ],
                           ],
                         ),
@@ -1732,9 +1460,7 @@ class RafiqMemoryPage extends StatelessWidget {
         Rise(
           0,
           child: Text(
-            facts.isEmpty
-                ? t('{} remembers what matters as you talk: who you are, what you like, what it learned. Nothing yet.', r.name)
-                : t('What {} keeps in mind about you. Tap one to fix it or make it forget.', r.name),
+            facts.isEmpty ? t('{} remembers what matters as you talk: who you are, what you like, what it learned. Nothing yet.', r.name) : t('What {} keeps in mind about you. Tap one to fix it or make it forget.', r.name),
             style: T.sub.copyWith(color: p.text2),
           ),
         ),
@@ -1764,15 +1490,8 @@ class RafiqMemoryPage extends StatelessWidget {
                             onTap: !r.online
                                 ? null
                                 : () async {
-                                    final text = await askText(
-                                      context,
-                                      t('Remember this'),
-                                      value: idea.replaceAll('…', '').trimRight(),
-                                      action: t('Remember'),
-                                      lines: 3,
-                                    );
-                                    if (text != null && text.trim().isNotEmpty && context.mounted)
-                                      await _change(context, {'action': 'add', 'text': text.trim()});
+                                    final text = await askText(context, t('Remember this'), value: idea.replaceAll('…', '').trimRight(), action: t('Remember'), lines: 3);
+                                    if (text != null && text.trim().isNotEmpty && context.mounted) await _change(context, {'action': 'add', 'text': text.trim()});
                                   },
                           ),
                       ],
@@ -1809,11 +1528,7 @@ class RafiqMemoryPage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            f,
-                            textDirection: isRtl(f) ? TextDirection.rtl : TextDirection.ltr,
-                            style: T.sub.copyWith(color: p.text),
-                          ),
+                          Text(f, textDirection: isRtl(f) ? TextDirection.rtl : TextDirection.ltr, style: T.sub.copyWith(color: p.text)),
                           // it learned this by itself: kept loosely until the user says it is right (or a month passes)
                           if (r.unsure.contains(f))
                             Padding(
@@ -1832,10 +1547,7 @@ class RafiqMemoryPage extends StatelessWidget {
                                         children: [
                                           Icon(LucideIcons.check, size: 13, color: accent),
                                           const SizedBox(width: 5),
-                                          Text(
-                                            t('Right'),
-                                            style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w600),
-                                          ),
+                                          Text(t('Right'), style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w600)),
                                         ],
                                       ),
                                     ),
@@ -1913,15 +1625,7 @@ class RafiqSettingsPage extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 16),
-              child: SizedBox(
-                width: 52,
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: T.tiny.copyWith(color: p.text3),
-                ),
-              ),
+              child: SizedBox(width: 52, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3))),
             ),
             Expanded(
               child: SizedBox(
@@ -1933,30 +1637,16 @@ class RafiqSettingsPage extends StatelessWidget {
                   separatorBuilder: (_, _) => const SizedBox(width: 7),
                   itemBuilder: (_, i) {
                     final (value, label) = options[i];
-                    final on =
-                        '${look.raw[key] ?? (key == 'kind'
-                                ? 'box'
-                                : key == 'wear'
-                                ? 'none'
-                                : key == 'persona'
-                                ? 'cheerful'
-                                : '')}' ==
-                        value;
+                    final on = '${look.raw[key] ?? (key == 'kind' ? 'box' : key == 'wear' ? 'none' : key == 'persona' ? 'cheerful' : '')}' == value;
                     return Press(
-                      onTap: () => _set(context, {
-                        'look': {key: value, 'preset': ''},
-                      }),
+                      onTap: () => _set(context, {'look': {key: value, 'preset': ''}}),
                       scale: .95,
                       child: AnimatedContainer(
                         duration: med,
                         padding: const EdgeInsets.symmetric(horizontal: 13),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(color: on ? accent : p.fill, borderRadius: BorderRadius.circular(12)),
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          style: T.tiny.copyWith(color: on ? onRafiq(accent) : p.text2, fontWeight: FontWeight.w600),
-                        ),
+                        child: Text(label, maxLines: 1, style: T.tiny.copyWith(color: on ? onRafiq(accent) : p.text2, fontWeight: FontWeight.w600)),
                       ),
                     );
                   },
@@ -1970,33 +1660,22 @@ class RafiqSettingsPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Row(
           children: [
-            SizedBox(
-              width: 52,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: T.tiny.copyWith(color: p.text3),
-              ),
-            ),
+            SizedBox(width: 52, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3))),
             for (final (i, (value, label)) in options.indexed) ...[
               if (i > 0) const SizedBox(width: 7),
               Expanded(
                 child: Press(
-                  onTap: () => _set(context, {
-                    'look': {key: value, 'preset': ''},
-                  }),
+                  onTap: () => _set(context, {'look': {key: value, 'preset': ''}}),
                   scale: .95,
                   child: AnimatedContainer(
                     duration: med,
                     height: 36,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: '${look.raw[key] ?? ''}' == value ? accent : p.fill, borderRadius: BorderRadius.circular(12)),
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      style: T.tiny.copyWith(color: '${look.raw[key] ?? ''}' == value ? onRafiq(accent) : p.text2, fontWeight: FontWeight.w600),
+                    decoration: BoxDecoration(
+                      color: '${look.raw[key] ?? ''}' == value ? accent : p.fill,
+                      borderRadius: BorderRadius.circular(12),
                     ),
+                    child: Text(label, maxLines: 1, style: T.tiny.copyWith(color: '${look.raw[key] ?? ''}' == value ? onRafiq(accent) : p.text2, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ),
@@ -2019,7 +1698,13 @@ class RafiqSettingsPage extends StatelessWidget {
                   if (v != null && v.trim().isNotEmpty && context.mounted) await _set(context, {'name': v.trim()});
                 },
               ),
-              Tile(t('Thinks with'), value: '${m['name'] ?? ''}', icon: LucideIcons.sparkles, arrow: true, onTap: () => pickRafiqModel(context, accent)),
+              Tile(
+                t('Thinks with'),
+                value: '${m['name'] ?? ''}',
+                icon: LucideIcons.sparkles,
+                arrow: true,
+                onTap: () => pickRafiqModel(context, accent),
+              ),
               Tile(
                 t('Instructions'),
                 sub: instructions.isEmpty ? t('How you want it to work for you, always') : instructions,
@@ -2027,14 +1712,7 @@ class RafiqSettingsPage extends StatelessWidget {
                 icon: LucideIcons.scrollText,
                 arrow: true,
                 onTap: () async {
-                  final v = await askText(
-                    context,
-                    t('Instructions'),
-                    value: instructions,
-                    hint: t('Always answer me in Egyptian Arabic. Keep it short.'),
-                    action: t('Save'),
-                    lines: 6,
-                  );
+                  final v = await askText(context, t('Instructions'), value: instructions, hint: t('Always answer me in Egyptian Arabic. Keep it short.'), action: t('Save'), lines: 6);
                   if (v != null && context.mounted) await _set(context, {'instructions': v.trim()});
                 },
               ),
@@ -2043,12 +1721,7 @@ class RafiqSettingsPage extends StatelessWidget {
           Head(t('Personality')),
           Row(
             children: [
-              for (final (i, (id, label, icon)) in [
-                ('funny', t('Funny'), LucideIcons.laugh),
-                ('warm', t('Warm'), LucideIcons.heart),
-                ('calm', t('Calm'), LucideIcons.leaf),
-                ('pro', t('Pro'), LucideIcons.briefcase),
-              ].indexed) ...[
+              for (final (i, (id, label, icon)) in [('funny', t('Funny'), LucideIcons.laugh), ('warm', t('Warm'), LucideIcons.heart), ('calm', t('Calm'), LucideIcons.leaf), ('pro', t('Pro'), LucideIcons.briefcase)].indexed) ...[
                 if (i > 0) const SizedBox(width: 8),
                 Expanded(
                   child: Press(
@@ -2108,18 +1781,8 @@ class RafiqSettingsPage extends StatelessWidget {
                       children: [
                         RafiqFace(RafiqLook(c.asLook), size: 62, alive: false, floor: false),
                         const SizedBox(height: 6),
-                        Text(
-                          c.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          t(c.sub),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: T.tiny.copyWith(color: p.text3, fontSize: 10),
-                        ),
+                        Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+                        Text(t(c.sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontSize: 10)),
                       ],
                     ),
                   ),
@@ -2139,19 +1802,9 @@ class RafiqSettingsPage extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Text(look.character.isEmpty ? t('It drew this face itself.') : look.character, style: T.sub.copyWith(color: p.text2)),
-                        ),
+                        Expanded(child: Text(look.character.isEmpty ? t('It drew this face itself.') : look.character, style: T.sub.copyWith(color: p.text2))),
                         const SizedBox(width: 10),
-                        Btn(
-                          t('Its first body'),
-                          small: true,
-                          wide: false,
-                          kind: Kind.soft,
-                          onTap: () => _set(context, {
-                            'look': {'avatar': '', 'character': ''},
-                          }),
-                        ),
+                        Btn(t('Its first body'), small: true, wide: false, kind: Kind.soft, onTap: () => _set(context, {'look': {'avatar': '', 'character': ''}})),
                       ],
                     ),
                   ),
@@ -2162,23 +1815,14 @@ class RafiqSettingsPage extends StatelessWidget {
                     children: [
                       for (final (b1, b2) in _bodies)
                         Press(
-                          onTap: () => _set(context, {
-                            'look': {'body': b1, 'body2': b2},
-                          }),
+                          onTap: () => _set(context, {'look': {'body': b1, 'body2': b2}}),
                           scale: .86,
                           child: AnimatedContainer(
                             duration: med,
                             width: 31,
                             height: 31,
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  Color(RafiqLook({'body': b1}).body),
-                                  Color(RafiqLook({'body': b2}).body),
-                                ],
-                              ),
+                              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(RafiqLook({'body': b1}).body), Color(RafiqLook({'body': b2}).body)]),
                               shape: BoxShape.circle,
                               border: Border.all(color: hex(look.body) == b1 ? p.text : Colors.transparent, width: 2.2),
                             ),
@@ -2198,13 +1842,7 @@ class RafiqSettingsPage extends StatelessWidget {
                     ('robot', t('Robot')),
                     ('mushroom', t('Mushroom')),
                   ]),
-                  chips(t('Shape'), 'shape', [
-                    ('pebble', t('Pebble')),
-                    ('round', t('Round')),
-                    ('square', t('Square')),
-                    ('tall', t('Tall')),
-                    ('wide', t('Wide')),
-                  ]),
+                  chips(t('Shape'), 'shape', [('pebble', t('Pebble')), ('round', t('Round')), ('square', t('Square')), ('tall', t('Tall')), ('wide', t('Wide'))]),
                   choice(t('Eyes'), 'eyes', [('pill', t('Tall')), ('round', t('Round')), ('dot', t('Dots')), ('happy', t('Happy'))]),
                   chips(t('On top'), 'extra', [
                     ('tuft', t('Tuft')),
@@ -2232,22 +1870,12 @@ class RafiqSettingsPage extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Row(
                         children: [
-                          SizedBox(
-                            width: 52,
-                            child: Text(
-                              t('Its colour'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: T.tiny.copyWith(color: p.text3),
-                            ),
-                          ),
+                          SizedBox(width: 52, child: Text(t('Its colour'), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3))),
                           for (final c in _wearColours)
                             Expanded(
                               child: Center(
                                 child: Press(
-                                  onTap: () => _set(context, {
-                                    'look': {'wear2': c, 'preset': ''},
-                                  }),
+                                  onTap: () => _set(context, {'look': {'wear2': c, 'preset': ''}}),
                                   scale: .86,
                                   child: AnimatedContainer(
                                     duration: med,
@@ -2294,10 +1922,7 @@ class RafiqSettingsPage extends StatelessWidget {
           if (r.hasChannels) ...[
             Head(t('Reach you anywhere')),
             Group(
-              note: t(
-                'What {} says on its own (a routine, a trigger, a check-in) also reaches you there, with AFH closed. You can write to it from there too.',
-                r.name,
-              ),
+              note: t('What {} says on its own (a routine, a trigger, a check-in) also reaches you there, with AFH closed. You can write to it from there too.', r.name),
               children: [
                 Tile(
                   t('Telegram'),
@@ -2316,34 +1941,17 @@ class RafiqSettingsPage extends StatelessWidget {
           Group(
             note: Platform.isAndroid
                 ? (Push.on && Account.i.signedIn
-                      ? t(
-                          '{} reaches this phone with AFH closed too: what it says while you are away comes as a notification. You can switch that off, or hide the words, in its settings on the computer it lives on.',
-                          r.name,
-                        )
-                      : t(
-                          'With "Stay in touch", Android keeps a small notification so {} can reach you while AFH is in the background. If you close AFH completely, messages wait until you open it.',
-                          r.name,
-                        ))
-                : t(
-                    'The iPhone lets AFH listen for a short while after you leave it. After that, messages wait until you open it: connect {}\'s Telegram bot (Triggers) to hear from it with AFH closed.',
-                    r.name,
-                  ),
+                      ? t('{} reaches this phone with AFH closed too: what it says while you are away comes as a notification. You can switch that off, or hide the words, in its settings on the computer it lives on.', r.name)
+                      : t('With "Stay in touch", Android keeps a small notification so {} can reach you while AFH is in the background. If you close AFH completely, messages wait until you open it.', r.name))
+                : t('The iPhone lets AFH listen for a short while after you leave it. After that, messages wait until you open it: connect {}\'s Telegram bot (Triggers) to hear from it with AFH closed.', r.name),
             children: [
-              ToggleTile(
-                t('Tell me when it answers'),
-                Settings.i.flag('rafiq.notify', true),
-                (v) => Settings.i.put('rafiq.notify', v),
-                icon: LucideIcons.bellRing,
-                sub: t('And when it needs you'),
-              ),
+              ToggleTile(t('Tell me when it answers'), Settings.i.flag('rafiq.notify', true), (v) => Settings.i.put('rafiq.notify', v), icon: LucideIcons.bellRing, sub: t('And when it needs you')),
               ToggleTile(
                 t('Calls go on outside the app'),
                 Settings.i.flag('rafiq.island', true),
                 (v) => Settings.i.put('rafiq.island', v),
                 icon: LucideIcons.phoneCall,
-                sub: Platform.isIOS
-                    ? t('A call stays on when you leave the app: in the Dynamic Island and on the lock screen')
-                    : t('A call stays on when you leave the app, with a notification to go back to it'),
+                sub: Platform.isIOS ? t('A call stays on when you leave the app: in the Dynamic Island and on the lock screen') : t('A call stays on when you leave the app, with a notification to go back to it'),
               ),
               if (Platform.isAndroid)
                 ToggleTile(

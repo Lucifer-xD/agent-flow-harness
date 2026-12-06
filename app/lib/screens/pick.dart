@@ -24,16 +24,7 @@ class MRow {
 
 List<MRow> phoneModels() => [
   for (final p in providers.where((p) => p.ready))
-    for (final m in p.models)
-      MRow(
-        pid: p.id,
-        pname: p.name,
-        id: m,
-        name: modelLabel(p.id, m),
-        sub: m,
-        efforts: effortsFor(p, m),
-        images: p.wire != Wire.chatgptWeb && p.wire != Wire.geminiWeb,
-      ),
+    for (final m in p.models) MRow(pid: p.id, pname: p.name, id: m, name: modelLabel(p.id, m), sub: m, efforts: effortsFor(p, m), images: p.wire != Wire.chatgptWeb && p.wire != Wire.geminiWeb),
 ];
 
 List<MRow> hubModels(Hub h) => [
@@ -44,10 +35,7 @@ List<MRow> hubModels(Hub h) => [
       id: '${m['id']}',
       name: '${m['name'] ?? m['id']}',
       sub: [if (m['context'] is num) t('{} context', count(m['context'] as num)), if (m['reasoning'] == true) t('thinks')].join(' · '),
-      efforts: [
-        for (final v in (m['variants'] as List? ?? const []))
-          if ('$v' != 'default') '$v',
-      ],
+      efforts: [for (final v in (m['variants'] as List? ?? const [])) if ('$v' != 'default') '$v'],
       images: (m['input'] as List?)?.contains('image') ?? true,
       raw: m,
     ),
@@ -194,19 +182,8 @@ class _ModelsState extends State<_Models> {
                 ],
               ),
             ),
-            if (r.efforts.isNotEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 8),
-                child: Icon(LucideIcons.gauge, size: 15, color: p.text3),
-              ),
-            Ic(
-              _favs.contains(r.key) ? LucideIcons.bookmarkCheck : LucideIcons.bookmark,
-              size: 36,
-              icon_: 16,
-              color: _favs.contains(r.key) ? p.accent : p.text3,
-              onTap: () => _star(r),
-              tip: t('Favorite'),
-            ),
+            if (r.efforts.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(LucideIcons.gauge, size: 15, color: p.text3)),
+            Ic(_favs.contains(r.key) ? LucideIcons.bookmarkCheck : LucideIcons.bookmark, size: 36, icon_: 16, color: _favs.contains(r.key) ? p.accent : p.text3, onTap: () => _star(r), tip: t('Favorite')),
             SizedBox(width: 18, child: on ? Icon(LucideIcons.check, size: 18, color: p.accent) : null),
           ],
         ),
@@ -219,16 +196,8 @@ class _ModelsState extends State<_Models> {
     final p = context.p;
     final q = _q.text.trim().toLowerCase();
     var rows = _rows;
-    if (q.isNotEmpty)
-      rows = [
-        for (final r in rows)
-          if (q.split(' ').every((w) => '${r.name} ${r.id} ${r.pname}'.toLowerCase().contains(w))) r,
-      ];
-    if (_only != null)
-      rows = [
-        for (final r in rows)
-          if (r.pid == _only) r,
-      ];
+    if (q.isNotEmpty) rows = [for (final r in rows) if (q.split(' ').every((w) => '${r.name} ${r.id} ${r.pname}'.toLowerCase().contains(w))) r];
+    if (_only != null) rows = [for (final r in rows) if (r.pid == _only) r];
     final pids = <String, String>{for (final r in _rows) r.pid: r.pname};
     final favs = [for (final k in _favs) ..._rows.where((r) => r.key == k)];
     final recents = [for (final k in Settings.i.strings('recents')) ..._rows.where((r) => r.key == k && !_favs.contains(k))].take(3).toList();
@@ -240,10 +209,7 @@ class _ModelsState extends State<_Models> {
       if (plain && recents.isNotEmpty) ...[_h(t('Recent')), for (final r in recents) _row(r, showProvider: true)],
     ];
     for (final e in pids.entries) {
-      final mine = [
-        for (final r in rows)
-          if (r.pid == e.key) r,
-      ];
+      final mine = [for (final r in rows) if (r.pid == e.key) r];
       if (mine.isEmpty) continue;
       items.add(_h(e.value, logo: e.key));
       for (final r in mine) {
@@ -316,9 +282,7 @@ class _ModelsState extends State<_Models> {
           child: _loading && _rows.isEmpty
               ? const Center(child: Pulse(size: 22))
               : _loadError != null && _rows.isEmpty
-              ? SingleChildScrollView(
-                  child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _loadError!, action: t('Try again'), onTap: _reload),
-                )
+              ? SingleChildScrollView(child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _loadError!, action: t('Try again'), onTap: _reload))
               : ListView.builder(
                   padding: EdgeInsets.only(top: 4, bottom: 20 + MediaQuery.paddingOf(context).bottom),
                   itemCount: items.length + 1,
@@ -326,21 +290,17 @@ class _ModelsState extends State<_Models> {
                       ? items[i]
                       : Padding(
                           padding: const EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
-                          child: _rows.isEmpty || (rows.isEmpty && !plain)
-                              ? (_rows.isEmpty
-                                    ? Empty(
-                                        LucideIcons.keyRound,
-                                        t('No models yet'),
-                                        _manages
-                                            ? t('Sign in to a provider or paste its key, and its models show up here.')
-                                            : t('Add a provider in AFH on that computer.'),
-                                        action: _manages ? t('Add a provider') : null,
-                                        onTap: _providers,
-                                      )
-                                    : Empty(LucideIcons.searchX, t('Nothing found'), t('No model matches "{}".', _q.text.trim())))
-                              : (_manages
-                                    ? Btn(t('Providers and models'), icon: LucideIcons.slidersHorizontal, kind: Kind.soft, onTap: _providers)
-                                    : const SizedBox()),
+                          child: _rows.isEmpty
+                              ? Empty(
+                                  LucideIcons.keyRound,
+                                  t('No models yet'),
+                                  _manages ? t('Sign in to a provider or paste its key, and its models show up here.') : t('Add a provider in AFH on that computer.'),
+                                  action: _manages ? t('Add a provider') : null,
+                                  onTap: _providers,
+                                )
+                              : rows.isEmpty && !plain
+                              ? Empty(LucideIcons.searchX, t('Nothing found'), t('No model matches "{}".', _q.text.trim()))
+                              : (_manages ? Btn(t('Providers and models'), icon: LucideIcons.slidersHorizontal, kind: Kind.soft, onTap: _providers) : const SizedBox()),
                         ),
                 ),
         ),
@@ -379,13 +339,7 @@ Future<String?> pickAgent(BuildContext context, Hub h, String? current) async {
       if (a['hidden'] != true && a['mode'] != 'subagent')
         Act(
           '${a['name'] ?? a['id']}'.replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()),
-          switch ('${a['id']}') {
-            'plan' => LucideIcons.map,
-            'delegate' => LucideIcons.network,
-            'redteam' => LucideIcons.shieldAlert,
-            'ask' => LucideIcons.messageCircleQuestionMark,
-            _ => LucideIcons.hammer,
-          },
+          switch ('${a['id']}') { 'plan' => LucideIcons.map, 'delegate' => LucideIcons.network, 'redteam' => LucideIcons.shieldAlert, 'ask' => LucideIcons.messageCircleQuestionMark, _ => LucideIcons.hammer },
           () => got = '${a['id']}',
           sub: '${a['description'] ?? ''}',
           on: a['id'] == current,
