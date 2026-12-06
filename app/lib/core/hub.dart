@@ -293,6 +293,12 @@ class Hub extends ChangeNotifier {
 
   Future<void> stop(String sid) => pc.post('/api/sessions/$sid/interrupt');
 
+  /// Pause a run after the step it is on, or let it go on.
+  Future<void> pause(String sid, bool on) async {
+    await pc.post('/api/sessions/$sid/pause', {'on': on});
+    _threads[sid]?.setPaused(on);
+  }
+
   void _reloadSoon() {
     _later ??= Timer(const Duration(milliseconds: 500), () async {
       _later = null;
@@ -412,7 +418,13 @@ class ThreadStore extends ChangeNotifier {
 
   J session;
   List<TMsg> msgs = [];
-  bool loaded = false, running = false;
+  bool loaded = false, running = false, paused = false;
+
+  void setPaused(bool on) {
+    paused = on;
+    notifyListeners();
+  }
+
   String? error, runError;
   List<J> todos = [], jobs = [], children = [];
   J? goal;
@@ -451,6 +463,7 @@ class ThreadStore extends ChangeNotifier {
       if (_dead) return;
       session = asMap(got[0]);
       running = session['running'] == true;
+      paused = running && session['paused'] == true;
       todos = todosOf(session);
       final old = {for (final m in msgs) m.id: m};
       msgs = [
@@ -569,8 +582,13 @@ class ThreadStore extends ChangeNotifier {
         running = true;
         runError = null;
         startedAt = DateTime.now();
+      case 'session.execution.paused':
+        paused = true;
+      case 'session.execution.resumed':
+        paused = false;
       case 'session.execution.succeeded' || 'session.execution.interrupted' || 'session.execution.failed':
         running = false;
+        paused = false;
         startedAt = null;
         if (t.endsWith('failed')) runError = '${asMap(d['error'])['message'] ?? 'The run failed'}';
         for (final m in msgs) {

@@ -16,6 +16,7 @@ import '../core/native.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../core/store.dart';
+import '../ui/composer.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
@@ -645,11 +646,15 @@ class _RafiqRoutinesPageState extends State<RafiqRoutinesPage> {
         Padding(
           padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 4),
           child: Seg(
-            [t('On time'), t('When it happens')],
+            [t('On time'), t('When it happens'), t('Your computers')],
             _at,
             (i) => setState(() => _at = i),
-            icons: const [LucideIcons.clock, LucideIcons.radar],
-            badges: [r.routines.where((j) => j['enabled'] != false).length, (r.triggers ?? const []).where((j) => j['enabled'] != false).length],
+            icons: const [LucideIcons.clock, LucideIcons.radar, LucideIcons.monitor],
+            badges: [
+              r.routines.where((j) => j['enabled'] != false).length,
+              (r.triggers ?? const []).where((j) => j['enabled'] != false).length,
+              r.deskTasks.where((j) => !const ['done', 'failed', 'stopped'].contains(j['state'])).length,
+            ],
           ),
         ),
         Expanded(
@@ -658,7 +663,11 @@ class _RafiqRoutinesPageState extends State<RafiqRoutinesPage> {
             switchInCurve: Curves.easeOutCubic,
             child: KeyedSubtree(
               key: ValueKey(_at),
-              child: _at == 0 ? _RoutinesList(accent: widget.accent, onAsk: widget.onAsk) : _TriggersList(accent: widget.accent, onAsk: widget.onAsk),
+              child: switch (_at) {
+                0 => _RoutinesList(accent: widget.accent, onAsk: widget.onAsk),
+                1 => _TriggersList(accent: widget.accent, onAsk: widget.onAsk),
+                _ => _DeskList(accent: widget.accent, onAsk: widget.onAsk),
+              },
             ),
           ),
         ),
@@ -2124,6 +2133,85 @@ class _RafiqExtrasState extends State<_RafiqExtras> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Its work on the user's computers (desk.py): each one that reaches it down its line, and the tasks it gave them.
+class _DeskList extends StatelessWidget {
+  const _DeskList({required this.accent, required this.onAsk});
+  final Color accent;
+  final ValueChanged<String> onAsk;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final pcs = r.deskComputers, work = r.deskTasks.reversed.toList();
+    Future<void> op(String what, String id) async {
+      try {
+        await r.deskOp(what, id);
+      } catch (e) {
+        if (context.mounted) toast(context, '$e', bad: true);
+      }
+    }
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 24),
+      children: [
+        Text(
+          pcs.isEmpty
+              ? t('No computer of yours takes work from {} yet. On your PC: AFH → the account button → turn on “Take tasks from my other computers”, and “…and work in my projects” for coding work.', r.name)
+              : t('Each task is a thread on that computer: open it there, or from this app.'),
+          style: T.small.copyWith(color: p.text2),
+        ),
+        for (final c in pcs) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(LucideIcons.monitor, size: 17, color: c['online'] == true ? accent : p.text3),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${c['name'] ?? ''}', style: T.body.copyWith(color: p.text, fontWeight: FontWeight.w600))),
+              Text(
+                c['online'] != true ? t('Not in touch') : c['projectsOn'] == true ? t('{} projects', '${c['projects'] ?? 0}') : t('Task folder only'),
+                style: T.small.copyWith(color: p.text2),
+              ),
+            ],
+          ),
+        ],
+        if (pcs.isNotEmpty && work.isEmpty) ...[
+          const SizedBox(height: 16),
+          Btn(t('Ask it to work on my PC'), icon: LucideIcons.sparkles, kind: Kind.soft, onTap: () => onAsk(t('On my PC, run the tests in my project and fix what fails.'))),
+        ],
+        for (final j in work) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${j['title'] ?? t('Task')}', style: T.body.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 3),
+                Text(
+                  '${j['paused'] == true ? t('Paused') : switch ('${j['state']}') { 'done' => t('Done'), 'failed' => t('Failed'), 'stopped' => t('Stopped'), 'sent' => t('Waiting to start'), 'waiting' => t('Waiting for a yes'), _ => t('Working') }} · ${j['computerName'] ?? ''}',
+                  style: T.small.copyWith(color: p.text2),
+                ),
+                if (!const ['done', 'failed', 'stopped', 'sent'].contains(j['state'])) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      CChip(j['paused'] == true ? t('Resume') : t('Pause'), icon: j['paused'] == true ? LucideIcons.play : LucideIcons.pause, on: j['paused'] == true, onTap: () => op(j['paused'] == true ? 'resume' : 'pause', '${j['id']}')),
+                      const SizedBox(width: 6),
+                      CChip(t('Stop'), icon: LucideIcons.square, onTap: () => op('stop', '${j['id']}')),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

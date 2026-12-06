@@ -1,0 +1,265 @@
+"""Rafiq's desk: the user's computers that reach their Rafiq down an SSH line take work from it.
+
+A Rafiq on the user's server is often not on an AFH account at all: the user's computer reaches it down its own
+SSH line (line.py), and nothing reaches back. So the computer asks instead. While AFH runs on it, and its switch
+"Take tasks from my other computers" is on, it keeps one question open to its Rafiq (``client``): "here I am, this
+is how my tasks stand; anything for me?". Rafiq answers when it has something (``poll`` holds the question up to
+half a minute), so a task starts within a moment of Rafiq sending it.
+
+On the computer a task is a normal thread (peers.start_task), in AFH's own task folder or, when the user allowed
+it there ("…and work in my projects"), in one of their project folders. They see it in their sidebar, can open it,
+pause it, stop it. Rafiq follows it through what the computer reports with every question, and its ``agent`` tool
+starts, checks, writes to, pauses and stops it (peers.AgentTool, ``via: "line"``).
+
+Nothing here gives Rafiq more than the relay path does: it can start tasks and follow its own, nothing else.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import platform
+import time
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .. import __version__, cloud, store
+
+if TYPE_CHECKING:
+    from .core import Engine
+
+log = logging.getLogger("afh.desk")
+
+HOLD = 25.0  # seconds Rafiq keeps a computer's question open when it has nothing for it
+ONLINE = 45.0  # a computer that asked within this many seconds is online
+OPS = ("start", "message", "stop", "pause", "resume")
+
+# ---- Rafiq's side ------------------------------------------------------------------------------------
+
+DESK: dict[str, dict] = {}  # computer id -> what it said of itself, and when it last asked
+OUTBOX: dict[str, list[dict]] = {}  # computer id -> what waits for it
+STATUS: dict[str, dict] = {}  # task id -> how the computer last said it stands (peers.view's shape)
+_wake: dict[str, asyncio.Event] = {}
+
+
+def _event(cid: str) -> asyncio.Event:
+    if cid not in _wake:
+        _wake[cid] = asyncio.Event()
+    return _wake[cid]
+
+
+async def poll(body: dict) -> dict:
+    """A computer asking: it says who it is and how its tasks stand, and gets what waits for it."""
+    cid = str(body.get("id") or "")[:64]
+    if not cid:
+        raise ValueError("Who is asking?")
+    me = {k: body.get(k) for k in ("name", "os", "version", "mode", "accept", "projectsOn")}
+    me["projects"] = [{"name": str(p.get("name") or "")[:80], "path": str(p.get("path") or "")[:400]}
+                      for p in (body.get("projects") or [])[:40] if isinstance(p, dict)]
+    DESK[cid] = {**me, "id": cid, "seen": time.time()}
+    for tid, v in (body.get("tasks") or {}).items():
+        if isinstance(v, dict) and str(tid).startswith("dsk_"):  # only the tasks Rafiq gave out
+            STATUS[str(tid)] = {**v, "id": str(tid), "computer": cid}
+    ev = _event(cid)
+    if not OUTBOX.get(cid):
+        ev.clear()
+        try:
+            await asyncio.wait_for(ev.wait(), min(float(body.get("hold") or HOLD), HOLD))
+        except asyncio.TimeoutError:
+            pass
+    out, OUTBOX[cid] = OUTBOX.get(cid) or [], []
+    DESK[cid]["seen"] = time.time()
+    return {"do": out}
+
+
+def computers() -> list[dict]:
+    now = time.time()
+    return [{**c, "online": now - float(c.get("seen") or 0) < ONLINE} for c in DESK.values()]
+
+
+def find(to: str) -> dict | None:
+    to = (to or "").strip().lower()
+    rows = computers()
+    if not to:
+        able = [c for c in rows if c["online"] and c.get("accept")]
+        return able[0] if len(able) == 1 else None
+    return next((c for c in rows if c["id"].lower() == to or str(c.get("name") or "").lower() == to), None)
+
+
+def order(cid: str, op: str, **fields: Any) -> str:
+    """Something for computer `cid`: it takes it at its next question (at once when one is open)."""
+    if op not in OPS:
+        raise ValueError(op)
+    tid = str(fields.get("tid") or "") or "dsk_" + uuid.uuid4().hex[:12]
+    OUTBOX.setdefault(cid, []).append({"op": op, **fields, "tid": tid})
+    if op == "start":
+        STATUS[tid] = {"id": tid, "title": fields.get("title") or "", "state": "sent", "steps": 0}
+    _event(cid).set()
+    return tid
+
+
+def status(tid: str) -> dict | None:
+    v = STATUS.get(tid)
+    return dict(v) if v else None
+
+
+def view() -> dict:
+    """For Rafiq's pages: the computers and the tasks it gave them."""
+    from . import peers
+
+    names = {c["id"]: c.get("name") or "a computer" for c in DESK.values()}
+    tasks = [{**peers.public(t), **{k: (STATUS.get(t["id"]) or {}).get(k) for k in ("state", "steps", "doing", "paused")}}
+             for t in peers.tasks() if t.get("via") == "line"]
+    return {"computers": [{k: c.get(k) for k in ("id", "name", "online", "os", "accept", "projectsOn", "mode")} | {"projects": len(c.get("projects") or [])}
+                          for c in computers()],
+            "tasks": [{**t, "computerName": names.get(t.get("computer"), t.get("name"))} for t in tasks][-30:]}
+
+
+# ---- the computer's side ------------------------------------------------------------------------------
+
+PEER = {"id": "rafiq-line", "name": "Rafiq"}  # who started a task, as peers.start_task keeps it
+_client: asyncio.Task | None = None
+_ids: dict[str, str] = {}  # Rafiq's task id -> the thread here
+
+
+def my_id() -> str:
+    cfg = cloud.load()
+    cid = str(cfg.get("deskId") or "")
+    if not cid:
+        cid = "pc_" + uuid.uuid4().hex[:12]
+        cfg["deskId"] = cid
+        cloud.save(cfg)
+    return cid
+
+
+def projects() -> list[dict]:
+    """The user's project folders, as their sidebar lists them."""
+    out = []
+    for p in store.load_settings().get("projects") or []:
+        path = Path(p)
+        if path.is_dir():
+            out.append({"name": path.name or str(path), "path": str(path)})
+    return out
+
+
+def folder_for(want: str) -> str:
+    """The project folder a task asks for, by name or path: only one of the user's own projects, and only when allowed."""
+    from . import peers
+
+    if not want:
+        return ""
+    if not peers.config().get("projects"):
+        raise PermissionError("This computer lets tasks work only in AFH's own task folder. To let them work in a project, turn on "
+                              "\"…and work in my projects\" on this computer (the account button at the bottom of the sidebar).")
+    w = want.strip().rstrip("/\\").lower()
+    for p in projects():
+        if p["name"].lower() == w or p["path"].rstrip("/\\").lower() == w:
+            return p["path"]
+    names = ", ".join(p["name"] for p in projects()) or "none"
+    raise ValueError(f"\"{want}\" is not one of this computer's projects ({names})")
+
+
+def _report(engine: "Engine") -> dict:
+    from . import peers
+
+    out = {}
+    for tid, sid in list(_ids.items()):
+        try:
+            v = peers.view(engine, PEER, sid)
+        except KeyError:
+            _ids.pop(tid, None)
+            continue
+        out[tid] = {**v, "paused": engine.is_paused(sid), "thread": sid}
+    return out
+
+
+async def _do(engine: "Engine", cmd: dict) -> None:
+    from . import peers
+
+    op, tid = cmd.get("op"), str(cmd.get("tid") or "")
+    try:
+        if op == "start":
+            folder = folder_for(str(cmd.get("folder") or ""))
+            v = await peers.start_task(engine, {**PEER, "name": str(cmd.get("from") or "Rafiq")[:40]},
+                                       {"task": cmd.get("task"), "title": cmd.get("title"), "thread": tid, "folder": folder})
+            _ids[tid] = v["id"]
+            return
+        sid = _ids.get(tid)
+        if not sid:
+            return
+        if op == "message":
+            await peers.task_message(engine, PEER, sid, str(cmd.get("text") or ""))
+        elif op == "stop":
+            peers.task_stop(engine, PEER, sid)
+        elif op == "pause":
+            engine.pause(sid)
+        elif op == "resume":
+            engine.resume(sid)
+    except Exception as exc:  # noqa: BLE001 - Rafiq is told in words with the next report
+        log.info("desk %s: %s", op, exc)
+        if op == "start":
+            _failed[tid] = str(exc) or type(exc).__name__
+
+
+_failed: dict[str, str] = {}
+
+
+def _refused() -> dict:
+    out = {tid: {"id": tid, "state": "failed", "error": why, "steps": 0} for tid, why in _failed.items()}
+    _failed.clear()
+    return out
+
+
+def _known_threads(engine: "Engine") -> None:
+    """After a restart: the tasks Rafiq gave this computer are found again by the id each thread keeps."""
+    from . import peers
+
+    for s in engine.store.list_sessions(limit=500):
+        meta = peers._peer_meta(engine, s["id"])
+        if meta and meta.get("id") == PEER["id"] and str(meta.get("thread") or "").startswith("dsk"):
+            _ids.setdefault(str(meta["thread"]), s["id"])
+
+
+async def _loop(engine: "Engine") -> None:
+    from . import line, peers
+
+    wait = 2.0
+    _known_threads(engine)
+    while True:
+        try:
+            where = peers.home()
+            row = line.find(where) if where.startswith(line.PREFIX) else None
+            cfg = peers.config()
+            if not row or not cfg["accept"]:
+                await asyncio.sleep(20)
+                continue
+            body = {"id": my_id(), "name": peers.info(engine)["name"], "os": f"{platform.system()} {platform.release()}".strip(),
+                    "version": __version__, "mode": cfg["mode"], "accept": True, "projectsOn": bool(cfg.get("projects")),
+                    "projects": projects() if cfg.get("projects") else [], "tasks": {**_report(engine), **_refused()}, "hold": HOLD}
+            got = await line.request(row, "POST", "/api/agent/desk", body, timeout=HOLD + 15)
+            for cmd in (got or {}).get("do") or []:
+                if isinstance(cmd, dict):
+                    await _do(engine, cmd)
+            wait = 2.0
+            if (got or {}).get("do"):
+                await asyncio.sleep(0.3)  # report the new thread at once
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the line is down, Rafiq is older: try again later
+            log.debug("desk: %s", exc)
+            await asyncio.sleep(wait)
+            wait = min(wait * 2, 60.0)
+
+
+def start(engine: "Engine") -> None:
+    global _client
+    if _client is None or _client.done():
+        _client = asyncio.get_running_loop().create_task(_loop(engine))
+
+
+def stop() -> None:
+    global _client
+    if _client:
+        _client.cancel()
+        _client = None

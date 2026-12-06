@@ -2789,3 +2789,11 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .agent-btn { position: relative; }
 .agent-btn[data-unread="1"] .ag-sub { color: var(--accent); font-weight: 600; }
 .agent-btn[data-unread="1"]::after { content: ""; position: absolute; top: 9px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel, var(--bg)); }
+
+/* Pause (1.62): beside Stop while a run works; lit while paused */
+.pause-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: transparent;
+  border: 1px solid var(--border, rgba(127,127,127,.3)); transition: background .2s, color .2s, transform .2s var(--spring, ease); animation: pop .3s var(--spring, ease); }
+.pause-btn > svg { width: 15px; height: 15px; }
+.pause-btn:hover { background: var(--hover, rgba(127,127,127,.12)); transform: translateY(-1px); }
+.pause-btn.on { background: var(--accent); color: var(--accent-ink, #fff); border-color: transparent; }
+.pause-btn[hidden] { display: none; }

@@ -132,6 +132,11 @@ class Cast:
             pass
 
 
+def tell_check(sid: str, check: dict | None) -> None:
+    """A "not a robot" check came up on the page, or the page moved past it (robotcheck.py): the banner on the live screen."""
+    _tell(sid, {"t": "check", "check": check})
+
+
 def is_agent(sid: str) -> bool:
     """Is this thread the agent's own conversation (the one whose browser is its device)?"""
     if not sid:
@@ -187,12 +192,14 @@ def handed_back(sid: str) -> str:
 
 
 def _state(engine: "Engine", sid: str, tab) -> dict:
+    from . import robotcheck, showme
     from .tools import browser as br
 
     w, h = getattr(tab, "viewport", br.VIEWPORT) if tab is not None else br.VIEWPORT
     cast = CASTS.get(sid)
     return {"t": "state", "open": tab is not None, "url": (cast.url if cast and cast.url else br.LAST_URL.get(sid, "")) if tab is not None else "",
-            "working": bool(sid and engine.is_running(sid)), "control": sid in PAUSED, "width": w, "height": h}
+            "working": bool(sid and engine.is_running(sid)), "control": sid in PAUSED, "width": w, "height": h,
+            "check": robotcheck.view(sid), "rec": showme.recording(sid)}
 
 
 async def _watch(sid: str, tab) -> None:
@@ -339,7 +346,7 @@ async def _apply(tab, e: dict) -> None:
 
 async def control(engine: "Engine", body: dict) -> dict:
     """The user at the wheel: take, release, input (what their mouse and keys did), nav (back, forward, reload, or an address)."""
-    from . import peers
+    from . import peers, showme
     from .tools import browser as br
 
     op = str(body.get("op") or "")
@@ -347,6 +354,7 @@ async def control(engine: "Engine", body: dict) -> dict:
     SEEN[sid] = time.monotonic()
     if op == "release":
         br.MANAGER.signing = False  # a sign-in given up
+        showme.cancel(sid)  # a recording not saved before handing back is dropped
         release(sid)
         return _state(engine, sid, peers._browser_tab(sid))
     if op == "signin":  # ChatGPT (chat) / Gemini (web): the user signs in to the site in this browser (engine/browser_signin.py)
@@ -365,8 +373,16 @@ async def control(engine: "Engine", body: dict) -> dict:
         if out.get("ok"):
             release(sid)
         return out
-    if op not in ("take", "input", "nav"):
+    if op == "record" and not body.get("on"):  # stop: save it (named, maybe a routine) or drop it
+        out = await showme.finish(engine, sid, body)
+        _tell(sid, {"t": "rec", "rec": None})
+        return {**_state(engine, sid, peers._browser_tab(sid)), **out}
+    if op not in ("take", "input", "nav", "record"):
         raise ValueError("Unknown request")
+    if op == "record" and sid not in PAUSED:  # recording starts with the user at the wheel
+        PAUSED.add(sid)
+        HANDED.discard(sid)
+        _tell(sid, {"t": "control", "on": True})
     if op != "take" and sid not in PAUSED:
         raise ValueError("Take control first")
     tab = peers._browser_tab(sid)
@@ -379,11 +395,21 @@ async def control(engine: "Engine", body: dict) -> dict:
             _tell(sid, {"t": "control", "on": True})
     elif op == "input":
         events = body.get("events")
+        rec = showme.RECORDING.get(sid)
         for e in (events if isinstance(events, list) else [])[:300]:
             if isinstance(e, dict):
                 await _apply(tab, e)
+                if rec is not None:
+                    await showme.saw(sid, tab, e, br.LAST_URL.get(sid, ""))
+        if rec is not None:
+            _tell(sid, {"t": "rec", "rec": showme.recording(sid)})
+    elif op == "record":
+        cast = CASTS.get(sid)
+        showme.start(sid, (cast.url if cast and cast.url else "") or br.LAST_URL.get(sid, ""))
+        _tell(sid, {"t": "rec", "rec": showme.recording(sid)})
     else:
         go = str(body.get("go") or "").strip()
+        showme.went(sid, go)
         if go == "reload":
             await tab.send("Page.reload", {})
         elif go in ("back", "forward"):

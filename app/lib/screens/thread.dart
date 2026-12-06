@@ -425,7 +425,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ),
                 Composer(
                   controller: _text,
-                  hint: s.running ? t('Add a note while it works') : t('What should it do next?'),
+                  hint: s.paused ? t('Paused · add a note, then Resume') : s.running ? t('Add a note while it works') : t('What should it do next?'),
                   draft: s.sid,
                   running: s.running,
                   onStop: () => _try(() => h.stop(s.sid)),
@@ -440,6 +440,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       onTap: _model,
                     ),
                     if (limit > 0 && used > 0) CChip('${(used / limit * 100).round()}%', lead: Ring(used / limit, size: 14, stroke: 2.2, color: used / limit > .8 ? p.warn : p.text2), onTap: () => _go(1)),
+                    if (s.running) CChip(t(s.paused ? 'Resume' : 'Pause'), icon: s.paused ? LucideIcons.play : LucideIcons.pause, on: s.paused, onTap: () => _try(() => h.pause(s.sid, !s.paused))),
                   ],
                 ),
               ],

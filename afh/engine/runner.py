@@ -286,6 +286,9 @@ class Run:
         self.msg: dict | None = None  # the step being answered, as streamed so far
         self.loops = LoopGuard()  # the model repeating the same step over and over
         self.stalls = Stalls()  # the model ending its turn without an answer
+        self.go = asyncio.Event()  # cleared while the user has paused the run: it waits before its next step
+        self.go.set()
+        self.paused_at = 0  # ms, while paused
 
     def take_notes(self) -> None:
         """The step about to start is the first one whose history holds the notes sent meanwhile: mark them read."""
@@ -296,6 +299,31 @@ class Run:
             m["read"] = now_ms()
             self.engine.store.save_message(self.sid, m)
         self.emit("session.inbox.read", inboxIDs=[m["id"] for m in notes])
+
+    def pause(self) -> None:
+        """Pause: the step under way finishes (the model's answer, or the command running), then the run waits."""
+        if self.go.is_set():
+            self.go.clear()
+            self.paused_at = now_ms()
+            self.emit("session.execution.paused")
+
+    def resume(self) -> None:
+        if not self.go.is_set():
+            self.go.set()
+            self.paused_at = 0
+            self.emit("session.execution.resumed")
+
+    @property
+    def paused(self) -> bool:
+        go = self.__dict__.get("go")
+        return go is not None and not go.is_set()
+
+    async def hold(self) -> None:
+        """Paused by the user: wait here, between two steps, until they resume (or stop: stop() cancels this wait)."""
+        if not self.go.is_set():
+            await self.go.wait()
+        if self.abort.is_set():
+            raise Interrupted()
 
     def stop(self) -> None:
         """Stop now: whatever the run is waiting on (the model, a command, a retry pause) is cancelled."""
@@ -363,6 +391,7 @@ class Run:
             for step in range(max_steps):
                 if self.abort.is_set():
                     raise Interrupted()
+                await self.hold()  # paused: notes sent meanwhile are read when it goes on
                 self.step_saved = False
                 self.take_notes()
                 e.check_budget(self.session)
@@ -473,6 +502,9 @@ class Run:
                 if any(c.name not in ("todo", "goal") for c in tool_calls):
                     self.work_steps += 1
                 self.stalls.progress(msg, tool_calls)
+                if self.paused:  # paused while the model was answering: its tools wait too
+                    store.save_message(self.sid, msg)
+                    await self.hold()
                 await self._run_tools(tool_calls, msg, tools, gate, agent)
                 await self._diagnose(msg)
                 store.save_message(self.sid, msg)

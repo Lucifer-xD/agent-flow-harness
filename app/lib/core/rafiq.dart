@@ -100,6 +100,16 @@ class Rafiq extends ChangeNotifier {
   /// Is this thread on that computer the agent's own conversation?
   bool isIts(String computer, String sid) => sid.isNotEmpty && sid == thread && computer == (host?.id ?? Settings.i.str('rafiq.host'));
   String get doing => '${view['doing'] ?? ''}';
+
+  /// Paused by the user: it finished its step and waits (runner.Run.pause).
+  bool get paused => view['paused'] == true;
+
+  /// A "not a robot" check stopped it: {site, kind}. The user passes it on its screen.
+  J? get check => view['check'] is Map ? asMap(view['check']) : null;
+
+  /// The user's computers that take work from it down their line, and the tasks it gave them (desk.py).
+  List<J> get deskComputers => asList(asMap(view['desk'])['computers']);
+  List<J> get deskTasks => asList(asMap(view['desk'])['tasks']);
   bool get browser => view['browser'] == true;
   J get model => asMap(asMap(view['abilities'])['model']);
   List<J> get apps => asList(asMap(view['abilities'])['apps']);
@@ -362,6 +372,8 @@ class Rafiq extends ChangeNotifier {
   }
 
   Future<void> stop() => _do('stop');
+  Future<void> pause(bool on) => _do('pause', {'on': on});
+  Future<void> deskOp(String op, String id) => _do('desk', {'op': op, 'id': id});
 
   // ---- a live voice call ----
 
@@ -625,6 +637,8 @@ class DeviceLink extends ChangeNotifier {
   final frame = ValueNotifier<Uint8List?>(null);
   final point = ValueNotifier<DevicePoint?>(null);
   bool open = false, working = false, control = false, live = false, away = false;
+  J? check; // a "not a robot" check on its page: {site, kind}
+  J? rec; // recording "show it once": {steps, since}
   String url = '', what = '';
   double width = 1280, height = 800;
   String? error;
@@ -734,6 +748,10 @@ class DeviceLink extends ChangeNotifier {
         away = n['away'] == true;
       case 'error':
         error = '${n['error'] ?? ''}';
+      case 'check':
+        check = n['check'] is Map ? asMap(n['check']) : null;
+      case 'rec':
+        rec = n['rec'] is Map ? asMap(n['rec']) : null;
       default:
         return;
     }
@@ -744,6 +762,8 @@ class DeviceLink extends ChangeNotifier {
     open = n['open'] == true;
     working = n['working'] == true;
     control = n['control'] == true;
+    check = n['check'] is Map ? asMap(n['check']) : null;
+    rec = n['rec'] is Map ? asMap(n['rec']) : null;
     if (n['url'] != null) url = '${n['url']}';
     final w = (n['width'] as num?)?.toDouble() ?? 0, h = (n['height'] as num?)?.toDouble() ?? 0;
     if (w > 0 && h > 0) {
@@ -763,6 +783,16 @@ class DeviceLink extends ChangeNotifier {
   Future<void> take() => _op({'op': 'take'});
   Future<void> release() => _op({'op': 'release'});
   Future<void> nav(String go) => _op({'op': 'nav', 'go': go});
+
+  /// Show it once (showme.py): record what the user does here; stop with a name (and maybe a repeat) to teach it.
+  Future<void> record() => _op({'op': 'record', 'on': true});
+  Future<J> finishRecording({required bool save, String name = '', String every = '', String time = '09:00', int weekday = 0}) async {
+    final got = asMap(await pc.post('/api/agent/device', {'op': 'record', 'on': false, 'save': save, 'name': name, 'every': every, 'time': time, 'weekday': weekday}));
+    if (got['error'] != null) throw ApiError('${got['error']}', 400);
+    if (got.containsKey('open')) _state(got);
+    notifyListeners();
+    return got;
+  }
 
   /// ChatGPT (chat) / Gemini (web): its browser opens the site's sign-in page, and the wheel is the user's.
   Future<void> signIn(String provider) => _op({'op': 'signin', 'provider': provider});

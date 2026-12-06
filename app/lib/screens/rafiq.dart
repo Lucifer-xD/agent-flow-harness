@@ -14,6 +14,7 @@ import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../core/signin.dart' show openVerify;
 import '../core/store.dart';
+import '../ui/composer.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/md.dart';
@@ -327,6 +328,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               },
               trailing: ready ? _ModelChip(accent: accent) : null,
             ),
+            if (ready && (r.check != null || r.working)) _NowBar(accent: accent, onScreen: () => _go(1)),
             if (ready || r.loaded)
               Padding(
                 padding: const EdgeInsets.only(top: 4, bottom: 6),
@@ -1784,6 +1786,51 @@ class _IslandState extends State<_Island> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Under its face while it works: pause / resume, and "it needs you" when a "not a robot" check stopped it.
+class _NowBar extends StatelessWidget {
+  const _NowBar({required this.accent, required this.onScreen});
+  final Color accent;
+  final VoidCallback onScreen;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final c = r.check;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (c != null)
+            Press(
+              onTap: onScreen,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: const Color(0xFFF59E0B).withValues(alpha: .16), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: .6))),
+                child: Row(
+                  children: [
+                    const Icon(LucideIcons.shieldAlert, size: 18, color: Color(0xFFF59E0B)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(t('{} needs you: {} on {}. Tap here, then pass it on its screen.', r.name, '${c['kind']}', '${c['site']}'), style: T.small.copyWith(color: p.text)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (c != null && r.working) const SizedBox(height: 6),
+          if (r.working)
+            Align(
+              child: CChip(r.paused ? t('Resume') : t('Pause after this step'), icon: r.paused ? LucideIcons.play : LucideIcons.pause, on: r.paused, onTap: () => r.pause(!r.paused).catchError((_) {})),
+            ),
+        ],
       ),
     );
   }

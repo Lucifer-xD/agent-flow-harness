@@ -248,9 +248,10 @@ def test_the_tool_is_offered_on_an_account_only_and_never_inside_a_task_from_a_c
 
 
 def test_the_switch_is_kept_on_this_computer(account):
-    assert peers.config() == {"accept": False, "mode": "ask"}  # off until the user turns it on here
-    assert peers.set_config(accept=True) == {"accept": True, "mode": "ask"} and cloud.status()["tasks"] == {"accept": True, "mode": "ask"}
-    assert peers.set_config(mode="full") == {"accept": True, "mode": "full"}
+    assert peers.config() == {"accept": False, "mode": "ask", "projects": False}  # off until the user turns it on here
+    assert peers.set_config(accept=True) == {"accept": True, "mode": "ask", "projects": False} and cloud.status()["tasks"] == {"accept": True, "mode": "ask", "projects": False}
+    assert peers.set_config(mode="full") == {"accept": True, "mode": "full", "projects": False}
+    assert peers.set_config(projects=True)["projects"] is True and cloud.status()["tasks"]["projects"] is True
     with pytest.raises(ValueError):
         peers.set_config(mode="anything")
     # all a peer may ask for, whatever path the relay sends (a ".." would be read as another path of the local API)
@@ -294,7 +295,7 @@ def test_a_task_with_no_computer_named_goes_to_the_one_the_user_calls_their_agen
         peers._pick(rows, "")
     peers.set_agent("c_b")
     assert peers._pick(rows, "")["name"] == "Server" and peers._pick(rows, "office")["name"] == "Office"
-    assert peers.config() == {"accept": False, "mode": "ask"}  # naming an agent does not touch this computer's own switch
+    assert peers.config() == {"accept": False, "mode": "ask", "projects": False}  # naming an agent does not touch this computer's own switch
 
 
 def test_tasks_still_running_when_afh_closed_are_followed_again(account, tmp_path, monkeypatch):

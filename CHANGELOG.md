@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.62.0 and phone app 2.12.0 (2026-12-06)
+
+**Pause, "it needs you", Rafiq on your PC, and "show it once"**
+
+- **Pause any run:** a Pause button beside Stop, in every thread on the computer and on the phone, and under Rafiq's face. The model finishes the step it is on (its answer, or the command that is running) and waits. Write notes while it waits; it reads them when you press Resume.
+- **Rafiq calls you to a "not a robot" check:** when a page in Rafiq's browser is a check (Cloudflare's "Just a moment…", Google's unusual-traffic page, a reCAPTCHA or hCaptcha box), Rafiq stops and leaves it alone. Your phones get a notification and your Telegram bot a message naming the site. Rafiq's page and its live screen show "needs you"; tap the check on its screen and Rafiq carries on by itself. AFH never solves these checks.
+- **Rafiq works on your PC:** a Rafiq on your server can now give your PC tasks down the same SSH line your PC uses to reach it, with no AFH account needed. With "Take tasks from my other computers" on and the new "…and work in my projects" switch (account button → Your other computers), a task can run in one of your projects: "on my PC, run the tests in my shop project and fix what fails". Each task is a normal thread on the PC you can open, pause or stop. Rafiq follows it and tells you how it went. On the phone: Rafiq → Routines → Your computers; on the computer: Rafiq → Tasks.
+- **Show it once:** in Rafiq's live screen, press "Show Rafiq once", do a task in its browser, then name it and pick when it comes back (only when you ask, every day, every weekday, every week, every hour). Rafiq gets the steps in your chat and remembers them, and a routine is made when you picked a time. What you type into a password box is never written down.
+
 ## 1.61.0 and phone app 2.11.0 (2026-12-06)
 
 **Rafiq's normal browser: sites see an ordinary Chrome**

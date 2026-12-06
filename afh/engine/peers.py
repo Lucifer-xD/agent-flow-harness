@@ -34,7 +34,7 @@ from . import memory as memmod
 from . import vault as vaultmod
 from . import permissions as perm
 from . import schedules
-from . import channels, companion, triggers
+from . import channels, companion, robotcheck, triggers
 from . import line as linemod
 from .types import PermissionDenied, ToolContext, ToolResult, ToolSpec, event, new_id, now_ms
 
@@ -67,14 +67,17 @@ def workspace():
 
 def config() -> dict:
     cfg = cloud.load().get("tasks") or {}
-    return {"accept": bool(cfg.get("accept")), "mode": cfg.get("mode") if cfg.get("mode") in MODES else "ask"}
+    return {"accept": bool(cfg.get("accept")), "mode": cfg.get("mode") if cfg.get("mode") in MODES else "ask",
+            "projects": bool(cfg.get("projects"))}
 
 
-def set_config(accept: bool | None = None, mode: str | None = None) -> dict:
+def set_config(accept: bool | None = None, mode: str | None = None, projects: bool | None = None) -> dict:
     cfg = cloud.load()
     tasks = dict(cfg.get("tasks") or {})
     if accept is not None:
         tasks["accept"] = bool(accept)
+    if projects is not None:  # tasks may also work in the user's project folders (desk.folder_for)
+        tasks["projects"] = bool(projects)
     if mode is not None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of: {', '.join(MODES)}")
@@ -132,9 +135,12 @@ async def start_task(engine: "Engine", peer: dict, body: dict) -> dict:
     text = str(body.get("task") or "").strip()
     if not text:
         raise ValueError("The task is empty")
+    from . import desk
+
+    folder = desk.folder_for(str(body.get("folder") or ""))  # one of the user's projects, only when they allowed it here
     workspace().mkdir(parents=True, exist_ok=True)
     title = " ".join(str(body.get("title") or text.splitlines()[0]).split())[:80]
-    s = engine.create_session(str(workspace()), title=title, mode=cfg["mode"], origin=ORIGIN)
+    s = engine.create_session(folder or str(workspace()), title=title, mode=cfg["mode"], origin=ORIGIN)
     engine._patch_afh(s["id"], peer={"id": peer["id"], "name": peer["name"], "thread": str(body.get("thread") or "")[:80]})
     await engine.prompt(s["id"], FRAME.format(name=peer["name"]) + text)
     return view(engine, peer, s["id"])
@@ -344,6 +350,34 @@ def describe(v: dict, name: str) -> str:
     return f"Still working on \"{name}\" ({v.get('steps', 0)} steps so far" + (f", now: {v['doing']}" if v.get("doing") else "") + ")."
 
 
+async def fetch(row: dict) -> dict:
+    """Where a sent task stands now."""
+    if row.get("via") == "line":
+        from . import desk
+
+        v = desk.status(row["id"])
+        if not v:
+            raise PeerError(f"\"{row.get('name')}\" hasn't reported on this task yet")
+        return v
+    return await call("GET", f"/relay/api/peer/{row['computer']}/tasks/{row['id']}", timeout=25)
+
+
+async def command(row: dict, op: str, text: str = "") -> dict:
+    """reply / stop / pause / resume to a sent task."""
+    if row.get("via") == "line":
+        from . import desk
+
+        if not any(c["id"] == row["computer"] for c in desk.computers()):
+            raise PeerError(f"\"{row.get('name')}\" hasn't been in touch since Rafiq restarted; it will be within a minute if AFH runs there.")
+        desk.order(row["computer"], "message" if op == "reply" else op, tid=row["id"], **({"text": text} if text else {}))
+        await asyncio.sleep(1.5)  # its next question brings the new state
+        return desk.status(row["id"]) or {"id": row["id"], "state": "working"}
+    base = f"/relay/api/peer/{row['computer']}/tasks/{row['id']}"
+    if op in ("pause", "resume"):
+        raise PeerError("Pausing a task needs that computer to reach Rafiq down its line; through the AFH server, use stop.")
+    return await call("POST", base + ("/message" if op == "reply" else "/stop"), {"text": text} if op == "reply" else {})
+
+
 async def _watch(engine: "Engine", tid: str) -> None:
     """Follow one sent task until it ends. A thread's task then goes into that thread; one from the Agent page is
     kept with its report for the page to show."""
@@ -360,7 +394,7 @@ async def _watch(engine: "Engine", tid: str) -> None:
             if thread and not engine.store.get_session(thread):
                 thread = ""  # the thread was deleted: the task is still followed, for the page
             try:
-                v = await call("GET", f"/relay/api/peer/{row['computer']}/tasks/{tid}", timeout=25)
+                v = await fetch(row)
             except PeerError:
                 continue  # offline for a while: keep looking
             if v.get("state") in ENDED:
@@ -998,6 +1032,16 @@ def abilities(engine: "Engine | None" = None) -> dict:
                                     "ready": bool(found and prov)}}  # false: it has no model it can think with, so the chat offers one
 
 
+def _desk_view() -> dict:
+    from . import desk
+
+    try:
+        return desk.view()
+    except Exception as exc:  # noqa: BLE001 - the page still opens
+        log.debug("desk view: %s", exc)
+        return {"computers": [], "tasks": []}
+
+
 def chat_view(engine: "Engine") -> dict:
     """The agent's conversation as the page shows it: who it is, what it is doing, the newest messages, and what it waits on."""
     p = profile()
@@ -1007,7 +1051,7 @@ def chat_view(engine: "Engine") -> dict:
                            "memory": memory_facts(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
                            "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public(),
                            "companion": companion.settings(), "unsure": [f for f in out_unsure(engine)], "quiet": companion.quiet_now(),
-                           "brief": companion.settings()["brief"]}
+                           "brief": companion.settings()["brief"], "desk": _desk_view()}
     if not sid:
         return out
     bubbles = [b for b in (_bubble(m) for m in engine.store.recent_messages(sid, CHAT_KEEP * 6)) if b]
@@ -1031,8 +1075,24 @@ def chat_view(engine: "Engine") -> dict:
                for r in engine.pending.values() if r.session_id == sid]
     last = bubbles[-1] if bubbles else {}
     out.update(state=("waiting" if waiting else "working") if running else "idle", waiting=waiting, messages=bubbles[-CHAT_KEEP:],
-               doing=(last.get("steps") or [""])[-1] if running and last.get("role") == "agent" else "", total=len(bubbles))
+               doing=(last.get("steps") or [""])[-1] if running and last.get("role") == "agent" else "", total=len(bubbles),
+               paused=engine.is_paused(sid), check=robotcheck.view(sid))
     return out
+
+
+async def desk_change(engine: "Engine", body: dict) -> dict:
+    """From Rafiq's page: pause, go on or stop a task it gave one of the user's computers (desk.py)."""
+    op = str(body.get("op") or "")
+    if op not in ("pause", "resume", "stop"):
+        raise ValueError("Unknown change")
+    row = find(str(body.get("id") or ""))
+    if not row:
+        raise KeyError(str(body.get("id") or ""))
+    try:
+        await command(row, op)
+    except PeerError as exc:
+        raise ValueError(str(exc)) from None
+    return chat_view(engine)
 
 
 def out_unsure(engine: "Engine") -> list[str]:
@@ -1053,7 +1113,8 @@ def pulse(engine: "Engine") -> dict:
     waiting = sum(1 for r in engine.pending.values() if r.session_id == sid)
     last = next((b for b in reversed([_bubble(m) for m in engine.store.recent_messages(sid, 30)]) if b and b["role"] == "agent" and b["text"]), None)
     out.update(state=("waiting" if waiting else "working") if running else "idle", waiting=waiting,
-               last={"id": last["id"], "text": last["text"][:280], "at": last["at"]} if last else None)
+               last={"id": last["id"], "text": last["text"][:280], "at": last["at"]} if last else None,
+               paused=engine.is_paused(sid), check=robotcheck.view(sid))
     # for its home in the sidebar: the step it is on, whether its browser is open (and whether the user is driving it), its apps
     run = engine.runs.get(sid)
     if running and run and getattr(run, "msg", None):
@@ -1258,6 +1319,14 @@ def chat_stop(engine: "Engine") -> dict:
     sid = main_thread(engine, create=False)
     if sid:
         engine.interrupt(sid)
+    return chat_view(engine)
+
+
+def chat_pause(engine: "Engine", on: bool) -> dict:
+    """Pause the agent between two steps, or let it go on (runner.Run.pause)."""
+    sid = main_thread(engine, create=False)
+    if sid:
+        engine.pause(sid) if on else engine.resume(sid)
     return chat_view(engine)
 
 
@@ -1474,6 +1543,10 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             return chat_file(engine, body.get("path"), bool(body.get("full")))
         if what == "stop":
             return chat_stop(engine)
+        if what == "pause":
+            return chat_pause(engine, bool(body.get("on", True)))
+        if what == "desk":
+            return await desk_change(engine, body)
         if what == "call":
             return call_said(engine, body.get("said")) if body.get("said") is not None else call_brief(engine)
         if what == "answer":
@@ -1528,7 +1601,7 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
                           timeout=120 if attach else 25)
     if what == "file":
         return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
-    if what in ("stop", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call", *COMPANION):
+    if what in ("stop", "pause", "desk", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call", *COMPANION):
         return await call("POST", base + "chat/" + what, body, timeout=120 if what in ("compact", "reset") else 60 if what in ("trigger", "channel") else 40.0)
     if what == "device":  # a sign-in reads the login and loads the provider's models: give it longer
         return await call("POST", base + "device", body, timeout=120 if (body or {}).get("op") == "signed-in" else 45 if (body or {}).get("op") == "signin" else 25)
@@ -2052,22 +2125,30 @@ class AgentTool:
             "or this computer: write the task so it stands alone, with every path, address, value and the exact result you need "
             "back. Files do not travel; put short content in the task, or point it at a URL or a repository both can reach.\n"
             "Actions:\n"
+            "Computers that reach you down their own SSH line (the user's PC with you on their server) count too: they ask you for "
+            "work every few seconds while AFH runs there. With the user's permission there, a task can work in one of their "
+            "project folders (`folder`): that is how you do coding work in their projects on their PC - fix a bug, run the tests, "
+            "build, write a feature - as a normal AFH thread they can open, pause or stop there.\n"
+            "Actions:\n"
             "- `list`: the account's other computers (name, online or not, system, whether it takes tasks and how) and the tasks "
             "this thread has sent.\n"
-            "- `send`: start `task` on computer `to` (a name or id from `list`; may be left out when only one can take it). "
+            "- `projects`: the project folders computer `to` lets tasks work in.\n"
+            "- `send`: start `task` on computer `to` (a name or id from `list`; may be left out when only one can take it), in "
+            "project `folder` when given (a name from `projects`). "
             "Returns at once with the task's id unless `wait` (seconds, up to 600) is given: then it waits that long for the "
             "result. A task you do not wait for keeps running, and its report is added to this thread when it ends, so you "
             "can go on with other work or end your turn.\n"
             "- `check`: where task `id` stands, and its report if it has ended. `wait` works as in `send`.\n"
             "- `reply`: write `text` to task `id`: a correction, an answer to what it asked, or a follow-up once it has ended. "
             "When a report misses something, `reply` to that task (it still has everything it did) instead of sending a new one.\n"
-            "- `stop`: stop task `id`.\n"
+            "- `stop`: stop task `id`. `pause` / `resume`: hold task `id` between two of its steps and let it go on (line computers).\n"
             "A task may wait there for that computer's user to allow a step; say so to the user rather than waiting in silence."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "send", "check", "reply", "stop"], "description": "What to do."},
+                "action": {"type": "string", "enum": ["list", "projects", "send", "check", "reply", "stop", "pause", "resume"], "description": "What to do."},
+                "folder": {"type": "string", "description": "send: one of the computer's project folders (by name, from `projects`)."},
                 "to": {"type": "string", "description": "send: the computer, by name or id."},
                 "task": {"type": "string", "description": "send: the whole task, standing alone."},
                 "title": {"type": "string", "description": "send: a few words naming the task (shown to the user on both computers)."},
@@ -2087,17 +2168,47 @@ class AgentTool:
         try:
             if action == "list":
                 return await self._list(ctx)
+            if action == "projects":
+                return self._projects(input)
             if action == "send":
                 return await self._send(ctx, input)
-            if action in ("check", "reply", "stop"):
+            if action in ("check", "reply", "stop", "pause", "resume"):
                 return await self._task(ctx, action, input)
-            return ToolResult(f"Unknown action \"{action}\". Use list, send, check, reply or stop.", is_error=True)
+            return ToolResult(f"Unknown action \"{action}\". Use list, projects, send, check, reply, stop, pause or resume.", is_error=True)
         except PeerError as exc:
             return ToolResult(str(exc), is_error=True)
 
+    def _projects(self, input: dict) -> ToolResult:
+        from . import desk
+
+        c = desk.find(str(input.get("to") or ""))
+        if not c:
+            return ToolResult("No computer by that name reaches you down a line (see `list`).", is_error=True)
+        if not c.get("projectsOn"):
+            return ToolResult(f"\"{c.get('name')}\" lets tasks work only in AFH's own task folder. The user can allow its projects there: "
+                              "the account button at the bottom of AFH's sidebar → \"…and work in my projects\".")
+        rows = c.get("projects") or []
+        return ToolResult(f"Projects on \"{c.get('name')}\":\n" + ("\n".join(f"- {p['name']} ({p['path']})" for p in rows) or "(none open in AFH there)"))
+
     async def _list(self, ctx: ToolContext) -> ToolResult:
-        rows = await computers()
+        from . import desk
+
+        try:
+            rows = await computers()
+        except PeerError as exc:
+            rows = []
+            if not desk.computers():
+                raise
+            log.debug("agent list: %s", exc)
         lines = []
+        for c in desk.computers():
+            if not c["online"]:
+                lines.append(f"- \"{c.get('name')}\" (id {c['id']}, down its line): not in touch right now (AFH closed or asleep there)")
+                continue
+            takes = "works on its own" if c.get("mode") == "full" else "its user is asked before risky steps"
+            proj = f"may work in {len(c.get('projects') or [])} of its projects (see `projects`)" if c.get("projectsOn") else "only in AFH's own task folder"
+            lines.append(f"- \"{c.get('name')}\" (id {c['id']}, down its line): online, {c.get('os') or 'unknown system'}, AFH {c.get('version') or '?'}; "
+                         f"takes tasks, {takes}; {proj}")
         for c in rows:
             i = c.get("info") or {}
             if not c.get("online"):
@@ -2120,6 +2231,11 @@ class AgentTool:
         task = str(input.get("task") or "").strip()
         if not task:
             return ToolResult("Write the task in `task`.", is_error=True)
+        from . import desk
+
+        near = desk.find(str(input.get("to") or ""))
+        if near:
+            return await self._send_line(ctx, input, near, task)
         target = _pick(await computers(), str(input.get("to") or ""))
         if not target.get("online"):
             raise PeerError(f"\"{target['name']}\" is offline. A task can only be sent while AFH is running there.")
@@ -2137,6 +2253,34 @@ class AgentTool:
             head += "It keeps running there. Its report will be added to this thread when it ends; `check` reads it sooner.\n"
         return ToolResult(head + describe(v, target["name"]), metadata={"task": record["id"], "computer": target["name"], "state": v.get("state")})
 
+    async def _send_line(self, ctx: ToolContext, input: dict, c: dict, task: str) -> ToolResult:
+        """A computer that asks for work down its line (desk.py): the task waits for its next question."""
+        from . import desk
+
+        if not c.get("online"):
+            raise PeerError(f"\"{c.get('name')}\" isn't in touch right now (AFH closed or asleep there). Try again when it is on.")
+        folder = str(input.get("folder") or "").strip()
+        if folder and not c.get("projectsOn"):
+            raise PeerError(f"\"{c.get('name')}\" doesn't let tasks work in its projects. The user turns that on there.")
+        if folder and not any(folder.lower() in (p["name"].lower(), p["path"].lower()) for p in c.get("projects") or []):
+            raise PeerError(f"\"{folder}\" isn't one of the projects on \"{c.get('name')}\"; `projects` lists them.")
+        title = " ".join(str(input.get("title") or task.splitlines()[0]).split())[:80]
+        await _allowed(ctx, c["id"], {"computer": c.get("name"), "title": title, "task": task[:2000], **({"folder": folder} if folder else {})})
+        tid = desk.order(c["id"], "start", task=task, title=title, folder=folder, **{"from": profile()["name"]})
+        record = {"id": tid, "computer": c["id"], "name": c.get("name") or "your computer", "title": title, "task": task[:4000], "sent": now_ms(),
+                  "state": "sent", "delivered": False, "via": "line", **({"folder": folder} if folder else {})}
+        _remember(self.engine, ctx.session_id, record)
+        self.engine._patch_afh(ctx.session_id, peerWakes=0)
+        watch(self.engine, record)
+        v = await self._wait(ctx, record, {"id": tid, "state": "sent"}, max(5, int(input.get("wait") or 0)))
+        head = f"Task sent to \"{record['name']}\"" + (f", in its project {folder}" if folder else "") + f". Its id: {tid}\n"
+        if v.get("state") == "sent":
+            head += "It hasn't been picked up yet (the computer asks every few seconds while AFH runs there).\n"
+        elif v.get("state") not in ENDED:
+            head += "It keeps running there as a thread the user can open. Its report will be added here when it ends; `check` reads it sooner.\n"
+        return ToolResult(head + (describe(v, record["name"]) if v.get("state") != "sent" else ""),
+                          metadata={"task": tid, "computer": record["name"], "state": v.get("state")})
+
     async def _wait(self, ctx: ToolContext, record: dict, v: dict, wait: Any) -> dict:
         """Up to `wait` seconds for a task to end. A result handed over here is not delivered a second time."""
         try:
@@ -2145,9 +2289,9 @@ class AgentTool:
             left = 0.0
         end = time.time() + left
         while v.get("state") not in ENDED and time.time() < end:
-            await asyncio.sleep(min(POLL, max(0.2, end - time.time())))
+            await asyncio.sleep(min(POLL if record.get("via") != "line" else 1.0, max(0.2, end - time.time())))
             try:
-                v = await call("GET", f"/relay/api/peer/{record['computer']}/tasks/{record['id']}", timeout=25)
+                v = await fetch(record)
             except PeerError:
                 continue
         absorb(self.engine, record, v, delivered=True if v.get("state") in ENDED else None)
@@ -2159,20 +2303,20 @@ class AgentTool:
         if not record:
             known = ", ".join(t["id"] for t in sent(self.engine, ctx.session_id)) or "none yet"
             return ToolResult(f"This thread has sent no task with id \"{tid}\". Its tasks: {known}.", is_error=True)
-        base = f"/relay/api/peer/{record['computer']}/tasks/{tid}"
         if action == "reply":
             text = str(input.get("text") or "").strip()
             if not text:
                 return ToolResult("Write what to tell the task in `text`.", is_error=True)
             await _allowed(ctx, record["computer"], {"computer": record["name"], "title": record["title"], "task": text[:2000]})
-            v = await call("POST", base + "/message", {"text": text})
+            v = await command(record, "reply", text)
             _remember(self.engine, ctx.session_id, {**record, "state": v.get("state"), "delivered": False, "answer": "", "error": "", "ended": None})
             self.engine._patch_afh(ctx.session_id, peerWakes=0)
             watch(self.engine, record)
-        elif action == "stop":
-            v = await call("POST", base + "/stop", {})
+        elif action in ("stop", "pause", "resume"):
+            v = await command(record, action)
         else:
-            v = await call("GET", base, timeout=25)
-        if action != "stop":
+            v = await fetch(record)
+        if action not in ("stop", "pause", "resume"):
             v = await self._wait(ctx, record, v, input.get("wait"))
-        return ToolResult(describe(v, record["name"]), metadata={"task": tid, "computer": record["name"], "state": v.get("state")})
+        head = {"pause": "Paused (it finishes the step it is on, then waits). ", "resume": "Going on again. "}.get(action, "")
+        return ToolResult(head + describe(v, record["name"]), metadata={"task": tid, "computer": record["name"], "state": v.get("state")})

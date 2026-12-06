@@ -17,7 +17,7 @@ const I = {
 const mods = (e) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 
 export function createDevice({ root, name, homeName, onState }) {
-  const st = { open: false, url: "", working: false, control: false, width: 1280, height: 800, error: "", painted: false, what: "" };
+  const st = { open: false, url: "", working: false, control: false, width: 1280, height: 800, error: "", painted: false, what: "", check: null, rec: null };
   let want = false, ctl = null, retry = 0, retryTimer = 0, bmp = null, decoding = false, pending = null, idleTimer = 0, big = null, live = false;
   const surfaces = new Set(); // { canvas, wrap, ptr }
   const tell = () => { onState?.({ ...st }); paintBig(); };
@@ -86,7 +86,8 @@ export function createDevice({ root, name, homeName, onState }) {
     let m;
     try { m = JSON.parse(new TextDecoder().decode(body)); } catch { return; }
     if (m.t === "state") {
-      Object.assign(st, { open: !!m.open, url: m.url || "", working: !!m.working, control: !!m.control, width: m.width || 1280, height: m.height || 800, error: "" });
+      Object.assign(st, { open: !!m.open, url: m.url || "", working: !!m.working, control: !!m.control, width: m.width || 1280, height: m.height || 800, error: "",
+        check: m.check || null, rec: m.rec || null });
       if (!st.open) { st.painted = false; bmp?.close?.(); bmp = null; pos = null; for (const s of surfaces) s.ptr.classList.remove("on"); }
       tell();
     } else if (m.t === "url") { st.url = m.url || ""; tell(); }
@@ -96,6 +97,8 @@ export function createDevice({ root, name, homeName, onState }) {
       if (!m.on && m.away) toast(`${name()} has its browser back.`, "info");
       tell();
     } else if (m.t === "error") { st.error = m.error || "No picture right now"; tell(); }
+    else if (m.t === "check") { st.check = m.check || null; tell(); }
+    else if (m.t === "rec") { st.rec = m.rec || null; tell(); }
   };
   const run = async () => {
     const mine = (ctl = new AbortController());
@@ -167,6 +170,40 @@ export function createDevice({ root, name, homeName, onState }) {
     catch (e) { if (!quiet) toast(e.message, "err", 6000); return false; }
   };
   const take = async () => { if (await ask({ op: "take" })) { st.control = true; tell(); big?.stage.focus({ preventScroll: true }); } };
+  // show it once (engine/showme.py): what you do while it records becomes a task it knows, maybe a routine
+  const record = async () => {
+    if (!st.rec) { if (await ask({ op: "record", on: true })) { st.control = true; tell(); big?.stage.focus({ preventScroll: true }); } return; }
+    saveForm();
+  };
+  const saveForm = () => {
+    if (!big || big.win.querySelector(".rq-dev-save")) return;
+    const n = name();
+    const nameIn = el("input", { placeholder: "What is this task called? (e.g. Download my invoice)", maxlength: 80, required: true });
+    const every = el("select", el("option", { value: "" }, "Only when I ask"), el("option", { value: "daily" }, "Every day"),
+      el("option", { value: "weekdays" }, "Every weekday"), el("option", { value: "weekly" }, "Every week"), el("option", { value: "hourly" }, "Every hour"));
+    const time = el("input", { type: "time", value: "09:00" });
+    const day = el("select", ...["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => el("option", { value: i }, d)));
+    const when = () => { time.hidden = !["daily", "weekdays", "weekly"].includes(every.value); day.hidden = every.value !== "weekly"; };
+    every.addEventListener("change", when);
+    when();
+    const shut = () => box.remove();
+    const send = async (save) => {
+      const body = { op: "record", on: false, save, name: nameIn.value.trim(), every: every.value, time: time.value, weekday: +day.value };
+      try {
+        const r = await api.post("/api/agent/device", body);
+        st.rec = null; tell(); shut();
+        if (save) toast(r.routine ? `${n} learned it, and will do it ${every.selectedOptions[0].textContent.toLowerCase()}.` : `${n} learned “${body.name}”. Ask for it by name any time.`, "ok", 6000);
+      } catch (e) { toast(e.message, "err", 6000); }
+    };
+    const form = el("form", { on: { submit: (e) => { e.preventDefault(); send(true); } } },
+      el("h4", `Teach ${n} this task`), el("p", `${st.rec?.steps || 0} steps recorded. ${n} gets them in your chat and remembers how to do it.`),
+      nameIn, el("div.row", every, day, time),
+      el("div.btns", el("button", { type: "button", on: { click: () => send(false) } }, "Discard"), el("button", { type: "button", on: { click: shut } }, "Keep recording"),
+        el("button.go", { type: "submit" }, "Save")));
+    const box = el("div.rq-dev-save", form);
+    big.win.append(box);
+    nameIn.focus();
+  };
   const give = async (quiet) => { if (await ask({ op: "release" }, quiet)) { st.control = false; tell(); } };
 
   const open = (andTake) => {
@@ -202,14 +239,18 @@ export function createDevice({ root, name, homeName, onState }) {
     const form = el("form.rq-dev-addr", { on: { submit: (e) => { e.preventDefault(); if (st.control && addr.value.trim()) { ask({ op: "nav", go: addr.value.trim() }); stage.focus({ preventScroll: true }); } } } }, el("i", { html: I.globe }), addr);
     const who = el("span.rq-dev-who");
     const btn = el("button.rq-dev-take", { type: "button", on: { click: () => (st.control ? give() : take()) } });
+    const rec = el("button.rq-dev-rec", { type: "button", on: { click: () => record() } });
+    const check = el("div.rq-dev-check");
+    s.wrap.append(check);
     const foot = el("p.rq-dev-foot");
     const empty = el("div.rq-dev-empty");
-    const node = el("div.rq-dev", { on: { mousedown: (e) => { if (e.target === node) close(); } } },
-      el("div.rq-dev-win",
-        el("header.rq-dev-bar", el("div.rq-dev-nav", navs), form, who, btn,
-          el("button.rq-dev-x", { type: "button", title: "Close (Esc)", html: I.x, on: { click: () => close() } })),
-        stage, empty, foot));
-    big = { node, s, stage, addr, navs, who, btn, foot, empty };
+    const win = el("div.rq-dev-win",
+      el("header.rq-dev-bar", el("div.rq-dev-nav", navs), form, who, rec, btn,
+        el("button.rq-dev-x", { type: "button", title: "Close (Esc)", html: I.x, on: { click: () => close() } })),
+      stage, empty, foot);
+    win.style.position = win.style.position || "relative";
+    const node = el("div.rq-dev", { on: { mousedown: (e) => { if (e.target === node) close(); } } }, win);
+    big = { node, s, stage, addr, navs, who, btn, foot, empty, rec, check, win };
     root.append(node);
     requestAnimationFrame(() => node.classList.add("on"));
     watch(true);
@@ -238,7 +279,13 @@ export function createDevice({ root, name, homeName, onState }) {
     b.addr.placeholder = st.control ? "Type an address" : "Take control to go somewhere yourself";
     b.who.replaceChildren(el("i"), st.control ? "You're driving" : st.working ? `${n} is driving` : st.open ? `${n}'s browser` : "Closed");
     b.btn.replaceChildren(el("i", { html: st.control ? I.hand : I.wheel }), st.control ? `Hand back to ${n}` : "Take control");
-    b.foot.replaceChildren(st.error ? st.error : st.control ? `Your mouse and keys go to ${n}'s browser on ${homeName()}. ${n} waits until you hand it back.`
+    b.rec.classList.toggle("on", !!st.rec);
+    b.rec.replaceChildren(el("i"), st.rec ? `Stop · ${st.rec.steps} step${st.rec.steps === 1 ? "" : "s"}` : `Show ${n} once`);
+    b.rec.title = st.rec ? "Stop recording, name the task, and choose if it comes back" : `Do a task here while ${n} watches: it learns it, and can do it on a schedule`;
+    b.rec.hidden = !st.open;
+    b.check.hidden = !st.check;
+    b.check.textContent = st.check ? `${st.check.kind[0].toUpperCase()}${st.check.kind.slice(1)} on ${st.check.site}: take control and pass it yourself. ${n} carries on by itself.` : "";
+    b.foot.replaceChildren(st.error ? st.error : st.rec ? `Recording: do the task once, the way you want ${n} to do it. Sign in before you start: what you type is written down (password boxes are left out where the page can be read).` : st.control ? `Your mouse and keys go to ${n}'s browser on ${homeName()}. ${n} waits until you hand it back.`
       : st.what ? st.what : st.open ? (st.working ? `${n} is working…` : `Live from ${homeName()}. Take control to click and type in it yourself.`) : "");
     b.empty.replaceChildren(...(st.open ? [] : [el("b", `${n}'s browser is closed`), el("p", `It opens when ${n} needs a site. You can also open it yourself, to sign in somewhere for it or just to look around.`),
       el("button.rq-dev-take", { type: "button", on: { click: () => take() } }, el("i", { html: I.wheel }), "Open it and drive")]));

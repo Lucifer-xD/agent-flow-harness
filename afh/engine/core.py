@@ -199,6 +199,9 @@ class Engine:
         from . import companion
 
         companion.start(self)  # its health, and letting go of what it learned and never had confirmed
+        from . import desk
+
+        desk.start(self)  # a Rafiq down an SSH line gives this computer work by being asked for it
         self.github.start()
 
     async def _start_scheduled(self, job: dict) -> str:
@@ -297,6 +300,9 @@ class Engine:
 
         triggers.WATCH.stop()
         channels.stop()
+        from . import desk
+
+        desk.stop()
         from . import line
 
         line.close_all()  # the SSH lines to Rafiq on a server
@@ -937,6 +943,23 @@ class Engine:
 
     def is_running(self, sid: str) -> bool:
         return sid in self.runs
+
+    def pause(self, sid: str) -> bool:
+        """Pause a run between two steps (runner.Run.pause). False when nothing is running."""
+        run = self.runs.get(sid)
+        if run:
+            run.pause()
+        return bool(run)
+
+    def resume(self, sid: str) -> bool:
+        run = self.runs.get(sid)
+        if run:
+            run.resume()
+        return bool(run)
+
+    def is_paused(self, sid: str) -> bool:
+        run = self.runs.get(sid)
+        return bool(run and getattr(run, "paused", False))
 
     def add_usage(self, sid: str, tokens: dict, cost: float | None = None) -> None:
         with self.store.lock:

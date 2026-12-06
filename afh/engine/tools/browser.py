@@ -936,10 +936,15 @@ class BrowserTool(BaseTool):
         result = await self._act(page, action, input, url, show)
         if agent:
             result.text = device.handed_back(sid) + result.text
-        try:  # remembered so a lost tab can be put back where it was
-            here = await self._eval(page, "location.href")
+        try:  # remembered so a lost tab can be put back where it was; and a "not a robot" check is noticed (robotcheck.py)
+            from afh.engine import robotcheck
+
+            info = await self._eval(page, "({t: document.title, u: location.href})" if getattr(page, "fb", None) is not None else robotcheck.PROBE) or {}
+            here = info.get("u") if isinstance(info, dict) else None
             if isinstance(here, str) and urlsplit(here).scheme in ("http", "https", "file"):
                 LAST_URL[sid] = here
+            if isinstance(info, dict) and action != "close":
+                result.text += robotcheck.seen(ctx.engine, sid, str(info.get("t") or ""), str(here or ""), str(info.get("c") or ""), agent=agent)
         except (ToolError, asyncio.TimeoutError):
             pass
         return result

@@ -57,7 +57,7 @@ def test_a_stream_says_where_the_browser_is_then_sends_each_new_picture(agent):
     async def go():
         gen = device.stream(FakeEngine())
         first = records(await gen.__anext__())
-        assert first == [("J", {"t": "state", "open": True, "url": "", "working": False, "control": False, "width": 1280, "height": 800})]
+        assert first == [("J", {"t": "state", "open": True, "url": "", "working": False, "control": False, "width": 1280, "height": 800, "check": None, "rec": None})]
         assert ("Page.startScreencast", {"format": "jpeg", "quality": device.QUALITY, "maxWidth": 1280, "maxHeight": 800, "everyNthFrame": 1}) in tab.sent
         tab._event("Page.frameNavigated", {"frame": {"url": "https://example.com/a"}})
         tab._event("Page.frameNavigated", {"frame": {"url": "https://ads.example/x", "parentId": "F1"}})  # a frame inside the page: not where it is

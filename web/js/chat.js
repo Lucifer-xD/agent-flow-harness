@@ -39,6 +39,7 @@ export async function loadThread(t) {
   const last = [...t.messages].reverse().find((m) => m.type === "assistant" || m.type === "idle");
   // The server knows whether a run is going; an unfinished last message alone may be a run cut off by a restart.
   t.busy = typeof t.session?.running === "boolean" ? t.session.running : !!(last && last.type === "assistant" && !last.time?.completed && !last.finish);
+  t.paused = !!(t.busy && t.session?.paused);
   if (!t.busy) { t.runStart = null; t.phase = null; }
   // History calls a step that is still going "pending"; in a thread that is working it is simply running. (Read as
   // it was, a command in hand looked finished and a question still waiting for you looked skipped.)
@@ -121,14 +122,22 @@ export function applyEvent(t, ev) {
       t.runStart = t.runStart || Date.now();
       if (t.phase !== "working") t.phase = "delivered";
       return { status: true };
+    case "session.execution.paused":
+      t.paused = true;
+      return { status: true };
+    case "session.execution.resumed":
+      t.paused = false;
+      return { status: true };
     case "session.execution.succeeded":
     case "session.execution.interrupted":
       t.busy = false;
+      t.paused = false;
       t.retry = null;
       finishLive(t);
       return { status: true, tail: true }; // the reply that just ended is redrawn; the rest of the thread stays as it is
     case "session.execution.failed":
       t.busy = false;
+      t.paused = false;
       t.retry = null;
       t.error = d.error || { message: "The run failed" };
       finishLive(t);

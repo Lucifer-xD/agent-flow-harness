@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/l10n.dart';
 import '../core/rafiq.dart';
 import '../core/relay.dart';
+import '../ui/composer.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
@@ -700,6 +701,28 @@ class _RafiqDeviceScreenState extends State<RafiqDeviceScreen> {
     if (to != null && to.trim().isNotEmpty) await _nav(to.trim());
   }
 
+  /// Show it once (showme.py): start recording, or stop and teach it the task.
+  Future<void> _record() async {
+    Tap.mid();
+    if (l.rec == null) {
+      try {
+        await l.record();
+        if (mounted) toast(context, t('Recording. Do the task once, the way you want {} to do it.', Rafiq.i.name));
+      } catch (e) {
+        if (mounted) toast(context, '$e', bad: true);
+      }
+      return;
+    }
+    final out = await sheet<J>(context, (c) => _TeachSheet(steps: (l.rec?['steps'] as num?)?.toInt() ?? 0, accent: widget.accent), title: t('Teach {} this task', Rafiq.i.name));
+    if (out == null) return;
+    try {
+      final got = await l.finishRecording(save: out['save'] == true, name: '${out['name'] ?? ''}', every: '${out['every'] ?? ''}', time: '${out['time'] ?? '09:00'}', weekday: (out['weekday'] as int?) ?? 0);
+      if (mounted && got['saved'] == true) toast(context, t('{} learned it.', Rafiq.i.name));
+    } catch (e) {
+      if (mounted) toast(context, '$e', bad: true);
+    }
+  }
+
   Future<void> _handBack() async {
     Tap.mid();
     try {
@@ -759,6 +782,7 @@ class _RafiqDeviceScreenState extends State<RafiqDeviceScreen> {
         _Tool(LucideIcons.pointer, t('Drag'), on: _dragMode, accent: a, onTap: () => setState(() => _dragMode = !_dragMode)),
         const SizedBox(width: 8),
         _Tool(LucideIcons.rotateCwSquare, t('Turn'), on: false, accent: a, onTap: _turn),
+        if (widget.done == null) ...[const SizedBox(width: 8), _Tool(LucideIcons.circleDot, l.rec == null ? t('Show {} once', r.name) : t('Stop recording'), on: l.rec != null, accent: const Color(0xFFEF4444), onTap: _record)],
         const SizedBox(width: 10),
         Expanded(
           child: Press(
@@ -870,6 +894,27 @@ class _RafiqDeviceScreenState extends State<RafiqDeviceScreen> {
                                   ),
                                 ),
                               ),
+                            if (l.check != null || l.rec != null)
+                              Positioned(
+                                top: 10,
+                                left: 12,
+                                right: 12,
+                                child: IgnorePointer(
+                                  child: Center(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      decoration: BoxDecoration(color: l.check != null ? const Color(0xFFF59E0B) : const Color(0xFFEF4444), borderRadius: BorderRadius.circular(12)),
+                                      child: Text(
+                                        l.check != null
+                                            ? t('{} on {}: take control and pass it yourself. {} carries on by itself.', '${l.check!['kind']}', '${l.check!['site']}', r.name)
+                                            : t('Recording · {} steps. Sign in before you start: what you type is written down.', '${l.rec!['steps'] ?? 0}'),
+                                        textAlign: TextAlign.center,
+                                        style: T.small.copyWith(color: l.check != null ? const Color(0xFF1F1300) : Colors.white, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (_wide)
                               PositionedDirectional(
                                 top: 8,
@@ -973,4 +1018,85 @@ class _TouchRingState extends State<_TouchRing> with SingleTickerProviderStateMi
       builder: (_, _) => CustomPaint(painter: _RingPainter(_c.value.clamp(.01, .99), widget.color)),
     ),
   );
+}
+
+/// Stop recording: name the task and say if it comes back. Pops {save, name, every, time, weekday}.
+class _TeachSheet extends StatefulWidget {
+  const _TeachSheet({required this.steps, required this.accent});
+  final int steps;
+  final Color accent;
+  @override
+  State<_TeachSheet> createState() => _TeachSheetState();
+}
+
+class _TeachSheetState extends State<_TeachSheet> {
+  final _name = TextEditingController();
+  static const _every = ['', 'daily', 'weekdays', 'weekly', 'hourly'];
+  int _at = 0, _day = 0;
+  TimeOfDay _time = const TimeOfDay(hour: 9, minute: 0);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  String get _hhmm => '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final timed = _at >= 1 && _at <= 3;
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(t('{} steps recorded. {} gets them in your chat and remembers how to do it.', '${widget.steps}', Rafiq.i.name), style: T.sub.copyWith(color: p.text2)),
+          const SizedBox(height: 14),
+          Field(_name, hint: t('What is this task called?'), auto: true),
+          const SizedBox(height: 14),
+          Text(t('It comes back'), style: T.small.copyWith(color: p.text2)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (i, label) in [t('Only when I ask'), t('Every day'), t('Every weekday'), t('Every week'), t('Every hour')].indexed)
+                CChip(label, on: _at == i, onTap: () => setState(() => _at = i)),
+            ],
+          ),
+          if (_at == 3) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [for (final (i, d) in days.indexed) CChip(t(d), on: _day == i, onTap: () => setState(() => _day = i))]),
+          ],
+          if (timed) ...[
+            const SizedBox(height: 10),
+            Btn(t('At {}', _hhmm), icon: LucideIcons.clock, kind: Kind.soft, onTap: () async {
+              final got = await showTimePicker(context: context, initialTime: _time);
+              if (got != null) setState(() => _time = got);
+            }),
+          ],
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: Btn(t('Discard'), kind: Kind.ghost, onTap: () => Navigator.of(context).pop(<String, dynamic>{'save': false}))),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Btn(t('Save'), icon: LucideIcons.check, onTap: () {
+                  if (_name.text.trim().isEmpty) {
+                    toast(context, t('Give the task a name'), bad: true);
+                    return;
+                  }
+                  Navigator.of(context).pop(<String, dynamic>{'save': true, 'name': _name.text.trim(), 'every': _every[_at], 'time': _hhmm, 'weekday': _day});
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

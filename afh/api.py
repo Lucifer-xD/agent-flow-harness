@@ -334,7 +334,8 @@ def screen(display: int = 0, edge: int = 1600):
 def with_running(s: dict) -> dict:
     running = engine.is_running(s["id"])
     # "waiting": it is open on your answer (an approval or a question), so a list can say so without opening it
-    return {**s, "running": running, "waiting": running and any(r.session_id == s["id"] for r in engine.pending.values())}
+    return {**s, "running": running, "waiting": running and any(r.session_id == s["id"] for r in engine.pending.values()),
+            "paused": running and bool(getattr(engine, "is_paused", lambda sid: False)(s["id"]))}
 
 
 @app.get("/api/sessions")
@@ -479,6 +480,15 @@ async def transcribe(request: Request):
     if not data:
         raise ValueError("No audio recorded")
     return {"text": await voice.transcribe(data, request.headers.get("content-type") or "audio/webm", store.load_settings())}
+
+
+@app.post("/api/sessions/{sid}/pause")
+async def pause_run(sid: str, body: dict = Body(default={})):
+    """Pause a run between two steps ({"on": true}), or let it go on ({"on": false})."""
+    ok = engine.pause(sid) if body.get("on", True) else engine.resume(sid)
+    if not ok:
+        return JSONResponse({"error": "Nothing is running in this thread"}, status_code=409)
+    return {"sessionID": sid, "paused": engine.is_paused(sid)}
 
 
 @app.post("/api/sessions/{sid}/interrupt")
@@ -2244,7 +2254,8 @@ def cloud_update(body: dict = Body(...)):
         from .engine import peers
 
         t = body["tasks"]
-        peers.set_config(accept=t.get("accept") if "accept" in t else None, mode=t.get("mode") if "mode" in t else None)
+        peers.set_config(accept=t.get("accept") if "accept" in t else None, mode=t.get("mode") if "mode" in t else None,
+                         projects=t.get("projects") if "projects" in t else None)
     if "enabled" in body:
         return cloud.set_enabled(bool(body.get("enabled")))
     return cloud.status()
@@ -2304,7 +2315,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call", *peers.COMPANION):
+    if what not in ("send", "stop", "pause", "desk", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call", *peers.COMPANION):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
@@ -2422,6 +2433,17 @@ async def agent_device(body: dict = Body(default={})):
         return await peers.agent_call(engine, "device", body)
     except peers.PeerError as exc:
         return _peer_error(exc)
+
+
+@app.post("/api/agent/desk")
+async def agent_desk(body: dict = Body(...)):
+    """One of the user's computers asking this Rafiq for work, down its SSH line (engine/desk.py). Held up to half a minute."""
+    from .engine import desk
+
+    try:
+        return await desk.poll(body)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 @app.get("/api/agent/pulse")
@@ -2603,6 +2625,13 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return peers.chat_file(engine, str(body.get("path") or ""), bool(body.get("full")))
     if what == "stop":
         return peers.chat_stop(engine)
+    if what == "pause":
+        return peers.chat_pause(engine, bool(body.get("on", True)))
+    if what == "desk":
+        try:
+            return await peers.desk_change(engine, body)
+        except (KeyError, ValueError) as exc:
+            return JSONResponse({"error": str(exc).strip("'") or "Not found"}, status_code=400)
     if what == "call":
         return peers.call_said(engine, body.get("said")) if body.get("said") is not None else peers.call_brief(engine)
     if what == "memory":

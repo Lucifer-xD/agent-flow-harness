@@ -1640,7 +1640,13 @@ function renderComposerState() {
   send.innerHTML = icon(busy && !typed ? "stop" : "send");
   send.title = noting ? "Send this note to the model (it keeps working)" : busy ? "Stop (Esc)" : S.settings.ui.sendKey === "ctrl-enter" ? "Send (Ctrl+Enter)" : "Send (Enter)";
   send.disabled = !busy && !typed;
-  $("input").placeholder = busy ? "Add a note: the model reads it and keeps working…" : "Ask anything…";
+  // Pause: the step under way finishes, then the run waits for Resume (notes typed meanwhile are read when it goes on)
+  const pb = $("btn-pause");
+  pb.hidden = !busy;
+  pb.classList.toggle("on", !!t?.paused);
+  pb.innerHTML = icon(t?.paused ? "play" : "pause");
+  pb.title = t?.paused ? "Resume: it goes on, and reads any note you sent" : "Pause after the step it is on";
+  $("input").placeholder = t?.paused ? "Paused · add a note, then press Resume…" : busy ? "Add a note: the model reads it and keeps working…" : "Ask anything…";
 
   // Context meter: the latest step's prompt size against the model's window. Click for details.
   const ctxm = $("ctx-meter");
@@ -1656,7 +1662,8 @@ function renderComposerState() {
 
   renderTps();
   const hint = $("composer-hint");
-  if (busy) hint.replaceChildren(el("span", noting ? "Enter sends this as a note: the model reads it after its current step and keeps working · Esc stops" : "Working… type a note to change its direction without stopping it · Esc stops"));
+  if (busy && t?.paused) hint.replaceChildren(el("span", "Paused: it finished its step and waits · notes you send are read when it goes on · ▶ resumes · Esc stops"));
+  else if (busy) hint.replaceChildren(el("span", noting ? "Enter sends this as a note: the model reads it after its current step and keeps working · Esc stops" : "Working… type a note to change its direction without stopping it · Esc stops"));
   else if (project()) hint.replaceChildren(el("span", MODES[currentMode()].sub), " · ", el("bdi", basename(project())), " · ", el("span", "type / for commands"));
   else hint.replaceChildren();
   renderAttachments();
@@ -2083,6 +2090,18 @@ async function submit(override) {
   }
 }
 
+async function togglePause() {
+  const t = S.current;
+  if (!t || !(t.busy || S.busy.has(t.id))) return;
+  try {
+    const r = await api.post(`/api/sessions/${t.id}/pause`, { on: !t.paused });
+    t.paused = !!r.paused;
+    renderComposerState();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+}
+
 async function interrupt() {
   const t = S.current;
   if (!t) return;
@@ -2158,6 +2177,7 @@ function onEvent(ev) {
   trackEvent(ev); // delegation children register themselves on session.created
   const sid = ev.data?.sessionID || ev.data?.session_id || (type.startsWith("session.") ? ev.data?.id : null);
   if (type === "session.execution.started" && sid) S.busy.add(sid);
+  if (/^session\.execution\.(paused|resumed)$/.test(type) && sid && S.current?.id === sid) queueMicrotask(renderComposerState);
   if (type.startsWith("session.execution.")) queueMicrotask(syncBrowserRuns); // the agent's bar in its browser tab
   if (/^session\.execution\.(succeeded|failed|interrupted)$/.test(type) && sid) {
     S.busy.delete(sid);
@@ -2322,6 +2342,7 @@ function wire() {
     }
   });
   $("composer").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+  $("btn-pause").addEventListener("click", () => togglePause());
   $("composer").addEventListener("dragover", (e) => { e.preventDefault(); $("composer").classList.add("drag"); });
   $("composer").addEventListener("dragleave", () => $("composer").classList.remove("drag"));
   $("composer").addEventListener("drop", (e) => {

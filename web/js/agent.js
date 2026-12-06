@@ -1501,7 +1501,7 @@ export function openAgent(ctx, opts = {}) {
     nameEl.replaceChildren(...(whole ? [el("span", { style: { "--i": 0 } }, n)] : letters.map((c, i) => el("span", { style: { "--i": i } }, c === " " ? " " : c))));
   };
   const liveMsg = () => { const m = chat?.messages?.at?.(-1); return m?.role === "agent" && m.live ? m : null; };
-  const metaSig = () => { const m = liveMsg(); return JSON.stringify([statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || ""]); };
+  const metaSig = () => { const m = liveMsg(); return JSON.stringify([statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || "", !!chat?.paused, chat?.check?.site || ""]); };
   const drawMeta = () => {
     const shown = preview || baseState(), m = liveMsg(), steps = m?.steps?.length || 0;
     const now = shown === "waiting" ? "Waiting for your answer" : shown === "working" ? NOW[chat?.doing] || "Working" : shown === "thinking" ? "Thinking" : "";
@@ -1509,7 +1509,14 @@ export function openAgent(ctx, opts = {}) {
     meta.replaceChildren(
       el("div.rq-status", { title: livesText() }, el("i"), el("span", preview ? (STATES.find(([k]) => k === preview) || [, "Awake"])[1] : statusText()), el("em", { dir: "auto" }, `on ${homeName()}`)),
       L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null,
-      el("div.rq-act", now ? [el("span.rq-bars", el("i"), el("i"), el("i")), el("span.rq-act-t", now), did ? el("small", { dir: "ltr" }, did) : null, steps > 1 ? el("span.rq-act-n", `step ${steps}`) : null] : null));
+      el("div.rq-act", now ? [el("span.rq-bars", el("i"), el("i"), el("i")), el("span.rq-act-t", chat?.paused ? "Paused" : now), did ? el("small", { dir: "ltr" }, did) : null, steps > 1 ? el("span.rq-act-n", `step ${steps}`) : null,
+        // pause: it finishes the step it is on and waits; what you write meanwhile it reads when it goes on
+        el("button.rq-pause" + (chat?.paused ? ".on" : ""), { type: "button", title: chat?.paused ? "Let it go on" : "Pause after this step", html: icon(chat?.paused ? "play" : "pause"),
+          on: { click: () => act(() => api.post("/api/agent/chat/pause", { on: !chat?.paused })) } })] : null),
+      // a "not a robot" check stopped it: the user taps it from its screen (engine/robotcheck.py)
+      chat?.check ? el("button.rq-check", { type: "button", on: { click: () => dev.open(true) } },
+        el("b", `${name()} needs you`), el("span", `${chat.check.kind[0].toUpperCase()}${chat.check.kind.slice(1)} on ${chat.check.site}. Tap it on its screen; ${name()} carries on by itself.`),
+        el("em", "Open its screen")) : null);
   };
   const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length, triggers: (chat?.triggers || []).filter((t) => t.enabled).length, vault: vaultItems?.length || 0 });
   const drawDock = () => {
@@ -2253,9 +2260,33 @@ export function openAgent(ctx, opts = {}) {
     el("span.ac-task-pill", el("i"), t.waiting ? "Waiting for you" : t.running ? "Working" : "Done"),
     el("span.ac-task-title", t.title || "Task"),
     el("span.ac-task-meta", [t.from ? `for ${t.from}` : "", t.updated ? ago(t.updated) : ""].filter(Boolean).join(" · ")));
+  // Rafiq's desk (engine/desk.py): your computers that reach it down their line, and the work it gave them
+  const deskRow = (t) => {
+    const going = !ENDED.includes(t.state) && t.state !== "sent";
+    const desk = (op) => () => act(() => api.post("/api/agent/chat/desk", { op, id: t.id }));
+    return el("div.ac-task", { dataset: { state: t.paused ? "waiting" : t.state || "working" } },
+      el("div.ac-task-head",
+        el("span.ac-task-pill", el("i"), t.paused ? "Paused" : t.state === "sent" ? "Waiting to start" : WORD[t.state] || "Working"),
+        el("span.ac-task-title", t.title || "Task"),
+        el("span.ac-task-meta", [t.computerName, t.sent ? ago(t.sent) : ""].filter(Boolean).join(" · ")),
+        going ? el("span.ac-desk-btns",
+          el("button.ac-ghost", { type: "button", on: { click: desk(t.paused ? "resume" : "pause") } }, t.paused ? "Resume" : "Pause"),
+          el("button.ac-ghost", { type: "button", on: { click: desk("stop") } }, "Stop")) : null));
+  };
+  const deskGroup = () => {
+    const d = chat?.desk || {}, pcs = d.computers || [], work = (d.tasks || []).slice().reverse();
+    if (!pcs.length && !work.length) return null;
+    return [
+      el("div.ac-group", `${name()}'s work on your computers`),
+      el("p.ac-fine", pcs.map((c) => `${c.name}: ${c.online ? "in touch" : "not in touch"}${c.online ? c.projectsOn ? `, may work in ${c.projects} project${c.projects === 1 ? "" : "s"}` : ", only in AFH's task folder" : ""}`).join(" · ")
+        + ". Each task is a thread on that computer, which you can open there."),
+      work.length ? work.map(deskRow) : el("p.ac-fine", `Ask ${name()}: “on my PC, run the tests in my shop project and fix what fails”.`),
+    ];
+  };
   const tasksTab = () => {
     const sent = over?.sent || [], inc = over?.incoming || [];
     return [
+      deskGroup(),
       el("div.ac-group", "Sent to your other computers"),
       sent.length ? sent.map(sentRow) : el("p.ac-fine", "Nothing yet. In any thread, ask the model to hand work to another computer of yours: “have my server wait for the deploy and tell me how it went”."),
       inc.length ? [el("div.ac-group", "Done on this computer for the others"), inc.map(incomingRow)] : null,
@@ -2497,7 +2528,7 @@ export function openAgent(ctx, opts = {}) {
     if (view === "vault") return [vaultRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
     if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
-    if (view === "tasks") return [over?.sent, over?.incoming, [...open]];
+    if (view === "tasks") return [over?.sent, over?.incoming, [...open], chat?.desk];
     if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
     if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id),
       chat?.companion, health, resetAsk, resetApps];
