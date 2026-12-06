@@ -16,7 +16,20 @@ $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 $serverFile = Join-Path $root "deploy\server.local"
 $hostname = if ($env:AFH_AGENT_SERVER) { $env:AFH_AGENT_SERVER } elseif ($env:AFH_SERVER) { $env:AFH_SERVER } elseif (Test-Path $serverFile) { (Get-Content $serverFile -Raw).Trim() } else { throw "Set AFH_AGENT_SERVER, or put user@host in deploy\server.local" }
-$ssh = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=15")
+$ssh = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=30")
+
+# The connection to the server drops now and then, often right after an upload. A copy is safe to repeat; the
+# install is repeated only when ssh itself could not connect (255).
+function Invoke-Step([string]$what, [scriptblock]$step, [switch]$OnlyIfNoConnection) {
+  for ($n = 1; $n -le 8; $n++) {
+    & $step
+    if ($LASTEXITCODE -eq 0) { return }
+    if ($OnlyIfNoConnection -and $LASTEXITCODE -ne 255) { break }
+    Write-Host "    ${what}: no connection (try $n of 8), waiting"
+    Start-Sleep -Seconds 20
+  }
+  throw "$what failed"
+}
 
 $tmp = Join-Path $env:TEMP "afh-agent.tgz"
 Write-Host "==> Packing AFH"
@@ -27,8 +40,7 @@ Pop-Location
 if ($packed -ne 0) { throw "git archive failed" }
 
 Write-Host "==> Uploading"
-scp @ssh -q $tmp "${hostname}:/tmp/afh-agent.tgz"
-if ($LASTEXITCODE -ne 0) { throw "scp failed" }
+Invoke-Step "upload" { scp @ssh -q $tmp "${hostname}:/tmp/afh-agent.tgz" }
 
 $remote = @'
 set -e
@@ -103,10 +115,8 @@ systemctl is-active afh-agent
 '@
 $script = Join-Path $env:TEMP "afh-agent-install.sh"
 [IO.File]::WriteAllText($script, ($remote -replace "`r", ""), (New-Object Text.UTF8Encoding $false))
-scp @ssh -q $script "${hostname}:/tmp/afh-agent-install.sh"
-if ($LASTEXITCODE -ne 0) { throw "scp failed" }
+Invoke-Step "install script copy" { scp @ssh -q $script "${hostname}:/tmp/afh-agent-install.sh" }
 Write-Host "==> Installing on the server"
-ssh @ssh $hostname 'bash /tmp/afh-agent-install.sh; s=$?; rm -f /tmp/afh-agent-install.sh; exit $s'
-if ($LASTEXITCODE -ne 0) { throw "remote install failed" }
+Invoke-Step "remote install" { ssh @ssh $hostname 'bash /tmp/afh-agent-install.sh; s=$?; rm -f /tmp/afh-agent-install.sh; exit $s' } -OnlyIfNoConnection
 Remove-Item $script, $tmp -ErrorAction SilentlyContinue
 Write-Host "Done: the agent is running on the server." -ForegroundColor Green
