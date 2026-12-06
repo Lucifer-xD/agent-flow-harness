@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.60.1 and phone app 2.10.1 (2026-12-06)
+
+**Answering Rafiq and connecting Gmail on a Rafiq that lives on your own server**
+
+- **Answering Rafiq's questions works again on a Rafiq on your server:** the answer went through the AFH server, which does not know that server, so every answer failed with "Sign in again". It now goes straight down the phone's own line to it.
+- **Apps on a Rafiq on your server:** pressing Connect on Google, Gmail or another app from the phone was refused with "This computer is not signed in to an AFH account", and after that the Apps page could not open at all ("Not found: 'task'"). The sign-in now comes back through the AFH server without an account, and a sign-in that fails before it starts leaves nothing behind.
+
 ## 1.60.0 and phone app 2.10.0 (2026-12-06)
 
 **Rafiq rings your phone with AFH closed, and the phone gets the computer's model controls**

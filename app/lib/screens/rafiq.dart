@@ -810,6 +810,8 @@ class _Away extends StatelessWidget {
 
 // ---- the conversation ----
 
+Hub? _lineHub; // the one Hub for a Rafiq on a line, so what is waiting stays put between frames
+
 class _Chat extends StatelessWidget {
   const _Chat({required this.accent, required this.scroll, required this.onApp, this.reading = false});
   final Color accent;
@@ -861,7 +863,9 @@ class _Chat extends StatelessWidget {
     if (!reading && ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting'))) {
       items.add(_Typing(accent: accent, doing: r.doing, key: const ValueKey('typing')));
     }
-    final hub = r.host == null ? null : (Hubs.i.of(r.host!.id) ?? Hub(r.host!));
+    // a Rafiq on a line (its own server) is answered down the line, never through the AFH server, which
+    // does not know that computer and refused every answer with "Sign in again"
+    final hub = r.host == null ? null : (r.line == null ? Hubs.i.of(r.host!.id) : null) ?? (_lineHub?.computer.id == r.host!.id ? _lineHub : _lineHub = Hub(r.host!, pc: r.pc));
     if (hub != null) {
       for (final w in r.waiting) {
         final ask = hub.asks['${w['id']}'] ?? Ask(hub, {...w, 'sessionID': r.thread});

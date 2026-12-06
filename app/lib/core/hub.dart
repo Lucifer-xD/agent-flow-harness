@@ -123,7 +123,8 @@ class Ask {
 }
 
 class Hub extends ChangeNotifier {
-  Hub(this.computer) : pc = Pc(computer);
+  /// [pc]: how to reach it, when that is not through the AFH server (a Rafiq on a line talks down its SSH tunnel).
+  Hub(this.computer, {Pc? pc}) : pc = pc ?? Pc(computer);
   final Computer computer;
   final Pc pc;
 

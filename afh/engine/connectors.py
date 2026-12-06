@@ -370,7 +370,7 @@ def public() -> dict:
                 state = "connecting"
             entry.update(tools=int(st.get("tools") or 0), error=st.get("error") or "", account=rec.get("account") or "", since=rec.get("since"))
         pending = _signins.get(c["id"])
-        if pending and not pending["task"].done():
+        if _open(pending):
             state = "signing-in"
         elif pending and pending.get("error"):
             entry["error"] = pending["error"]
@@ -667,14 +667,22 @@ async def connect(cid: str, *, token: str = "", carry: Any = None, back: str = "
         # a client the user made themself comes back to this computer only; AFH's own knows the AFH server too
         raise ValueError(f"{c['name']} is connected on the computer itself: open AFH there and press Connect")
     # one sign-in waits at a time (they share the way back): starting another lets go of the one before it
-    open_ones = [s["task"] for s in _signins.values() if not s["task"].done()]
+    open_ones = [s["task"] for s in _signins.values() if _open(s)]
     for task in open_ones:
         task.cancel()
     if open_ones:
         await asyncio.wait(open_ones, timeout=5)
     entry: dict = {"url": "", "error": "", "started": time.time(), "ready": asyncio.Event(), "signed": asyncio.Event()}
     _signins[cid] = entry
+    try:
+        return await _start(cid, c, url, box, entry, carry, back)
+    except BaseException:
+        if _signins.get(cid) is entry and not entry.get("task"):
+            _signins.pop(cid, None)  # it never began: nothing may stay behind that looks like a sign-in
+        raise
 
+
+async def _start(cid: str, c: dict, url: str, box: str, entry: dict, carry: Any, back: str) -> dict:
     if carry:  # a fresh sign-in every time: what is carried is never mixed with this computer's own
         _update(cid, "carry", tokens=None, expires_at=None, client=None, redirect=None, method=None)
     elif c["auth"] == "oauth" or (c["auth"] == "google" and not _own_google()):
@@ -682,10 +690,8 @@ async def connect(cid: str, *, token: str = "", carry: Any = None, back: str = "
         # (AFH's own Google client knows both: this computer's, and the AFH server's for a sign-in on the phone)
         rec = _record(cid)
         if back == "relay":
-            from .. import cloud
-
-            if not (cloud.load().get("computer") or {}).get("token"):
-                raise ConnectorError("This computer is not signed in to an AFH account")
+            # with no AFH account (a Rafiq on its own server, reached by its line) _oauth fetches what comes back
+            # from the AFH server itself, with a pickup secret
             if rec.get("redirect") != relay_back():
                 _update(cid, tokens=None, expires_at=None, client=None, redirect=relay_back())
         elif rec.get("redirect") == relay_back():
@@ -788,7 +794,7 @@ async def came_back(query: str) -> tuple[bool, str, str]:
     waiting here, and say how it went (ok, title, text) for the page the phone's browser shows."""
     q = dict(parse_qsl(query, keep_blank_values=True))
     state = q.get("state") or ""
-    cid = next((k for k, s in _signins.items() if state and s.get("state") == state and not s["task"].done()), "")
+    cid = next((k for k, s in _signins.items() if state and s.get("state") == state and _open(s)), "")
     if not cid:
         return False, "This sign-in is not waiting any more", "Go back to AFH and press Connect again."
     name = (find(cid) or {}).get("name") or cid
@@ -819,9 +825,15 @@ def _message(err: BaseException) -> str:
     return text[:300]
 
 
+def _open(s: dict | None) -> bool:
+    """A sign-in that is still going (one that failed before it began has no task)."""
+    task = (s or {}).get("task")
+    return bool(task) and not task.done()
+
+
 def cancel(cid: str) -> None:
     s = _signins.get(cid)
-    if s and not s["task"].done():
+    if _open(s):
         s["task"].cancel()
 
 
@@ -830,13 +842,13 @@ def pending(cid: str) -> tuple[str, str]:
     s = _signins.get(cid)
     if not s:
         return "", ""
-    if not s["task"].done():
+    if _open(s):
         return "signing-in", ""
     return "", str(s.get("error") or "")
 
 
 def waiting() -> list[str]:
-    return [cid for cid, s in _signins.items() if not s["task"].done()]
+    return [cid for cid, s in _signins.items() if _open(s)]
 
 
 # ---- a sign-in made here for the agent on another computer ---------------------------------------

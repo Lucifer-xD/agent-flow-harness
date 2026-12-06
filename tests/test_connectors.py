@@ -541,13 +541,53 @@ def test_a_google_app_is_connected_from_the_phone_with_afhs_own_client(cx, fake_
     asyncio.run(flow())
 
 
-def test_connecting_from_the_phone_needs_the_computer_on_an_account(cx, fake_app, monkeypatch):
+def test_a_rafiq_with_no_account_signs_in_from_the_phone_with_a_pickup(cx, fake_app, monkeypatch):
+    """A Rafiq on its own server (reached by its line, no AFH account) is not refused: the sign-in comes back
+    through the AFH server and this AFH fetches it with a pickup secret."""
     from afh import cloud
 
     monkeypatch.setattr(cloud, "load", lambda: {})
+    asked: list[dict] = []
+
+    real_post = httpx2.AsyncClient.post
+
+    async def fake_post(self, url, *a, json=None, **kw):
+        if "/relay/api/" not in str(url):
+            return await real_post(self, url, *a, json=json, **kw)
+        asked.append({"url": str(url), **(json or {})})
+        return httpx2.Response(200, json={"ok": True, "pickup": True}, request=httpx2.Request("POST", url))
+
+    async def never(state, pickup):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", fake_post)
+    monkeypatch.setattr(conn, "_fetch_back", never)
     cid = conn.add_custom("Phone App", f"{fake_app.base}/mcp")
-    with pytest.raises(conn.ConnectorError, match="not signed in"):
-        asyncio.run(conn.connect(cid, back="relay"))
+
+    async def flow():
+        out = await conn.connect(cid, back="relay")
+        assert out["url"] and conn.pending(cid) == ("signing-in", "")
+        conn.cancel(cid)
+
+    asyncio.run(flow())
+    assert asked and asked[0]["url"].endswith("/relay/api/oauth/wait") and len(asked[0]["pickup"]) >= 20
+
+
+def test_a_sign_in_that_fails_before_it_begins_leaves_nothing_behind(cx, fake_app, monkeypatch):
+    """It used to stay half made, and from then on every list of apps failed with "Not found: 'task'"."""
+    cid = conn.add_custom("Broken App", f"{fake_app.base}/mcp")
+
+    async def boom(*a, **k):
+        raise conn.ConnectorError("no way back")
+
+    monkeypatch.setattr(conn, "_start", boom)
+    with pytest.raises(conn.ConnectorError):
+        asyncio.run(conn.connect(cid))
+    assert cid not in conn._signins and conn.pending(cid) == ("", "") and cid not in conn.waiting()
+    conn._signins["ghost"] = {"error": "old"}  # one left by an older AFH still lists
+    assert next(c for c in conn.public()["connectors"] if c["id"] == cid)["state"] == "off"
+    assert conn.pending("ghost") == ("", "old")
+    conn._signins.pop("ghost")
 
 
 def test_an_app_that_wants_a_client_with_a_secret_is_asked_again_for_one(cx, fake_app):

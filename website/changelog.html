@@ -55,8 +55,19 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest major" id="v1.60.0">
-          <header class="cl-side"><h2><a href="#v1.60.0">1.60.0</a></h2><span>phone app 2.10.0</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.60.1">
+          <header class="cl-side"><h2><a href="#v1.60.1">1.60.1</a></h2><span>phone app 2.10.1</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Answering Rafiq and connecting Gmail on a Rafiq that lives on your own server</p>
+            <ul>
+              <li><b>Answering Rafiq's questions works again on a Rafiq on your server:</b> the answer went through the AFH server, which does not know that server, so every answer failed with "Sign in again". It now goes straight down the phone's own line to it.</li>
+              <li><b>Apps on a Rafiq on your server:</b> pressing Connect on Google, Gmail or another app from the phone was refused with "This computer is not signed in to an AFH account", and after that the Apps page could not open at all ("Not found: 'task'"). The sign-in now comes back through the AFH server without an account, and a sign-in that fails before it starts leaves nothing behind.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel major" id="v1.60.0">
+          <header class="cl-side"><h2><a href="#v1.60.0">1.60.0</a></h2><span>phone app 2.10.0</span><time datetime="2026-12-06">Dec 6, 2026</time></header>
           <div class="cl-body">
             <p class="title">Rafiq rings your phone with AFH closed, and the phone gets the computer's model controls</p>
             <ul>
