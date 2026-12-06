@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 2.10.2 (2026-12-06)
+
+**One model page for the whole app**
+
+- **Rafiq picks its model on the same page as AFH:** the same search, favorites, recent models, provider filter and effort levels, and the same "Providers and models" button that opens the phone's providers page (signing in, keys, switching models and accounts on and off). Rafiq keeps its own choice and the phone's chats keep theirs.
+
 ## 1.60.1 and phone app 2.10.1 (2026-12-06)
 
 **Answering Rafiq and connecting Gmail on a Rafiq that lives on your own server**

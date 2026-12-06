@@ -488,6 +488,7 @@ const Map<String, String> ar = {
 
   // providers
   'Models': 'النماذج',
+  'Providers and models': 'المزوّدون والنماذج',
   'Sign in or paste a key. Keys stay on this phone and chats go straight to the provider.': 'سجّل الدخول أو الصق مفتاحًا. تبقى المفاتيح على هذا الهاتف وتذهب الدردشات مباشرة إلى المزوّد.',
   'Search providers': 'ابحث في المزوّدين',
   'Any server that speaks the OpenAI API works as a Custom server.': 'أي خادم يدعم واجهة OpenAI يعمل كخادم مخصص.',

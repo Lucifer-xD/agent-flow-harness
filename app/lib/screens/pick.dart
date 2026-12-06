@@ -24,7 +24,16 @@ class MRow {
 
 List<MRow> phoneModels() => [
   for (final p in providers.where((p) => p.ready))
-    for (final m in p.models) MRow(pid: p.id, pname: p.name, id: m, name: modelLabel(p.id, m), sub: m, efforts: effortsFor(p, m), images: p.wire != Wire.chatgptWeb && p.wire != Wire.geminiWeb),
+    for (final m in p.models)
+      MRow(
+        pid: p.id,
+        pname: p.name,
+        id: m,
+        name: modelLabel(p.id, m),
+        sub: m,
+        efforts: effortsFor(p, m),
+        images: p.wire != Wire.chatgptWeb && p.wire != Wire.geminiWeb,
+      ),
 ];
 
 List<MRow> hubModels(Hub h) => [
@@ -35,7 +44,10 @@ List<MRow> hubModels(Hub h) => [
       id: '${m['id']}',
       name: '${m['name'] ?? m['id']}',
       sub: [if (m['context'] is num) t('{} context', count(m['context'] as num)), if (m['reasoning'] == true) t('thinks')].join(' · '),
-      efforts: [for (final v in (m['variants'] as List? ?? const [])) if ('$v' != 'default') '$v'],
+      efforts: [
+        for (final v in (m['variants'] as List? ?? const []))
+          if ('$v' != 'default') '$v',
+      ],
       images: (m['input'] as List?)?.contains('image') ?? true,
       raw: m,
     ),
@@ -55,23 +67,76 @@ class Picked {
   J get ref => {'providerID': row.pid, 'id': row.id, 'variant': ?effort};
 }
 
-Future<Picked?> pickModel(BuildContext context, List<MRow> rows, {String? current, String? effort, bool phone = false, String? title}) =>
-    sheet<Picked>(context, full: true, title: title ?? t('Model'), (c) => _Models(rows, current, effort, phone));
+/// The one model page of the app: the phone's chats, a computer's threads and Rafiq all pick here, each keeping
+/// its own choice. [load]: the rows come from somewhere slow (Rafiq's machine) and are asked again after the
+/// providers were changed; with it the page also manages the providers, like the phone's own. [top]: extra rows
+/// above the list (Rafiq's "Use my ChatGPT plan"), given a way to load the list again.
+Future<Picked?> pickModel(
+  BuildContext context,
+  List<MRow> rows, {
+  String? current,
+  String? effort,
+  bool phone = false,
+  String? title,
+  Future<List<MRow>> Function()? load,
+  List<Widget> Function(BuildContext context, VoidCallback reload)? top,
+  Color? accent,
+}) => sheet<Picked>(context, full: true, title: title ?? t('Model'), (c) {
+  final page = _Models(rows, current, effort, phone, load: load, top: top);
+  return accent == null ? page : Look(pal: c.p.withAccent(accent), child: page);
+});
 
 class _Models extends StatefulWidget {
-  const _Models(this.rows, this.current, this.effort, this.phone);
+  const _Models(this.rows, this.current, this.effort, this.phone, {this.load, this.top});
   final List<MRow> rows;
   final String? current, effort;
   final bool phone;
+  final Future<List<MRow>> Function()? load;
+  final List<Widget> Function(BuildContext context, VoidCallback reload)? top;
   @override
   State<_Models> createState() => _ModelsState();
 }
 
 class _ModelsState extends State<_Models> {
   final _q = TextEditingController();
-  late final MRow? _on = widget.rows.where((r) => r.key == widget.current).firstOrNull;
+  late List<MRow> _rows = widget.rows;
+  late bool _loading = widget.load != null;
+  String? _loadError;
+  MRow? get _on => _rows.where((r) => r.key == widget.current).firstOrNull;
   late String? _effort = widget.effort;
   String? _only; // one provider's models
+
+  bool get _manages => widget.phone || widget.load != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.load != null) _reload();
+  }
+
+  Future<void> _reload() async {
+    final load = widget.load;
+    if (load == null) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final got = await load();
+      if (mounted) setState(() => _rows = got);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e is ApiError ? e.message : '$e');
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  /// The providers page, the same one as You → Models; what changed there is in the list on the way back.
+  Future<void> _providers() async {
+    await go(context, const ProvidersScreen());
+    if (!mounted) return;
+    if (widget.load != null) return _reload();
+    setState(() => _rows = phoneModels());
+  }
 
   @override
   void dispose() {
@@ -98,7 +163,7 @@ class _ModelsState extends State<_Models> {
 
   Widget _row(MRow r, {bool showProvider = false}) {
     final p = context.p;
-    final on = r.key == _on?.key;
+    final on = r.key == widget.current;
     return Press(
       onTap: () => _pick(r),
       onLong: () => _star(r),
@@ -129,8 +194,19 @@ class _ModelsState extends State<_Models> {
                 ],
               ),
             ),
-            if (r.efforts.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(LucideIcons.gauge, size: 15, color: p.text3)),
-            Ic(_favs.contains(r.key) ? LucideIcons.bookmarkCheck : LucideIcons.bookmark, size: 36, icon_: 16, color: _favs.contains(r.key) ? p.accent : p.text3, onTap: () => _star(r), tip: t('Favorite')),
+            if (r.efforts.isNotEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                child: Icon(LucideIcons.gauge, size: 15, color: p.text3),
+              ),
+            Ic(
+              _favs.contains(r.key) ? LucideIcons.bookmarkCheck : LucideIcons.bookmark,
+              size: 36,
+              icon_: 16,
+              color: _favs.contains(r.key) ? p.accent : p.text3,
+              onTap: () => _star(r),
+              tip: t('Favorite'),
+            ),
             SizedBox(width: 18, child: on ? Icon(LucideIcons.check, size: 18, color: p.accent) : null),
           ],
         ),
@@ -142,19 +218,32 @@ class _ModelsState extends State<_Models> {
   Widget build(BuildContext context) {
     final p = context.p;
     final q = _q.text.trim().toLowerCase();
-    var rows = widget.rows;
-    if (q.isNotEmpty) rows = [for (final r in rows) if (q.split(' ').every((w) => '${r.name} ${r.id} ${r.pname}'.toLowerCase().contains(w))) r];
-    if (_only != null) rows = [for (final r in rows) if (r.pid == _only) r];
-    final pids = <String, String>{for (final r in widget.rows) r.pid: r.pname};
-    final favs = [for (final k in _favs) ...widget.rows.where((r) => r.key == k)];
-    final recents = [for (final k in Settings.i.strings('recents')) ...widget.rows.where((r) => r.key == k && !_favs.contains(k))].take(3).toList();
+    var rows = _rows;
+    if (q.isNotEmpty)
+      rows = [
+        for (final r in rows)
+          if (q.split(' ').every((w) => '${r.name} ${r.id} ${r.pname}'.toLowerCase().contains(w))) r,
+      ];
+    if (_only != null)
+      rows = [
+        for (final r in rows)
+          if (r.pid == _only) r,
+      ];
+    final pids = <String, String>{for (final r in _rows) r.pid: r.pname};
+    final favs = [for (final k in _favs) ..._rows.where((r) => r.key == k)];
+    final recents = [for (final k in Settings.i.strings('recents')) ..._rows.where((r) => r.key == k && !_favs.contains(k))].take(3).toList();
     final plain = q.isEmpty && _only == null;
+    final on = _on;
     final items = <Widget>[
+      ...?widget.top?.call(context, _reload),
       if (plain && favs.isNotEmpty) ...[_h(t('Favorites')), for (final r in favs) _row(r, showProvider: true)],
       if (plain && recents.isNotEmpty) ...[_h(t('Recent')), for (final r in recents) _row(r, showProvider: true)],
     ];
     for (final e in pids.entries) {
-      final mine = [for (final r in rows) if (r.pid == e.key) r];
+      final mine = [
+        for (final r in rows)
+          if (r.pid == e.key) r,
+      ];
       if (mine.isEmpty) continue;
       items.add(_h(e.value, logo: e.key));
       for (final r in mine) {
@@ -188,8 +277,8 @@ class _ModelsState extends State<_Models> {
             ),
           ),
         Fold(
-          open: _on != null && _on.efforts.isNotEmpty && q.isEmpty,
-          child: _on == null || _on.efforts.isEmpty
+          open: on != null && on.efforts.isNotEmpty && q.isEmpty,
+          child: on == null || on.efforts.isEmpty
               ? const SizedBox()
               : Padding(
                   padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 2),
@@ -200,20 +289,20 @@ class _ModelsState extends State<_Models> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(t('Effort for {}', _on.name), style: T.label.copyWith(color: p.text2)),
+                        Text(t('Effort for {}', on.name), style: T.label.copyWith(color: p.text2)),
                         const SizedBox(height: 9),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           children: [
-                            for (final e in [null, ..._on.efforts])
+                            for (final e in [null, ...on.efforts])
                               Pill(
                                 effortName(e),
                                 on: _effort == e,
                                 dense: false,
                                 onTap: () {
                                   setState(() => _effort = e);
-                                  Navigator.pop(context, Picked(_on, e));
+                                  Navigator.pop(context, Picked(on, e));
                                 },
                               ),
                           ],
@@ -224,26 +313,34 @@ class _ModelsState extends State<_Models> {
                 ),
         ),
         Expanded(
-          child: items.isEmpty
+          child: _loading && _rows.isEmpty
+              ? const Center(child: Pulse(size: 22))
+              : _loadError != null && _rows.isEmpty
               ? SingleChildScrollView(
-                  child: widget.rows.isEmpty
-                      ? Empty(
-                          LucideIcons.keyRound,
-                          t('No models yet'),
-                          widget.phone ? t('Sign in to a provider or paste its key, and its models show up here.') : t('Add a provider in AFH on that computer.'),
-                          action: widget.phone ? t('Add a provider') : null,
-                          onTap: () => go(context, const ProvidersScreen()).then((_) => context.mounted ? Navigator.pop(context) : null),
-                        )
-                      : Empty(LucideIcons.searchX, t('Nothing found'), t('No model matches "{}".', _q.text.trim())),
+                  child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), _loadError!, action: t('Try again'), onTap: _reload),
                 )
               : ListView.builder(
                   padding: EdgeInsets.only(top: 4, bottom: 20 + MediaQuery.paddingOf(context).bottom),
-                  itemCount: items.length + (widget.phone ? 1 : 0),
+                  itemCount: items.length + 1,
                   itemBuilder: (c, i) => i < items.length
                       ? items[i]
                       : Padding(
                           padding: const EdgeInsets.fromLTRB(gutter, 16, gutter, 0),
-                          child: Btn(t('Add a provider'), icon: LucideIcons.plus, kind: Kind.soft, onTap: () => go(context, const ProvidersScreen())),
+                          child: _rows.isEmpty || (rows.isEmpty && !plain)
+                              ? (_rows.isEmpty
+                                    ? Empty(
+                                        LucideIcons.keyRound,
+                                        t('No models yet'),
+                                        _manages
+                                            ? t('Sign in to a provider or paste its key, and its models show up here.')
+                                            : t('Add a provider in AFH on that computer.'),
+                                        action: _manages ? t('Add a provider') : null,
+                                        onTap: _providers,
+                                      )
+                                    : Empty(LucideIcons.searchX, t('Nothing found'), t('No model matches "{}".', _q.text.trim())))
+                              : (_manages
+                                    ? Btn(t('Providers and models'), icon: LucideIcons.slidersHorizontal, kind: Kind.soft, onTap: _providers)
+                                    : const SizedBox()),
                         ),
                 ),
         ),
@@ -282,7 +379,13 @@ Future<String?> pickAgent(BuildContext context, Hub h, String? current) async {
       if (a['hidden'] != true && a['mode'] != 'subagent')
         Act(
           '${a['name'] ?? a['id']}'.replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()),
-          switch ('${a['id']}') { 'plan' => LucideIcons.map, 'delegate' => LucideIcons.network, 'redteam' => LucideIcons.shieldAlert, 'ask' => LucideIcons.messageCircleQuestionMark, _ => LucideIcons.hammer },
+          switch ('${a['id']}') {
+            'plan' => LucideIcons.map,
+            'delegate' => LucideIcons.network,
+            'redteam' => LucideIcons.shieldAlert,
+            'ask' => LucideIcons.messageCircleQuestionMark,
+            _ => LucideIcons.hammer,
+          },
           () => got = '${a['id']}',
           sub: '${a['description'] ?? ''}',
           on: a['id'] == current,
