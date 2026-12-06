@@ -11,6 +11,7 @@ import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
 import 'providers.dart';
+import 'rafiq_pages.dart' show rafiqSide;
 
 /// A model that can be picked, wherever it runs.
 class MRow {
@@ -55,6 +56,18 @@ class Picked {
   J get ref => {'providerID': row.pid, 'id': row.id, 'variant': ?effort};
 }
 
+/// The other choice on the same model page: Rafiq's own model, on its machine. The providers are one set; only
+/// the choice is apart. [onPick] sets it and says whether it was taken (the page then closes).
+class PickSide {
+  PickSide({required this.label, required this.load, required this.onPick, this.current, this.effort, this.top, this.accent});
+  final String label;
+  final String? current, effort;
+  final Future<List<MRow>> Function() load;
+  final Future<bool> Function(BuildContext context, Picked got) onPick;
+  final List<Widget> Function(BuildContext context, VoidCallback reload)? top;
+  final Color Function(Pal p)? accent;
+}
+
 /// The one model page of the app: the phone's chats, a computer's threads and Rafiq all pick here, each keeping
 /// its own choice. [load]: the rows come from somewhere slow (Rafiq's machine) and are asked again after the
 /// providers were changed; with it the page also manages the providers, like the phone's own. [top]: extra rows
@@ -69,18 +82,76 @@ Future<Picked?> pickModel(
   Future<List<MRow>> Function()? load,
   List<Widget> Function(BuildContext context, VoidCallback reload)? top,
   Color? accent,
-}) => sheet<Picked>(context, full: true, title: title ?? t('Model'), (c) {
-  final page = _Models(rows, current, effort, phone, load: load, top: top);
-  return accent == null ? page : Look(pal: c.p.withAccent(accent), child: page);
-});
+  bool rafiqFirst = false,
+}) {
+  // the phone's own page also holds Rafiq's choice: one page, two choices (AFH's and Rafiq's)
+  final other = phone && load == null ? rafiqSide() : null;
+  return sheet<Picked>(context, full: true, title: title ?? (other != null ? t('Models') : t('Model')), (c) {
+    final page = _Models(rows, current, effort, phone, load: load, top: top);
+    final mine = accent == null ? page : Look(pal: c.p.withAccent(accent), child: page);
+    return other == null ? mine : _Both(mine, other, rafiqFirst);
+  });
+}
+
+/// AFH's model and Rafiq's on one page, a switch between them.
+class _Both extends StatefulWidget {
+  const _Both(this.mine, this.other, this.first);
+  final Widget mine;
+  final PickSide other;
+  final bool first;
+  @override
+  State<_Both> createState() => _BothState();
+}
+
+class _BothState extends State<_Both> {
+  late int _at = widget.first ? 1 : 0;
+  late bool _seen = widget.first; // Rafiq's list is asked for only once it is opened
+
+  @override
+  Widget build(BuildContext context) {
+    final o = widget.other;
+    final theirs = _Models(
+      const [],
+      o.current,
+      o.effort,
+      true,
+      load: o.load,
+      top: o.top,
+      onPick: (got) async {
+        if (await o.onPick(context, got) && context.mounted) Navigator.pop(context);
+      },
+    );
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
+          child: Seg([t('AFH model'), o.label], _at, (i) => setState(() {
+            _at = i;
+            _seen |= i == 1;
+          })),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _at,
+            children: [
+              widget.mine,
+              if (_seen) o.accent == null ? theirs : Look(pal: context.p.withAccent(o.accent!(context.p)), child: theirs) else const SizedBox(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 class _Models extends StatefulWidget {
-  const _Models(this.rows, this.current, this.effort, this.phone, {this.load, this.top});
+  const _Models(this.rows, this.current, this.effort, this.phone, {this.load, this.top, this.onPick});
   final List<MRow> rows;
   final String? current, effort;
   final bool phone;
   final Future<List<MRow>> Function()? load;
   final List<Widget> Function(BuildContext context, VoidCallback reload)? top;
+  final Future<void> Function(Picked got)? onPick; // instead of closing the page with it
   @override
   State<_Models> createState() => _ModelsState();
 }
@@ -146,7 +217,12 @@ class _ModelsState extends State<_Models> {
     final recent = [r.key, ...Settings.i.strings('recents').where((k) => k != r.key)].take(5).toList();
     Settings.i.put('recents', recent, quiet: true);
     final fits = r.efforts.contains(_effort) ? _effort : null;
-    Navigator.pop(context, Picked(r, fits));
+    _done(Picked(r, fits));
+  }
+
+  void _done(Picked got) {
+    final on = widget.onPick;
+    on == null ? Navigator.pop(context, got) : on(got);
   }
 
   Widget _row(MRow r, {bool showProvider = false}) {
@@ -268,7 +344,7 @@ class _ModelsState extends State<_Models> {
                                 dense: false,
                                 onTap: () {
                                   setState(() => _effort = e);
-                                  Navigator.pop(context, Picked(on, e));
+                                  _done(Picked(on, e));
                                 },
                               ),
                           ],

@@ -762,9 +762,9 @@ def main_thread(engine: "Engine", create: bool = True) -> str:
     return s["id"]
 
 
-# Sign-ins whose owners forbid use outside their own app, and whose bans have hit people using AFH: an agent that runs
-# all day (check-ins, briefs, triggers) is exactly the traffic that gets an account turned off, so it never runs on them.
-NOT_FOR_AGENT = {"antigravity"}
+# Sign-ins the agent may not use. Empty since 1.63.1: Google Antigravity is the user's choice for Rafiq too, after the
+# warning they agree to at sign-in (an agent that runs all day makes Google turning the account off likelier).
+NOT_FOR_AGENT: set[str] = set()
 NOT_FOR_AGENT_TEXT = ("Rafiq doesn't run on Google Antigravity: Google's terms forbid it outside Antigravity itself and it turns accounts off "
                       "for it, and Rafiq works all day. Use the ChatGPT plan (official sign-in), a free model, or an API key.")
 

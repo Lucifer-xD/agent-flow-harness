@@ -815,7 +815,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
           context,
           t('Sign in to Google Antigravity?'),
           t(
-            'Google\'s terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps (AFH too), sometimes after a few messages; a second time can be permanent. Rafiq never runs on it, and AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, or the ChatGPT plan (official) instead.',
+            'Google\'s terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps (AFH too), sometimes after a few messages; a second time can be permanent. Rafiq can use it too if you choose it for Rafiq, and an agent that works all day makes this likelier. AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, or the ChatGPT plan (official) instead.',
           ),
           t('I understand, sign in'),
           danger: true,

@@ -1357,7 +1357,7 @@ const Map<String, String> ar = {
   // ChatGPT plan (official sign-in), the Antigravity guard
   'OpenAI listed no models for this ChatGPT plan.': 'لم تُدرج OpenAI أي نماذج لخطة ChatGPT هذه.',
   'Sign in to Google Antigravity?': 'تسجيل الدخول إلى Google Antigravity؟',
-  'Google\'s terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps (AFH too), sometimes after a few messages; a second time can be permanent. Rafiq never runs on it, and AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, or the ChatGPT plan (official) instead.': 'شروط جوجل تسمح باستخدام Antigravity داخل Antigravity نفسه فقط، وجوجل يوقف Antigravity للحسابات التي تستخدمه من تطبيقات أخرى (وAFH منها) أحيانًا بعد رسائل قليلة؛ والمرة الثانية قد تكون نهائية. رفيق لا يعمل عليه أبدًا، ويتوقف AFH فورًا إذا أوقف جوجل الحساب. استخدم حسابًا يمكنك تحمّل خسارة Antigravity عليه، أو استخدم خطة ChatGPT (الرسمية) بدلًا منه.',
+  'Google\'s terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps (AFH too), sometimes after a few messages; a second time can be permanent. Rafiq can use it too if you choose it for Rafiq, and an agent that works all day makes this likelier. AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, or the ChatGPT plan (official) instead.': 'شروط جوجل تسمح باستخدام Antigravity داخل Antigravity نفسه فقط، وجوجل يوقف Antigravity للحسابات التي تستخدمه من تطبيقات أخرى (وAFH منها) أحيانًا بعد رسائل قليلة؛ والمرة الثانية قد تكون نهائية. يمكن لرفيق استخدامه أيضًا إذا اخترته له، والوكيل الذي يعمل طوال اليوم يجعل ذلك أرجح. ويتوقف AFH فورًا إذا أوقف جوجل الحساب. استخدم حسابًا يمكنك تحمّل خسارة Antigravity عليه، أو استخدم خطة ChatGPT (الرسمية) بدلًا منه.',
   'I understand, sign in': 'فهمت، سجّل الدخول',
   'OpenAI\'s own sign-in for apps like AFH: approve AFH on OpenAI\'s page and your Go, Plus, Pro or Business plan pays. You can cap what AFH uses in ChatGPT\'s settings. The safe choice for Rafiq.': 'تسجيل الدخول الرسمي من OpenAI للتطبيقات مثل AFH: وافق على AFH في صفحة OpenAI وخطة Go أو Plus أو Pro أو Business تدفع. يمكنك تحديد ما يستخدمه AFH من إعدادات ChatGPT. الاختيار الآمن لرفيق.',
   'Continue with ChatGPT': 'المتابعة باستخدام ChatGPT',
@@ -1510,8 +1510,10 @@ const Map<String, String> ar = {
       'Muse Spark على حسابك في muse.ai، بحدوده المجانية. يستخدم AFH دائمًا محادثة جانبية، وليس محادثة Muse الرئيسية أبدًا.',
   'Sign in to Muse': 'سجّل الدخول إلى Muse',
   "Muse Spark, Meta's agent model, on your muse.ai account": 'Muse Spark، نموذج الوكيل من Meta، على حسابك في muse.ai',
-  // Rafiq and Google Antigravity
-  'Google Antigravity is for AFH only': 'Google Antigravity لـ AFH فقط',
-  "{} doesn't run on it: Google's terms allow it only in Antigravity itself, and Google turns accounts off for it. Your Antigravity models stay in AFH.":
-      'لا يعمل {} عليه: شروط Google تسمح به داخل Antigravity نفسه فقط، وتوقف Google الحسابات بسببه. تبقى نماذج Antigravity في AFH.',
+  // One model page for AFH and Rafiq; Antigravity for Rafiq
+  'AFH model': 'نموذج AFH',
+  '{} model': 'نموذج {}',
+  'Use Google Antigravity for {}?': 'استخدام Google Antigravity لـ {}؟',
+  "Google's terms allow Antigravity only inside Antigravity itself, and Google turns accounts off for it, sometimes after a few messages; a second time can be permanent. {} works all day (check-ins, routines, triggers), which makes it likelier. AFH stops at once if Google turns the account off.": 'شروط Google تسمح بـ Antigravity داخل Antigravity نفسه فقط، وتوقف Google الحسابات بسببه، أحيانًا بعد رسائل قليلة؛ والمرة الثانية قد تكون نهائية. يعمل {} طوال اليوم (متابعات وروتينات ومحفزات)، وهذا يجعل ذلك أرجح. ويتوقف AFH فورًا إذا أوقفت Google الحساب.',
+  'I understand, use it': 'فهمت، استخدمه',
 };

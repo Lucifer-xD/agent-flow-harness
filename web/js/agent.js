@@ -995,7 +995,7 @@ export function openAgent(ctx, opts = {}) {
     if (!providers) { pvShell(head, el("div.rq-wait.st", el("span.ac-spin"), "Looking at what can be plugged in…")); return; }
     const have = Object.fromEntries((providers.configured || []).map((p) => [p.id, p]));
     const cats = (providers.catalog || []).filter((c) => !c.configured);
-    const signs = SIGN_INS.filter((x) => { const h = have[x.provider]; return x.method !== "antigravity" /* Rafiq never runs on it (peers.NOT_FOR_AGENT) */ && !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
+    const signs = SIGN_INS.filter((x) => { const h = have[x.provider]; return !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
     const frees = cats.filter((c) => c.free);  // gateways that give models away: one click, nothing to paste
     const keyed = cats.filter((c) => !c.free && !signs.some((x) => x.provider === c.id))
       .sort((a, b) => (FEATURED.indexOf(a.id) + 1 || 99) - (FEATURED.indexOf(b.id) + 1 || 99) || a.name.localeCompare(b.name));

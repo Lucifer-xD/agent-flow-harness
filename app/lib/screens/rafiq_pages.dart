@@ -1986,33 +1986,57 @@ class RafiqSettingsPage extends StatelessWidget {
 
 /// Rafiq's model: the same page as every other model choice in the app (screens/pick.dart), with the same
 /// providers (the phone's, which Rafiq's machine shares), and its own choice, apart from the phone's chats.
+/// The model page, opened on Rafiq's choice; the same page as AFH's, with a switch between the two. Picking on
+/// AFH's side here sets the model new chats in AFH start with.
 Future<void> pickRafiqModel(BuildContext context, Color accent) async {
-  final now = Rafiq.i.model;
-  final cur = now['providerID'] == null ? null : '${now['providerID']}/${now['id']}';
+  final got = await pickModel(context, phoneModels(), current: Settings.i.lastModel, phone: true, rafiqFirst: true);
+  if (got == null) return;
+  Settings.i.lastModel = got.row.key;
+  Tap.mid();
+}
+
+/// Rafiq's side of the model page: its machine's models (the phone's providers, one set) and its own choice.
+PickSide? rafiqSide() {
+  final r = Rafiq.i;
+  if (r.pc == null) return null;
+  final now = r.model;
   var shared = false;
-  final got = await pickModel(
-    context,
-    const [],
-    current: cur,
+  return PickSide(
+    label: t('{} model', r.name),
+    current: now['providerID'] == null ? null : '${now['providerID']}/${now['id']}',
     effort: '${now['variant'] ?? ''}'.isEmpty ? null : '${now['variant']}',
-    title: t('{} thinks with', Rafiq.i.name),
-    accent: rafiqInk(accent, context.p),
+    accent: (p) => rafiqInk(rafiqAccent(r.look), p),
     load: () async {
       // the phone's providers first, so Rafiq's list has every one of them (and again after they were changed)
-      await Rafiq.i.shareProviders(force: shared);
+      await r.shareProviders(force: shared);
       shared = true;
-      return rafiqRows(await Rafiq.i.models());
+      return rafiqRows(await r.models());
     },
     top: (c, reload) => [_RafiqExtras(reload: reload)],
+    onPick: (context, got) async {
+      // Rafiq works all day: on Google Antigravity that makes Google turning the account off likelier. Asked once.
+      if (got.row.pid == 'antigravity' && !Settings.i.flag('rafiq.antigravityOk')) {
+        final ok = await confirm(
+          context,
+          t('Use Google Antigravity for {}?', r.name),
+          t("Google's terms allow Antigravity only inside Antigravity itself, and Google turns accounts off for it, sometimes after a few messages; a second time can be permanent. {} works all day (check-ins, routines, triggers), which makes it likelier. AFH stops at once if Google turns the account off.", r.name),
+          t('I understand, use it'),
+          danger: true,
+        );
+        if (!ok) return false;
+        Settings.i.put('rafiq.antigravityOk', true, quiet: true);
+      }
+      try {
+        await r.setModel(got.ref);
+        r.joy.value++;
+        Tap.mid();
+        return true;
+      } catch (e) {
+        if (context.mounted) _oops(context, e);
+        return false;
+      }
+    },
   );
-  if (got == null) return;
-  Tap.mid();
-  try {
-    await Rafiq.i.setModel(got.ref);
-    Rafiq.i.joy.value++;
-  } catch (e) {
-    if (context.mounted) _oops(context, e);
-  }
 }
 
 /// The models on Rafiq's machine, as rows of the model page.
@@ -2114,9 +2138,7 @@ class _RafiqExtrasState extends State<_RafiqExtras> {
     final models = asList(d['models']);
     final plan = !models.any((m) => m['providerID'] == 'chatgpt-plan');
     final free = !models.any((m) => m['providerID'] == 'kilo');
-    // the phone's providers are Rafiq's too, all but Google Antigravity: say why its models are missing here
-    final ag = (Settings.i.accounts['antigravity'] ?? const []).isNotEmpty;
-    if (!plan && !free && !ag) return const SizedBox();
+    if (!plan && !free) return const SizedBox();
     return Padding(
       padding: const EdgeInsets.fromLTRB(gutter, 6, gutter, 0),
       child: Group(
@@ -2136,12 +2158,6 @@ class _RafiqExtrasState extends State<_RafiqExtras> {
               icon: LucideIcons.gift,
               trail: _freeBusy ? const Pulse(size: 16) : Icon(LucideIcons.chevronRight, size: 16, color: p.text3),
               onTap: _freeBusy ? null : _useFree,
-            ),
-          if (ag)
-            Tile(
-              t('Google Antigravity is for AFH only'),
-              sub: t("{} doesn't run on it: Google's terms allow it only in Antigravity itself, and Google turns accounts off for it. Your Antigravity models stay in AFH.", Rafiq.i.name),
-              icon: LucideIcons.shield,
             ),
         ],
       ),

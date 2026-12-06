@@ -27,7 +27,7 @@ export const SIGN_INS = [
   { method: "antigravity", provider: "antigravity", name: "Google Antigravity", sub: "Gemini and Claude on your Google account's Antigravity quota", icon: "globe",
     warning: "Google's terms allow Antigravity only inside Antigravity itself, and Google turns Antigravity off for accounts that use it from other apps "
       + "(OpenCode, OpenClaw, AFH), sometimes after a few messages; a second time can be permanent. Your other Google services were not reported affected. "
-      + "Rafiq never runs on it, and AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, "
+      + "Rafiq can use it too if you choose it for Rafiq, and an agent that works all day makes this likelier. AFH stops at once if Google turns the account off. Use an account you can afford to lose Antigravity on, "
       + "or the ChatGPT plan (official) instead." },
   { method: "openrouter", provider: "openrouter", name: "OpenRouter", sub: "Hundreds of models on one account; creates a key for you", icon: "globe" },
   { method: "minimax", provider: "minimax-coding-plan", name: "MiniMax Token Plan", sub: "MiniMax models on your Token Plan (minimax.io); the China site is under Add a provider", icon: "cpu", site: "MiniMax" },

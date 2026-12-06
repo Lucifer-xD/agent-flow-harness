@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.1 and phone app 2.13.2 (2026-12-06)
+
+**One model page for AFH and Rafiq; Google Antigravity for Rafiq too, by your choice**
+
+- **One page, two choices:** on the phone, AFH's model page and Rafiq's are now the same page, with a switch at the top: **AFH model** and **Rafiq's model** (by its own name). Open it from a chat and it starts on AFH's choice; open it from Rafiq and it starts on Rafiq's. The providers are one set; only the chosen model differs.
+- **Google Antigravity for Rafiq:** Rafiq can now run on your Antigravity sign-in. The sign-in warning says so, and the first time you choose an Antigravity model for Rafiq you are asked once more: Google's terms allow Antigravity only inside Antigravity itself, Google turns accounts off for it, and an agent that works all day makes that likelier. AFH still stops at once if Google turns the account off.
+- Rafiq's sign-in list in the Windows app offers Google Antigravity too.
+
 ## Phone app 2.13.1 (2026-12-06)
 
 **One set of providers for AFH and Rafiq, really**

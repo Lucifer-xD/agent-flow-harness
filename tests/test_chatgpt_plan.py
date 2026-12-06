@@ -1,5 +1,5 @@
 """OpenAI's official plan sign-in (chatgpt-plan), Rafiq's machine signing in through another device's browser, and
-the Antigravity guard: a suspended account is never called again, and Rafiq never runs on Antigravity."""
+the Antigravity guard: a suspended account is never called again, and Rafiq may run on Antigravity (the user agrees at sign-in)."""
 
 from __future__ import annotations
 
@@ -158,7 +158,7 @@ def test_a_suspended_antigravity_account_is_never_called_again(monkeypatch):
     assert len(calls) == n and "turned Antigravity off" in again[-1]["message"]  # nothing more went to Google
 
 
-def test_rafiq_never_runs_on_antigravity():
+def test_rafiq_may_run_on_antigravity_by_the_users_choice():
     from afh.engine import peers
 
     class Cfg:
@@ -180,6 +180,6 @@ def test_rafiq_never_runs_on_antigravity():
                     {"providerID": "kilo", "id": "kilo-auto/free"}]
 
     e = Eng()
-    assert not peers._agent_ok(e, {"providerID": "antigravity", "id": "gemini-x"})
+    assert peers._agent_ok(e, {"providerID": "antigravity", "id": "gemini-x"})  # agreed to at sign-in (1.63.1)
     assert peers._agent_ok(e, {"providerID": "kilo", "id": "kilo-auto/free"})
-    assert peers._agent_fallback(e) == {"providerID": "kilo", "id": "kilo-auto/free"}  # the free one first
+    assert peers._agent_fallback(e) == {"providerID": "antigravity", "id": "gemini-x"}  # AFH's default is fine for it now
