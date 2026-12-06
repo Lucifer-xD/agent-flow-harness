@@ -330,3 +330,25 @@ def test_rafiq_sends_pauses_and_hears_back_through_the_desk(desk_home, monkeypat
         assert desk.view()["tasks"][0]["id"] == tid
 
     asyncio.run(go())
+
+
+def test_rafiqs_home_from_another_device_finds_this_computers_own_line(monkeypatch):
+    """Sync brings the phone's line id (root@server); this computer's own line to that server is afh@server: same Rafiq."""
+    from afh.engine import line
+
+    rows = [{"id": "line:afh@203.0.113.9", "host": "afh@203.0.113.9", "port": 22}]
+    monkeypatch.setattr(line, "lines", lambda: rows)
+    assert line.find("line:afh@203.0.113.9") is rows[0]
+    assert line.find("line:root@203.0.113.9") is rows[0]
+    assert line.find("line:root@203.0.113.10") is None
+    rows.append({"id": "line:bob@203.0.113.9", "host": "bob@203.0.113.9", "port": 22})
+    assert line.find("line:root@203.0.113.9") is None  # two lines to it: not a guess
+
+
+def test_cloud_settings_follow_the_test_home(monkeypatch, tmp_path):
+    """cloud.json went to the user's real ~/.afh from tests that moved AFH_DIR (Rafiq's home became a test address)."""
+    from afh import cloud, store
+
+    monkeypatch.setattr(store, "AFH_DIR", tmp_path)
+    cloud.save({"tasks": {"agent": "line:root@203.0.113.7"}})
+    assert (tmp_path / "cloud.json").exists() and cloud.load()["tasks"]["agent"] == "line:root@203.0.113.7"

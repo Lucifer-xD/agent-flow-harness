@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.2 (2026-12-06)
+
+**Rafiq on your server sees your computer again**
+
+- **Fixed:** a Rafiq on your own server could see only the server, not your computer, so it couldn't start or follow AFH sessions there for you. Your computer's "where Rafiq lives" setting had been changed to a test address by AFH's own test suite (it wrote to your real settings file instead of a scratch one). The tests now keep to their own files, and a Rafiq home that names the same server with another user (root@ on the phone, afh@ on the computer) finds the computer's own line to it.
+
 ## 1.63.1 and phone app 2.13.2 (2026-12-06)
 
 **One model page for AFH and Rafiq; Google Antigravity for Rafiq too, by your choice**

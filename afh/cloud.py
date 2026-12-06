@@ -22,7 +22,7 @@ from . import __version__, store
 log = logging.getLogger("afh.cloud")
 
 RELAY = (os.environ.get("AFH_RELAY") or "https://agentflowharness.com").rstrip("/")
-CONFIG = store.AFH_DIR / "cloud.json"
+CONFIG = store.AFH_DIR / "cloud.json"  # where it is at start; _config() follows store.AFH_DIR (tests move it)
 CHUNK = 192 * 1024
 ONE_FRAME = 512 * 1024  # answers smaller than this go back in a single frame
 # what a phone may not change from afar: who can reach this computer
@@ -36,18 +36,22 @@ state: dict = {"task": None, "status": "off", "error": None, "since": None}
 link: dict = {"pending": None, "error": None, "stop": None}
 
 
+def _config():
+    return store.AFH_DIR / "cloud.json"
+
+
 def load() -> dict:
     try:
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
+        return json.loads(_config().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
 def save(cfg: dict) -> None:
     store.AFH_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    _config().write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     try:
-        os.chmod(CONFIG, 0o600)
+        os.chmod(_config(), 0o600)
     except OSError:
         pass
 

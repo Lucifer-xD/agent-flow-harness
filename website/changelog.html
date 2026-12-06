@@ -55,8 +55,18 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.63.1">
-          <header class="cl-side"><h2><a href="#v1.63.1">1.63.1</a></h2><span>phone app 2.13.2</span><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.63.2">
+          <header class="cl-side"><h2><a href="#v1.63.2">1.63.2</a></h2><time datetime="2026-12-06">Dec 6, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Rafiq on your server sees your computer again</p>
+            <ul>
+              <li><b>Fixed:</b> a Rafiq on your own server could see only the server, not your computer, so it couldn't start or follow AFH sessions there for you. Your computer's "where Rafiq lives" setting had been changed to a test address by AFH's own test suite (it wrote to your real settings file instead of a scratch one). The tests now keep to their own files, and a Rafiq home that names the same server with another user (root@ on the phone, afh@ on the computer) finds the computer's own line to it.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.63.1">
+          <header class="cl-side"><h2><a href="#v1.63.1">1.63.1</a></h2><span>phone app 2.13.2</span><time datetime="2026-12-06">Dec 6, 2026</time></header>
           <div class="cl-body">
             <p class="title">One model page for AFH and Rafiq; Google Antigravity for Rafiq too, by your choice</p>
             <ul>

@@ -2016,11 +2016,14 @@ async def overview(engine: "Engine", fresh: bool = False) -> dict:
             _seen["prefsAt"] = time.time()
         except PeerError:
             pass
-    known = home() == HOME_SELF or any(c["id"] == home() for c in rows) or any(r["id"] == home() for r in lines)
+    where = home()
+    on_line = linemod.find(where) if where.startswith(linemod.PREFIX) else None
+    where = on_line["id"] if on_line else where  # this computer's own line to the same server (line.find)
+    known = where == HOME_SELF or any(c["id"] == where for c in rows) or on_line is not None
     return {"signedIn": signed, "me": {"id": comp.get("id"), "name": comp.get("name")} if signed else None, "computers": rows,
             "error": _seen["error"] if signed else "", "tasks": config(), "agent": agent if any(c["id"] == agent for c in rows) else "",
             "sent": [public(t) for t in reversed(tasks()[-80:])], "incoming": incoming(engine), "workspace": str(workspace()),
-            "home": home() if known else HOME_SELF, "self": info(engine), "lines": lines,
+            "home": where if known else HOME_SELF, "self": info(engine), "lines": lines,
             "sync": bool((_seen.get("prefs") or {}).get("sync", True)) if signed else False}
 
 

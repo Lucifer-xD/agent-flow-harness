@@ -62,8 +62,21 @@ def line_id(host: str, port: int) -> str:
     return PREFIX + host + (f":{port}" if int(port or 22) != 22 else "")
 
 
+def _server(lid: str) -> str:
+    """The server a line id points at, without who signs in there: line:root@h and line:afh@h reach the same Rafiq."""
+    rest = lid[len(PREFIX):] if lid.startswith(PREFIX) else lid
+    return rest.rpartition("@")[2].lower()
+
+
 def find(lid: str) -> dict | None:
-    return next((r for r in lines() if r["id"] == lid), None)
+    rows = lines()
+    exact = next((r for r in rows if r["id"] == lid), None)
+    if exact or not lid.startswith(PREFIX):
+        return exact
+    # Rafiq's home came from another device (Sync: the phone's line is root@server, this computer's own is afh@server):
+    # the same server is the same Rafiq, so this computer's own line to it is the one to use
+    same = [r for r in rows if _server(r["id"]) == _server(lid)]
+    return same[0] if len(same) == 1 else None
 
 
 def add(host: str, port: int, key: str, name: str, version: str = "") -> dict:
