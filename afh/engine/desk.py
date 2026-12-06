@@ -55,6 +55,8 @@ async def poll(body: dict) -> dict:
     if not cid:
         raise ValueError("Who is asking?")
     me = {k: body.get(k) for k in ("name", "os", "version", "mode", "accept", "projectsOn")}
+    me["models"] = [{k: str(m.get(k) or "")[:160] for k in ("ref", "name", "provider")} | {"efforts": [str(e)[:20] for e in (m.get("efforts") or [])[:8]]}
+                    for m in (body.get("models") or [])[:400] if isinstance(m, dict) and m.get("ref")]
     me["projects"] = [{"name": str(p.get("name") or "")[:80], "path": str(p.get("path") or "")[:400]}
                       for p in (body.get("projects") or [])[:40] if isinstance(p, dict)]
     DESK[cid] = {**me, "id": cid, "seen": time.time()}
@@ -144,7 +146,8 @@ def projects() -> list[dict]:
 
 
 def folder_for(want: str) -> str:
-    """The project folder a task asks for, by name or path: only one of the user's own projects, and only when allowed."""
+    """The folder a task asks for: one of the user's own projects (by name or path), or a folder inside one ("App/src/api",
+    or its full path). Never outside them, and only when the user allowed projects here."""
     from . import peers
 
     if not want:
@@ -152,12 +155,34 @@ def folder_for(want: str) -> str:
     if not peers.config().get("projects"):
         raise PermissionError("This computer lets tasks work only in AFH's own task folder. To let them work in a project, turn on "
                               "\"…and work in my projects\" on this computer (the account button at the bottom of the sidebar).")
-    w = want.strip().rstrip("/\\").lower()
+    w = want.strip().replace("\\", "/").rstrip("/")
     for p in projects():
-        if p["name"].lower() == w or p["path"].rstrip("/\\").lower() == w:
-            return p["path"]
+        base = Path(p["path"]).resolve()
+        name = p["name"].lower()
+        rest = None
+        if w.lower() == name or w.lower() == str(base).replace("\\", "/").lower():
+            rest = ""
+        elif w.lower().startswith(name + "/"):
+            rest = w[len(name) + 1:]
+        elif w.lower().startswith(str(base).replace("\\", "/").lower() + "/"):
+            rest = w[len(str(base)) + 1:]
+        if rest is None:
+            continue
+        target = (base / rest).resolve() if rest else base
+        if target != base and base not in target.parents:
+            raise ValueError(f"\"{want}\" is outside the project {p['name']}")
+        if not target.is_dir():
+            raise ValueError(f"There is no folder \"{rest}\" in the project {p['name']}")
+        return str(target)
     names = ", ".join(p["name"] for p in projects()) or "none"
-    raise ValueError(f"\"{want}\" is not one of this computer's projects ({names})")
+    raise ValueError(f"\"{want}\" is not one of this computer's projects or a folder inside one ({names})")
+
+
+def models(engine: "Engine") -> list[dict]:
+    """The models this computer's AFH can use, for Rafiq to pick from (names only, never a key)."""
+    names = {pid: getattr(getattr(prov, "config", None), "name", "") or pid for pid, prov in engine.providers.items()}
+    return [{"ref": f"{m['providerID']}/{m['id']}", "name": m.get("name") or m["id"], "provider": names.get(m["providerID"], m["providerID"]),
+             "efforts": [v for v in (m.get("variants") or []) if v != "default"]} for m in engine.list_models()][:400]
 
 
 def _report(engine: "Engine") -> dict:
@@ -182,7 +207,8 @@ async def _do(engine: "Engine", cmd: dict) -> None:
         if op == "start":
             folder = folder_for(str(cmd.get("folder") or ""))
             v = await peers.start_task(engine, {**PEER, "name": str(cmd.get("from") or "Rafiq")[:40]},
-                                       {"task": cmd.get("task"), "title": cmd.get("title"), "thread": tid, "folder": folder})
+                                       {"task": cmd.get("task"), "title": cmd.get("title"), "thread": tid, "folder": folder,
+                                        "model": cmd.get("model"), "effort": cmd.get("effort")})
             _ids[tid] = v["id"]
             return
         sid = _ids.get(tid)
@@ -236,7 +262,8 @@ async def _loop(engine: "Engine") -> None:
                 continue
             body = {"id": my_id(), "name": peers.info(engine)["name"], "os": f"{platform.system()} {platform.release()}".strip(),
                     "version": __version__, "mode": cfg["mode"], "accept": True, "projectsOn": bool(cfg.get("projects")),
-                    "projects": projects() if cfg.get("projects") else [], "tasks": {**_report(engine), **_refused()}, "hold": HOLD}
+                    "projects": projects() if cfg.get("projects") else [], "models": models(engine),
+                    "tasks": {**_report(engine), **_refused()}, "hold": HOLD}
             got = await line.request(row, "POST", "/api/agent/desk", body, timeout=HOLD + 15)
             for cmd in (got or {}).get("do") or []:
                 if isinstance(cmd, dict):

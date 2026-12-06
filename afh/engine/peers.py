@@ -110,7 +110,8 @@ def info(engine: "Engine") -> dict:
     names = [t.spec.name for t in builtin_tools(engine.settings())]
     comp = cloud.load().get("computer") or {}
     return {"name": comp.get("name") or platform.node(), "version": __version__, "os": f"{platform.system()} {platform.release()}".strip(),
-            "accept": cfg["accept"], "mode": cfg["mode"], "tools": names, "running": sum(1 for sid in engine.runs if _peer_meta(engine, sid))}
+            "accept": cfg["accept"], "mode": cfg["mode"], "tools": names, "running": sum(1 for sid in engine.runs if _peer_meta(engine, sid)),
+            "models": _desk_models(engine)}
 
 
 def _peer_meta(engine: "Engine", sid: str) -> dict | None:
@@ -127,6 +128,33 @@ def _owned(engine: "Engine", peer: dict, sid: str) -> dict:
     return engine.store.get_session(sid)
 
 
+def _desk_models(engine: "Engine") -> list[dict]:
+    from . import desk
+
+    try:
+        return desk.models(engine)
+    except Exception:  # noqa: BLE001 - a computer still describes itself without them
+        return []
+
+
+def task_model(engine: "Engine", raw: Any, effort: Any = None) -> dict | None:
+    """The model a task was asked to run on ("provider/model" or {providerID, id}), checked against this computer's own list.
+    None: none was asked for (AFH's default model here)."""
+    if not raw:
+        return None
+    if isinstance(raw, str):
+        pid, _, mid = raw.strip().partition("/")
+        raw = {"providerID": pid, "id": mid}
+    ref = _model_ref(raw if isinstance(raw, dict) else None)
+    if not ref or not engine.model_available(ref):
+        have = ", ".join(f"{m['providerID']}/{m['id']}" for m in engine.list_models()[:40])
+        what = f"{raw.get('providerID')}/{raw.get('id')}" if isinstance(raw, dict) else str(raw)[:80]
+        raise ValueError(f"This computer has no model {what}" + (f". It has: {have}" if have else ""))
+    if effort:
+        ref["variant"] = str(effort)[:40]
+    return ref
+
+
 async def start_task(engine: "Engine", peer: dict, body: dict) -> dict:
     cfg = config()
     if not cfg["accept"]:
@@ -140,7 +168,8 @@ async def start_task(engine: "Engine", peer: dict, body: dict) -> dict:
     folder = desk.folder_for(str(body.get("folder") or ""))  # one of the user's projects, only when they allowed it here
     workspace().mkdir(parents=True, exist_ok=True)
     title = " ".join(str(body.get("title") or text.splitlines()[0]).split())[:80]
-    s = engine.create_session(folder or str(workspace()), title=title, mode=cfg["mode"], origin=ORIGIN)
+    ref = task_model(engine, body.get("model"), body.get("effort"))
+    s = engine.create_session(folder or str(workspace()), title=title, mode=cfg["mode"], origin=ORIGIN, **({"model": ref} if ref else {}))
     engine._patch_afh(s["id"], peer={"id": peer["id"], "name": peer["name"], "thread": str(body.get("thread") or "")[:80]})
     await engine.prompt(s["id"], FRAME.format(name=peer["name"]) + text)
     return view(engine, peer, s["id"])
@@ -2136,8 +2165,11 @@ class AgentTool:
             "- `list`: the account's other computers (name, online or not, system, whether it takes tasks and how) and the tasks "
             "this thread has sent.\n"
             "- `projects`: the project folders computer `to` lets tasks work in.\n"
+            "- `models`: the models computer `to` can run a task on (with their effort levels).\n"
             "- `send`: start `task` on computer `to` (a name or id from `list`; may be left out when only one can take it), in "
-            "project `folder` when given (a name from `projects`). "
+            "project `folder` when given (a name from `projects`, or a folder inside one: \"MyApp/src/api\"), on `model` when given "
+            "(\"provider/model\" from `models`; else that computer's default) with `effort` when given. When the user names a "
+            "model, a project or a folder for the work, pass it; never say you can't choose them. "
             "Returns at once with the task's id unless `wait` (seconds, up to 600) is given: then it waits that long for the "
             "result. A task you do not wait for keeps running, and its report is added to this thread when it ends, so you "
             "can go on with other work or end your turn.\n"
@@ -2150,8 +2182,11 @@ class AgentTool:
         parameters={
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "projects", "send", "check", "reply", "stop", "pause", "resume"], "description": "What to do."},
-                "folder": {"type": "string", "description": "send: one of the computer's project folders (by name, from `projects`)."},
+                "action": {"type": "string", "enum": ["list", "projects", "models", "send", "check", "reply", "stop", "pause", "resume"],
+                           "description": "What to do."},
+                "folder": {"type": "string", "description": "send: one of the computer's projects (by name, from `projects`), or a folder inside one (\"MyApp/src\")."},
+                "model": {"type": "string", "description": "send: the model to run the task on, \"provider/model\" as `models` lists it."},
+                "effort": {"type": "string", "description": "send: the model's effort level (one `models` lists for it)."},
                 "to": {"type": "string", "description": "send: the computer, by name or id."},
                 "task": {"type": "string", "description": "send: the whole task, standing alone."},
                 "title": {"type": "string", "description": "send: a few words naming the task (shown to the user on both computers)."},
@@ -2173,11 +2208,13 @@ class AgentTool:
                 return await self._list(ctx)
             if action == "projects":
                 return self._projects(input)
+            if action == "models":
+                return await self._models(input)
             if action == "send":
                 return await self._send(ctx, input)
             if action in ("check", "reply", "stop", "pause", "resume"):
                 return await self._task(ctx, action, input)
-            return ToolResult(f"Unknown action \"{action}\". Use list, projects, send, check, reply, stop, pause or resume.", is_error=True)
+            return ToolResult(f"Unknown action \"{action}\". Use list, projects, models, send, check, reply, stop, pause or resume.", is_error=True)
         except PeerError as exc:
             return ToolResult(str(exc), is_error=True)
 
@@ -2192,6 +2229,27 @@ class AgentTool:
                               "the account button at the bottom of AFH's sidebar → \"…and work in my projects\".")
         rows = c.get("projects") or []
         return ToolResult(f"Projects on \"{c.get('name')}\":\n" + ("\n".join(f"- {p['name']} ({p['path']})" for p in rows) or "(none open in AFH there)"))
+
+    async def _models(self, input: dict) -> ToolResult:
+        from . import desk
+
+        c = desk.find(str(input.get("to") or ""))
+        if c:
+            rows = c.get("models") or []
+            if not rows:
+                return ToolResult(f"\"{c.get('name')}\" hasn't said which models it has (AFH there is older than 1.63.4, or has none set up).")
+        else:
+            target = _pick(await computers(), str(input.get("to") or ""))
+            got = await call("GET", f"/relay/api/peer/{target['id']}/info", timeout=20)
+            rows = (got or {}).get("models") or []
+            c = target
+            if not rows:
+                return ToolResult(f"\"{c.get('name')}\" hasn't said which models it has (AFH there is older than 1.63.4).")
+        out = [f"Models on \"{c.get('name')}\" (pass one as `model` to `send`):"]
+        for m in rows:
+            eff = f"; effort: {', '.join(m.get('efforts') or [])}" if m.get("efforts") else ""
+            out.append(f"- {m['ref']} ({m.get('name')}, {m.get('provider')}){eff}")
+        return ToolResult("\n".join(out))
 
     async def _list(self, ctx: ToolContext) -> ToolResult:
         from . import desk
@@ -2244,7 +2302,8 @@ class AgentTool:
             raise PeerError(f"\"{target['name']}\" is offline. A task can only be sent while AFH is running there.")
         title = " ".join(str(input.get("title") or task.splitlines()[0]).split())[:80]
         await _allowed(ctx, target["id"], {"computer": target["name"], "title": title, "task": task[:2000]})
-        v = await call("POST", f"/relay/api/peer/{target['id']}/tasks", {"task": task, "title": title, "thread": ctx.session_id})
+        v = await call("POST", f"/relay/api/peer/{target['id']}/tasks", {"task": task, "title": title, "thread": ctx.session_id,
+                                                                        **{k: input[k] for k in ("model", "effort", "folder") if input.get(k)}})
         record = {"id": v["id"], "computer": target["id"], "name": target["name"], "title": title, "task": task[:4000], "sent": now_ms(),
                   "state": v.get("state"), "delivered": False}
         _remember(self.engine, ctx.session_id, record)
@@ -2265,18 +2324,24 @@ class AgentTool:
         folder = str(input.get("folder") or "").strip()
         if folder and not c.get("projectsOn"):
             raise PeerError(f"\"{c.get('name')}\" doesn't let tasks work in its projects. The user turns that on there.")
-        if folder and not any(folder.lower() in (p["name"].lower(), p["path"].lower()) for p in c.get("projects") or []):
-            raise PeerError(f"\"{folder}\" isn't one of the projects on \"{c.get('name')}\"; `projects` lists them.")
+        f = folder.replace("\\", "/").lower()
+        if folder and not any(f == x or f.startswith(x + "/") for p in c.get("projects") or [] for x in (p["name"].lower(), p["path"].replace("\\", "/").lower())):
+            raise PeerError(f"\"{folder}\" isn't one of the projects on \"{c.get('name')}\" or a folder inside one; `projects` lists them.")
+        model = str(input.get("model") or "").strip()
+        if model and c.get("models") and model not in {m["ref"] for m in c["models"]}:
+            raise PeerError(f"\"{c.get('name')}\" has no model \"{model}\"; `models` lists them.")
         title = " ".join(str(input.get("title") or task.splitlines()[0]).split())[:80]
         await _allowed(ctx, c["id"], {"computer": c.get("name"), "title": title, "task": task[:2000], **({"folder": folder} if folder else {})})
-        tid = desk.order(c["id"], "start", task=task, title=title, folder=folder, **{"from": profile()["name"]})
+        tid = desk.order(c["id"], "start", task=task, title=title, folder=folder, model=model, effort=str(input.get("effort") or "").strip(),
+                         **{"from": profile()["name"]})
         record = {"id": tid, "computer": c["id"], "name": c.get("name") or "your computer", "title": title, "task": task[:4000], "sent": now_ms(),
                   "state": "sent", "delivered": False, "via": "line", **({"folder": folder} if folder else {})}
         _remember(self.engine, ctx.session_id, record)
         self.engine._patch_afh(ctx.session_id, peerWakes=0)
         watch(self.engine, record)
         v = await self._wait(ctx, record, {"id": tid, "state": "sent"}, max(5, int(input.get("wait") or 0)))
-        head = f"Task sent to \"{record['name']}\"" + (f", in its project {folder}" if folder else "") + f". Its id: {tid}\n"
+        head = (f"Task sent to \"{record['name']}\"" + (f", in its project {folder}" if folder else "") + (f", on {model}" if model else "")
+                + f". Its id: {tid}\n")
         if v.get("state") == "sent":
             head += "It hasn't been picked up yet (the computer asks every few seconds while AFH runs there).\n"
         elif v.get("state") not in ENDED:

@@ -352,3 +352,62 @@ def test_cloud_settings_follow_the_test_home(monkeypatch, tmp_path):
     monkeypatch.setattr(store, "AFH_DIR", tmp_path)
     cloud.save({"tasks": {"agent": "line:root@203.0.113.7"}})
     assert (tmp_path / "cloud.json").exists() and cloud.load()["tasks"]["agent"] == "line:root@203.0.113.7"
+
+
+def test_rafiq_picks_the_model_effort_and_a_folder_inside_a_project(desk_home, monkeypatch, tmp_path):
+    """The user names a model and a sub-folder for the work: Rafiq passes both, the PC checks them against its own."""
+    from afh.engine.types import ToolContext
+
+    proj = tmp_path / "shop"
+    (proj / "src" / "api").mkdir(parents=True)
+    store.save_settings({"projects": [str(proj)]})
+    peers.set_config(accept=True, mode="full", projects=True)
+    rafiq = make_engine(FakeProvider([]))
+    pc = make_engine(FakeProvider(["Done."]))
+    pc.default_model = lambda: {"providerID": "fake", "id": "m"}
+    monkeypatch.setattr(peers, "POLL", 0.02)
+    monkeypatch.setattr(peers, "profile", lambda: {"name": "Rafiq", "thread": ""})
+
+    async def allowed(*a, **k):
+        return None
+
+    monkeypatch.setattr(peers, "_allowed", allowed)
+    # a folder inside a project, never outside it
+    assert desk.folder_for("shop/src/api") == str((proj / "src" / "api").resolve())
+    with pytest.raises(ValueError, match="outside the project"):
+        desk.folder_for("shop/../..")
+    with pytest.raises(ValueError, match="no folder"):
+        desk.folder_for("shop/nope")
+    # the model, checked against this computer's own list
+    assert peers.task_model(pc, "fake/m", "high") == {"providerID": "fake", "id": "m", "variant": "high"}
+    with pytest.raises(ValueError, match="has no model"):
+        peers.task_model(pc, "openai/none")
+
+    async def go():
+        rafiq.loop = pc.loop = asyncio.get_running_loop()
+        tool = peers.AgentTool(rafiq)
+        sid = rafiq.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+        ctx = ToolContext(session_id=sid, message_id="m1", directory=str(tmp_path), permissions=None, snapshots=None, emit=lambda *a: None, engine=rafiq)
+
+        async def pc_asks():
+            body = {"id": "pc_1", "name": "PC", "accept": True, "projectsOn": True, "projects": desk.projects(), "models": desk.models(pc),
+                    "tasks": desk._report(pc), "hold": 0.05}
+            for cmd in (await desk.poll(body))["do"]:
+                await desk._do(pc, cmd)
+
+        await pc_asks()
+        assert "- fake/m (" in (await tool.run(ctx, {"action": "models", "to": "PC"})).text
+        assert (await tool.run(ctx, {"action": "send", "to": "PC", "task": "x", "model": "openai/none"})).is_error
+        sending = asyncio.create_task(tool.run(ctx, {"action": "send", "to": "PC", "task": "build it", "folder": "shop/src/api",
+                                                     "model": "fake/m", "effort": "high", "title": "Build"}))
+        await asyncio.sleep(0.1)
+        await pc_asks()
+        thread = next(iter(desk._ids.values()))
+        s = pc.store.get_session(thread)
+        assert s["location"]["directory"] == str((proj / "src" / "api").resolve())
+        assert s["model"] == {"providerID": "fake", "id": "m", "variant": "high"}
+        await pc.runs[thread].task
+        await pc_asks()
+        assert "on fake/m" in (await sending).text
+
+    asyncio.run(go())

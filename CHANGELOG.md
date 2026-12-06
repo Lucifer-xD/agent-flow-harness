@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.4 (2026-12-06)
+
+**Rafiq picks the model, the project and the folder**
+
+- **The model:** when Rafiq starts a session on your computer it can choose which of that computer's models runs it, and its effort level. It can list them first (`models`), so "use GPT-5.6 Sol" just works. Without a choice, AFH's default model there runs it.
+- **The project and the folder:** besides one of your projects, Rafiq can point a session at a folder inside one ("MyApp/src/api"). Never outside your projects, and only when you allowed projects on that computer.
+- Your computer tells Rafiq its models (names only, never a key) each time it checks in.
+
 ## 1.63.3 (2026-12-06)
 
 **Rafiq can hand work to your computer**
