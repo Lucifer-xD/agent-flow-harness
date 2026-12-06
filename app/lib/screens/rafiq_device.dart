@@ -474,9 +474,13 @@ class _ArrowPainter extends CustomPainter {
 /// Full screen, hands on: taps click, drags scroll (or drag, with the hand switched on), two fingers zoom,
 /// and the keyboard types into the page.
 class RafiqDeviceScreen extends StatefulWidget {
-  const RafiqDeviceScreen(this.link, {super.key, required this.accent});
+  const RafiqDeviceScreen(this.link, {super.key, required this.accent, this.done});
   final DeviceLink link;
   final Color accent;
+
+  /// A sign-in in its browser: the main button says this and closes the screen with true (the wheel stays the user's
+  /// until the login is read).
+  final String? done;
   @override
   State<RafiqDeviceScreen> createState() => _RafiqDeviceScreenState();
 }
@@ -758,7 +762,7 @@ class _RafiqDeviceScreenState extends State<RafiqDeviceScreen> {
         const SizedBox(width: 10),
         Expanded(
           child: Press(
-            onTap: _handBack,
+            onTap: widget.done == null ? _handBack : () => Navigator.of(context).pop(true),
             child: Container(
               height: 46,
               alignment: Alignment.center,
@@ -766,10 +770,10 @@ class _RafiqDeviceScreenState extends State<RafiqDeviceScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  RafiqFace(r.look, size: 26, alive: false, floor: false),
+                  if (widget.done == null) RafiqFace(r.look, size: 26, alive: false, floor: false) else Icon(LucideIcons.check, size: 19, color: onRafiq(a)),
                   const SizedBox(width: 7),
                   Flexible(
-                    child: Text(t('Hand back to {}', r.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.btn.copyWith(color: onRafiq(a), fontSize: 14.5)),
+                    child: Text(widget.done ?? t('Hand back to {}', r.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.btn.copyWith(color: onRafiq(a), fontSize: 14.5)),
                   ),
                 ],
               ),

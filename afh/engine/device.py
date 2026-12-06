@@ -348,6 +348,22 @@ async def control(engine: "Engine", body: dict) -> dict:
     if op == "release":
         release(sid)
         return _state(engine, sid, peers._browser_tab(sid))
+    if op == "signin":  # ChatGPT (chat) / Gemini (web): the user signs in to the site in this browser (engine/browser_signin.py)
+        from . import browser_signin
+
+        tab = await browser_signin.start(engine, sid, str(body.get("provider") or ""))
+        if sid not in PAUSED:
+            PAUSED.add(sid)
+            HANDED.discard(sid)
+            _tell(sid, {"t": "control", "on": True})
+        return _state(engine, sid, tab)
+    if op == "signed-in":
+        from . import browser_signin
+
+        out = await browser_signin.finish(engine, sid, str(body.get("provider") or ""))
+        if out.get("ok"):
+            release(sid)
+        return out
     if op not in ("take", "input", "nav"):
         raise ValueError("Unknown request")
     if op != "take" and sid not in PAUSED:

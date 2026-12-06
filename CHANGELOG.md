@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.60.2 and phone app 2.10.3 (2026-12-06)
+
+**Sign in to ChatGPT and Gemini from the phone alone**
+
+- **Sign in in Rafiq's browser:** on the phone, ChatGPT (chat) and Gemini (web) now offer **In Rafiq's browser**. Rafiq's own browser opens the website's sign-in page, you sign in there yourself through the live view (any account, Google too), tap **I'm signed in**, and the provider is set up on Rafiq and on the phone. No computer, no cookies to copy. An iPhone can't hand its own browser's login to an app, so this is the way that works everywhere.
+- **A real browser window on a server:** Google and ChatGPT refuse to sign in a headless browser, so on a server with no screen Rafiq's browser now opens as a window on its own invisible screen (Xvfb). Installing or updating Rafiq on a server adds it.
+
 ## Phone app 2.10.2 (2026-12-06)
 
 **One model page for the whole app**

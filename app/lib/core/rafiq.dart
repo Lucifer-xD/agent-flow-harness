@@ -764,6 +764,13 @@ class DeviceLink extends ChangeNotifier {
   Future<void> release() => _op({'op': 'release'});
   Future<void> nav(String go) => _op({'op': 'nav', 'go': go});
 
+  /// ChatGPT (chat) / Gemini (web): its browser opens the site's sign-in page, and the wheel is the user's.
+  Future<void> signIn(String provider) => _op({'op': 'signin', 'provider': provider});
+
+  /// Saves the login its browser now holds as that provider there: {ok, account} or {ok: false, error}.
+  Future<J> signedIn(String provider) async =>
+      asMap(await pc.call('POST', '/api/agent/device', body: {'op': 'signed-in', 'provider': provider}, timeout: const Duration(seconds: 150)));
+
   /// One mouse, wheel or key event of the user's. They go out in small batches, many a second.
   void input(J e) {
     if (!control) return;

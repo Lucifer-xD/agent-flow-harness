@@ -41,6 +41,10 @@ elif [ "$(uname -m)" = x86_64 ] && command -v apt-get >/dev/null 2>&1; then
 else
   echo "@@NOTE No browser for this system; everything else works."
 fi
+# a screen nobody sees for its browser's window: Google and ChatGPT refuse to sign in a headless browser
+if command -v apt-get >/dev/null 2>&1 && ! command -v Xvfb >/dev/null 2>&1; then
+  { $S apt-get install -y -qq xvfb >/dev/null 2>&1 || { $S apt-get update -qq >/dev/null 2>&1 && $S apt-get install -y -qq xvfb >/dev/null 2>&1; }; }     && echo "@@NOTE A screen for its browser installed." || echo "@@NOTE Couldn't install xvfb; signing in to Google in its browser may be refused."
+fi
 $S tee /etc/systemd/system/afh-agent.service >/dev/null <<'UNIT'
 # The owner's always-on AFH agent: AFH's own backend, headless, as a user that can write nowhere but its own
 # folder. Installed from the AFH app (Agent → Put it on a server).

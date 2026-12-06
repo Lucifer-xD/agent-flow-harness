@@ -224,6 +224,43 @@ class BrowserManager:
         self.browser_ws: str | None = None
         self.tabs: dict[str, tuple[str, CDP]] = {}  # session id -> (target id, connection)
         self.lock = asyncio.Lock()
+        self.xvfb: subprocess.Popen | None = None  # a screen of its own on a server with none (see _screen)
+        self.display = ""
+
+    @staticmethod
+    def screenless() -> bool:
+        """A Linux server with no screen: a window there needs Xvfb, AFH's own invisible screen."""
+        return sys.platform.startswith("linux") and not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
+
+    def can_window(self) -> bool:
+        """Whether a real browser window (not headless) can open here."""
+        return not self.screenless() or bool(shutil.which("Xvfb"))
+
+    async def _screen(self) -> dict[str, str]:
+        """The environment a browser window needs on this machine: on a server with no screen, an Xvfb screen AFH starts
+        (the same Chrome, the same pages, only drawn where nobody sees it but the live view). Sites like Google refuse to
+        sign in a headless browser, so a sign-in there runs in a window on this screen."""
+        if not self.screenless():
+            return {}
+        if self.xvfb and self.xvfb.poll() is None:
+            return {"DISPLAY": self.display}
+        exe = shutil.which("Xvfb")
+        if not exe:
+            raise ToolError("This server has no screen for a browser window. Install xvfb (sudo apt-get install xvfb), then try again.")
+        for n in range(90, 130):
+            if os.path.exists(f"/tmp/.X{n}-lock"):
+                continue
+            proc = subprocess.Popen([exe, f":{n}", "-screen", "0", f"{VIEWPORT[0]}x{VIEWPORT[1]}x24", "-nolisten", "tcp"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(40):
+                if os.path.exists(f"/tmp/.X11-unix/X{n}") or proc.poll() is not None:
+                    break
+                await asyncio.sleep(0.1)
+            if proc.poll() is None:
+                self.xvfb, self.display = proc, f":{n}"
+                log.info("browser screen: Xvfb on :%s", n)
+                return {"DISPLAY": self.display}
+        raise ToolError("Couldn't start a screen for the browser (Xvfb).")
 
     def _profile(self) -> Path:
         from afh import store
@@ -232,7 +269,8 @@ class BrowserManager:
 
     async def _ensure(self, settings: dict) -> None:
         visible = bool((settings.get("browser") or {}).get("visible"))
-        if self.port and visible == self.visible and await self._alive():
+        # a window on AFH's own invisible screen stays: nobody sees it, and the sites that refused headless keep working
+        if self.port and (visible == self.visible or (self.visible and self.xvfb is not None)) and await self._alive():
             return
         await self.shutdown()
         exes = find_browsers(settings)
@@ -259,8 +297,9 @@ class BrowserManager:
             args.insert(1, "--headless=new")
         if os.environ.get("AFH_BROWSER_NO_SANDBOX"):  # a server's agent service (agent_install.py): systemd is its sandbox
             args[1:1] = ["--no-sandbox", "--disable-dev-shm-usage"]
+        env = {**os.environ, **(await self._screen())} if visible else None
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags, env=env)
         self.visible = visible
         for _ in range(150):
             found = self._read_port(port_file)
@@ -307,9 +346,10 @@ class BrowserManager:
         except Exception:
             pass
 
-    async def tab(self, sid: str, settings: dict) -> CDP:
+    async def tab(self, sid: str, settings: dict, window: bool = False) -> CDP:
+        """The thread's tab. ``window``: in a real browser window even if the settings say headless (a sign-in)."""
         async with self.lock:
-            await self._ensure(settings)
+            await self._ensure({**settings, "browser": {**(settings.get("browser") or {}), "visible": True}} if window else settings)
             if sid in self.tabs:
                 if not self.tabs[sid][1].closed:
                     return self.tabs[sid][1]
@@ -351,6 +391,9 @@ class BrowserManager:
         self.proc = None
         self.port = None
         self.browser_ws = None
+        if self.xvfb and self.xvfb.poll() is None:
+            self.xvfb.terminate()
+        self.xvfb = None
 
     async def _alive(self) -> bool:
         try:

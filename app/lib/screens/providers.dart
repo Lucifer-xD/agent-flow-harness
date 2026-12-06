@@ -1,6 +1,8 @@
 // Model providers for chats on the phone: sign in, paste a key, or bring a provider that is already
 // set up (from one of your computers in one tap, or from a share code). The models it can use are
 // fetched at once. Keys stay in the phone's secure storage and chats go straight to the provider.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -9,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/ai.dart';
 import '../core/l10n.dart';
 import '../core/provshare.dart';
+import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../core/signin.dart';
 import '../core/store.dart';
@@ -18,6 +21,8 @@ import '../ui/look.dart';
 import '../ui/motion.dart';
 import 'account.dart';
 import 'chatgpt_signin.dart';
+import 'rafiq.dart' show rafiqAccent;
+import 'rafiq_device.dart' show RafiqDeviceScreen;
 
 class ProvidersScreen extends StatefulWidget {
   const ProvidersScreen({super.key});
@@ -792,6 +797,15 @@ class _ProviderScreenState extends State<ProviderScreen> {
 
   Future<void> _signIn() async {
     FocusScope.of(context).unfocus();
+    if ((p.login == 'chatgpt-web' || p.login == 'gemini-web') && Rafiq.i.pc != null && Rafiq.i.online) {
+      final r = Rafiq.i;
+      return actions(context, title: t('Sign in to {}', p.name), [
+        Act(t("In {}'s browser", r.name), LucideIcons.globe, _signInAtRafiq, sub: t('Sign in on the website yourself, with any account (Google too). No computer needed.')),
+        p.login == 'chatgpt-web'
+            ? Act(t('On this phone'), LucideIcons.smartphone, _signInOnSite, sub: t("chatgpt.com inside the app: e-mail, Apple or Microsoft. Google doesn't work here."))
+            : Act(t('Paste the cookies'), LucideIcons.clipboardPaste, _pasteGemini, sub: t("From a computer's browser.")),
+      ]);
+    }
     if (p.login == 'chatgpt-web') return _signInOnSite();
     if (p.login == 'gemini-web') return _pasteGemini();
     if (p.login == 'antigravity' &&
@@ -828,6 +842,54 @@ class _ProviderScreenState extends State<ProviderScreen> {
           _busy = false;
         });
       }
+    }
+  }
+
+  /// ChatGPT (chat) / Gemini (web) signed in on the website itself, inside Rafiq's own browser: the user drives it from
+  /// here (Google sign-in too, which a phone's web view can't do), Rafiq's computer reads the login its browser then
+  /// holds, and the provider comes to this phone sealed, the way provider sharing brings one.
+  Future<void> _signInAtRafiq() async {
+    final r = Rafiq.i, pc = r.pc;
+    if (pc == null) return;
+    final id = p.login == 'gemini-web' ? 'gemini-chat' : 'chatgpt-chat';
+    if (p.login == 'gemini-web' &&
+        !await confirm(context, t('Connect Gemini (web)?'), t('This uses your Google login from a browser the way the Gemini website does, which Google\'s terms don\'t allow for other apps. Google could stop it working, or limit or ban the Google account, without warning. AFH keeps it to temporary chats and turns Gemini\'s own sandbox off. Use an account you can afford to lose.'), t('I understand, connect'), danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    final link = DeviceLink(pc)..start();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await link.signIn(id);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final ok = await Navigator.of(context, rootNavigator: true).push<bool>(
+        MaterialPageRoute(builder: (_) => RafiqDeviceScreen(link, accent: rafiqAccent(r.look), done: t("I'm signed in")), fullscreenDialog: true),
+      );
+      if (ok != true || !mounted) {
+        unawaited(link.release().catchError((Object _) {}));
+        return;
+      }
+      setState(() => _busy = true);
+      final got = await link.signedIn(id);
+      if (got['ok'] != true) throw AiError('${got['error'] ?? t("The sign-in didn't work. Try again.")}');
+      await applyShared(await bringFrom(pc, id));
+      Settings.i.put('sync.gone', Settings.i.strings('sync.gone').where((x) => x != p.id).toList(), quiet: true);
+      if (!mounted) return;
+      _key.text = Settings.i.keys[p.id] ?? '';
+      await _check();
+    } on AiError catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      Tap.heavy();
+      if (mounted) setState(() => _error = e is ApiError ? e.message : '$e');
+    } finally {
+      link.dispose();
+      if (mounted) setState(() => _busy = false);
     }
   }
 

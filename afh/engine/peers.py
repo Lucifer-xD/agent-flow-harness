@@ -1530,8 +1530,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
         return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
     if what in ("stop", "memory", "routine", "trigger", "channel", "models", "model", "vault", "call", *COMPANION):
         return await call("POST", base + "chat/" + what, body, timeout=120 if what in ("compact", "reset") else 60 if what in ("trigger", "channel") else 40.0)
-    if what == "device":
-        return await call("POST", base + "device", body, timeout=25)
+    if what == "device":  # a sign-in reads the login and loads the provider's models: give it longer
+        return await call("POST", base + "device", body, timeout=120 if (body or {}).get("op") == "signed-in" else 45 if (body or {}).get("op") == "signin" else 25)
     if what == "answer":
         return await call("POST", base + f"chat/answer/{rid}", body)
     if what == "profile":

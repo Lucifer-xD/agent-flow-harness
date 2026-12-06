@@ -57,6 +57,7 @@ sudo -u afh-agent mkdir -p /var/lib/afh-agent/.afh
 sudo -u afh-agent test -f /var/lib/afh-agent/.afh/cloud.json || echo '{"tasks": {"accept": true, "mode": "full"}}' | sudo -u afh-agent tee /var/lib/afh-agent/.afh/cloud.json >/dev/null
 sudo -u afh-agent test -f /var/lib/afh-agent/.afh/settings.json || echo '{"defaultMode": "full", "onboarded": true}' | sudo -u afh-agent tee /var/lib/afh-agent/.afh/settings.json >/dev/null
 sudo chmod 700 /var/lib/afh-agent/.afh
+command -v Xvfb >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb >/dev/null 2>&1 || true
 sudo tee /etc/systemd/system/afh-agent.service >/dev/null <<'UNIT'
 # The owner's always-on AFH agent: AFH's own backend, headless, as a user that can write nowhere but its own
 # folder. Installed by scripts/deploy-agent.ps1.
