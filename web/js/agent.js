@@ -908,7 +908,7 @@ export function openAgent(ctx, opts = {}) {
     preview = "";
     pageBox.scrollTop = 0;
     markDock();
-    if (v === "brain") loadModels(true);
+    if (v === "brain") { loadModels(true); loadUsage(); }
     if (v === "apps") loadApps();
     render();
     if (v === "chat") { if (innerWidth > 820) ta.focus(); if (atBottom) scroll.scrollTop = scroll.scrollHeight; }
@@ -925,6 +925,66 @@ export function openAgent(ctx, opts = {}) {
 
   // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
   const pickModel = () => setView("brain");
+  // ---- what is left on his plans: the sign-ins on the machine he lives on, his own model's first. Read when the window
+  // opens, when the model page opens and when you press again: never on a timer ----
+  let usage = null, usageBusy = false;
+  const loadUsage = async (force) => {
+    if (usageBusy) return;
+    usageBusy = true;
+    try { usage = await api.post("/api/agent/chat/usage", force ? { force: true } : {}); }
+    catch (e) { usage = { usage: usage?.usage || [], error: e.message }; }
+    usageBusy = false;
+    if (closing) return;
+    brainRev++; sigs.page = ""; sigs.tools = "";
+    render();
+  };
+  const usLevel = (p) => (p >= 90 ? "bad" : p >= 70 ? "warn" : "ok");
+  const usUntil = (ms) => {
+    if (!ms) return "";
+    const s = Math.round((ms - Date.now()) / 1000);
+    if (s <= 0) return "resets now";
+    if (s < 3600) return `resets in ${Math.max(1, Math.round(s / 60))}m`;
+    if (s < 48 * 3600) return `resets in ${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`;
+    return `resets ${new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  };
+  const usNum = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n || 0)}`);
+  const usWins = (r) => (r?.windows || []).filter((w) => w.usedPercent != null);
+  const usMoney = (b) => (b.currency === "USD" ? `$${Number(b.amount).toFixed(2)}` : `${Math.round(b.amount)} ${b.currency}`);
+  const usMine = () => (usage?.usage || []).find((r) => r.current);
+  /** Two thin bars inside the model chip: how much of his own plan is used. */
+  const usMini = () => {
+    const ws = usWins(usMine()).slice(0, 2);
+    return ws.length ? el("span.rq-us-mini", { title: ws.map((w) => `${w.label}: ${Math.round(w.usedPercent)}% used${w.resetsAt ? `, ${usUntil(w.resetsAt)}` : ""}`).join("\n") },
+      ws.map((w) => el("i", el(`b.${usLevel(w.usedPercent)}`, { style: { width: `${Math.min(100, w.usedPercent)}%` } })))) : null;
+  };
+  const usCard = (r, i) => {
+    const ws = usWins(r), l = r.local?.["5h"], wk = r.local?.week;
+    const body = [];
+    for (const w of ws) body.push(el("div.rq-us-win", el("div.rq-us-row", el("b", w.label), el("span", `${Math.round(w.usedPercent)}% used`)),
+      el("div.rq-us-bar", el(`i.${usLevel(w.usedPercent)}`, { style: { width: `${Math.min(100, w.usedPercent)}%` } })),
+      el("small", `${Math.max(0, 100 - Math.round(w.usedPercent))}% left${w.resetsAt ? ` · ${usUntil(w.resetsAt)}` : ""}`)));
+    if (r.balance) body.push(el("div.rq-us-row", el("b", "Balance"), el("span", usMoney(r.balance))));
+    for (const x of ws.length ? [] : r.rates || []) body.push(el("div.rq-us-win", el("div.rq-us-row", el("b", `${x.label} rate limit`), el("span", `${Math.round(x.usedPercent)}% used`)),
+      el("div.rq-us-bar", el(`i.${usLevel(x.usedPercent)}`, { style: { width: `${Math.min(100, x.usedPercent)}%` } }))));
+    if (!ws.length && r.error) body.push(el("small.rq-us-err", `Couldn't read this plan: ${r.error}`));
+    else if (!ws.length && !r.balance && !(r.rates || []).length) body.push(el("small", "This sign-in doesn't publish its limits."));
+    if (l?.steps || wk?.steps) body.push(el("small.rq-us-sent", `Sent by AFH: ${usNum(l?.tokens)} tokens in 5 hours · ${usNum(wk?.tokens)} this week`));
+    return el(`div.rq-us-card${r.current ? ".on" : ""}${r.limited ? ".full" : ""}.st`, { style: { "--i": i + 1 } },
+      el("div.rq-us-top", providerMark(r.providerID, r.name || r.providerID, 34),
+        el("span.rq-us-tx", el("b", { dir: "auto" }, r.kind || r.name || r.providerID), el("small", { dir: "auto" }, [r.plan ? `${r.plan[0].toUpperCase()}${r.plan.slice(1)}` : "", r.account].filter(Boolean).join(" · ") || (r.kind ? r.name : "API key"))),
+        r.limited ? el("span.rq-us-tag.bad", "Limit reached") : r.current ? el("span.rq-us-tag", `${name()} is on it`) : null),
+      body);
+  };
+  const usageBox = () => {
+    const rows = usage?.usage || [];
+    return el("div.rq-us.st",
+      el("div.rq-us-head", el("b", "What's left"), el("small", { dir: "auto" }, `on the plans signed in on ${homeName()}`),
+        el(`button.rq-us-again${usageBusy ? ".busy" : ""}`, { type: "button", title: "Read the numbers again", on: { click: () => loadUsage(true) } }, ico("refresh"))),
+      !usage ? el("div.rq-wait", el("span.ac-spin"), "Reading the plans…")
+        : rows.length ? el("div.rq-us-grid", rows.map(usCard))
+        : el("p.ac-fine", usage.error ? `Couldn't read the plans on ${homeName()}: ${usage.error}` : "No plan here publishes its limits yet. Sign in to ChatGPT (plan or chat) and its windows show up here."));
+  };
+
   const loadModels = async (again) => {
     if (modelsBusy || (models && !again)) return;
     modelsBusy = true;
@@ -940,6 +1000,7 @@ export function openAgent(ctx, opts = {}) {
       if (models) models.model = { ...ref };
       flip = true; brainRev++; sigs.page = "";
       render();
+      loadUsage();
       const chip = tools.querySelector(".rq-brain");
       if (chip && moving()) { chip.classList.remove("bump"); void chip.offsetWidth; chip.classList.add("bump"); }
       return true;
@@ -1023,7 +1084,7 @@ export function openAgent(ctx, opts = {}) {
     });
     grid.addEventListener("pointerleave", untilt);
     sift();
-    return [socket, el("div.rq-filters.st", find, pills), grid, none];
+    return [socket, usageBox(), el("div.rq-filters.st", find, pills), grid, none];
   };
 
   // ---- plugging in a provider: the page grows out of the tile you pressed; a cable runs from it to him when it is in ----
@@ -1631,7 +1692,7 @@ export function openAgent(ctx, opts = {}) {
   dock.addEventListener("pointerleave", () => { dockAt = null; for (const b of dock.children) b.style.setProperty("--s", 0); });
 
   // ---- over the main's corner: tasks that run, his brain, and the desk's switch ----
-  const toolsSig = () => JSON.stringify([deskOpen, running(), modelLabel(), modelInfo().provider, name()]);
+  const toolsSig = () => JSON.stringify([deskOpen, running(), modelLabel(), modelInfo().provider, name(), usWins(usMine()).map((w) => Math.round(w.usedPercent))]);
   /** Rings him: a live voice call from this computer (js/rafiq-call.js). */
   const ringHim = (from) => {
     if (!canCall()) { toast("This window can't use a microphone, so it can't make a call.", "err", 5000); return; }
@@ -1645,7 +1706,7 @@ export function openAgent(ctx, opts = {}) {
       el("button.rq-tool.rq-ring", { type: "button", title: `Call ${name()}: talk to it out loud`, on: { click: (e) => ringHim(e.currentTarget) } }, el("span", { html: icon("phone") }), "Call"),
       running() ? el("button.rq-pill", { type: "button", on: { click: () => setView("tasks") } }, el("i"), `${running()} task${running() === 1 ? "" : "s"} running`) : null,
       el("button.rq-brain", { type: "button", title: `The model ${name()} thinks with. Only ${name()}: AFH's threads keep their own.`, on: { click: () => setView("brain") } },
-        m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), m.variant ? el("em", effortLabel(m.variant)) : null),
+        m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), usMini(), m.variant ? el("em", effortLabel(m.variant)) : null),
       el(`button.rq-tool${deskOpen ? ".on" : ""}`, { type: "button", title: deskOpen ? "Hide the desk" : `The desk: what ${name()} is doing, its browser, its activity`, html: SVGS.desk,
         on: { click: () => toggleDesk() } }));
   };
@@ -2656,7 +2717,7 @@ export function openAgent(ctx, opts = {}) {
   };
   const pageData = () => {
     if (view === "can") return [chat?.host?.tools, chat?.abilities, chat?.memory?.length, chat?.routines?.length, homeName(), name()];
-    if (view === "brain") return [brainRev, modelInfo(), homeName(), name(), !!models, !remoteHome()];
+    if (view === "brain") return [brainRev, modelInfo(), homeName(), name(), !!models, !remoteHome(), usageBusy, usage?.usage?.length];
     if (view === "apps") return [appsSig(), homeName(), name()];
     if (view === "memory") return [chat?.memory, chat?.unsure, name()];
     if (view === "vault") return [vaultRev, homeName(), name()];
@@ -2822,6 +2883,7 @@ export function openAgent(ctx, opts = {}) {
   fit();
   enter();
   if (view === "brain") loadModels();
+  loadUsage();
   if (view === "apps") loadApps();
   setTimeout(() => { if (!closing && view === "chat") ta.focus({ preventScroll: true }); }, 60);
   load(true);

@@ -227,6 +227,26 @@ void main() {
     await shot(tester, 'rafiq', () => const RafiqScreen());
   });
 
+  testWidgets('rafiq-mem', (tester) async {
+    seed();
+    await shot(tester, 'rafiq-mem', () => const RafiqScreen(page: 4));
+  });
+
+  testWidgets('rafiq-office', (tester) async {
+    seed();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Rafiq.i.usageNow = {
+      'usage': [
+        {'providerID': 'openai', 'name': 'ChatGPT', 'kind': 'ChatGPT plan (Codex)', 'plan': 'plus', 'account': 'you@example.com', 'current': true,
+          'windows': [{'id': '5h', 'label': '5-hour limit', 'usedPercent': 38, 'resetsAt': now + 8640000}, {'id': 'week', 'label': 'Weekly limit', 'usedPercent': 74, 'resetsAt': now + 4 * 86400000}],
+          'local': {'5h': {'steps': 12, 'tokens': 412000}, 'week': {'steps': 90, 'tokens': 5200000}}},
+        {'providerID': 'chatgpt-web', 'name': 'ChatGPT (chat)', 'kind': 'ChatGPT (chat)', 'plan': 'go', 'account': 'you@example.com', 'current': false, 'limited': true,
+          'windows': [{'id': 'm', 'label': 'GPT-6', 'usedPercent': 100, 'resetsAt': now + 3000000}]},
+      ],
+    };
+    await shot(tester, 'rafiq-office', () => _Opener((c) => rafiqOffice(c, const Color(0xFF3FCF8E))));
+  });
+
   testWidgets('chat', (tester) async {
     seed();
     await shot(tester, 'chat', () => ChatScreen(Chats.i.all.first), pushed: true);

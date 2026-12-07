@@ -2347,7 +2347,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "pause", "desk", "move", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call", *peers.COMPANION):
+    if what not in ("send", "stop", "pause", "desk", "move", "profile", "memory", "routine", "trigger", "channel", "models", "model", "usage", "vault", "apps", "call", *peers.COMPANION):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
@@ -2705,6 +2705,8 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         return await channels.change(engine, body)
     if what == "models":
         return peers.models(engine)
+    if what == "usage":
+        return await peers.agent_usage(engine, bool(body.get("force")))
     if what == "model":
         return peers.set_model(engine, body)
     if what == "vault":
@@ -2802,7 +2804,7 @@ def peer_task(sid: str, request: Request):
 async def peer_task_message(sid: str, request: Request, body: dict = Body(...)):
     from .engine import peers
 
-    return await peers.task_message(engine, _peer(request), sid, str(body.get("text") or ""))
+    return await peers.task_message(engine, _peer(request), sid, str(body.get("text") or ""), body.get("model"), body.get("effort"))
 
 
 @app.post("/api/peer/tasks/{sid}/move")

@@ -2133,6 +2133,12 @@ function onEvent(ev) {
   if (type === "computer.apps.changed") { ctx.onComputerAppsChanged?.(); return; }
   if (type === "chrome.sites.changed") { ctx.onChromeSitesChanged?.(); return; }
   if (type === "project.memory.updated") return onMemoryEvent(ev.data);
+  if (type === "projects.changed") { // a project made from outside this window (Rafiq, another computer): list it at once
+    api.get("/api/settings").then((s) => { S.settings = s; }).catch(() => {});
+    const made = String(ev.data?.path || "");
+    if (made) toast(`${ev.data?.by || "Your other computer"} made a new project: ${made.split(/[\\/]/).filter(Boolean).pop()}`, "ok", 7000);
+    return;
+  }
   if (type === "agent.task" || type === "agent.routine" || type === "agent.trigger" || type === "agent.channel" || type === "agent.installed" || type === "agent.identity") return onAgentEvent(ev, notify);
   if (type === "schedule.ran") {
     const job = ev.data?.job || {};

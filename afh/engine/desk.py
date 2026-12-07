@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import platform
+import re
 import time
 import uuid
 from pathlib import Path
@@ -178,6 +179,82 @@ def folder_for(want: str) -> str:
     raise ValueError(f"\"{want}\" is not one of this computer's projects or a folder inside one ({names})")
 
 
+PLACES = {"desktop": "Desktop", "documents": "Documents", "downloads": "Downloads"}
+_CSIDL = {"desktop": 0x10, "documents": 0x05}
+
+
+def _known(key: str) -> Path:
+    """The user's Desktop, Documents or Downloads, where the system really keeps it (OneDrive may hold the Desktop)."""
+    home = Path.home()
+    if platform.system() == "Windows" and key in _CSIDL:
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(520)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, _CSIDL[key], None, 0, buf) == 0 and buf.value:
+                return Path(buf.value)
+        except Exception as exc:  # noqa: BLE001 - the plain place under home still works
+            log.debug("known folder %s: %s", key, exc)
+    for base in (home, home / "OneDrive"):
+        if (base / PLACES[key]).is_dir():
+            return base / PLACES[key]
+    return home / PLACES[key]
+
+
+def place_for(place: str) -> Path:
+    """Where a new project goes: the user's Desktop, Documents or Downloads, a folder under their home, or a folder one of
+    their projects already sits in. Nowhere else on the machine."""
+    home = Path.home().resolve()
+    w = str(place or "").strip().strip("\"'").replace("\\", "/").rstrip("/")
+    if w.lower() in ("", "home", "~"):
+        raise ValueError("Say where the new project goes: Desktop, Documents, Downloads, or a folder under the user's home")
+    head, _, rest = w.partition("/")
+    if head.lower() in PLACES:
+        if not _known(head.lower()).is_dir():  # a server: the Desktop the user means is on their own computer
+            raise ValueError(f"This machine has no {PLACES[head.lower()]} folder. The user's {PLACES[head.lower()]} is on their own computer: "
+                             "send this to that computer. If it can't be reached now, tell the user and ask whether to wait for it or to "
+                             "make the project on this machine instead (then send without `place`).")
+        target = _known(head.lower()) / rest if rest else _known(head.lower())
+    else:
+        target = Path(w).expanduser()
+        if not target.is_absolute():
+            target = home / w
+    target = target.resolve()
+    roots = [home, *(_known(k).resolve() for k in PLACES), *(Path(p["path"]).resolve().parent for p in projects())]
+    if not any(target == r or r in target.parents for r in roots):
+        raise ValueError(f"\"{place}\" is outside the user's own folders (their home, Desktop, Documents, Downloads, or where their projects are)")
+    return target
+
+
+def project_name(name: str) -> str:
+    clean = " ".join(str(name or "").split()).strip(". ")
+    if not clean or len(clean) > 80 or re.search(r'[<>:"/\\|?*\x00-\x1f]', clean):
+        raise ValueError("A project's name is a plain folder name: up to 80 characters, without / \\ : * ? \" < > |")
+    return clean
+
+
+def new_project(name: str, place: str, existing: bool = False, own: bool = False) -> str:
+    """A new project of the user's, made where they said, and listed with their projects in AFH's sidebar. Only when
+    they let tasks work in their projects here; [own] is Rafiq on this very machine, which works in its projects anyway."""
+    from . import peers
+
+    if not own and not peers.config().get("projects"):
+        raise PermissionError("This computer lets tasks work only in AFH's own task folder. To let them make and work in a project, turn on "
+                              "\"…and work in my projects\" on this computer (the account button at the bottom of the sidebar).")
+    target = place_for(place) / project_name(name)
+    if target.exists() and not target.is_dir():
+        raise ValueError(f"{target} is a file, not a folder")
+    known = {Path(p["path"]).resolve() for p in projects()}
+    if target.is_dir() and target.resolve() not in known and not existing and any(target.iterdir()):
+        raise ValueError(f"{target} is already there with files in it. Ask the user: work in that folder as it is (send again with "
+                         "`existing`: true), or use another name.")
+    target.mkdir(parents=True, exist_ok=True)
+    path = str(target.resolve())
+    rows = [p for p in store.load_settings().get("projects") or [] if p != path]
+    store.save_settings({"projects": [path, *rows]})
+    return path
+
+
 def models(engine: "Engine") -> list[dict]:
     """The models this computer's AFH can use, for Rafiq to pick from (names only, never a key)."""
     names = {pid: getattr(getattr(prov, "config", None), "name", "") or pid for pid, prov in engine.providers.items()}
@@ -205,17 +282,17 @@ async def _do(engine: "Engine", cmd: dict) -> None:
     op, tid = cmd.get("op"), str(cmd.get("tid") or "")
     try:
         if op == "start":
-            folder = folder_for(str(cmd.get("folder") or ""))
             v = await peers.start_task(engine, {**PEER, "name": str(cmd.get("from") or "Rafiq")[:40]},
-                                       {"task": cmd.get("task"), "title": cmd.get("title"), "thread": tid, "folder": folder,
-                                        "model": cmd.get("model"), "effort": cmd.get("effort")})
+                                       {"task": cmd.get("task"), "title": cmd.get("title"), "thread": tid, "folder": cmd.get("folder"),
+                                        "model": cmd.get("model"), "effort": cmd.get("effort"), "newProject": cmd.get("newProject"),
+                                        "place": cmd.get("place"), "existing": cmd.get("existing"), "by": cmd.get("by") or cmd.get("from")})
             _ids[tid] = v["id"]
             return
         sid = _ids.get(tid)
         if not sid:
             return
         if op == "message":
-            await peers.task_message(engine, PEER, sid, str(cmd.get("text") or ""))
+            await peers.task_message(engine, PEER, sid, str(cmd.get("text") or ""), cmd.get("model"), cmd.get("effort"))
         elif op == "stop":
             peers.task_stop(engine, PEER, sid)
         elif op == "pause":

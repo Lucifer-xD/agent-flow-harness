@@ -506,6 +506,16 @@ class Rafiq extends ChangeNotifier {
   Future<void> setChannel(J change) => _do('channel', change);
   Future<J> models() async => asMap(await pc!.post('/api/agent/chat/models'));
   Future<void> setModel(J ref) => _do('model', ref);
+
+  /// What is left on the plans its machine is signed in to, its own model's first (engine: peers.agent_usage). The
+  /// last answer is kept, so a page opens with numbers and then refreshes them.
+  J usageNow = const {};
+  Future<J> usage({bool force = false}) async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    usageNow = asMap(await p.post('/api/agent/chat/usage', {if (force) 'force': true}));
+    return usageNow;
+  }
   Future<J> appsDo(J body) async {
     final got = asMap(await pc!.post('/api/agent/chat/apps', body));
     return got;

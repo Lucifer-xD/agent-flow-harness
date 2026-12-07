@@ -25,6 +25,7 @@ import '../ui/rafiq_face.dart';
 import 'rafiq.dart';
 import 'pick.dart';
 import 'rafiq_more.dart';
+import 'rafiq_office.dart';
 
 void _oops(BuildContext context, Object e) {
   if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
@@ -2012,7 +2013,7 @@ PickSide? rafiqSide() {
       shared = true;
       return rafiqRows(await r.models());
     },
-    top: (c, reload) => [_RafiqExtras(reload: reload)],
+    top: (c, reload) => [const Padding(padding: EdgeInsets.only(bottom: 4), child: RafiqUsage(mine: true)), _RafiqExtras(reload: reload)],
     onPick: (context, got) async {
       // Rafiq works all day: on Google Antigravity that makes Google turning the account off likelier. Asked once.
       if (got.row.pid == 'antigravity' && !Settings.i.flag('rafiq.antigravityOk')) {

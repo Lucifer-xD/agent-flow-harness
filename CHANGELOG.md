@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.66.0 and phone app 2.18.0 (2026-12-07)
+
+**Rafiq manages the work, AFH does it. Plan usage in Rafiq. His page on the phone is "The Stage"**
+
+- **Rafiq is the manager now, not the builder.** Anything that means building (code, a site, files, a long piece of work) he hands to an AFH session and follows it. He reads its report against what you asked, sends the correction to the same session, tells it to carry on when it stopped early, and comes back to you when the work is right. He does not spend his own tokens building, unless you tell him to do it himself or AFH can't.
+- **A new project where you say.** "Make a new project called Zeitoun on the Desktop, then have AFH build a landing page" makes that folder (your Desktop, Documents, Downloads, or beside your other projects), lists it in AFH's sidebar and starts the session inside it, in one step.
+- **He asks which model, and how hard it thinks,** whenever you haven't said: one question, with the models that computer really has. Tell him "always use this one" and he remembers it.
+- **A professional brief.** The session gets the task alone: the result in the first line, then details, requirements, limits and what done looks like. No retelling of your chat and no bracketed preamble. That Rafiq manages the session is told to the model in its instructions, not in the message.
+- **Another model mid-session:** when a model fails or runs out, he asks you and carries on in the same session with the one you pick.
+- **Plan usage in Rafiq.** His model page shows what is left on the plans his machine is signed in to: a ChatGPT plan (the Codex sign-in) with its 5-hour and weekly windows, ChatGPT (chat) with its caps, and every other sign-in that tells its limits, with the time each one resets. Two thin bars in his model chip show his own plan at a glance. On the phone: touch his name to open his office, or open the model page.
+- **Phone app 2.18.0: Rafiq's page rebuilt as "The Stage".** He stands large in his light, his name and state under him, and his five doors in an arc (Browser, Apps, Routines, Memory, Settings) as new two-tone icons. Write, send or read back and he steps up into a slim bar; touch him and he comes down again. His words carry his colour, yours are glass, what he did is a small pill that opens, and Call sits at the top.
+- **The record button in Rafiq's box (phone).** While the box is empty its key is a mic: speak, and your words are written down for you to read before they go (ChatGPT's dictation when you are signed in to it). With words in the box the key sends, and the mic waits inside the box.
+- **A project made from outside shows at once** in the open AFH window, with a line saying who made it.
+- **Fixed (phone):** a computer's Usage page showed 0% for every plan.
+- Rafiq's own machine and the computer that does the work both need 1.66.0 for the new project folder.
+
 ## Phone app 2.17.0 (2026-12-07)
 
 **AFH One on every screen of the phone app**

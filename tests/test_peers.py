@@ -99,9 +99,11 @@ def test_a_task_runs_on_the_other_computer_and_its_report_comes_back_in_the_same
     # on the server it is a thread like any other, in the agent folder, marked with who sent it
     task = server.store.list_sessions(str(peers.workspace()))[0]
     afh = task["metadata"]["afh"]
-    assert task["title"] == "Check the site" and afh["origin"] == "peer" and afh["peer"] == {"id": "c_laptop", "name": "Laptop", "thread": sid}
-    first = server.providers["fake"].requests[0].messages[0].text
-    assert first.startswith('[This task was sent by the AFH on the user\'s computer "Laptop"') and first.endswith("report the HTTP status.")
+    assert task["title"] == "Check the site" and afh["origin"] == "peer" and afh["peer"] == {"id": "c_laptop", "name": "Laptop", "thread": sid, "framed": True}
+    # what it is sent is the brief alone; who sent it, and how to report, is in the session's own prompt
+    req = server.providers["fake"].requests[0]
+    assert req.messages[0].text == "Open https://example.com and report the HTTP status."
+    assert "# Who gave you this work" in req.system and 'the AFH on the user\'s computer "Laptop"' in req.system and "End with a report" in req.system
     # the report was handed over by the call itself, so it is not added to the thread a second time
     mine = peers.sent(laptop, sid)
     assert len(mine) == 1 and mine[0]["delivered"] is True and mine[0]["state"] == "done" and mine[0]["answer"] == "The site answered 200 OK from this machine."
@@ -164,7 +166,7 @@ def test_a_task_that_stops_to_ask_brings_the_thread_back_before_it_ends(account,
 
 
 def test_sending_tells_the_model_to_say_one_line_and_go_quiet(account, tmp_path, monkeypatch):
-    assert "end your turn" in peers.PERSONA and "ومستني" in peers.PERSONA
+    assert "end your " in peers.JOB and "No checking, no narrating" in peers.JOB and "{job}" in peers.PERSONA
 
 
 def test_a_finished_task_wakes_an_idle_thread_only_a_few_times_in_a_row(account, tmp_path, monkeypatch):
@@ -266,7 +268,7 @@ def test_check_reply_and_stop_follow_a_task_and_list_shows_the_computers(account
     assert "Second answer, after the correction." in replied
     assert missing.is_error and "has sent no task with id" in missing.text
     assert stopped.startswith("Finished on") or stopped.startswith("Stopped on")
-    assert '[From the model on "Laptop" that sent this task:]\n\nuse the other number' in [m.text for m in server.providers["fake"].requests[-1].messages][-1]
+    assert [m.text for m in server.providers["fake"].requests[-1].messages][-1] == "use the other number"  # a follow-up is its words alone
 
 
 def test_the_tool_is_offered_on_an_account_only_and_never_inside_a_task_from_a_computer(account, tmp_path, monkeypatch):

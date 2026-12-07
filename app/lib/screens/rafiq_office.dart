@@ -14,7 +14,9 @@ import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
+import '../ui/duo.dart';
 import '../ui/motion.dart';
+import '../ui/usage.dart';
 import 'rafiq.dart';
 import 'thread.dart';
 
@@ -458,8 +460,11 @@ class StatusPlate extends StatelessWidget {
 /// His desk, always in view under the bar: where his desk is, which of your computers he can see from it, and what is
 /// on it now. Three small tiles that come in one after the other; a light blinks when what it shows changes.
 class OfficeBoard extends StatelessWidget {
-  const OfficeBoard({super.key, required this.accent});
+  const OfficeBoard({super.key, required this.accent, this.bare = false});
   final Color accent;
+
+  /// Inside a sheet, which has its own margins.
+  final bool bare;
 
   @override
   Widget build(BuildContext context) {
@@ -507,7 +512,7 @@ class OfficeBoard extends StatelessWidget {
       ),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+      padding: bare ? EdgeInsets.zero : const EdgeInsets.fromLTRB(14, 2, 14, 8),
       child: Row(
         children: [
           for (final (i, w) in tiles.indexed) ...[
@@ -596,6 +601,98 @@ class _Tile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ---- what is left on his plans: the sign-ins on the machine he lives on, his own model's first ----
+
+class RafiqUsage extends StatefulWidget {
+  const RafiqUsage({super.key, this.mine = false});
+
+  /// Only the sign-in his own model runs on (the model page); else every sign-in there that tells its limits.
+  final bool mine;
+  @override
+  State<RafiqUsage> createState() => _RafiqUsageState();
+}
+
+class _RafiqUsageState extends State<RafiqUsage> {
+  bool _busy = false;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load(false);
+  }
+
+  Future<void> _load(bool force) async {
+    if (_busy || Rafiq.i.pc == null) return;
+    setState(() => _busy = true);
+    try {
+      await Rafiq.i.usage(force: force);
+      _error = '';
+    } catch (e) {
+      // an AFH there from before 1.66 has no such page
+      _error = e is ApiError && e.status == 404 ? t('{} is on an older AFH there. Update it to see this.', Rafiq.i.name) : (e is ApiError ? e.message : '$e');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final accent = rafiqAccent(r.look);
+    var rows = asList(r.usageNow['usage']);
+    if (widget.mine) rows = [for (final x in rows) if (x['current'] == true) x];
+    if (widget.mine && rows.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Duo('gauge', size: 19, color: p.text2),
+            const SizedBox(width: 8),
+            Expanded(child: Text(t('Plan usage'), style: T.label.copyWith(color: p.text2, fontWeight: FontWeight.w600))),
+            Press(
+              onTap: () => _load(true),
+              scale: .86,
+              label: t('Read again'),
+              child: SizedBox(
+                width: 34,
+                height: 34,
+                child: Center(child: _busy ? const Pulse(size: 13) : Icon(LucideIcons.refreshCw, size: 15, color: p.text3)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 6),
+            child: Text(
+              _error.isNotEmpty
+                  ? _error
+                  : _busy
+                  ? t('Reading the plans…')
+                  : t('No plan here tells its limits yet. Sign in to ChatGPT (the plan or the chat) and it shows here.'),
+              style: T.small.copyWith(color: _error.isNotEmpty ? p.bad : p.text3),
+            ),
+          )
+        else
+          for (final (i, x) in rows.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: calmOf(context)
+                  ? UsageCard(x, tag: x['current'] == true ? t('{} is on it', r.name) : '', tint: x['current'] == true ? accent : null)
+                  : UsageCard(x, tag: x['current'] == true ? t('{} is on it', r.name) : '', tint: x['current'] == true ? accent : null)
+                        .animate()
+                        .fadeIn(delay: (70 * i).ms, duration: 280.ms)
+                        .slideY(begin: .12, end: 0, delay: (70 * i).ms, duration: 420.ms, curve: Curves.easeOutCubic),
+            ),
+      ],
     );
   }
 }

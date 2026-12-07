@@ -570,6 +570,11 @@ class Engine:
             from . import peers
 
             extra += "\n\n" + peers.persona(self)
+        elif self._afh(session["id"]).get("origin") == "peer":  # opened by Rafiq or another of the user's computers: who manages it
+            from . import peers
+
+            if managed := peers.managed_prompt(self, session["id"]):
+                extra += "\n\n" + managed
         design_text = design_prompt(mem_project)
         if design_text:
             extra += "\n\n" + design_text

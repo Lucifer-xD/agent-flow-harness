@@ -11,6 +11,7 @@ import '../core/store.dart';
 import '../ui/badge.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
+import '../ui/usage.dart';
 import '../ui/media.dart';
 import '../ui/motion.dart';
 import 'compose.dart';
@@ -901,45 +902,10 @@ class _UsageScreenState extends State<UsageScreen> {
   }
 
   List<Widget> _limitCards(Pal p) {
-    final out = <Widget>[];
-    for (final l in _limits!) {
-      final windows = asList(l['windows']);
-      if (windows.isEmpty) continue;
-      out.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Logo('${l['id'] ?? l['provider'] ?? ''}', name: '${l['name'] ?? ''}', size: 18),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Text('${l['name'] ?? l['id']}', style: T.row.copyWith(color: p.text)),
-                    ),
-                  ],
-                ),
-                for (final w in windows) ...[
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('${w['label'] ?? w['name'] ?? ''}', style: T.small.copyWith(color: p.text2)),
-                      ),
-                      Text('${((w['percent'] ?? w['used'] ?? 0) as num).round()}%', style: T.label.copyWith(color: p.text)),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  Bar(((w['percent'] ?? w['used'] ?? 0) as num) / 100, h: 5, color: ((w['percent'] ?? w['used'] ?? 0) as num) > 85 ? p.warn : p.accent),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+    final out = <Widget>[
+      for (final l in _limits!)
+        if (usageWindows(l).isNotEmpty || asMap(l['balance'])['amount'] is num) Padding(padding: const EdgeInsets.only(bottom: 10), child: UsageCard(l)),
+    ];
     return out.isEmpty ? const [] : [Head(t('Plan limits')), ...out];
   }
 }
