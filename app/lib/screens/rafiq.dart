@@ -85,6 +85,7 @@ class _Hole extends CustomClipper<Path> {
 }
 
 String rafiqStatus(Rafiq r) => switch (r.state) {
+  'working' when r.typing != null => r.typing! ? t('Typing…') : t('Busy'),
   'working' => r.doing.isEmpty ? t('Working') : stepWords(r.doing),
   'waiting' => t('Waiting for you'),
   'asleep' => t('Asleep'),
@@ -341,7 +342,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               state: r.state,
               status: _reading
                   ? t('Reading…')
-                  : r.state == 'working' && r.doing.isEmpty
+                  : r.state == 'working' && r.typing == null && r.doing.isEmpty
                   ? t('Typing…')
                   : rafiqStatus(r),
               where: r.host?.name ?? '',
@@ -895,7 +896,8 @@ class _Chat extends StatelessWidget {
       items.add(_Mine(text, accent: accent, waiting: true, tick: 'sending', newest: n == r.sending.length - 1, files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
     }
     final lastLive = msgs.isNotEmpty && msgs.last['live'] == true && '${msgs.last['text'] ?? ''}'.isNotEmpty;
-    if (!reading && ((r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting'))) {
+    // the dots: only while it really writes (an older AFH there doesn't say: then while it works)
+    if (!reading && (r.typing != null ? r.state == 'working' && r.typing! && !lastLive : (r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting'))) {
       items.add(_Typing(accent: accent, doing: r.doing, key: const ValueKey('typing')));
     }
     // a Rafiq on a line (its own server) is answered down the line, never through the AFH server, which
@@ -1426,7 +1428,8 @@ class _TheirsState extends State<_Theirs> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (steps.isNotEmpty) _Steps(steps: steps, did: did, live: live, open: _open || (live && text.isEmpty), accent: widget.accent, onTap: () => setState(() => _open = !_open)),
+                // while it works it is away, like a person doing what you asked: what it did shows (folded) once its words come
+                if (steps.isNotEmpty && !live) _Steps(steps: steps, did: did, live: live, open: _open, accent: widget.accent, onTap: () => setState(() => _open = !_open)),
                 if (text.isNotEmpty)
                   Press(
                     onLong: () => Rafiq.i.hasCompanion && !live ? _feel(context, m, text) : copyText(context, text),

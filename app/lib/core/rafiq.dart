@@ -101,6 +101,9 @@ class Rafiq extends ChangeNotifier {
   bool isIts(String computer, String sid) => sid.isNotEmpty && sid == thread && computer == (host?.id ?? Settings.i.str('rafiq.host'));
   String get doing => '${view['doing'] ?? ''}';
 
+  /// It is writing to you right now (its computer says so); null from an older AFH there.
+  bool? get typing => view['typing'] as bool?;
+
   /// Paused by the user: it finished its step and waits (runner.Run.pause).
   bool get paused => view['paused'] == true;
 
@@ -319,7 +322,10 @@ class Rafiq extends ChangeNotifier {
     _busy = true;
     try {
       _take(await p.get('/api/agent/chat'));
-      if (line != null) Lines.i.online[host!.id] = true;
+      if (line != null) {
+        Lines.i.online[host!.id] = true;
+        unawaited(joinAccount(line!));
+      }
     } on ApiError catch (e) {
       error = e.message;
       if (line != null && e.status == 0) Lines.i.online[host!.id] = false;

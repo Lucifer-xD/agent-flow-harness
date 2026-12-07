@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.63.6 and phone app 2.13.4 (2026-12-07)
+
+**One account, one Rafiq: nothing to link by hand**
+
+- **Rafiq joins your account by itself:** a Rafiq you put on a server from your phone joins the AFH account you're signed in to on the phone, right after the install, or the next time you open it (for one installed before). Your computers on that account and Rafiq then see each other: Rafiq can start sessions on your PC, and your PC can reach it.
+- **Your PC finds your Rafiq:** a computer with no Rafiq of its own takes the one on your account as its own, the same conversation. If you picked one yourself, that stays.
+- **Rafiq runs AFH sessions on its own server:** with your PC off or you out, Rafiq starts real AFH sessions right where it runs (in a project there, or a new folder of its own), follows them and tells you what came of them. You open those sessions from your phone or your PC like any other.
+- **One session, wherever you are:** "Continue on…" (in a session's menu on the desktop and the phone) sends the session to another of your computers: its project files (without node_modules, venvs or build output), its whole chat and its context. There it opens like any session that started there, in a folder of its own, and you carry on. From the server while you're out, to your PC when you're home, and back: moving it again updates the same copy, so the two never drift apart. The side it left says where it went, with "Bring it here". Rafiq can do it for you too ("move that to my PC").
+- **Typing only when it's really typing:** the dots and "Typing…" show only while Rafiq writes to you. When it goes off to do something it says so and goes quiet ("Busy"), with no steps scrolling by, and comes back with what it did.
+
 ## 1.63.5 and phone app 2.13.3 (2026-12-06)
 
 **Rafiq works like a person you text**

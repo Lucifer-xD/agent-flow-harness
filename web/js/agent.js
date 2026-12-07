@@ -636,6 +636,7 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.error) return chat.error;
     if (remote && !remote.online) return `Asleep: ${remote.name} is offline`;
     if (chat?.state === "waiting") return "Needs you";
+    if (chat?.state === "working" && typeof chat.typing === "boolean") return reading() ? "Reading…" : chat.typing ? "Typing…" : "Busy"; // dots only while he really writes
     if (chat?.state === "working") return chat.doing ? "Working" : reading() ? "Reading…" : "Typing…"; // like a person in a chat app; what it does is under it and on the desk
     return "Awake";
   };
@@ -1716,7 +1717,7 @@ export function openAgent(ctx, opts = {}) {
     // while its first words are still coming it shows dots, like a person typing, never half a sentence
     const parts = (b.live && !(b.steps || []).length ? [] : chunks(b.text)).map((t) => markdownDone(t))
       .filter((h) => /<(img|pre|code|table|hr)\b/.test(h) || h.replace(/<[^>]*>/g, "").trim());
-    const dots = b.live && chat?.state !== "waiting";
+    const dots = b.live && chat?.state !== "waiting" && chat?.typing !== false;
     const extras = [b.live ? null : needCards(b), b.error ? el("div.ac-err", ico("alert"), el("span", b.error),
       /^https:\/\/(accounts|support|myaccount)\.google\.com\//.test(b.verify?.url || "")
         ? el("button.ac-ghost", { type: "button", on: { click: () => native.openExternal(b.verify.url) } }, ico("external"), b.verify.label || "Verify your account") : null) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
@@ -1828,7 +1829,7 @@ export function openAgent(ctx, opts = {}) {
   const drawTail = () => {
     const last = chat?.messages?.at?.(-1);
     const waits = chat?.waiting || [];
-    const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !waits.length;
+    const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !waits.length && chat.typing !== false;
     // a fresh Rafiq (on a new server, say) has no model yet: it says so where its reply would be, with the way to give it one
     const noModel = modelInfo().ready === false && !thinking && !waits.length
       ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", el("div.ac-ask",

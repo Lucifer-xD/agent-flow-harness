@@ -2797,3 +2797,9 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .pause-btn:hover { background: var(--hover, rgba(127,127,127,.12)); transform: translateY(-1px); }
 .pause-btn.on { background: var(--accent); color: var(--accent-ink, #fff); border-color: transparent; }
 .pause-btn[hidden] { display: none; }
+
+/* a thread that continues on another computer: where, and bring it back */
+.tb-moved { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 3px 4px 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2, var(--surface)); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.tb-moved .ico, .tb-moved svg { width: 13px; height: 13px; transform: rotate(45deg); }
+.tb-moved b { padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+.tb-moved:hover { border-color: var(--accent); }

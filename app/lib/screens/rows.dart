@@ -196,6 +196,9 @@ Future<void> threadActions(BuildContext context, Hub h, J s) {
       final n = await askText(context, t('Rename'), value: titleOf(s));
       if (n != null && n.isNotEmpty) await run(() => h.change(sid, {'title': n}));
     }),
+    Act(t('Continue on…'), LucideIcons.send, () async {
+      if (await moveSession(context, h, sid)) await h.load();
+    }, sub: t('Its files, chat and context go to another of your computers')),
     Act(t('Archive'), LucideIcons.archive, () => run(() => h.change(sid, {'archived': true}))),
     Act(t('Delete'), LucideIcons.trash2, () async {
       if (!await confirm(context, t('Delete this thread?'), t('It is removed from {} for good. The files it changed stay as they are.', h.computer.name), t('Delete'), danger: true)) return;

@@ -158,6 +158,8 @@ const AR = {
   "The text to replace isn't in this copy of the file (it may have changed).": "النص المراد استبداله غير موجود في هذه النسخة من الملف (ربما تغيّر).",
   // thread menu, dialogs, toasts
   "Rename": "إعادة تسمية", "Fork thread": "انسخ المحادثة", "Edit context…": "عدّل السياق…", "Change or remove anything the model sees": "غيّر أو احذف أي شيء يراه النموذج",
+  "Continue on…": "أكمل على…", "Its files, chat and context go to another of your computers": "تنتقل ملفاتها ومحادثتها وسياقها إلى جهاز آخر من أجهزتك",
+  "Bring it here": "أعِدها إلى هنا", "No other computer of yours is online. Open AFH there, signed in to the same account.": "لا يوجد جهاز آخر لك متصل الآن. افتح AFH عليه بالحساب نفسه.",
   "Export thread…": "صدّر المحادثة…", "Save as .afh-session.json to share or move": "احفظ كملف ‎.afh-session.json‎ للمشاركة أو النقل", "Copy as Markdown": "انسخ بتنسيق Markdown",
   "Archive": "أرشفة", "Delete": "حذف", "Delete thread": "حذف المحادثة", "Delete thread?": "حذف المحادثة؟", "Rename thread": "إعادة تسمية المحادثة", "Thread archived": "تمت أرشفة المحادثة",
   "Thread copied": "تم نسخ المحادثة", "Forked into a new thread": "نُسخت إلى محادثة جديدة", "Confirm": "تأكيد", "Keep": "إبقاء", "Put it back": "أرجعها", "Undone": "تم التراجع", "Rewound.": "تم الإرجاع.",
@@ -526,6 +528,8 @@ const AR = {
 
 // Text with numbers or names in it.
 const AR_PATTERNS = [
+  [/^Continues on (.+)$/, "تستمر على $1"], [/^Moving to (.+): its files, chat and context…$/, "جارٍ النقل إلى $1: الملفات والمحادثة والسياق…"],
+  [/^It continues on (.+), in (.+)$/, "تستمر على $1، في $2"], [/^(.+) lives here$/, "$1 يعيش هنا"],
   [/^Worked for (.+)$/, "عمل لمدة $1"], [/^for (\d[\dhms. ]*)$/, "لمدة $1"], [/^(\d+) subagents?: (.+)$/, "$1 وكيل فرعي: $2"], [/^(\d+) failed$/, "$1 فشل"], [/^Edited (\d+) files?$/, "عدّل $1 ملف"], [/^Ran (\d+) commands?$/, "شغّل $1 أمر"],
   [/^Read (\d+) files?$/, "قرأ $1 ملف"], [/^Searched (\d+) times?$/, "بحث $1 مرة"], [/^Browsed (\d+) pages?$/, "تصفّح $1 صفحة"],
   [/^(\d+) other steps?$/, "$1 خطوة أخرى"], [/^(\d+) steps?$/, "$1 خطوة"], [/^(\d+) files? changed$/, "تغيّر $1 ملف"], [/^exit (\d+)$/, "خرج بالرمز $1"],

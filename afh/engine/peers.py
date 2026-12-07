@@ -25,6 +25,7 @@ import logging
 import platform
 import re
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -105,6 +106,9 @@ def set_config(accept: bool | None = None, mode: str | None = None, projects: bo
 
 # ---- the receiving side ---------------------------------------------------------------------------
 
+FRAME_HERE = ("[This task was given by the user's agent Rafiq, running on this same machine, for the user. It was written by that "
+              "model, not typed by the user. End with a report of what you did and what you found, exact values included: Rafiq "
+              "reads only that report, not your steps, and tells the user.]\n\n")
 FRAME = ("[This task was sent by the AFH on the user's computer \"{name}\", one of their own computers on the same AFH account. "
          "It was written by the model working there, not typed by the user here. Do it on THIS computer. End with a report of "
          "what you did and what you found, exact values included: the model that asked reads only that report, not your steps.]\n\n")
@@ -127,7 +131,54 @@ def info(engine: "Engine") -> dict:
     comp = cloud.load().get("computer") or {}
     return {"name": comp.get("name") or platform.node(), "version": __version__, "os": f"{platform.system()} {platform.release()}".strip(),
             "accept": cfg["accept"], "mode": cfg["mode"], "tools": names, "running": sum(1 for sid in engine.runs if _peer_meta(engine, sid)),
-            "models": _desk_models(engine)}
+            "models": _desk_models(engine), **({"agent": {"name": profile()["name"]}} if hosts_agent(engine) else {})}
+
+
+def hosts_agent(engine: "Engine") -> bool:
+    """The user's Rafiq lives here: its conversation is on this computer (a server it was installed on, say)."""
+    return home() == HOME_SELF and bool(main_thread(engine, create=False))
+
+
+_adopted = {"at": 0.0}
+
+
+async def adopt(engine: "Engine") -> None:
+    """One account, one Rafiq, with nothing to link by hand:
+    - a Rafiq this computer reaches by a line (installed with no account) joins this computer's account: it asks the AFH
+      server for a link code and this computer approves it with its own account token (the token never goes there);
+    - a computer with no Rafiq of its own, where the user never picked one, takes the account's Rafiq as its own: the
+      one the user installed on a server from their phone, the same conversation.
+    At most once a minute; a failure is tried again later."""
+    from . import line
+
+    if time.time() - _adopted["at"] < 60:
+        return
+    _adopted["at"] = time.time()
+    cfg = cloud.load()
+    if not (cfg.get("computer") or {}).get("token"):
+        return
+    for row in line.lines():
+        try:
+            st = await line.request(row, "GET", "/api/cloud", timeout=20)
+            if st.get("signedIn"):
+                continue
+            got = await line.request(row, "POST", "/api/cloud/link", {"name": row.get("name") or "Rafiq"}, timeout=30)
+            code = (got.get("link") or {}).get("code")
+            if code:
+                await call("POST", f"/relay/api/link/{code}/approve", {})
+                log.info("the Rafiq on %s joined the account", row.get("id"))
+        except Exception as exc:  # a line that is down, an AFH there too old to link: next time
+            log.info("adopt: line %s: %s", row.get("id"), exc)
+    if (cfg.get("tasks") or {}).get("agent") or main_thread(engine, create=False):
+        return  # the user picked where their Rafiq lives, or it lives here
+    try:
+        rows = await computers()
+    except PeerError:
+        return
+    hosts = [c for c in rows if c.get("online") and (c.get("info") or {}).get("agent")]
+    if len(hosts) == 1:
+        set_agent(hosts[0]["id"])
+        log.info("this computer's Rafiq is now the one on %s", hosts[0].get("name"))
 
 
 def _peer_meta(engine: "Engine", sid: str) -> dict | None:
@@ -171,8 +222,39 @@ def task_model(engine: "Engine", raw: Any, effort: Any = None) -> dict | None:
     return ref
 
 
+HERE = ("here", "this computer", "this server", "self")
+SELF_PEER = {"id": "self", "name": "you"}  # a session Rafiq starts on its own machine
+_ENGINE: dict[str, Any] = {}
+
+
+def here_folder(want: str) -> str:
+    """The folder of a session Rafiq starts on its own machine: one of AFH's projects here (by name or path, or a folder
+    inside one), or a folder of its own under its workspace ("projects/my-site"), made when new. Never anywhere else."""
+    from . import desk
+
+    want = str(want or "").strip().replace("\\", "/").rstrip("/")
+    if not want:
+        return ""
+    for p in desk.projects():
+        base = Path(p["path"]).resolve()
+        for head in (p["name"], str(base).replace("\\", "/")):
+            if want.lower() == head.lower() or want.lower().startswith(head.lower() + "/"):
+                target = (base / want[len(head):].lstrip("/")).resolve()
+                if target == base or base in target.parents:
+                    target.mkdir(parents=True, exist_ok=True)
+                    return str(target)
+    ws = workspace().resolve()
+    target = (ws / want.lstrip("/")).resolve() if not Path(want).is_absolute() else Path(want).resolve()
+    if target != ws and ws not in target.parents:
+        raise ValueError(f"\"{want}\" is outside your own folder and AFH's projects here")
+    target.mkdir(parents=True, exist_ok=True)
+    return str(target)
+
+
 async def start_task(engine: "Engine", peer: dict, body: dict) -> dict:
     cfg = config()
+    if peer.get("id") == SELF_PEER["id"]:  # Rafiq on its own machine
+        return await _start(engine, peer, body, cfg, here_folder(str(body.get("folder") or "")))
     if not cfg["accept"]:
         raise PermissionError(f"{info(engine)['name']} does not take tasks from your other computers. "
                               "Turn it on there: the account button at the bottom of the sidebar → Take tasks from my other computers.")
@@ -182,12 +264,19 @@ async def start_task(engine: "Engine", peer: dict, body: dict) -> dict:
     from . import desk
 
     folder = desk.folder_for(str(body.get("folder") or ""))  # one of the user's projects, only when they allowed it here
+    return await _start(engine, peer, body, cfg, folder)
+
+
+async def _start(engine: "Engine", peer: dict, body: dict, cfg: dict, folder: str) -> dict:
+    text = str(body.get("task") or "").strip()
+    if not text:
+        raise ValueError("The task is empty")
     workspace().mkdir(parents=True, exist_ok=True)
     title = " ".join(str(body.get("title") or text.splitlines()[0]).split())[:80]
     ref = task_model(engine, body.get("model"), body.get("effort"))
     s = engine.create_session(folder or str(workspace()), title=title, mode=cfg["mode"], origin=ORIGIN, **({"model": ref} if ref else {}))
     engine._patch_afh(s["id"], peer={"id": peer["id"], "name": peer["name"], "thread": str(body.get("thread") or "")[:80]})
-    await engine.prompt(s["id"], FRAME.format(name=peer["name"]) + text)
+    await engine.prompt(s["id"], (FRAME_HERE if peer["id"] == SELF_PEER["id"] else FRAME.format(name=peer["name"])) + text)
     return view(engine, peer, s["id"])
 
 
@@ -397,6 +486,14 @@ def describe(v: dict, name: str) -> str:
 
 async def fetch(row: dict) -> dict:
     """Where a sent task stands now."""
+    if row.get("via") == "self":
+        engine = _ENGINE.get("e")
+        if not engine:
+            raise PeerError("AFH is starting")
+        try:
+            return view(engine, SELF_PEER, row["id"])
+        except KeyError:
+            return {"id": row["id"], "state": "stopped", "error": "The session was deleted"}
     if row.get("via") == "line":
         from . import desk
 
@@ -409,6 +506,19 @@ async def fetch(row: dict) -> dict:
 
 async def command(row: dict, op: str, text: str = "") -> dict:
     """reply / stop / pause / resume to a sent task."""
+    if row.get("via") == "self":
+        engine = _ENGINE["e"]
+        sid = row["id"]
+        if op == "reply":
+            await engine.prompt(sid, text)
+        elif op == "stop":
+            engine.interrupt(sid)
+        elif op == "pause":
+            engine.pause(sid)
+        elif op == "resume":
+            engine.resume(sid)
+        await asyncio.sleep(0.3)
+        return await fetch(row)
     if row.get("via") == "line":
         from . import desk
 
@@ -497,6 +607,7 @@ def _wake(engine: "Engine", sid: str) -> None:
 
 
 def watch(engine: "Engine", task: dict) -> None:
+    _ENGINE["e"] = engine
     if task["id"] not in engine.peer_watch:
         engine.peer_watch[task["id"]] = asyncio.create_task(_watch(engine, task["id"]))
 
@@ -553,6 +664,9 @@ PERSONA = (
     "- This computer is yours to work on: its shell, files, network and browser, inside your own folder. Finish what you were asked; do not "
     "stop halfway to ask whether to continue.\n"
     "- Before anything that cannot be undone, spends money, or speaks to other people in the user's name, ask first.\n"
+    "- Real work (building or fixing code, a long job) goes in an AFH session, not in this chat: the agent tool's `send`, on the "
+    "user's PC (in one of their projects) or \"here\" on your own machine when the PC is off or the user is out. The user "
+    "opens those sessions from their phone or PC.\n"
     "- Work you hand to one of the user's computers (the agent tool's `send`) runs there on its own and can take minutes. Send it, tell "
     "the user in ONE short line that you sent it and are waiting (\"بعته للجهاز ومستني يخلص\"), and end your turn: no checking on it, "
     "no narrating. AFH follows it for you and brings you back here when it finishes, or when it stops to ask something. Then tell the "
@@ -980,6 +1094,23 @@ def _app_tags(text: str) -> tuple[str, list[dict]]:
     return text, out[:3]
 
 
+def _typing(raw: list[dict], live: dict | None) -> bool:
+    """Is it writing to the user right now, like a person typing? Yes while it composes its answer to their message (no
+    step of this turn has done anything yet) and while its words come. No while it works: once a step of this turn ran
+    a tool, only words actually coming count."""
+    parts = (live or {}).get("content") or []
+    if parts and parts[-1].get("type") == "text" and str(parts[-1].get("text") or "").strip():
+        return True
+    if any(p.get("type") == "tool" for p in parts):
+        return False
+    for m in reversed(raw):
+        if m.get("type") == "user":
+            return True
+        if m.get("type") == "assistant" and any(p.get("type") == "tool" for p in m.get("content") or []):
+            return False
+    return True
+
+
 def _seen_at(raw: list[dict], live: int | None = None) -> dict[str, int]:
     """When the agent read each of the user's messages: the start of its first step after that message (the step being
     written now, for the newest ones). A message it has not started on yet is only delivered, not read."""
@@ -1160,6 +1291,7 @@ def chat_view(engine: "Engine") -> dict:
     waiting = [{"id": r.id, "action": r.action, "resources": [str(x)[:200] for x in (r.resources or [])][:3], "metadata": r.metadata}
                for r in engine.pending.values() if r.session_id == sid]
     last = bubbles[-1] if bubbles else {}
+    out["typing"] = bool(running and not waiting and _typing(raw, (run.msg if run else None)))
     out.update(state=("waiting" if waiting else "working") if running else "idle", waiting=waiting, messages=bubbles[-CHAT_KEEP:],
                doing=(last.get("steps") or [""])[-1] if running and last.get("role") == "agent" else "", total=len(bubbles),
                paused=engine.is_paused(sid), check=robotcheck.view(sid))
@@ -1620,6 +1752,8 @@ async def companion_call(engine: "Engine", what: str, body: dict) -> dict:
 async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid: str = "") -> dict:
     """One request to the agent's conversation, wherever the agent lives. `what`: view, send, stop, answer, profile,
     memory, routine, trigger, channel, screen, pulse."""
+    if what in ("view", "pulse"):
+        await adopt(engine)
     where = home()
     body = body or {}
     if where == HOME_SELF:
@@ -2223,7 +2357,8 @@ class AgentTool:
             "this thread has sent.\n"
             "- `projects`: the project folders computer `to` lets tasks work in.\n"
             "- `models`: the models computer `to` can run a task on (with their effort levels).\n"
-            "- `send`: start `task` on computer `to` (a name or id from `list`; may be left out when only one can take it), in "
+            "- `send`: start `task` on computer `to` (a name or id from `list`, or \"here\" for an AFH session on the machine you "
+            "run on: the user opens it from their phone or PC like any session; may be left out when only one can take it), in "
             "project `folder` when given (a name from `projects`, or a folder inside one: \"MyApp/src/api\"), on `model` when given "
             "(\"provider/model\" from `models`; else that computer's default) with `effort` when given. When the user names a "
             "model, a project or a folder for the work, pass it; never say you can't choose them. "
@@ -2234,12 +2369,15 @@ class AgentTool:
             "- `reply`: write `text` to task `id`: a correction, an answer to what it asked, or a follow-up once it has ended. "
             "When a report misses something, `reply` to that task (it still has everything it did) instead of sending a new one.\n"
             "- `stop`: stop task `id`. `pause` / `resume`: hold task `id` between two of its steps and let it go on (line computers).\n"
+            "- `move`: the session of task `id`, with its project files, its chat and its context, continues on computer `to`: one you "
+            "started \"here\" goes to the user's PC (when they are home), one on another computer comes \"here\" (when they go out). "
+            "It arrives as a normal session they carry on with there; moving it again updates the same copy.\n"
             "A task may wait there for that computer's user to allow a step; say so to the user rather than waiting in silence."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "projects", "models", "send", "check", "reply", "stop", "pause", "resume"],
+                "action": {"type": "string", "enum": ["list", "projects", "models", "send", "check", "reply", "stop", "pause", "resume", "move"],
                            "description": "What to do."},
                 "folder": {"type": "string", "description": "send: one of the computer's projects (by name, from `projects`), or a folder inside one (\"MyApp/src\")."},
                 "model": {"type": "string", "description": "send: the model to run the task on, \"provider/model\" as `models` lists it."},
@@ -2257,6 +2395,7 @@ class AgentTool:
 
     def __init__(self, engine: "Engine"):
         self.engine = engine
+        _ENGINE["e"] = engine
 
     async def run(self, ctx: ToolContext, input: dict) -> ToolResult:
         action = str(input.get("action") or "").strip().lower()
@@ -2271,6 +2410,8 @@ class AgentTool:
                 return await self._send(ctx, input)
             if action in ("check", "reply", "stop", "pause", "resume"):
                 return await self._task(ctx, action, input)
+            if action == "move":
+                return await self._move(ctx, input)
             return ToolResult(f"Unknown action \"{action}\". Use list, projects, models, send, check, reply, stop, pause or resume.", is_error=True)
         except PeerError as exc:
             return ToolResult(str(exc), is_error=True)
@@ -2340,6 +2481,8 @@ class AgentTool:
                 lines.append(f"- \"{c['name']}\" (id {c['id']}): online, {i.get('os') or 'unknown system'}, AFH {i.get('version') or '?'}; {takes}; "
                              f"tools: {', '.join(i.get('tools') or []) or 'unknown'}" + (f"; {i['running']} task(s) running" if i.get("running") else ""))
         mine = sent(self.engine, ctx.session_id)
+        lines.insert(0, "- \"here\": the machine you run on yourself. `send` to \"here\" starts an AFH session on it (a project of AFH's "
+                        "here, or a new folder of yours like \"projects/my-site\"), with no other computer needed")
         text = "The user's other computers on this AFH account:\n" + ("\n".join(lines) if lines else "(none: this is the only computer on the account)")
         if mine:
             text += "\n\nTasks this thread has sent:\n" + "\n".join(f"- {t['id']} on \"{t['name']}\": {t.get('state') or 'working'} · {t['title']}" for t in mine)
@@ -2351,6 +2494,8 @@ class AgentTool:
             return ToolResult("Write the task in `task`.", is_error=True)
         from . import desk
 
+        if str(input.get("to") or "").strip().lower() in HERE:
+            return await self._send_here(ctx, input, task)
         near = desk.find(str(input.get("to") or ""))
         if near:
             return await self._send_line(ctx, input, near, task)
@@ -2371,6 +2516,57 @@ class AgentTool:
         if v.get("state") not in ENDED:
             head += "It keeps running there. Now tell the user in one short line that you sent it and are waiting for it, and end your turn: don't `check` on it. AFH follows it and brings you back here with its report when it ends, or sooner if it stops to ask something.\n"
         return ToolResult(head + describe(v, target["name"]), metadata={"task": record["id"], "computer": target["name"], "state": v.get("state")})
+
+    async def _move(self, ctx: ToolContext, input: dict) -> ToolResult:
+        from . import move
+
+        tid = str(input.get("id") or "").strip()
+        to = str(input.get("to") or "").strip()
+        record = next((t for t in sent(self.engine, ctx.session_id) if t.get("id") == tid), None)
+        if not record:
+            return ToolResult(f"This thread has started no session with id \"{tid}\" (see `list`).", is_error=True)
+        try:
+            if record.get("via") == "self":  # here → one of the account's computers
+                target = _pick([c for c in await computers() if c.get("online")], to)
+                got = await move.send(self.engine, tid, target["id"])
+            elif record.get("via") == "line":
+                return ToolResult("A session on a computer that reaches you by its line can't move yet; ask the user to sign in to the same "
+                                  "AFH account there.", is_error=True)
+            else:  # on another computer → here
+                got = await call("POST", f"/relay/api/peer/{record['computer']}/tasks/{tid}/move", {}, timeout=600)
+                got = {**got, "name": "here"}
+        except move.MoveError as exc:
+            return ToolResult(str(exc), is_error=True)
+        sid = got.get("session") or ""
+        if record.get("via") == "self":
+            _remember(self.engine, ctx.session_id, {**record, "id": tid, "movedTo": got.get("name")})
+        else:
+            _remember(self.engine, ctx.session_id, {**record, "via": "self", "computer": "self", "name": "here", "id": sid, "delivered": True})
+        return ToolResult(f"Moved: the session, its files and its chat now continue on {got.get('name')}, in {got.get('folder')} "
+                          f"(session id there: {sid}). Tell the user in a line where they can carry on.")
+
+    async def _send_here(self, ctx: ToolContext, input: dict, task: str) -> ToolResult:
+        """A session of AFH on this very machine (Rafiq's own server): the user opens it from the phone or the PC like any other."""
+        folder = str(input.get("folder") or "").strip()
+        title = " ".join(str(input.get("title") or task.splitlines()[0]).split())[:80]
+        try:
+            v = await start_task(self.engine, SELF_PEER, {"task": task, "title": title, "thread": ctx.session_id, "folder": folder,
+                                                          "model": input.get("model"), "effort": input.get("effort")})
+        except (ValueError, PermissionError) as exc:
+            raise PeerError(str(exc)) from None
+        record = {"id": v["id"], "computer": "self", "name": "here", "title": title, "task": task[:4000], "sent": now_ms(),
+                  "state": v.get("state"), "delivered": False, "via": "self", **({"folder": folder} if folder else {})}
+        _remember(self.engine, ctx.session_id, record)
+        self.engine._patch_afh(ctx.session_id, peerWakes=0)
+        watch(self.engine, record)
+        v = await self._wait(ctx, record, v, input.get("wait"))
+        where = (self.engine.store.get_session(v["id"]) or {}).get("location", {}).get("directory", "")
+        head = f"Session started here, in {where}. Its id: {v['id']}\n"
+        if v.get("state") not in ENDED:
+            head += ("It runs as a normal AFH session the user can open from their phone or PC. Now tell the user in one short line "
+                     "that you started it and are waiting for it, and end your turn: don't `check` on it. AFH follows it and brings "
+                     "you back here with its report when it ends, or sooner if it stops to ask something.\n")
+        return ToolResult(head + describe(v, "this machine"), metadata={"task": record["id"], "computer": "here", "state": v.get("state")})
 
     async def _send_line(self, ctx: ToolContext, input: dict, c: dict, task: str) -> ToolResult:
         """A computer that asks for work down its line (desk.py): the task waits for its next question."""

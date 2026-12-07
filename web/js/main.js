@@ -963,7 +963,11 @@ function renderTopbar() {
   };
   h.addEventListener("click", edit);
   h.addEventListener("dblclick", edit);
-  box.append(h, el("span.tb-crumb", { title: project() }, el("span.tb-sep"), ico("folder"), el("span.tb-path", basename(project()))), subChip);
+  // it continues on another computer now: say where, and bring it back here with one click
+  const moved = t.session.metadata?.afh?.movedTo;
+  const away = moved ? el("button.tb-moved", { type: "button", title: `Its files, chat and context went to ${moved.name}. Bring them back here.`,
+    on: { click: () => moveThread(t.id, { id: moved.computer, name: moved.name }).catch(() => {}) } }, ico("send"), el("span", `Continues on ${moved.name}`), el("b", "Bring it here")) : null;
+  box.append(h, el("span.tb-crumb", { title: project() }, el("span.tb-sep"), ico("folder"), el("span.tb-path", basename(project()))), away, subChip);
   renderWork();
   syncPills();
 }
@@ -1323,6 +1327,31 @@ async function removeWorktree(t, st) {
   }
 }
 
+// ---- one session on all your computers: Continue on… sends its folder, chat and context to another computer of the account ----
+
+async function moveThread(sid, to) {
+  let target = to;
+  if (!target) {
+    let rows = [];
+    try { rows = ((await api.get("/api/computers")).computers || []).filter((c) => c.online); } catch (e) { toast(e.message, "err", 6000); return; }
+    if (!rows.length) { toast("No other computer of yours is online. Open AFH there, signed in to the same account.", "err", 7000); return; }
+    target = await new Promise((done) => popover($("btn-thread-menu"), rows.map((c) => (
+      { title: c.name, sub: c.info?.agent ? `${c.info.agent.name} lives here` : (c.info?.os || ""), icon: "monitor", onSelect: () => done(c) })),
+      { align: "right", width: 240 }));
+    if (!target) return;
+  }
+  const name = target.name || target;
+  toast(`Moving to ${name}: its files, chat and context…`, "info", 6000);
+  try {
+    const got = await api.post(`/api/sessions/${sid}/move`, { to: target.id || target });
+    toast(`It continues on ${got.name}, in ${got.folder}`, "ok", 6000);
+    if (S.current?.id === sid) await loadThread(sid);
+    renderTopbar();
+  } catch (e) {
+    toast(e.message, "err", 8000);
+  }
+}
+
 function threadMenu() {
   const t = S.current;
   if (!t) return;
@@ -1330,6 +1359,7 @@ function threadMenu() {
     { title: "Rename", icon: "edit", onSelect: renameThread },
     { title: "Fork thread", icon: "branch", onSelect: () => forkThread(t.messages.at(-1)?.id) },
     { title: "Edit context…", sub: "Change or remove anything the model sees", icon: "list", onSelect: editContext },
+    { title: "Continue on…", sub: "Its files, chat and context go to another of your computers", icon: "send", onSelect: () => moveThread(t.id) },
     { title: "Export thread…", sub: "Save as .afh-session.json to share or move", icon: "arrow-down", onSelect: () => exportThread(t.id, t.session.title) },
     { title: "Copy as Markdown", icon: "copy", onSelect: copyThread },
     { title: "Archive", icon: "archive", onSelect: async () => { await patchSession({ archived: true }); S.sessions = S.sessions.filter((s) => s.id !== t.id); showHome(); toast("Thread archived", "ok"); } },

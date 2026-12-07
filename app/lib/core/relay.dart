@@ -127,6 +127,11 @@ class Account extends ChangeNotifier {
     await refresh();
   }
 
+  /// Adds a computer that asked for [code] to this account (a Rafiq on the user's server joining it).
+  Future<void> approveLink(String code) async {
+    await _request('POST', '/relay/api/link/${Uri.encodeComponent(code)}/approve', body: {});
+  }
+
   Future<void> signOut() async {
     await Push.forget(); // this phone stops ringing for the account
     try {

@@ -19,6 +19,7 @@ import 'package:pinenacl/ed25519.dart' as ed;
 
 import 'l10n.dart';
 import 'relay.dart';
+import 'store.dart';
 
 const linePrefix = 'line:';
 const _remotePort = 8850;
@@ -194,6 +195,32 @@ class _Tunnel {
 }
 
 /// Talks to a Rafiq down its line, as Pc talks to a computer through the AFH server.
+/// One account, nothing to link by hand: a Rafiq this phone reaches by its line, and that is on no account yet, joins
+/// the phone's own. It asks the AFH server for a link code and this phone approves it with its sign-in (which never goes
+/// to the server). Then the user's computers on the account see that Rafiq, and it sees them. Once per line and account
+/// while the app runs; a failure is tried again on the next look.
+final _joined = <String>{};
+
+Future<void> joinAccount(LineRow row) async {
+  if (!Account.i.signedIn) return;
+  final key = '${row.id}|${Settings.i.relayEmail ?? ''}';
+  if (_joined.contains(key)) return;
+  _joined.add(key);
+  try {
+    final pc = LinePc(row);
+    final st = asMap(await pc.get('/api/cloud'));
+    if (st['signedIn'] == true) return;
+    // a fresh code each time: one asked for earlier may have run out
+    final code = '${asMap(asMap(await pc.post('/api/cloud/link', {'name': row.name.isEmpty ? 'Rafiq' : row.name}))['link'])['code'] ?? ''}';
+    if (code.isEmpty) throw ApiError('no link code', 0);
+    await Account.i.approveLink(code);
+    unawaited(Future<void>.delayed(const Duration(seconds: 8), Account.i.refresh));
+  } catch (e) {
+    _joined.remove(key);
+    debugPrint('join account: $e');
+  }
+}
+
 class LinePc extends Pc {
   LinePc(this.row) : super(row.computer());
   final LineRow row;
@@ -417,6 +444,10 @@ class ServerSetup extends ChangeNotifier {
         if (!ok) await Future<void>.delayed(const Duration(seconds: 3));
       }
       if (!ok) throw SshError(Lines.i.errors[r.id] ?? t("It's there but the line to it didn't open. Look again in a minute."));
+      if (Account.i.signedIn) {
+        _step(t('Adding it to your AFH account'));
+        await joinAccount(r);
+      }
       row = r;
       done = true;
       return r;

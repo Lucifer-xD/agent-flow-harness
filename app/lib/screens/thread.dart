@@ -37,6 +37,40 @@ void openThread(BuildContext context, Hub h, String sid) {
 
 Att2 toAtt2(Att a) => Att2(a.label, a.mime, () => a.file.readAsBytes(), local: a.name);
 
+/// Continue session `sid` on another computer of the account: its files, chat and context go there (engine/move.py).
+/// `to` given (bring it back), straight there; else pick one of the online ones.
+Future<bool> moveSession(BuildContext context, Hub h, String sid, {String? to, String? toName}) async {
+  var id = to, name = toName;
+  if (id == null) {
+    try {
+      await Account.i.refresh();
+    } catch (_) {}
+    final rows = [for (final c in Account.i.computers) if (c.online && c.id != h.computer.id) c];
+    if (!context.mounted) return false;
+    if (rows.isEmpty) {
+      toast(context, t('No other computer of yours is online. Open AFH there, signed in to the same account.'), bad: true);
+      return false;
+    }
+    await actions(context, title: t('Continue on…'), [
+      for (final c in rows) Act(c.name, LucideIcons.monitor, () {
+        id = c.id;
+        name = c.name;
+      }),
+    ]);
+    if (id == null) return false;
+  }
+  if (!context.mounted) return false;
+  toast(context, t('Moving to {}: its files, chat and context…', name ?? ''));
+  try {
+    final got = asMap(await h.pc.call('POST', '/api/sessions/$sid/move', body: {'to': id}, timeout: const Duration(minutes: 10)));
+    if (context.mounted) toast(context, t('It continues on {}, in {}', '${got['name'] ?? name}', '${got['folder'] ?? ''}'));
+    return true;
+  } catch (e) {
+    if (context.mounted) toast(context, '$e', bad: true);
+    return false;
+  }
+}
+
 class ThreadScreen extends StatefulWidget {
   const ThreadScreen(this.hub, this.sid, {super.key, this.page = 0});
   final Hub hub;
@@ -204,6 +238,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }, t('It is working toward the goal'));
   }
 
+  Future<void> _move({String? to, String? name}) async {
+    if (await moveSession(context, h, s.sid, to: to, toName: name)) await s.load();
+  }
+
   Future<void> _menu() => actions(context, title: s.title, [
     Act(t('Rename'), LucideIcons.pencil, _rename),
     Act(t('Model'), LucideIcons.cpu, _model, sub: h.modelName(s.session['model'])),
@@ -213,6 +251,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     Act(t('Files in the project'), LucideIcons.folderOpen, () => go(context, FilesScreen(h, s.dir))),
     null,
     Act(t('Fork'), LucideIcons.gitBranch, () => _fork()),
+    Act(t('Continue on…'), LucideIcons.send, _move, sub: t('Its files, chat and context go to another of your computers')),
     Act(t('Share the conversation'), LucideIcons.share2, () => SharePlus.instance.share(ShareParams(text: transcript(s), subject: s.title))),
     Act(t('Compact the context'), LucideIcons.foldVertical, () => _try(() => h.pc.post('/api/sessions/${s.sid}/compact'), t('Compacted')), sub: t('Sums up the older part so there is room again')),
     Act(t('Archive'), LucideIcons.archive, () => _try(() async {
@@ -315,6 +354,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
                                     child: QuietLine(t('Starting'), live: true),
+                                  ),
+                                if (asMap(asMap(asMap(s.session['metadata'])['afh'])['movedTo']) case final moved when moved.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 0),
+                                    child: Note(
+                                      t('It continues on {}: its files, chat and context went there.', '${moved['name']}'),
+                                      icon: LucideIcons.send,
+                                      color: p.accent,
+                                      action: t('Bring it here'),
+                                      onTap: () => _move(to: '${moved['computer']}', name: '${moved['name']}'),
+                                    ),
                                   ),
                                 if (s.runError != null && !s.running)
                                   Padding(

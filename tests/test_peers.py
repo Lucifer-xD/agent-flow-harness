@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pathlib import Path
 
 from afh import cloud
 from afh.engine import peers
@@ -977,3 +978,121 @@ def test_a_message_is_seen_when_the_agent_really_started_on_it():
     assert peers._seen_at(raw) == {"u1": 140}  # u2 and u3 are only delivered: nothing started on them yet
     assert peers._seen_at(raw, live=230) == {"u1": 140, "u2": 230, "u3": 230}  # the step on them began at 230
     assert peers._seen_at(raw, live=205) == {"u1": 140, "u2": 205}  # u3 came while that step was under way: not read yet
+
+
+def test_one_account_one_rafiq_with_nothing_linked_by_hand(account, tmp_path, monkeypatch):
+    from afh.engine import line
+
+    e = make_engine(FakeProvider([]))
+    asked = []
+    row = {"id": "line:afh@server", "host": "afh@server", "port": 22, "key": "afh_x", "name": "My server"}
+    monkeypatch.setattr(line, "lines", lambda: [row])
+
+    async def request(r, method, path, body=None, timeout=40.0, raw=False):
+        asked.append((method, path))
+        return {"signedIn": False} if path == "/api/cloud" else {"link": {"code": "AB12-CD34"}}
+
+    async def call(method, path, body=None, timeout=40.0):
+        asked.append((method, path))
+        return {"ok": True}
+
+    async def computers(details=True):
+        return [{"id": "c_server", "name": "My server", "online": True, "info": {"accept": True, "agent": {"name": "Sonic"}}},
+                {"id": "c_other", "name": "Office", "online": True, "info": {"accept": True}}]
+
+    monkeypatch.setattr(line, "request", request)
+    monkeypatch.setattr(peers, "call", call)
+    monkeypatch.setattr(peers, "computers", computers)
+    monkeypatch.setitem(peers._adopted, "at", 0.0)
+    asyncio.run(peers.adopt(e))
+    # the Rafiq on the line joined this account (this computer approved its code), and became this computer's Rafiq
+    assert asked == [("GET", "/api/cloud"), ("POST", "/api/cloud/link"), ("POST", "/relay/api/link/AB12-CD34/approve")]
+    assert peers.home() == "c_server"
+    # where the user picked one, it stays
+    peers.set_agent("c_other")
+    monkeypatch.setitem(peers._adopted, "at", 0.0)
+    asyncio.run(peers.adopt(e))
+    assert peers.home() == "c_other"
+    # a computer's info says when the user's Rafiq lives there
+    assert "agent" not in peers.info(e)
+
+
+def test_it_types_only_while_it_really_writes():
+    asked = [{"type": "user", "id": "u1"}]
+    assert peers._typing(asked, {"content": []}) is True  # composing its answer to the message
+    assert peers._typing(asked, {"content": [{"type": "tool", "name": "bash"}]}) is False  # off doing it: no dots
+    worked = asked + [{"type": "assistant", "content": [{"type": "text", "text": "on it"}, {"type": "tool", "name": "agent"}]}]
+    assert peers._typing(worked, {"content": []}) is False  # between its steps of work: still away
+    assert peers._typing(worked, {"content": [{"type": "text", "text": "Done: three files"}]}) is True  # its words are coming
+
+
+def test_rafiq_starts_an_afh_session_on_its_own_machine_and_hears_back(account, tmp_path, monkeypatch):
+    e = make_engine(FakeProvider([[("agent", {"action": "send", "to": "here", "task": "Make a hello page", "folder": "projects/hello"})],
+                                  "Started it, waiting.", "Made index.html with Hello.", "Done: the page says Hello."]))
+
+    async def go():
+        sid = await ask(e, tmp_path, "build me a hello page")
+        await settle(e)
+        return sid
+
+    sid = asyncio.run(go())
+    mine = peers.sent(e, sid)
+    assert len(mine) == 1 and mine[0]["via"] == "self" and mine[0]["state"] == "done"
+    task = e.store.get_session(mine[0]["id"])
+    assert task["location"]["directory"] == str((peers.workspace() / "projects" / "hello").resolve())
+    assert task["metadata"]["afh"]["peer"]["id"] == "self"
+    with pytest.raises(ValueError):
+        peers.here_folder("../../elsewhere")
+
+
+def test_a_session_moves_to_another_computer_and_back_as_one_session(account, tmp_path, monkeypatch):
+    from afh.engine import move
+
+    from afh.engine.sessions import Store
+
+    laptop, server = make_engine(FakeProvider([])), make_engine(FakeProvider([]))
+    server.store = Store(tmp_path / "server.db")  # two machines: two databases
+    peers.set_config(accept=True)
+    engines = {"c_laptop": laptop, "c_server": server}
+    side = {"from": "c_laptop"}
+
+    async def call(method, path, body=None, timeout=40.0):
+        if path == "/relay/api/peers":
+            other = "c_server" if side["from"] == "c_laptop" else "c_laptop"
+            return {"computers": [{"id": other, "name": {"c_server": "Server", "c_laptop": "Laptop"}[other], "online": True}]}
+        cid, rest = path.split("/relay/api/peer/", 1)[1].split("/", 1)
+        peer = {"id": side["from"], "name": "Laptop" if side["from"] == "c_laptop" else "Server"}
+        return move.receive(engines[cid], peer, rest.split("/", 1)[1], body)
+
+    monkeypatch.setattr(peers, "call", call)
+    landing = tmp_path / "landing"
+    monkeypatch.setattr(move, "_home_for_projects", lambda engine: landing)
+    proj = tmp_path / "work" / "site"
+    (proj / "sub").mkdir(parents=True)
+    (proj / "node_modules" / "x").mkdir(parents=True)
+    (proj / "a.txt").write_text("A")
+    (proj / "sub" / "b.txt").write_text("B")
+    (proj / "node_modules" / "x" / "big.js").write_text("skip me")
+    sid = laptop.create_session(str(proj), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+    laptop.store.add_message(sid, {"id": "m1", "type": "user", "text": "make the site", "time": {"created": 1}})
+
+    got = asyncio.run(move.send(laptop, sid, "c_server"))
+    there = server.store.get_session(got["session"])
+    folder = Path(got["folder"])
+    assert folder.parent == landing and (folder / "a.txt").read_text() == "A" and (folder / "sub" / "b.txt").read_text() == "B"
+    assert not (folder / "node_modules").exists()  # rebuilt there, never carried
+    msgs = server.store.list_messages(there["id"])
+    assert msgs[0]["text"] == "make the site" and "moved here from" in msgs[-1]["text"] and str(folder) in msgs[-1]["text"]
+    assert laptop.store.get_session(sid)["metadata"]["afh"]["movedTo"]["name"] == "Server"
+
+    # worked on there, then brought back: the same session and the same folder here, deleted files gone
+    (folder / "a.txt").unlink()
+    (folder / "c.txt").write_text("C")
+    server.store.add_message(there["id"], {"id": "m2", "type": "user", "text": "now add c", "time": {"created": 2}})
+    side["from"] = "c_server"
+    back = asyncio.run(move.send(server, there["id"], "c_laptop"))
+    assert back["session"] == sid and Path(back["folder"]) == proj
+    assert not (proj / "a.txt").exists() and (proj / "c.txt").read_text() == "C" and (proj / "node_modules" / "x" / "big.js").exists()
+    assert [m.get("text") for m in laptop.store.list_messages(sid)][-2] == "now add c"
+    assert "movedTo" not in laptop.store.get_session(sid)["metadata"]["afh"]
+    assert server.store.get_session(there["id"])["metadata"]["afh"]["movedTo"]["name"] == "Laptop"

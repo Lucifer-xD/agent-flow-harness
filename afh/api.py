@@ -2605,6 +2605,31 @@ def _peer(request: Request) -> dict:
     return peer
 
 
+@app.post("/api/peer/move/{mid}")
+def peer_move(mid: str, request: Request, body: dict = Body(...)):
+    """A session coming here from another of the user's computers, in pieces, then landed (engine/move.py)."""
+    from .engine import move
+
+    peer = _peer(request)
+    try:
+        return move.receive(engine, peer, mid, body)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except move.MoveError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.post("/api/sessions/{sid}/move")
+async def session_move(sid: str, body: dict = Body(...)):
+    """Continue this session on another computer of the account: its files, chat and context go there (engine/move.py)."""
+    from .engine import move, peers
+
+    try:
+        return await move.send(engine, sid, str(body.get("to") or ""))
+    except (move.MoveError, peers.PeerError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 @app.get("/api/peer/info")
 def peer_info(request: Request):
     from .engine import peers
@@ -2775,6 +2800,21 @@ async def peer_task_message(sid: str, request: Request, body: dict = Body(...)):
     from .engine import peers
 
     return await peers.task_message(engine, _peer(request), sid, str(body.get("text") or ""))
+
+
+@app.post("/api/peer/tasks/{sid}/move")
+async def peer_task_move(sid: str, request: Request):
+    """The agent that started this task takes its session (files, chat, context) back to its own machine (engine/move.py)."""
+    from .engine import move, peers
+
+    peer = _peer(request)
+    try:
+        peers._owned(engine, peer, sid)
+        return await move.send(engine, sid, peer["id"])
+    except KeyError:
+        return JSONResponse({"error": "No such task"}, status_code=404)
+    except (move.MoveError, peers.PeerError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 @app.post("/api/peer/tasks/{sid}/stop")
