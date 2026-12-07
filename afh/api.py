@@ -151,7 +151,10 @@ def get_settings():
 
 @app.put("/api/settings")
 def put_settings(patch: dict = Body(...)):
-    return store.save_settings(patch)
+    saved = store.save_settings(patch)
+    if isinstance(patch.get("voice"), dict) and "chatgptOnly" in patch["voice"]:
+        engine.publish({"type": "model.updated", "data": {}})  # ChatGPT's models leave or come back to every picker
+    return saved
 
 
 # ---- projects ----------------------------------------------------------------
@@ -473,7 +476,7 @@ def design_file(path: str):
 
 @app.post("/api/transcribe")
 async def transcribe(request: Request):
-    """Speech to text for the mic button, through a Whisper-style endpoint of a provider you set up."""
+    """Speech to text for the mic button: ChatGPT's own dictation with your sign-in, or a Whisper-style endpoint (engine/voice.py)."""
     from .engine import voice
 
     data = await request.body()

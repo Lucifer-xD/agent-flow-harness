@@ -6,7 +6,7 @@
   const saved = () => { try { const t = localStorage.getItem(KEY); return t === "dark" || t === "light" ? t : null; } catch { return null; } };
   const apply = (theme) => {
     root.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#120e0c" : "#f7f3ee");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0c0c0e" : "#f6f6f3");
     document.dispatchEvent(new CustomEvent("afh:theme", { detail: theme }));
   };
   apply(saved() || (system.matches ? "dark" : "light"));

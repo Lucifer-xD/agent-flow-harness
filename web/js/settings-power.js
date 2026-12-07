@@ -214,8 +214,9 @@ export async function agentPane(pane, ctx) {
   const voLang = el("input.inp", { value: vo.language || "", placeholder: "Detect", style: { width: "90px" } });
   voModel.addEventListener("change", () => save({ voice: { model: voModel.value.trim() } }, "Saved"));
   voLang.addEventListener("change", () => save({ voice: { language: voLang.value.trim().toLowerCase() } }, "Saved"));
-  pane.append(card("Voice", "The mic button in the message box: speak, click again, and your words are typed in for you to check and send. Uses a speech-to-text (Whisper) endpoint of a provider you added.", null,
-    row("Speech-to-text provider", "Automatic uses Groq (fast, cheap), then OpenAI — whichever has a key",
+  pane.append(card("Voice", "The mic button in the message box: speak, click again, and your words are typed in for you to check and send. With ChatGPT (chat) signed in, even on a free account, ChatGPT's own dictation writes them down, in any language. Without it, a speech-to-text (Whisper) endpoint of a provider you added.", null,
+    row("ChatGPT only for dictation", "Keep the ChatGPT (chat) sign-in just to write down what you say: its models leave every model picker", toggle(vo.chatgptOnly === true, (v) => save({ voice: { chatgptOnly: v } }))),
+    row("Speech-to-text provider", "Automatic uses your ChatGPT (chat) sign-in, then Groq, then OpenAI. ChatGPT keeps each recording in your account for 30 days",
       select([["", "Automatic"], ...Object.entries(names).map(([id, n]) => [id, n])], vo.provider || "", (v) => save({ voice: { provider: v } }, "Saved"), "220px")),
     row("Model", "Groq: whisper-large-v3-turbo · OpenAI: gpt-4o-mini-transcribe", voModel),
     row("Language", "A code like en or ar makes short clips more accurate", voLang)));

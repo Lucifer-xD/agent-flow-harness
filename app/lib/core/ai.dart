@@ -165,6 +165,9 @@ class Provider {
     return needsAddress && (Settings.i.baseUrl(id) ?? '').isNotEmpty;
   }
 
+  /// Set up, and its models are on offer. ChatGPT (chat) kept only for dictation (You → Voice) is set up but offers none.
+  bool get offers => ready && !(login == 'chatgpt-web' && Settings.i.flag('voice.chatgptOnly'));
+
   /// Connected for its free models only: no key, so only what the gateway gives away is listed.
   bool get keyless => free && !signedIn && (Settings.i.keys[id] ?? '').isEmpty;
 

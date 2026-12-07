@@ -180,6 +180,64 @@ def test_voice_picks_a_configured_provider(home, monkeypatch):
     assert voice.pick({"voice": {"provider": "local", "model": "whisper"}}) == ("http://127.0.0.1:9000/v1", "", "whisper")
 
 
+def test_dictation_uses_the_chatgpt_sign_in_first_and_a_key_after_it(home, monkeypatch):
+    """With ChatGPT (chat) signed in, the mic's recording goes to ChatGPT's own dictation; a key that was added still
+    writes it down when ChatGPT fails; and a provider chosen in Settings is the only one asked."""
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert voice.chatgpt() is None
+    provcfg.upsert("chatgpt-chat", {"name": "ChatGPT (chat)", "kind": "chatgpt-web", "base_url": "https://chatgpt.com", "enabled": False,
+                                    "auth": {"type": "chatgpt-web", "cookies": "x"}})
+    c = voice.chatgpt()
+    assert c is not None and c.id == "chatgpt-chat" and voice.chatgpt("openai") is None  # switched off still writes speech down
+    asked = []
+
+    async def heard(audio, mime, cfg):
+        asked.append(("chatgpt", mime, cfg.id))
+        return "اهلا بيك"
+
+    async def keyed(audio, mime, settings):
+        asked.append(("whisper", mime))
+        return "hello"
+
+    monkeypatch.setattr(voice, "_chatgpt", heard)
+    monkeypatch.setattr(voice, "_whisper", keyed)
+    assert asyncio.run(voice.transcribe(b"x", "audio/webm;codecs=opus", {})) == "اهلا بيك"
+    assert asked == [("chatgpt", "audio/webm", "chatgpt-chat")]
+
+    async def down(audio, mime, cfg):
+        raise ValueError("ChatGPT's dictation failed (500).")
+
+    monkeypatch.setattr(voice, "_chatgpt", down)
+    with pytest.raises(ValueError, match="500"):  # nothing else to ask
+        asyncio.run(voice.transcribe(b"x", "audio/webm", {}))
+    provcfg.upsert("groq", {"name": "Groq", "kind": "openai", "base_url": "https://api.groq.com/openai/v1", "api_key": "gsk-test"})
+    assert asyncio.run(voice.transcribe(b"x", "audio/webm", {})) == "hello"
+    with pytest.raises(ValueError, match="500"):  # ChatGPT was chosen: no quiet move to another service
+        asyncio.run(voice.transcribe(b"x", "audio/webm", {"voice": {"provider": "chatgpt-chat"}}))
+    assert asyncio.run(voice.transcribe(b"x", "audio/webm", {"voice": {"provider": "groq"}})) == "hello"
+
+
+def test_chatgpt_kept_only_for_dictation_offers_no_models(home):
+    """Settings → Agent → Voice → "ChatGPT only for dictation": its models leave every picker and cannot be the model
+    of a run, and come back when the switch goes off."""
+    from types import SimpleNamespace
+
+    from afh import store
+    from afh.engine.types import ModelInfo
+
+    e = make_engine(FakeProvider([]))
+    e.providers["chatgpt-chat"] = SimpleNamespace(config=SimpleNamespace(kind="chatgpt-web"))
+    e.models["chatgpt-chat"] = [ModelInfo(id="gpt", name="GPT", context=100_000, output=4096)]
+    ref = {"providerID": "chatgpt-chat", "id": "gpt"}
+    assert {m["providerID"] for m in e.list_models()} == {"fake", "chatgpt-chat"} and e.model_available(ref)
+    store.save_settings({"voice": {"chatgptOnly": True}})
+    assert {m["providerID"] for m in e.list_models()} == {"fake"} and not e.model_available(ref)
+    assert e.model_available({"providerID": "fake", "id": "m"}) and not e.dictation_only("fake")
+    store.save_settings({"voice": {"chatgptOnly": False}})
+    assert e.model_available(ref) and len(e.list_models()) == 2
+
+
 def test_bug_report_has_no_secrets(home, monkeypatch, tmp_path):
     from afh import store
 

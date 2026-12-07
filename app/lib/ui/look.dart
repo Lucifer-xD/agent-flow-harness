@@ -1,5 +1,9 @@
-// The look: colours, type and shape. Neutral surfaces with hairlines, one accent the user picks, and
-// the three strand colours only where something is alive.
+// The look: AFH One, the one language of the phone app, the Windows app and the website.
+// 1. Glass cards: a fill, a hairline, a line of light on the top edge (GlassBox).
+// 2. The key: the main action is an ink/white pill, never the accent.
+// 3. The accent (the user's own) only says "this needs you" or "this is selected".
+// 4. The strand: the logo's three colours, only where something is alive.
+// 5. One face: IBM Plex Sans Arabic + Geist, Geist Mono for code and clocks.
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
@@ -9,7 +13,7 @@ import 'package:flutter/services.dart';
 import '../core/l10n.dart';
 import '../core/store.dart';
 
-const strand1 = Color(0xFFFF3D8A), strand2 = Color(0xFFFF5F5A), strand3 = Color(0xFFFFA62B);
+const strand1 = Color(0xFFFFB11F), strand2 = Color(0xFFFF5F5A), strand3 = Color(0xFFFF3D8A); // amber, coral, pink: the logo's order
 const strands = [strand1, strand2, strand3];
 
 const accents = <String, (String, Color, Color)>{
@@ -45,6 +49,10 @@ class Pal {
   final Color bg, surface, raised, fill, fill2, line, text, text2, text3, accent, good, warn, bad;
   Color get inv => text;
 
+  /// A stronger hairline, and the line of light on a card's top edge.
+  Color get line2 => dark ? const Color(0x24FFFFFF) : const Color(0x290A0A0C);
+  Color get hi => dark ? const Color(0x1FFFFFFF) : const Color(0xFFFFFFFF);
+
   /// The same palette around another accent (a place with a colour of its own, like the agent's).
   Pal withAccent(Color a) =>
       Pal(dark: dark, bg: bg, surface: surface, raised: raised, fill: fill, fill2: fill2, line: line, text: text, text2: text2, text3: text3, accent: a, good: good, warn: warn, bad: bad);
@@ -66,12 +74,12 @@ class Pal {
     if (!dark) {
       return Pal(
         dark: false,
-        bg: const Color(0xFFF7F7F5),
+        bg: const Color(0xFFF6F6F3),
         surface: const Color(0xFFFFFFFF),
         raised: const Color(0xFFFFFFFF),
         fill: const Color(0xFFEEEEEB),
-        fill2: const Color(0xFFE3E3DF),
-        line: const Color(0x14000000),
+        fill2: const Color(0xFFE2E2DE),
+        line: const Color(0x160A0A0C),
         text: const Color(0xFF161618),
         text2: const Color(0xFF5C5C64),
         text3: const Color(0xFF8E8E97),
@@ -86,9 +94,9 @@ class Pal {
       dark: true,
       bg: black ? const Color(0xFF000000) : const Color(0xFF0C0C0E),
       surface: black ? const Color(0xFF0E0E10) : const Color(0xFF151518),
-      raised: black ? const Color(0xFF131316) : const Color(0xFF1A1A1E),
-      fill: black ? const Color(0xFF18181B) : const Color(0xFF1F1F24),
-      fill2: const Color(0xFF2B2B32),
+      raised: black ? const Color(0xFF131316) : const Color(0xFF1B1B1F),
+      fill: black ? const Color(0xFF18181B) : const Color(0xFF202025),
+      fill2: const Color(0xFF2C2C33),
       line: const Color(0x13FFFFFF),
       text: const Color(0xFFF4F4F6),
       text2: const Color(0xFFA6A6B1),
@@ -125,6 +133,57 @@ class Pal {
       other is Pal && other.dark == dark && other.bg == bg && other.surface == surface && other.accent == accent && other.text == text && other.fill == fill && other.raised == raised;
   @override
   int get hashCode => Object.hash(dark, bg, surface, accent, text);
+}
+
+/// AFH One's card: a fill, a hairline, and a line of light along the top edge (a soft shadow instead, in light).
+class GlassBox extends Decoration {
+  const GlassBox(this.pal, {this.r = 22, this.color, this.edge, this.lift = false});
+  final Pal pal;
+  final double r;
+  final Color? color, edge;
+
+  /// Floats over the page (a dock, a sheet's card): a deeper shadow under it.
+  final bool lift;
+
+  @override
+  Path getClipPath(Rect rect, TextDirection textDirection) => Path()..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(r)));
+  @override
+  bool hitTest(Size size, Offset position, {TextDirection? textDirection}) => RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r)).contains(position);
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => _GlassPainter(this);
+  @override
+  bool operator ==(Object other) => other is GlassBox && other.pal == pal && other.r == r && other.color == color && other.edge == edge && other.lift == lift;
+  @override
+  int get hashCode => Object.hash(pal, r, color, edge, lift);
+}
+
+class _GlassPainter extends BoxPainter {
+  _GlassPainter(this.d);
+  final GlassBox d;
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final p = d.pal;
+    final rect = offset & (configuration.size ?? Size.zero);
+    final rr = RRect.fromRectAndRadius(rect, Radius.circular(d.r));
+    if (d.lift || !p.dark) {
+      final s = d.lift ? (p.dark ? const Color(0x73000000) : const Color(0x2B0A0A0C)) : const Color(0x0F0A0A0C);
+      canvas.drawRRect(rr.shift(Offset(0, d.lift ? 12 : 4)), Paint()..color = s..maskFilter = MaskFilter.blur(BlurStyle.normal, d.lift ? 18 : 9));
+    }
+    canvas.drawRRect(rr, Paint()..color = d.color ?? p.surface);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final inner = rr.deflate(.5);
+    canvas.drawRRect(inner, line..color = d.edge ?? p.line);
+    if (p.dark && d.edge == null) {
+      // the light: only along the top edge, fading out down the corners
+      final h = d.r.clamp(6.0, rect.height / 2);
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(rect.left, rect.top, rect.width, h));
+      canvas.drawRRect(inner, line..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.hi, p.hi.withValues(alpha: 0)]).createShader(Rect.fromLTWH(rect.left, rect.top, rect.width, h)));
+      canvas.restore();
+    }
+  }
 }
 
 extension Ctx on BuildContext {

@@ -268,6 +268,9 @@ function interfaceThumb(id, ui) {
   if (id === "pebble") return el("span.ui-thumb.pebble", { "aria-hidden": "true", style },
     el("span.t-side", i("t-line"), i("t-line.s"), i("t-line"), i("t-line.s")),
     el("span.t-main", el("span.t-col", i("t-you"), i("t-say"), el("span.t-pebs", i("t-peb"), i("t-peb.s"), i("t-peb")), i("t-say.s")), i("t-box")));
+  if (id === "one") return el("span.ui-thumb.one", { "aria-hidden": "true", style },
+    el("span.t-side", i("t-key"), i("t-line"), i("t-line.s"), i("t-line"), i("t-line.s")),
+    el("span.t-body", el("span.t-sheet", i("t-you"), i("t-say"), i("t-run"), i("t-ask"), i("t-say.s"), i("t-box"))));
   if (id === "onyx") return el("span.ui-thumb.canvas", { "aria-hidden": "true", style },
     el("span.t-side", i("t-line"), i("t-line.s"), i("t-line"), i("t-line.s")),
     el("span.t-body", el("span.t-sheet", i("t-you"), i("t-say"), i("t-tool"), i("t-tool"), i("t-say.s"), i("t-box"))));

@@ -23,13 +23,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "defaultAgent": "build",
     "defaultMode": "ask",  # ask | full | readonly
     "ui": {
-        # A new install opens in Onyx, in Onyx's own look (web/js/appearance.js INTERFACE_LOOKS.onyx); Studio keeps its
-        # look in STUDIO_LOOK for anyone who switches to it.
+        # A new install opens in AFH One, in its own look (web/js/appearance.js INTERFACE_LOOKS.one); Onyx, Studio and
+        # Pebble stay in Settings → Appearance, and Studio keeps its look in STUDIO_LOOK for anyone who switches to it.
         "theme": "dark",  # system | dark | light
-        "preset": "onyx",  # a preset id from web/js/appearance.js PRESETS, or custom
-        "accent": "#2f71e3",
-        "bg": "#070708",
-        "text": "#ffffff",
+        "preset": "one",  # a preset id from web/js/appearance.js PRESETS, or custom
+        "accent": "#ff6a45",
+        "bg": "#121215",
+        "text": "#f4f4f6",
         "font": "inter",  # inter | system | serif | mono
         "fontSize": 14,
         "radius": 12,
@@ -42,7 +42,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "logoAnim": True,
         "themeTransition": "circle",  # circle | diamond | wipe | fade | blur | none
         "msgAnim": "rise",  # rise | fade | slide | pop | blur | none
-        "interface": "onyx",  # onyx | studio | pebble: the layout and its parts; the theme still sets the colors
+        "interface": "one",  # one | onyx | studio | pebble: the layout and its parts; the theme still sets the colors
+        "oneMoved": False,  # someone who was on Onyx (the default before 1.65.0) was moved to AFH One once
         "glass": True,
         "customCss": "",
         "sendKey": "enter",  # enter | ctrl-enter
@@ -50,8 +51,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "chatWidth": 820,  # px, the conversation column (drag its edge to change)
         "language": "en",  # en | ar  (the interface; the conversation follows its own text)
         "direction": "auto",  # auto (from the language) | ltr | rtl
-        "darkPreset": "onyx",  # your favourite theme of each mode, used by the dark/light switch
-        "lightPreset": "onyx-day",
+        "darkPreset": "one",  # your favourite theme of each mode, used by the dark/light switch
+        "lightPreset": "one-day",
         "sounds": True,
         "notify": True,
         "reopenLast": True,
@@ -88,7 +89,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Several accounts per provider (engine/accounts.py): switch at this % of a plan window.
     "accounts": {"threshold": 90, "order": "fill", "whenAllUsed": "wait"},
     # The mic button: transcription provider ("" = Groq, then OpenAI), model and spoken language.
-    "voice": {"provider": "", "model": "", "language": ""},
+    # provider "" = automatic: ChatGPT (chat) if signed in, then Groq, then OpenAI. chatgptOnly: that sign-in only writes down
+    # what you say, and its models are not offered anywhere.
+    "voice": {"provider": "", "model": "", "language": "", "chatgptOnly": False},
     # Desktop app updates: auto = download new versions in the background; feed = where to look.
     "updates": {"auto": True, "feed": ""},
     # Error reports to AFH's developer (afh/reports.py): None = not asked yet, then True / False.
@@ -363,9 +366,33 @@ def _retire_interface(settings: dict) -> dict:
     return settings
 
 
+# AFH One's own look (web/js/appearance.js PRESETS.one / one-day), for someone moved to it from Onyx
+ONE_LOOK = {"dark": {"preset": "one", "accent": "#ff6a45", "bg": "#121215", "text": "#f4f4f6"},
+            "light": {"preset": "one-day", "accent": "#e8482a", "bg": "#ffffff", "text": "#161618"}}
+
+
+def _move_to_one(settings: dict, fresh: bool) -> dict:
+    """AFH One became the default interface in 1.65.0. Someone who was on Onyx, the default before it, is moved to it
+    once; their Onyx look is kept under ``looks`` so Onyx comes back as they left it, and picking it again sticks."""
+    ui = settings.get("ui") or {}
+    if fresh or ui.get("oneMoved"):
+        ui["oneMoved"] = True
+        return settings
+    ui["oneMoved"] = True
+    if ui.get("interface") == "onyx":
+        looks = ui.get("looks") if isinstance(ui.get("looks"), dict) else {}
+        looks["onyx"] = {k: ui[k] for k in (*_LOOK_KEYS, "font", "fontSize", "radius", "density", "bubbles", "chatWidth") if ui.get(k) is not None}
+        ui["looks"] = looks
+        ui.update(ONE_LOOK["light" if ui.get("theme") == "light" else "dark"])
+        ui.update({"interface": "one", "darkPreset": "one", "lightPreset": "one-day", "accentOverride": False})
+    return settings
+
+
 def load_settings() -> dict:
     with _lock:
-        return _retire_interface(_merge_defaults(_read_json(SETTINGS_PATH, {}), DEFAULT_SETTINGS))
+        saved = _read_json(SETTINGS_PATH, {})
+        fresh = not isinstance(saved, dict) or "interface" not in (saved.get("ui") or {})
+        return _move_to_one(_retire_interface(_merge_defaults(saved, DEFAULT_SETTINGS)), fresh)
 
 
 def save_settings(patch: dict) -> dict:

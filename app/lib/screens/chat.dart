@@ -29,7 +29,7 @@ Chat newChat({Assistant? assistant, bool temporary = false}) {
   final own = assistant?.model;
   if (own != null && own.contains('/')) {
     final pid = own.substring(0, own.indexOf('/'));
-    if (providers.any((p) => p.id == pid && p.ready)) m = (pid, own.substring(pid.length + 1));
+    if (providers.any((p) => p.id == pid && p.offers)) m = (pid, own.substring(pid.length + 1));
   }
   return Chat(id: newId(), provider: m?.$1 ?? '', model: m?.$2 ?? '', assistant: assistant?.id, temporary: temporary);
 }
@@ -94,7 +94,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   LiveRun? get _run => Runs.i.of(c.id);
-  bool get _ready => providers.any((p) => p.id == c.provider && p.ready) && c.model.isNotEmpty;
+  bool get _ready => providers.any((p) => p.id == c.provider && p.offers) && c.model.isNotEmpty;
 
   Future<bool> _send(String text, List<Att> files) async {
     if (!_ready) {

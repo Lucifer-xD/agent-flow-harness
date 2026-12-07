@@ -1244,19 +1244,40 @@ def test_session_list_says_who_waits(monkeypatch):
     assert [got[x]["running"] for x in "abc"] == [True, True, False]
 
 
-def test_a_new_install_opens_in_onyx_in_its_own_look():
-    """Onyx is the default interface since 1.40.1, and the default colors are Onyx's own preset, so the first window
-    is not Onyx's layout in Studio's colors; Studio's old look is kept for whoever switches to it."""
+def test_a_new_install_opens_in_afh_one_in_its_own_look():
+    """AFH One is the default interface since 1.65.0 (Onyx was, from 1.40.1), and the default colors are its own
+    preset, so the first window is not One's layout in another interface's colors. It is a skin over Onyx's layout;
+    Studio's old look is kept for whoever switches to it."""
     import re
     from pathlib import Path
 
     ui = appstore.DEFAULT_SETTINGS["ui"]
-    assert ui["interface"] == "onyx" and ui["preset"] == "onyx" and ui["darkPreset"] == "onyx" and ui["lightPreset"] == "onyx-day"
+    assert ui["interface"] == "one" and ui["preset"] == "one" and ui["darkPreset"] == "one" and ui["lightPreset"] == "one-day"
     js = (Path(__file__).resolve().parents[1] / "web" / "js" / "appearance.js").read_text(encoding="utf-8")
-    onyx = re.search(r'^  onyx: \{ name: "Onyx", accent: "(#\w+)".*?dark\("(#\w+)"(?:, "#\w+"){6}, "(#\w+)"', js, re.M)
-    assert onyx and (ui["accent"], ui["bg"], ui["text"]) == onyx.groups()
-    assert re.search(r'^  onyx: \{ mode: "dark", dark: "onyx", light: "onyx-day"', js, re.M) and ui["theme"] == "dark"
+    one = re.search(r'^  one: \{ name: "AFH One", accent: "(#\w+)".*?dark\("(#\w+)"(?:, "#\w+"){6}, "(#\w+)"', js, re.M)
+    assert one and (ui["accent"], ui["bg"], ui["text"]) == one.groups()
+    assert re.search(r'^  one: \{ mode: "dark", dark: "one", light: "one-day"', js, re.M) and ui["theme"] == "dark"
+    assert re.search(r'INTERFACE_BASE = \{ one: "onyx" \}', js) and re.search(r'INTERFACES = \[\s*\{ id: "one"', js)
+    assert (appstore.ONE_LOOK["dark"]["preset"], appstore.ONE_LOOK["dark"]["accent"]) == (ui["preset"], ui["accent"])
     assert appstore.STUDIO_LOOK["preset"] == "sunset" and set(appstore.STUDIO_LOOK) == set(appstore._LOOK_KEYS)
+
+
+def test_an_onyx_user_moves_to_afh_one_once_and_can_go_back(home):
+    """Whoever was on the old default lands on the new one, once: their Onyx look is kept, and picking Onyx (or being
+    on Studio or Pebble already) is never undone."""
+    appstore.SETTINGS_PATH.write_text(json.dumps({"ui": {"interface": "onyx", "preset": "onyx", "theme": "dark", "accent": "#8ab4f8", "bg": "#0c0c0d",
+                                                         "text": "#ececec", "darkPreset": "onyx", "lightPreset": "onyx-day", "fontSize": 15}}), encoding="utf-8")
+    ui = appstore.load_settings()["ui"]
+    assert (ui["interface"], ui["preset"], ui["accent"], ui["darkPreset"], ui["lightPreset"]) == ("one", "one", "#ff6a45", "one", "one-day")
+    assert ui["looks"]["onyx"]["preset"] == "onyx" and ui["looks"]["onyx"]["accent"] == "#8ab4f8" and ui["fontSize"] == 15
+    back = appstore.save_settings({"ui": {"interface": "onyx", "preset": "onyx", "accent": "#8ab4f8"}})["ui"]
+    assert back["interface"] == "onyx" and back["oneMoved"] is True
+    assert appstore.load_settings()["ui"]["interface"] == "onyx"
+    appstore.SETTINGS_PATH.write_text(json.dumps({"ui": {"interface": "studio", "preset": "sunset"}}), encoding="utf-8")
+    assert appstore.load_settings()["ui"]["interface"] == "studio"
+    appstore.SETTINGS_PATH.write_text(json.dumps({"ui": {"interface": "onyx", "preset": "onyx-day", "theme": "light"}}), encoding="utf-8")
+    light = appstore.load_settings()["ui"]
+    assert (light["interface"], light["preset"], light["accent"]) == ("one", "one-day", "#e8482a")
 
 
 # ---- a run that fails before its reply is written ------------------------------------------------

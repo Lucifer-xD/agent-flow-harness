@@ -69,6 +69,9 @@ export const PRESETS = {
   // Onyx's own themes: a near-black card on a slightly lighter shell (or white on off-white), one quiet blue, the rest monochrome
   onyx: { name: "Onyx", accent: "#2f71e3", accent0: "#2f71e3", accent2: "#2f71e3", ...dark("#070708", "#111114", "#131317", "#15151a", "#1f1f24", "#1b1b1c", "#272728", "#ffffff", "#bcbdc6", "#87888f", "#0d0d11") },
   "onyx-day": { name: "Onyx Day", accent: "#2b6fd9", accent0: "#2b6fd9", accent2: "#2b6fd9", ...light("#ffffff", "#f3f3f5", "#ffffff", "#f6f6f8", "#ececef", "#e9e9ec", "#dcdce1", "#0a0a0c", "#3a3a41", "#6b6b74", "#f6f6f8") },
+  // AFH One's own themes: the phone app's greys, your accent (ember by default), and the logo's strand colours at the two ends
+  one: { name: "AFH One", accent: "#ff6a45", accent0: "#ffb11f", accent2: "#ff3d8a", ...dark("#121215", "#0a0a0c", "#19191d", "#1e1e23", "#26262c", "#222226", "#2f2f36", "#f4f4f6", "#a6a6b1", "#73737f", "#0c0c0e") },
+  "one-day": { name: "AFH One Day", accent: "#e8482a", accent0: "#ff9d1f", accent2: "#e8366f", ...light("#ffffff", "#f4f4f1", "#ffffff", "#f4f4f1", "#eaeae6", "#e6e6e2", "#d9d9d4", "#161618", "#5c5c64", "#8e8e97", "#f6f6f3") },
 };
 
 /** The signature themes, listed first in Settings. */
@@ -134,6 +137,7 @@ let styleTag = null;
 /** Interfaces: the layout and treatment of the whole app. Each one has its own themes and starts in
  *  its own look (light or dark); the classic themes, custom colors, light and dark work with all of them. */
 export const INTERFACES = [
+  { id: "one", name: "AFH One", sub: "AFH's own look, the same on Windows, the phone and the website: glass cards, a white key for the main action, your accent only where something needs you, and the logo's three colours as a thin line on whatever is working. It stands on Onyx's layout." },
   { id: "pebble", name: "Pebble", sub: "A calm chat: your message is a bubble, the model talks in full sentences, and what it did between two sentences is a row of pebbles. Tap one and it opens into a sheet. Soft and round, dark first." },
   { id: "onyx", name: "Onyx", sub: "Dense and monochrome: the conversation is a near-black card on a dark shell, set in Google Sans, with a glass message box, pill buttons and one quiet blue. Light is the same design on white." },
   { id: "studio", name: "Studio", sub: "The classic AFH layout: a sidebar of threads, a reading column and a floating composer." },
@@ -142,10 +146,13 @@ export const INTERFACES = [
 /** Each interface's look: the mode it starts in, its dark and light themes, and the themes made for it
  *  (shown first in Settings; other interfaces don't list them). */
 export const INTERFACE_LOOKS = {
+  one: { mode: "dark", dark: "one", light: "one-day", own: ["one", "one-day"] },
   pebble: { mode: "dark", dark: "pebble", light: "pebble-day", own: ["pebble", "pebble-day"] },
   onyx: { mode: "dark", dark: "onyx", light: "onyx-day", own: ["onyx", "onyx-day"] },
   studio: { mode: "dark", dark: "sunset", light: "paper", own: [], show: ["sunset", "midnight", "forest", "paper"] },
 };
+/** An interface that is a skin over another one's layout: html[data-ui] is the layout's, html[data-skin] its own. */
+export const INTERFACE_BASE = { one: "onyx" };
 const OWN = new Set(Object.values(INTERFACE_LOOKS).flatMap((l) => l.own));
 
 /** A theme from a plugin: {id, name, accent, dark, colors: {bg, side, panel, panel2, panel3, border, border2, text, text2, text3, code}, accent0?, accent2?}. */
@@ -237,9 +244,12 @@ export function applyAppearance(ui) {
   root.dataset.msgAnim = ui.msgAnim || "rise";
   root.dataset.meta = ui.showMeta ? "on" : "off";
   const iface = INTERFACES.some((x) => x.id === ui.interface) ? ui.interface : "studio";
-  if (root.dataset.ui !== iface) {
-    const from = root.dataset.ui || null;
-    root.dataset.ui = iface;
+  const base = INTERFACE_BASE[iface] || iface, skin = INTERFACE_BASE[iface] ? iface : "";
+  if (root.dataset.ui !== base || (root.dataset.skin || "") !== skin) {
+    const from = root.dataset.skin || root.dataset.ui || null;
+    root.dataset.ui = base;
+    if (skin) root.dataset.skin = skin;
+    else delete root.dataset.skin;
     dispatchEvent(new CustomEvent("afh-interface", { detail: { id: iface, from } }));
   }
   document.body.classList.toggle("no-anim", ui.animations === false);

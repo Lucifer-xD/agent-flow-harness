@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/l10n.dart';
 import 'look.dart';
+import 'mark.dart';
 import 'motion.dart';
 
 export 'package:lucide_icons_flutter/lucide_icons.dart' show LucideIcons;
@@ -94,7 +95,13 @@ class Btn extends StatelessWidget {
           width: wide ? double.infinity : null,
           padding: EdgeInsets.symmetric(horizontal: small ? 14 : 20),
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(small ? 13 : 17)),
+          // the key: a pill, lit from above when it is the main action
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(26),
+            border: kind == Kind.soft ? Border.all(color: p.line) : null,
+            boxShadow: kind == Kind.main ? [BoxShadow(color: Color(p.dark ? 0x4D000000 : 0x240A0A0C), blurRadius: 3, offset: const Offset(0, 1))] : null,
+          ),
           child: Swap(
             child: busy
                 ? Pulse(key: const ValueKey('b'), size: small ? 14 : 16)
@@ -175,7 +182,7 @@ class Pill extends StatelessWidget {
 }
 
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.pad = const EdgeInsets.all(16), this.onTap, this.onLong, this.color, this.border, this.r = 20});
+  const Panel({super.key, required this.child, this.pad = const EdgeInsets.all(16), this.onTap, this.onLong, this.color, this.border, this.r = 22});
   final Widget child;
   final EdgeInsetsGeometry pad;
   final VoidCallback? onTap, onLong;
@@ -187,11 +194,7 @@ class Panel extends StatelessWidget {
     final c = Container(
       width: double.infinity,
       padding: pad,
-      decoration: BoxDecoration(
-        color: color ?? p.surface,
-        borderRadius: BorderRadius.circular(r),
-        border: Border.all(color: border ?? p.line),
-      ),
+      decoration: GlassBox(p, r: r, color: color, edge: border),
       child: child,
     );
     return onTap == null && onLong == null ? c : Press(onTap: onTap, onLong: onLong, scale: .98, dim: false, child: c);
@@ -213,7 +216,7 @@ class Group extends StatelessWidget {
         if (title != null) Head(title!, trailing: trailing),
         Container(
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.line)),
+          decoration: GlassBox(p),
           child: Column(
             children: [
               for (final (i, c) in children.indexed) ...[
@@ -682,7 +685,12 @@ class _PageState extends State<AppPage> {
                       padding: EdgeInsetsDirectional.only(start: widget.back || widget.lead != null ? 8 : gutter, end: 10),
                       child: Row(
                         children: [
-                          if (widget.lead != null) widget.lead! else if (widget.back && Navigator.of(context).canPop()) const BackBtn(),
+                          if (widget.lead != null)
+                            widget.lead!
+                          else if (widget.back && Navigator.of(context).canPop())
+                            const BackBtn()
+                          else if (!widget.back)
+                            const AfhLogo(width: 38, intro: false), // a root page carries the mark
                           Expanded(
                             child: Opacity(
                               opacity: k,
@@ -715,10 +723,17 @@ class BackBtn extends StatelessWidget {
   const BackBtn({super.key, this.icon});
   final IconData? icon;
   @override
-  Widget build(BuildContext context) => Ic(
-    icon ?? (Directionality.of(context) == TextDirection.rtl ? LucideIcons.arrowRight : LucideIcons.arrowLeft),
-    tip: t('Back'),
-    onTap: () => Navigator.of(context).maybePop(),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 4),
+    child: Ic(
+      icon ?? (Directionality.of(context) == TextDirection.rtl ? LucideIcons.arrowRight : LucideIcons.arrowLeft),
+      tip: t('Back'),
+      size: 38,
+      icon_: 19,
+      fill: context.p.surface,
+      border: true,
+      onTap: () => Navigator.of(context).maybePop(),
+    ),
   );
 }
 

@@ -24,7 +24,7 @@ class MRow {
 }
 
 List<MRow> phoneModels() => [
-  for (final p in providers.where((p) => p.ready))
+  for (final p in providers.where((p) => p.offers))
     for (final m in p.models) MRow(pid: p.id, pname: p.name, id: m, name: modelLabel(p.id, m), sub: m, efforts: effortsFor(p, m), images: p.wire != Wire.chatgptWeb && p.wire != Wire.geminiWeb && p.wire != Wire.museWeb),
 ];
 

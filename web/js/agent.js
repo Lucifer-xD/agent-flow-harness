@@ -24,6 +24,7 @@
 
 import { api, native } from "./api.js";
 import { createDevice } from "./device.js";
+import { addWords, dictate } from "./dictate.js";
 import { fileIcon } from "./fileicons.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { canCall, openCall } from "./rafiq-call.js";
@@ -587,7 +588,8 @@ export function openAgent(ctx, opts = {}) {
   const ta = el("textarea.ac-input", { rows: 1, dir: "auto" });
   const sendBtn = el("button.ac-send", { type: "button" });
   const plusBtn = el("button.ac-plus", { type: "button", title: "More", html: icon("plus") });
-  const box = el("div.ac-box", plusBtn, ta, sendBtn);
+  const micBtn = el("button.ac-mic", { type: "button", title: "Speak — your words are typed here", html: icon("mic") });
+  const box = el("div.ac-box", plusBtn, ta, micBtn, sendBtn);
   const chips = el("div.ac-chips", { hidden: true });
   const pick = el("input", { type: "file", multiple: true, hidden: true, tabIndex: -1 });
   const island = el("div.rq-island", chips, box, pick);
@@ -2023,6 +2025,7 @@ export function openAgent(ctx, opts = {}) {
   ta.addEventListener("focus", () => { if (moving() && entered && !preview) { toBox(); R.nod(); } });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   sendBtn.addEventListener("click", () => send());
+  micBtn.addEventListener("click", () => dictate(micBtn, (text) => { ta.value = addWords(ta.value, text); drafts.text = ta.value; fit(); ta.focus(); }));
   // the + in the box: what you do with it besides talking
   plusBtn.addEventListener("click", () => popover(plusBtn, [
     { title: `Call ${name()}`, sub: "Talk to it out loud, with a real voice", icon: "phone", onSelect: () => ringHim(tools.querySelector(".rq-ring")) },

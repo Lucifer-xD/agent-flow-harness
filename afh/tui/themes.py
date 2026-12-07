@@ -67,6 +67,8 @@ PRESETS: dict[str, tuple] = {
     'pebble-day': ('Pebble Day', '#f0561d', False, ('#f4f3f1', '#f4f3f1', '#ffffff', '#ebeae6', '#dedcd8', '#e4e3df', '#d6d5d0', '#18171c', '#55545c', '#8f8e96', '#ecebe7')),
     'onyx': ('Onyx', '#2f71e3', True, ('#070708', '#111114', '#131317', '#15151a', '#1f1f24', '#1b1b1c', '#272728', '#ffffff', '#bcbdc6', '#87888f', '#0d0d11')),
     'onyx-day': ('Onyx Day', '#2b6fd9', False, ('#ffffff', '#f3f3f5', '#ffffff', '#f6f6f8', '#ececef', '#e9e9ec', '#dcdce1', '#0a0a0c', '#3a3a41', '#6b6b74', '#f6f6f8')),
+    'one': ('AFH One', '#ff6a45', True, ('#121215', '#0a0a0c', '#19191d', '#1e1e23', '#26262c', '#222226', '#2f2f36', '#f4f4f6', '#a6a6b1', '#73737f', '#0c0c0e')),
+    'one-day': ('AFH One Day', '#e8482a', False, ('#ffffff', '#f4f4f1', '#ffffff', '#f4f4f1', '#eaeae6', '#e6e6e2', '#d9d9d4', '#161618', '#5c5c64', '#8e8e97', '#f6f6f3')),
 }
 
 FALLBACK = "sunset"

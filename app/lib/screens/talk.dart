@@ -83,7 +83,7 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
         return;
       }
       _silent = 0;
-      _error = Voice.i.error == null ? t('Nothing heard.') : t('The microphone stopped. Try again.');
+      _error = Voice.i.error == null ? t('Nothing heard.') : (Voice.ears != null ? Voice.i.error : t('The microphone stopped. Try again.'));
       return _set(_S.idle);
     }
     _silent = 0;
@@ -137,7 +137,7 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
     final p = context.p;
     final label = switch (_s) {
       _S.idle => t('Tap to talk'),
-      _S.listening => t('Listening'),
+      _S.listening => Voice.i.writing ? t('Writing it down…') : t('Listening'),
       _S.thinking => t('Thinking'),
       _S.speaking => t('Tap to interrupt'),
     };

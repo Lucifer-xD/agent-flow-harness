@@ -388,7 +388,8 @@ class Panes:
             R("button", "Apps it may use", "", "", self.apps) if c.get("enabled") else None,
             head("Voice"),
             note("The mic is in the desktop app and phone apps. These settings apply there."),
-            R("text", "Transcription provider", v.get("provider") or "", "Empty uses Groq, then OpenAI", self.saver("voice", "provider")),
+            R("text", "Transcription provider", v.get("provider") or "", "Empty uses your ChatGPT (chat) sign-in, then Groq, then OpenAI", self.saver("voice", "provider")),
+            self.toggle("voice", "chatgptOnly", "ChatGPT only for dictation", "Its sign-in only writes down what you say; its models leave the picker", default=False),
             R("text", "Transcription model", v.get("model") or "", "", self.saver("voice", "model")), R("text", "Spoken language", v.get("language") or "", "Like en or ar", self.saver("voice", "language")),
         ]
         return [r for r in rows if r]

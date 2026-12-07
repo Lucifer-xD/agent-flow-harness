@@ -1,11 +1,24 @@
 // Speaking and listening: dictation into a message, reading a reply aloud, and the two together.
+//
+// Dictation records the microphone and has ChatGPT's own dictation (the one behind chatgpt.com's mic button) write it
+// down, with this phone's "ChatGPT (chat)" sign-in: a free account works, in any language, Egyptian Arabic included.
+// It only writes down what was said: it is not a model here and takes part in nothing else. Without that sign-in the
+// phone's own recogniser listens, which hears far less well.
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import 'ai.dart';
 import 'l10n.dart';
+import 'signin.dart';
 import 'store.dart';
 
 class Voice extends ChangeNotifier {
@@ -14,9 +27,14 @@ class Voice extends ChangeNotifier {
 
   final _stt = SpeechToText();
   final _tts = FlutterTts();
+  AudioRecorder? _rec;
   bool _sttReady = false, _ttsReady = false;
 
   bool listening = false;
+
+  /// The recording is with ChatGPT, being written down.
+  bool writing = false;
+  bool get busy => listening || writing;
   String heard = '';
   double level = 0; // how loud, 0..1
   String? error;
@@ -24,10 +42,171 @@ class Voice extends ChangeNotifier {
   String? speaking; // id of what is being read aloud
   Completer<void>? _spoke;
 
-  /// Starts listening; [onText] gets the words so far, [onDone] the final ones.
+  /// The signed-in ChatGPT (chat) that writes speech down, or null: then the phone's own recogniser listens.
+  static Provider? get ears => providers.where((p) => p.login == 'chatgpt-web' && Settings.i.auth[p.id]?['type'] == 'chatgpt-web').firstOrNull;
+
+  /// Starts listening; [onText] gets the words (as they come with the phone's recogniser, once at the end with
+  /// ChatGPT's dictation), [onDone] the final ones. It ends by itself after [pause] of silence.
   Future<bool> listen({required void Function(String) onText, void Function(String)? onDone, Duration pause = const Duration(seconds: 3)}) async {
     await hush();
     error = null;
+    _take++; // whatever was still being written down is no longer wanted
+    writing = false;
+    final p = ears;
+    if (p != null) return _record(p, onText, onDone, pause);
+    return _listenOs(onText: onText, onDone: onDone, pause: pause);
+  }
+
+  // ---- ChatGPT's dictation: record, then have it written down ----
+
+  Provider? _ears;
+  String? _file;
+  StreamSubscription<Amplitude>? _amp;
+  void Function(String)? _onText;
+  DateTime _startAt = DateTime.now(), _spokeAt = DateTime.now();
+  bool _said = false;
+  double _floor = 0;
+  int _take = 0;
+
+  Future<bool> _record(Provider p, void Function(String) onText, void Function(String)? onDone, Duration pause) async {
+    final rec = _rec ??= AudioRecorder();
+    try {
+      if (!await rec.hasPermission()) {
+        error = t('AFH needs the microphone. Allow it in the phone\'s settings.');
+        notifyListeners();
+        return false;
+      }
+      if (await rec.isRecording()) await rec.cancel();
+      final dir = await getTemporaryDirectory();
+      _file = '${dir.path}/dictation-${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1, autoGain: true, noiseSuppress: true), path: _file!);
+    } catch (e) {
+      debugLog('record: $e');
+      error = t('The microphone could not start. Try again.');
+      notifyListeners();
+      return false;
+    }
+    heard = '';
+    listening = true;
+    _ears = p;
+    _onText = onText;
+    _done = onDone;
+    _said = false;
+    _floor = 0;
+    _startAt = _spokeAt = DateTime.now();
+    notifyListeners();
+    _amp = rec.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
+      if (!listening || _ears == null) return;
+      // dBFS: around -50 in a quiet room, -30 and up while someone speaks. The room's own noise is the floor, so a
+      // loud room does not count as speech; the floor creeps up slowly to follow a room that got louder.
+      final db = a.current.isFinite ? a.current.clamp(-80.0, 0.0) : -80.0;
+      _floor = _floor == 0 ? db : (db < _floor ? db : _floor + .04);
+      level = ((db + 50) / 40).clamp(0.0, 1.0);
+      final now = DateTime.now();
+      if (db > _floor + 9 && db > -45) {
+        _said = true;
+        _spokeAt = now;
+      }
+      final quiet = now.difference(_said ? _spokeAt : _startAt);
+      if ((_said && quiet >= pause) || (!_said && quiet >= const Duration(seconds: 8)) || now.difference(_startAt) >= const Duration(minutes: 2)) {
+        _finish();
+      } else {
+        notifyListeners();
+      }
+    });
+    return true;
+  }
+
+  Future<void> _finish({bool cancel = false, bool byUser = false}) async {
+    final p = _ears;
+    if (!listening || p == null) return;
+    _ears = null;
+    final mine = _take;
+    unawaited(_amp?.cancel());
+    _amp = null;
+    final onText = _onText, done = _done;
+    _onText = _done = null;
+    final long = DateTime.now().difference(_startAt) > const Duration(milliseconds: 700);
+    final worth = !cancel && long && (_said || byUser);
+    listening = false;
+    level = 0;
+    writing = worth;
+    notifyListeners();
+    String? path;
+    try {
+      path = await _rec?.stop();
+    } catch (_) {}
+    path ??= _file;
+    if (!worth || path == null) {
+      _drop(path);
+      if (!cancel) done?.call('');
+      return;
+    }
+    var text = '';
+    String? failed;
+    try {
+      final audio = await File(path).readAsBytes();
+      if (audio.length > 1500) text = await _write(p, audio);
+    } on AiError catch (e) {
+      failed = e.message;
+    } catch (e) {
+      debugLog('dictation: $e');
+      failed = t('Couldn\'t write that down. Check your connection.');
+    }
+    _drop(path);
+    if (mine != _take) return; // closed, or listening again already
+    error = failed;
+    heard = text;
+    if (text.isNotEmpty) onText?.call(text);
+    writing = false;
+    notifyListeners();
+    done?.call(text);
+  }
+
+  static void _drop(String? path) {
+    if (path == null) return;
+    try {
+      final f = File(path);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
+  /// ChatGPT's own dictation with this phone's sign-in. It writes the recording down and does nothing else.
+  static Future<String> _write(Provider p, Uint8List audio) async {
+    Future<http.Response> go(bool force) async {
+      final (base, h) = await signedRequest(p, force: force);
+      final req = http.MultipartRequest('POST', Uri.parse('$base/backend-api/transcribe'))
+        ..headers.addAll({...h, 'accept': '*/*'}..remove('content-type')) // the form sets its own
+        ..files.add(http.MultipartFile.fromBytes('file', audio, filename: 'speech.m4a', contentType: MediaType('audio', 'mp4')));
+      return http.Response.fromStream(await req.send().timeout(const Duration(seconds: 90)));
+    }
+
+    final http.Response r;
+    try {
+      var first = await go(false);
+      if (first.statusCode == 401 || first.statusCode == 403) first = await go(true);
+      r = first;
+    } on AiError {
+      rethrow;
+    } on TimeoutException {
+      throw AiError(t('ChatGPT took too long to write that down. Try again.'));
+    } catch (_) {
+      throw AiError(t('Couldn\'t reach ChatGPT to write that down. Check your connection.'));
+    }
+    if (r.statusCode == 401 || r.statusCode == 403) throw AiError(t('Sign in to ChatGPT again in You → Models: dictation uses it.'));
+    if (r.statusCode == 429) throw AiError(t('ChatGPT\'s dictation is used up on this account for now. Try again in a while.'));
+    if (r.statusCode >= 300) throw AiError(t('ChatGPT\'s dictation failed ({}).', r.statusCode));
+    try {
+      final d = jsonDecode(utf8.decode(r.bodyBytes));
+      return d is Map ? '${d['text'] ?? ''}'.trim() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  // ---- the phone's own recogniser: only when ChatGPT (chat) is not signed in ----
+
+  Future<bool> _listenOs({required void Function(String) onText, void Function(String)? onDone, required Duration pause}) async {
     if (!_sttReady) {
       try {
         _sttReady = await _stt.initialize(
@@ -103,7 +282,14 @@ class Voice extends ChangeNotifier {
   }
 
   Future<void> stopListening({bool cancel = false}) async {
+    if (writing && cancel) {
+      _take++;
+      writing = false;
+      notifyListeners();
+      return;
+    }
     if (!listening) return;
+    if (_ears != null) return _finish(cancel: cancel, byUser: true);
     if (cancel) _done = null;
     await _stt.stop();
     if (listening) _ended();
@@ -119,11 +305,13 @@ class Voice extends ChangeNotifier {
   }
 
   Future<void> _tts_() async {
-    if (_ttsReady) return;
-    _ttsReady = true;
-    await _tts.awaitSpeakCompletion(true);
+    if (!_ttsReady) {
+      _ttsReady = true;
+      await _tts.awaitSpeakCompletion(true);
+      if (defaultTargetPlatform == TargetPlatform.iOS) await _tts.setSharedInstance(true);
+    }
+    // every time: a recording before this left the iPhone's sound set up for the microphone
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await _tts.setSharedInstance(true);
       await _tts.setIosAudioCategory(IosTextToSpeechAudioCategory.playback, [IosTextToSpeechAudioCategoryOptions.duckOthers]);
     }
   }

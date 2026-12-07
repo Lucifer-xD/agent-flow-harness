@@ -93,7 +93,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     Settings.i.put('last.where', i == 1 ? 'computer' : 'phone', quiet: true);
   }
 
-  bool get _ready => providers.any((p) => p.id == _chat.provider && p.ready) && _chat.model.isNotEmpty;
+  bool get _ready => providers.any((p) => p.id == _chat.provider && p.offers) && _chat.model.isNotEmpty;
 
   Future<bool> _sendChat(String text, List<Att> files) async {
     if (!_ready) {

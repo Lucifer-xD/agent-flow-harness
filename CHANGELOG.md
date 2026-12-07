@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.65.0 and phone app 2.15.0 (2026-12-07)
+
+**AFH One: one look for Windows, the phone and the website. And a mic that really understands you**
+
+- **AFH One:** a new interface on Windows, and the default one. Glass cards with a line of light on their top edge, a white key for the main action (New thread, Approve), your accent only where something needs you or is selected, and the logo's three colours as one thin line on whatever is working right now: the running step, the thread's ring in the sidebar. One face everywhere: Geist, with IBM Plex Sans Arabic for Arabic and Geist Mono for code. Dark and light. If you were on Onyx you are moved to it once; Onyx, Pebble and Studio are still in Settings → Appearance, and Onyx comes back exactly as you left it.
+- **The phone app in the same look:** the same glass cards, pill keys and strand colours, the mark on every root page, round glass back buttons.
+- **The website in the same look:** the same greys, face, keys and cards as the apps.
+- **Dictation that gets it right:** press the mic and speak, in the message box, in Rafiq's chat (new) and on the phone. With ChatGPT (chat) signed in, even on a free account, ChatGPT's own dictation writes your words down, in any language, Egyptian Arabic included. It only writes down what you said: it runs nothing and sees nothing else. On the phone it replaces the phone's own recogniser (which is used only when ChatGPT isn't signed in); it stops by itself when you go quiet. ChatGPT keeps each recording in your ChatGPT account for 30 days.
+- **ChatGPT only for dictation:** a switch in Settings → Agent → Voice (You → Voice on the phone). On, the ChatGPT sign-in is kept just to write down what you say and its models leave every model picker; off, it is a model like any other.
+
 ## 1.64.1 and phone app 2.14.1 (2026-12-07)
 
 **His desk, always in view, and a Rafiq on a server that keeps itself up to date**

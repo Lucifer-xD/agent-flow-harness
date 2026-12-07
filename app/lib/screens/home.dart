@@ -50,7 +50,7 @@ class HomeTab extends StatelessWidget {
       final asks = Hubs.i.asks;
       final running = [for (final (h, s) in Hubs.i.threads(running: true)) if (s['parentID'] == null && !asks.any((a) => a.sid == '${s['id']}') && !Rafiq.i.isIts(h.computer.id, '${s['id']}')) (h, s)];
       final writing = Runs.i.live.values.toList();
-      final models = providers.any((x) => x.ready);
+      final models = providers.any((x) => x.offers);
       final recent = _recent();
       final status = asks.isNotEmpty
           ? (asks.length == 1 ? t('One thing needs you.') : t('{} things need you.', asks.length))

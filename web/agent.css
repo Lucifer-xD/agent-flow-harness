@@ -422,6 +422,13 @@ body.electron.agent-open .titlebar > :not(.win-controls) { visibility: hidden; }
 .ac-input::placeholder { color: var(--mut); }
 .ac-plus, .ac-send { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; transition: transform 0.3s var(--spring), background 0.2s; }
 .ac-plus { color: var(--mut); }
+.ac-mic { width: 40px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--mut); transition: color 0.2s, background 0.2s; }
+.ac-mic svg { width: 19px; height: 19px; }
+.ac-mic:hover { color: var(--fg); }
+.ac-mic.rec { color: #fff; background: #e5484d; width: 44px; }
+.ac-mic.rec svg { animation: ac-mic 1.1s ease-in-out infinite; }
+.ac-mic.busy svg { animation: ac-mic 0.7s ease-in-out infinite; color: var(--ac); }
+@keyframes ac-mic { 50% { transform: scale(0.78); opacity: 0.6; } }
 .ac-plus:hover { background: var(--card2); transform: rotate(90deg); color: var(--fg); }
 .ac-plus svg, .ac-send svg { width: 20px; height: 20px; }
 .ac-send { background: var(--ac); color: var(--ac-ink); }

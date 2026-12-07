@@ -118,9 +118,9 @@ class Runs extends ChangeNotifier {
   final last = Settings.i.lastModel;
   if (last != null && last.contains('/')) {
     final pid = last.substring(0, last.indexOf('/'));
-    if (providers.any((p) => p.id == pid && p.ready)) return (pid, last.substring(pid.length + 1));
+    if (providers.any((p) => p.id == pid && p.offers)) return (pid, last.substring(pid.length + 1));
   }
-  for (final p in providers.where((p) => p.ready)) {
+  for (final p in providers.where((p) => p.offers)) {
     if (p.models.isNotEmpty) return (p.id, p.models.first);
   }
   return null;

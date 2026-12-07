@@ -139,7 +139,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **Computer use:** for work with no file, command or web route, the agent can use desktop apps. It asks before it touches an app, and a frame around the screen shows while it's working.
 - **Red Team mode:** finds the weaknesses an attacker could use in your own project and reports them. It stays in scope and never changes your code.
 - **Errors caught after edits:** Python, JSON, TOML, JavaScript, TypeScript (your project's `tsc`), Go, PHP, Ruby and your own linters. Problems go straight back to the model.
-- **Images and voice:** paste or drop screenshots and files, or press the mic and speak (with a Groq or OpenAI speech key).
+- **Images and voice:** paste or drop screenshots and files, or press the mic and speak: with ChatGPT (chat) signed in, even a free account, ChatGPT's own dictation writes your words down in any language (a Groq or OpenAI speech key works too). The same mic is in Rafiq's chat and in the phone app.
 
 **You watch it work**
 - **One Workbench:** Live, Changes, Browser, Context, Prompt and Agents as tabs on the right.
@@ -162,7 +162,8 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **Bring your threads:** import from OpenCode or Zadloop, and export any thread as JSON or Markdown.
 
 **Make it yours**
-- **Three interfaces:** Pebble (your message as a bubble, the model's words in full, and its steps as a row of pebbles that open in place), Onyx (dense and monochrome, steps as quiet lines that fold when the reply is done) or Studio. Each is laid out differently, with its own parts, motion and themes.
+- **AFH One, the default look:** the same design language as the phone app and the website: glass cards, a white key for the main action, your accent only where something needs you, and the logo's three colours as a thin line on whatever is working.
+- **Three more interfaces:** Pebble (your message as a bubble, the model's words in full, and its steps as a row of pebbles that open in place), Onyx (dense and monochrome, steps as quiet lines that fold when the reply is done) or Studio. Each is laid out differently, with its own parts, motion and themes.
 - **59 themes** (37 dark, 22 light), the same in the app and the terminal, with your own accent colour, or build your own.
 - **English and Arabic**, with a full right-to-left layout, switchable live.
 - **Slash commands:** `/goal` `/todo` `/memory` `/remember` `/compact` `/jobs` `/new` `/cost` `/review` `/fix-tests` `/explain` `/commit`, plus your own as Markdown files (`.claude/commands` works too).

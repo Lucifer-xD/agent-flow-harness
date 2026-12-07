@@ -453,9 +453,16 @@ class Engine:
         self.reload_providers()
         self.publish(event("model.updated"))
 
+    def dictation_only(self, pid: str) -> bool:
+        """"ChatGPT (chat)" kept only as the ears of the mic button (Settings → Agent → Voice): its models are offered nowhere."""
+        c = getattr(self.providers.get(pid), "config", None)
+        return c is not None and c.kind == "chatgpt-web" and bool((self.settings().get("voice") or {}).get("chatgptOnly"))
+
     def list_models(self, include_hidden: bool = False) -> list[dict]:
         out = []
         for pid, models in self.models.items():
+            if models and self.dictation_only(pid):
+                continue
             for m in models:
                 if m.hidden and not include_hidden:
                     continue
@@ -474,7 +481,7 @@ class Engine:
     def model_available(self, ref: dict | None) -> bool:
         """The provider is set up and the model is in its picker (not hidden, not dropped from its list).
         A provider that lists no models at all gets the benefit of the doubt."""
-        if not ref or ref.get("providerID") not in self.providers:
+        if not ref or ref.get("providerID") not in self.providers or self.dictation_only(ref["providerID"]):
             return False
         models = self.models.get(ref["providerID"]) or []
         if not models:

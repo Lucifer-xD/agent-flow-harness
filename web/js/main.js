@@ -9,6 +9,7 @@ import { initInterface } from "./interface.js";
 import { openPalette } from "./palette.js";
 import { P as PLUGINS, activatePlugins, declarePlugins, drawHomeSlots, firePluginEvent, isPluginPanel, pluginCommands, renderPanel, runPluginCommand } from "./plugins.js";
 import { openContextEditor } from "./context.js";
+import { addWords, dictate } from "./dictate.js";
 import { initLive, liveState, onLiveEvent, renderLive } from "./livefile.js";
 import { logoNode, setWorking } from "./logo.js";
 import { SETTINGS_TABS, openSettings } from "./settings.js";
@@ -67,7 +68,7 @@ const view = new ChatView($("messages"), $("thread"), {
   },
 });
 // Studio draws replies differently (grouped steps, logos), so switching the interface redraws the thread.
-new MutationObserver(() => { if (view.thread) view.renderAll(true); syncPanelTabs(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui"] });
+new MutationObserver(() => { if (view.thread) view.renderAll(true); syncPanelTabs(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui", "data-skin"] });
 
 // ---- boot -----------------------------------------------------------------------
 
@@ -1756,45 +1757,8 @@ async function addFiles(list) {
 
 // ---- voice input: record with the mic button, transcribe, type the words into the composer ----
 
-const mic = { rec: null, stream: null };
-
-async function toggleMic() {
-  const btn = $("btn-mic");
-  if (mic.rec) return mic.rec.stop();
-  if (btn.classList.contains("busy")) return;
-  try {
-    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-  } catch {
-    return toast("AFH can't use the microphone — check Windows Settings → Privacy → Microphone", "err", 5000);
-  }
-  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg"].find((t) => window.MediaRecorder?.isTypeSupported(t)) || "";
-  const rec = new MediaRecorder(mic.stream, type ? { mimeType: type } : {});
-  const chunks = [];
-  const started = Date.now();
-  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  rec.onstop = async () => {
-    mic.stream.getTracks().forEach((t) => t.stop());
-    mic.rec = mic.stream = null;
-    btn.classList.remove("rec");
-    btn.title = "Speak — your words are typed here";
-    if (Date.now() - started < 600) return;
-    btn.classList.add("busy");
-    try {
-      const { text } = await api.raw("/api/transcribe", new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
-      if (!text) return toast("Didn't catch any words — try again", "info");
-      const cur = $("input").value;
-      setInput(cur.trim() ? `${cur.replace(/\s*$/, "")} ${text}` : text);
-      $("input").focus();
-    } catch (err) {
-      toast(err.message, "err", 6000);
-    } finally {
-      btn.classList.remove("busy");
-    }
-  };
-  mic.rec = rec;
-  rec.start();
-  btn.classList.add("rec");
-  btn.title = "Stop and transcribe";
+function toggleMic() {
+  return dictate($("btn-mic"), (text) => { setInput(addWords($("input").value, text)); $("input").focus(); });
 }
 
 function setInput(text) {

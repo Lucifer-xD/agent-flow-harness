@@ -370,8 +370,24 @@ class _VoiceScreenState extends State<VoiceScreen> {
         slivers: [
           pad([
             Group(
+              title: t('Dictation'),
+              note: Voice.ears != null
+                  ? t('ChatGPT writes down what you say, in any language, and does nothing else with it. It keeps each recording in your ChatGPT account for 30 days.')
+                  : t('Sign in to ChatGPT (chat), a free account works, and ChatGPT\'s own dictation writes down what you say, far more accurately than the phone does.'),
               children: [
-                Tile(t('Language I speak'), icon: LucideIcons.mic, value: s.str('voice.lang').isEmpty ? t('The phone\'s language') : s.str('voice.lang'), arrow: true, onTap: _pick),
+                if (Voice.ears != null) ...[
+                  Tile(t('Written down by'), icon: LucideIcons.mic, value: 'ChatGPT', trail: Dot(p.good)),
+                  ToggleTile(
+                    t('ChatGPT only for dictation'),
+                    s.flag('voice.chatgptOnly'),
+                    (v) => s.put('voice.chatgptOnly', v ? true : null),
+                    icon: LucideIcons.ear,
+                    sub: t('Keep the ChatGPT sign-in just to write down what you say: its models leave the model list.'),
+                  ),
+                ] else ...[
+                  Tile(t('Sign in to ChatGPT'), icon: LucideIcons.mic, sub: t('For accurate dictation. Until then the phone\'s own listens.'), arrow: true, onTap: () => go(context, const ProvidersScreen())),
+                  Tile(t('Language I speak'), icon: LucideIcons.languages, value: s.str('voice.lang').isEmpty ? t('The phone\'s language') : s.str('voice.lang'), arrow: true, onTap: _pick),
+                ],
               ],
             ),
             Group(

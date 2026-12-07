@@ -1,0 +1,64 @@
+/* AFH One: the one look shared by the Windows app, the phone app and the website. It stands on Onyx's structure
+   (html[data-ui="onyx"] stays set, so everything Onyx lays out is laid out the same) and carries data-skin="one":
+   this file only holds what makes it AFH One.
+   1. Glass cards: a fill, a hairline, a line of light on the top edge (Onyx's own glass, on the phone's greys).
+   2. The key: the main action is an ink/white pill (New thread, Send, Allow), never the accent.
+   3. The accent is yours (ember by default) and only says "this needs you" or "this is selected".
+   4. The strand: the logo's three colours as one thin line, only on what is working right now.
+   5. One face: Geist, with IBM Plex Sans Arabic for Arabic and Geist Mono for code and clocks.
+   Speed rules as everywhere: no :has() on messages, endless animations only on transform/opacity. */
+@font-face { font-family: "IBM Plex Sans Arabic"; font-style: normal; font-weight: 400; font-display: swap; src: url("vendor/fonts/IBMPlexSansArabic-400.ttf") format("truetype"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-style: normal; font-weight: 500; font-display: swap; src: url("vendor/fonts/IBMPlexSansArabic-500.ttf") format("truetype"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-style: normal; font-weight: 600 700; font-display: swap; src: url("vendor/fonts/IBMPlexSansArabic-600.ttf") format("truetype"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("vendor/fonts/GeistMono-400.ttf") format("truetype"); }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 500 700; font-display: swap; src: url("vendor/fonts/GeistMono-500.ttf") format("truetype"); }
+
+:root[data-skin="one"]:is([data-font="inter"], :not([data-font])) {
+  --font: "Geist", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Geist Mono", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  & body, & :is(h1, h2, h3, h4, h5, h6, .wel-title) { font-variation-settings: normal; }
+  & :is(i, em) { font-style: italic; font-variation-settings: normal; }
+}
+
+:root[data-skin="one"] {
+  --one-s1: #ffb11f; --one-s2: #ff5f5a; --one-s3: #ff3d8a;
+  --one-strand: linear-gradient(90deg, var(--one-s1), var(--one-s2) 50%, var(--one-s3));
+  --ox-amber: var(--accent);
+  --ox-ring: color-mix(in srgb, var(--text) 35%, transparent);
+
+  /* the key */
+  & .new-thread, &[data-theme="light"] .new-thread { height: 36px; padding: 0 14px; border-radius: 999px; background: var(--text); color: var(--bg); font-weight: 550; box-shadow: var(--ox-send-sh); }
+  & .new-thread:hover, &[data-theme="light"] .new-thread:hover { background: var(--text); opacity: 0.92; box-shadow: var(--ox-send-sh); }
+  & .new-thread > .ico { color: var(--bg); }
+  & .composer .send { width: 30px; height: 30px; }
+
+  /* rounder glass */
+  & .main > .thread, & .main > #thread { border-radius: 16px; }
+  & .composer, & .work-dock.slim.on ~ .composer { border-radius: 22px; }
+  & .th-item { border-radius: 10px; }
+
+  /* needs you: the accent, as a hairline and a glow from below */
+  & :is(.approval, .qcard) { box-shadow: inset 0 1px 0 var(--ox-hi), 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent), var(--ox-glass-sh);
+    background: radial-gradient(130% 80% at 50% 128%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 62%), var(--ox-glass); border-radius: 22px; }
+  & .approval-head > .ico { color: var(--accent); }
+  & .th-item.waiting .th-model { color: var(--accent); }
+
+  /* working: the strand */
+  & .th-item.running:not(.waiting) .st-ring { background: conic-gradient(from 0deg, transparent 6%, var(--one-s1), var(--one-s2), var(--one-s3)); }
+  & .work .tool.running > .tool-head, & .work .tool.streaming > .tool-head, & .step-group.live > .sg-head, & .think.live .think-head {
+    background-image: var(--one-strand); background-size: 100% 1.5px; background-position: 0 100%; background-repeat: no-repeat; }
+  & .wr-row.running .wr-dot, & .sub-chip.live .ico { background: none; color: var(--one-s2); }
+  & .wr-row.running .wr-dot { background: var(--one-s2); }
+}
+
+/* the picker's drawing of it */
+.ui-thumb.one .t-side { gap: 5px; }
+.ui-thumb.one .t-key { height: 9px; border-radius: 5px; background: var(--text); margin-bottom: 3px; }
+.ui-thumb.one .t-body { flex: 1; padding: 6px 6px 6px 0; min-width: 0; }
+.ui-thumb.one .t-sheet { flex: 1; flex-direction: column; gap: 5px; min-width: 0; padding: 10px 11px; border-radius: 8px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.ui-thumb.one .t-you { align-self: flex-end; width: 44%; height: 9px; border-radius: 5px; background: var(--panel-2); }
+.ui-thumb.one .t-say { width: 86%; height: 4px; border-radius: 2px; background: var(--line-3); } .ui-thumb.one .t-say.s { width: 56%; }
+.ui-thumb.one .t-run { width: 62%; height: 2px; border-radius: 1px; background: linear-gradient(90deg, #ffb11f, #ff5f5a, #ff3d8a); }
+.ui-thumb.one .t-ask { height: 22px; border-radius: 6px; background: var(--panel-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); position: relative; }
+.ui-thumb.one .t-ask::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 34%; height: 7px; border-radius: 4px; background: var(--text); }
+.ui-thumb.one .t-box { margin-top: auto; height: 15px; border-radius: 7px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line-2); }

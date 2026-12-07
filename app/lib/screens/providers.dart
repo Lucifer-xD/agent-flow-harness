@@ -119,7 +119,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
 String connectedText(Provider p) {
   final account = '${Settings.i.auth[p.id]?['account'] ?? ''}';
   final n = (Settings.i.models[p.id] ?? const []).length;
-  final parts = [if (account.isNotEmpty) account, if (n > 0) n == 1 ? t('1 model') : t('{} models', n)];
+  final parts = [if (account.isNotEmpty) account, if (!p.offers) t('Dictation only') else if (n > 0) n == 1 ? t('1 model') : t('{} models', n)];
   return parts.isEmpty ? t('Connected') : parts.join(' · ');
 }
 

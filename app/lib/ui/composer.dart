@@ -95,7 +95,10 @@ class _ComposerState extends State<Composer> {
 
   void _voice() {
     if (!mounted) return;
-    if (_dictating && !Voice.i.listening) _dictating = false;
+    if (_dictating && !Voice.i.busy) {
+      _dictating = false;
+      if (Voice.i.error != null) toast(context, Voice.i.error!, bad: true);
+    }
     setState(() {});
   }
 
@@ -260,7 +263,7 @@ class _ComposerState extends State<Composer> {
                     isDense: true,
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.only(top: 13, bottom: 8),
-                    hintText: _dictating ? t('Listening…') : widget.hint,
+                    hintText: _dictating ? (Voice.i.writing ? t('Writing it down…') : t('Listening…')) : widget.hint,
                     hintMaxLines: 1,
                     hintStyle: T.body.copyWith(color: p.text3, height: 1.4),
                   ),
@@ -321,6 +324,7 @@ class MicBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    if (on && Voice.i.writing) return const SizedBox(width: 38, height: 38, child: Center(child: Pulse())); // ChatGPT is writing it down
     return Stack(
       alignment: Alignment.center,
       clipBehavior: Clip.none,
