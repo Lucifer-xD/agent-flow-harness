@@ -29,84 +29,61 @@ class WorkingCard extends StatelessWidget {
     final done = todos.where((x) => x['status'] == 'completed').length;
     final waiting = s['waiting'] == true;
     final now = t(h.now[sid] ?? (waiting ? 'Waiting for you' : 'Working'));
+    final sub = [h.computer.name, now, if (todos.isNotEmpty) '$done/${todos.length}'].join(' · ');
+    // one line of glass: what is working and where, a way to stop it, and the strand along its bottom edge while it works
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Panel(
+      child: Press(
         onTap: () => openThread(context, h, sid),
-        pad: const EdgeInsets.fromLTRB(16, 14, 8, 15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(titleOf(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text)),
-                      const SizedBox(height: 2),
-                      Text('${baseName(dirOf(s))} · ${h.computer.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
-                    ],
-                  ),
-                ),
-                Ic(
-                  LucideIcons.square,
-                  size: 38,
-                  icon_: 14,
-                  color: p.text2,
-                  tip: t('Stop'),
-                  onTap: () async {
-                    try {
-                      await h.stop(sid);
-                    } catch (e) {
-                      if (context.mounted) toast(context, '$e', bad: true);
-                    }
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      waiting ? Icon(LucideIcons.hand, size: 14, color: p.accent) : const Pulse(size: 13),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Swap(
-                          align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                          child: Text(now, key: ValueKey(now), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.sub.copyWith(color: waiting ? p.accent : p.text2)),
-                        ),
-                      ),
-                      if (todos.isNotEmpty) ...[const SizedBox(width: 8), Text('$done/${todos.length}', style: T.tiny.copyWith(color: p.text3))],
-                    ],
-                  ),
-                  if (todos.isNotEmpty) const SizedBox(height: 11),
-                  if (todos.isNotEmpty)
-                    Row(
-                      children: [
-                        for (final (i, x) in todos.indexed) ...[
-                          if (i > 0) const SizedBox(width: 3),
-                          Expanded(
-                            child: x['status'] == 'in_progress' && !waiting
-                                ? const StrandLine(height: 3)
-                                : AnimatedContainer(
-                                    duration: slow,
-                                    height: 3,
-                                    decoration: BoxDecoration(color: x['status'] == 'completed' ? p.accent : p.fill2, borderRadius: BorderRadius.circular(2)),
-                                  ),
+        scale: .985,
+        dim: false,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: GlassBox(p),
+          foregroundDecoration: waiting ? BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.accent.withValues(alpha: .46))) : null,
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 15, 12, 17),
+                child: Row(
+                  children: [
+                    SizedBox(width: 22, child: Center(child: waiting ? Icon(LucideIcons.hand, size: 16, color: p.accent) : const LiveDot())),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(titleOf(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text)),
+                          const SizedBox(height: 2),
+                          Swap(
+                            align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                            child: Text(sub, key: ValueKey(sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: waiting ? p.accent : p.text2)),
                           ),
                         ],
-                      ],
-                    )
-                  else if (!waiting)
-                    const StrandLine(height: 3),
-                ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Ic(
+                      LucideIcons.square,
+                      size: 34,
+                      icon_: 13,
+                      color: p.text,
+                      fill: p.fill,
+                      tip: t('Stop'),
+                      onTap: () async {
+                        try {
+                          await h.stop(sid);
+                        } catch (e) {
+                          if (context.mounted) toast(context, '$e', bad: true);
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              if (!waiting) const Positioned(left: 0, right: 0, bottom: 0, child: StrandEdge()),
+            ],
+          ),
         ),
       ),
     );

@@ -569,6 +569,16 @@ class Rafiq extends ChangeNotifier {
     _timer = Timer(Duration(milliseconds: ms), _tick);
   }
 
+  /// Stop looking altogether: the pictures in the tests end with nothing left running.
+  @visibleForTesting
+  void still() {
+    _timer?.cancel();
+    _timer = null;
+    _watching = false;
+    error = null;
+    notifyListeners();
+  }
+
   Future<void> _tick() async {
     if (!Account.i.signedIn && Lines.i.rows.isEmpty) return _soon(20000); // no account and no server of its own yet
     try {

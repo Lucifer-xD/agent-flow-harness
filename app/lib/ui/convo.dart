@@ -244,6 +244,7 @@ class Mine extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
                   decoration: BoxDecoration(
                     color: p.fill,
+                    border: Border.all(color: p.line),
                     borderRadius: const BorderRadiusDirectional.only(
                       topStart: Radius.circular(22),
                       topEnd: Radius.circular(22),

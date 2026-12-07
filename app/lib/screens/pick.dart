@@ -233,10 +233,10 @@ class _ModelsState extends State<_Models> {
       onLong: () => _star(r),
       scale: .985,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: gutter, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: Row(
           children: [
-            LogoBox(r.pid, name: r.pname, model: r.id, size: 36),
+            LogoBox(r.pid, name: r.pname, model: r.id, size: 38),
             const SizedBox(width: 13),
             Expanded(
               child: Column(
@@ -246,21 +246,24 @@ class _ModelsState extends State<_Models> {
                     r.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: T.row.copyWith(color: on ? p.accent : p.text),
+                    style: T.row.copyWith(color: p.text, fontWeight: FontWeight.w600),
                   ),
                   if (showProvider || r.sub.isNotEmpty)
                     Text(
                       showProvider ? r.pname : r.sub,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: T.small.copyWith(color: p.text3),
+                      style: T.small.copyWith(color: p.text2),
                     ),
                 ],
               ),
             ),
-            if (r.efforts.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(LucideIcons.gauge, size: 15, color: p.text3)),
+            if (on && r.efforts.isNotEmpty)
+              Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Text(effortName(_effort), style: T.small.copyWith(color: p.text2)))
+            else if (r.efforts.isNotEmpty)
+              Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: Icon(LucideIcons.gauge, size: 15, color: p.text3)),
             Ic(_favs.contains(r.key) ? LucideIcons.bookmarkCheck : LucideIcons.bookmark, size: 36, icon_: 16, color: _favs.contains(r.key) ? p.accent : p.text3, onTap: () => _star(r), tip: t('Favorite')),
-            SizedBox(width: 18, child: on ? Icon(LucideIcons.check, size: 18, color: p.accent) : null),
+            SizedBox(width: 18, child: on ? Icon(LucideIcons.check, size: 18, color: p.text) : null),
           ],
         ),
       ),
@@ -281,16 +284,14 @@ class _ModelsState extends State<_Models> {
     final on = _on;
     final items = <Widget>[
       ...?widget.top?.call(context, _reload),
-      if (plain && favs.isNotEmpty) ...[_h(t('Favorites')), for (final r in favs) _row(r, showProvider: true)],
-      if (plain && recents.isNotEmpty) ...[_h(t('Recent')), for (final r in recents) _row(r, showProvider: true)],
+      if (plain && favs.isNotEmpty) ...[_h(t('Favorites')), _card([for (final r in favs) _row(r, showProvider: true)])],
+      if (plain && recents.isNotEmpty) ...[_h(t('Recent')), _card([for (final r in recents) _row(r, showProvider: true)])],
     ];
     for (final e in pids.entries) {
       final mine = [for (final r in rows) if (r.pid == e.key) r];
       if (mine.isEmpty) continue;
       items.add(_h(e.value, logo: e.key));
-      for (final r in mine) {
-        items.add(_row(r));
-      }
+      items.add(_card([for (final r in mine) _row(r)]));
     }
     return Column(
       children: [
@@ -385,8 +386,13 @@ class _ModelsState extends State<_Models> {
   }
 
   Widget _h(String s, {String? logo}) => Padding(
-    padding: const EdgeInsets.fromLTRB(gutter, 18, gutter, 5),
-    child: Text(s, style: T.label.copyWith(color: context.p.text3)),
+    padding: const EdgeInsets.fromLTRB(gutter + 4, 18, gutter + 4, 8),
+    child: Text(s, style: T.label.copyWith(color: context.p.text2, fontSize: 13.5)),
+  );
+
+  Widget _card(List<Widget> rows) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: gutter),
+    child: Group(children: rows),
   );
 }
 

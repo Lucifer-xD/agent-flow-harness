@@ -248,6 +248,83 @@ class _LinePainter extends CustomPainter {
   bool shouldRepaint(_LinePainter old) => old.track != track;
 }
 
+/// The strand along the bottom edge of something that is working: the three colours end to end, and a light that
+/// runs along them. It only exists while the work runs.
+class StrandEdge extends StatefulWidget {
+  const StrandEdge({super.key, this.height = 2.5});
+  final double height;
+  @override
+  State<StrandEdge> createState() => _StrandEdgeState();
+}
+
+class _StrandEdgeState extends State<StrandEdge> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: SizedBox(height: widget.height, width: double.infinity, child: CustomPaint(painter: _EdgePainter(_c))),
+  );
+}
+
+class _EdgePainter extends CustomPainter {
+  _EdgePainter(this.t) : super(repaint: t);
+  final Animation<double> t;
+  @override
+  void paint(Canvas canvas, Size s) {
+    final all = Offset.zero & s;
+    canvas.drawRect(all, Paint()..shader = const LinearGradient(colors: strands).createShader(all));
+    final w = s.width * .34;
+    final light = Rect.fromLTWH(-w * 1.1 + (s.width + w * 2.2) * t.value, 0, w, s.height);
+    canvas.drawRect(light, Paint()..shader = const LinearGradient(colors: [Color(0x00FFFFFF), Color(0xCCFFFFFF), Color(0x00FFFFFF)]).createShader(light));
+  }
+
+  @override
+  bool shouldRepaint(_EdgePainter old) => false;
+}
+
+/// A coral dot with a ring that spreads out of it: this one is working.
+class LiveDot extends StatefulWidget {
+  const LiveDot({super.key, this.size = 9});
+  final double size;
+  @override
+  State<LiveDot> createState() => _LiveDotState();
+}
+
+class _LiveDotState extends State<LiveDot> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(size: Size.square(widget.size * 2.4), painter: _LiveDotPainter(_c, widget.size)),
+  );
+}
+
+class _LiveDotPainter extends CustomPainter {
+  _LiveDotPainter(this.t, this.d) : super(repaint: t);
+  final Animation<double> t;
+  final double d;
+  @override
+  void paint(Canvas canvas, Size s) {
+    final c = s.center(Offset.zero);
+    final k = Curves.easeOut.transform(t.value);
+    canvas.drawCircle(c, d / 2 + (s.width - d) / 2 * k, Paint()..color = strand2.withValues(alpha: .38 * (1 - k)));
+    canvas.drawCircle(c, d / 2, Paint()..color = strand2);
+  }
+
+  @override
+  bool shouldRepaint(_LiveDotPainter old) => false;
+}
+
 /// Three small strands, breathing one after another: "thinking", next to a word.
 class Pulse extends StatefulWidget {
   const Pulse({super.key, this.size = 14});

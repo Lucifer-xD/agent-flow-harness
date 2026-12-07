@@ -1566,4 +1566,7 @@ const Map<String, String> ar = {
   'Sign in to ChatGPT again in You → Models: dictation uses it.': 'سجّل دخول ChatGPT تاني من أنت ← الموديلات: الإملاء بيستخدمه.',
   "ChatGPT's dictation is used up on this account for now. Try again in a while.": 'إملاء ChatGPT خلص على الحساب ده دلوقتي. جرّب بعد شوية.',
   "ChatGPT's dictation failed ({}).": 'إملاء ChatGPT فشل ({}).',
+  'Finish setting up': 'كمّل الإعداد',
+  '{} lives here': '{} عايش هنا',
+  'At his desk. Say anything.': 'على مكتبه. قول أي حاجة.',
 };

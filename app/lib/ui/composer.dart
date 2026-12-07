@@ -227,89 +227,100 @@ class _ComposerState extends State<Composer> {
                 ),
         ),
         ?widget.above,
-        AnimatedContainer(
-          duration: med,
-          decoration: BoxDecoration(
-            color: p.raised,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: _f.hasFocus ? (p.dark ? const Color(0x2EFFFFFF) : const Color(0x24000000)) : p.line),
-            boxShadow: [BoxShadow(color: Color(p.dark ? 0x66000000 : 0x12000000), blurRadius: 26, offset: const Offset(0, 8))],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AttStrip(_files, onRemove: (a) => setState(() => _files.remove(a))),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
-                child: TextField(
-                  controller: _c,
-                  focusNode: _f,
-                  autofocus: widget.auto,
-                  minLines: 1,
-                  maxLines: 7,
-                  textCapitalization: TextCapitalization.sentences,
-                  keyboardType: TextInputType.multiline,
-                  textDirection: _c.text.isEmpty ? null : (isRtl(_c.text) ? TextDirection.rtl : TextDirection.ltr),
-                  style: T.body.copyWith(color: p.text, height: 1.4),
-                  contentInsertionConfiguration: ContentInsertionConfiguration(
-                    allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
-                    onContentInserted: (c) async {
-                      if (!c.hasData) return;
-                      final a = await Media.keepBytes(c.data!, 'pasted.${c.mimeType.split('/').last}');
-                      if (mounted) setState(() => _files.add(a));
-                    },
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.only(top: 13, bottom: 8),
-                    hintText: _dictating ? (Voice.i.writing ? t('Writing it down…') : t('Listening…')) : widget.hint,
-                    hintMaxLines: 1,
-                    hintStyle: T.body.copyWith(color: p.text3, height: 1.4),
-                  ),
-                ),
+        // what this message goes with (the model, how it asks, a pause): small glass pills over the box
+        if (widget.chips.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SizedBox(
+              height: 32,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final c in widget.chips) Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: Center(child: c)),
+                ],
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
-                child: Row(
+            ),
+          ),
+        // the box: a round key each side of a glass field; the last one sends, in ink
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Ic(LucideIcons.plus, onTap: _add, size: 50, icon_: 21, color: p.text, glass: true, tip: t('Add photos and files')),
+            const SizedBox(width: 8),
+            Expanded(
+              child: AnimatedContainer(
+                duration: med,
+                constraints: const BoxConstraints(minHeight: 50),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(25),
+                  border: Border.all(color: _f.hasFocus ? (p.dark ? const Color(0x3DFFFFFF) : const Color(0x33000000)) : p.line),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Ic(LucideIcons.plus, onTap: _add, size: 38, color: p.text2, tip: t('Add photos and files')),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Row(
-                          children: [
-                            for (final c in widget.chips) Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: c),
-                          ],
+                    AttStrip(_files, onRemove: (a) => setState(() => _files.remove(a))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: TextField(
+                        controller: _c,
+                        focusNode: _f,
+                        autofocus: widget.auto,
+                        minLines: 1,
+                        maxLines: 7,
+                        textCapitalization: TextCapitalization.sentences,
+                        keyboardType: TextInputType.multiline,
+                        textDirection: _c.text.isEmpty ? null : (isRtl(_c.text) ? TextDirection.rtl : TextDirection.ltr),
+                        style: T.body.copyWith(color: p.text, height: 1.4),
+                        contentInsertionConfiguration: ContentInsertionConfiguration(
+                          allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+                          onContentInserted: (c) async {
+                            if (!c.hasData) return;
+                            final a = await Media.keepBytes(c.data!, 'pasted.${c.mimeType.split('/').last}');
+                            if (mounted) setState(() => _files.add(a));
+                          },
                         ),
-                      ),
-                    ),
-                    MicBtn(on: _dictating, onTap: _mic),
-                    const SizedBox(width: 3),
-                    Press(
-                      onTap: act,
-                      scale: .86,
-                      label: voiceMode ? t('Talk') : (stop ? t('Stop') : t('Send')),
-                      child: AnimatedContainer(
-                        duration: med,
-                        curve: Curves.easeOutCubic,
-                        width: 38,
-                        height: 38,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: act == null ? p.fill : p.inv, shape: BoxShape.circle),
-                        child: Swap(
-                          child: widget.busy
-                              ? const Pulse(key: ValueKey('busy'))
-                              : Icon(icon, key: ValueKey(icon.codePoint), size: stop ? 14 : 19, color: act == null ? p.text3 : p.onInv),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                          hintText: _dictating ? (Voice.i.writing ? t('Writing it down…') : t('Listening…')) : widget.hint,
+                          hintMaxLines: 1,
+                          hintStyle: T.body.copyWith(color: p.text3, height: 1.4),
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            MicBtn(on: _dictating, onTap: _mic, size: 50),
+            const SizedBox(width: 8),
+            Press(
+              onTap: act,
+              scale: .86,
+              label: voiceMode ? t('Talk') : (stop ? t('Stop') : t('Send')),
+              child: AnimatedContainer(
+                duration: med,
+                curve: Curves.easeOutCubic,
+                width: 50,
+                height: 50,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: act == null ? p.fill : p.inv,
+                  shape: BoxShape.circle,
+                  boxShadow: act == null ? null : [BoxShadow(color: Color(p.dark ? 0x52000000 : 0x1F0A0A0C), blurRadius: 8, offset: const Offset(0, 3))],
+                ),
+                child: Swap(
+                  child: widget.busy
+                      ? const Pulse(key: ValueKey('busy'))
+                      : Icon(icon, key: ValueKey(icon.codePoint), size: stop ? 15 : 21, color: act == null ? p.text3 : p.onInv),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
       ),
@@ -318,13 +329,16 @@ class _ComposerState extends State<Composer> {
 }
 
 class MicBtn extends StatelessWidget {
-  const MicBtn({super.key, required this.on, required this.onTap});
+  const MicBtn({super.key, required this.on, required this.onTap, this.size = 38});
   final bool on;
   final VoidCallback onTap;
+
+  /// 50 in the box you write in, where it is a glass key of its own.
+  final double size;
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    if (on && Voice.i.writing) return const SizedBox(width: 38, height: 38, child: Center(child: Pulse())); // ChatGPT is writing it down
+    if (on && Voice.i.writing) return SizedBox(width: size, height: size, child: const Center(child: Pulse())); // ChatGPT is writing it down
     return Stack(
       alignment: Alignment.center,
       clipBehavior: Clip.none,
@@ -332,8 +346,8 @@ class MicBtn extends StatelessWidget {
         if (on)
           AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            width: 36,
-            height: 36,
+            width: size - 2,
+            height: size - 2,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               boxShadow: [BoxShadow(color: p.accent.withValues(alpha: .28), spreadRadius: 9 * Voice.i.level)],
@@ -342,10 +356,11 @@ class MicBtn extends StatelessWidget {
         Ic(
           on ? LucideIcons.square : LucideIcons.mic,
           onTap: onTap,
-          size: 38,
+          size: size,
           icon_: on ? 14 : 20,
-          color: on ? p.onAccent : p.text2,
+          color: on ? p.onAccent : (size > 40 ? p.text : p.text2),
           fill: on ? p.accent : null,
+          glass: size > 40 && !on,
           tip: on ? t('Stop dictating') : t('Dictate'),
         ),
       ],
@@ -371,11 +386,7 @@ class CChip extends StatelessWidget {
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: on ? p.tint(p.accent) : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: on ? Colors.transparent : p.line),
-        ),
+        decoration: on ? BoxDecoration(color: p.tint(p.accent), borderRadius: BorderRadius.circular(16)) : GlassBox(p, r: 16),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

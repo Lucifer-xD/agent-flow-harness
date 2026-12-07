@@ -280,7 +280,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 _Bar(
                   title: c.temporary ? t('Temporary chat') : (c.messages.isEmpty ? (a?.name ?? t('New chat')) : c.title),
-                  sub: c.messages.isEmpty ? null : a?.name,
+                  sub: c.messages.isEmpty ? null : (a?.name ?? (_ready ? [modelLabel(c.provider, c.model), if (c.effort != null) effortName(c.effort)].join(' · ') : null)),
                   onTitle: c.messages.isEmpty || c.temporary ? null : _menu,
                   actions: [
                     if (c.messages.isEmpty)
@@ -410,16 +410,21 @@ class ConvoBar extends StatelessWidget {
                                 key: ValueKey(title),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: T.h3.copyWith(color: p.text),
+                                style: T.h3.copyWith(color: p.text, fontSize: 18),
                               ),
                             ),
-                            if (subWidget != null) subWidget! else if (sub != null) Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3)),
+                            if (subWidget != null) subWidget! else if (sub != null) Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2, fontSize: 12.5)),
                           ],
                         ),
                       ),
                     ),
                   ),
-                  ...actions,
+                  for (final a in actions)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      child: a is Ic ? Ic(a.icon, onTap: a.onTap, size: 42, icon_: 19, color: a.color == p.text2 || a.color == null ? p.text : a.color, tip: a.tip, badge: a.badge, glass: true) : a,
+                    ),
+                  const SizedBox(width: 4),
                 ],
               ),
             ),
@@ -533,7 +538,18 @@ class _Reply extends StatelessWidget {
             ),
           if (thinking) QuietLine(t('Thinking'), live: true, onTap: () => thoughtSheet(context, m.reasoning)),
           if (live && m.text.isEmpty && m.reasoning.isEmpty && m.steps.isEmpty) QuietLine(t('Thinking'), live: true),
-          if (m.text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: FlowText(m.text, live: live)),
+          if (m.text.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(top: 6, bottom: 2),
+              padding: const EdgeInsets.fromLTRB(15, 10, 15, 11),
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .9),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomEnd: Radius.circular(22), bottomStart: Radius.circular(7)),
+                border: Border.all(color: p.line),
+              ),
+              child: FlowText(m.text, live: live),
+            ),
           if (m.error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),

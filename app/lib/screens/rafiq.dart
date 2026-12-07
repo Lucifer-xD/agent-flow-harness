@@ -226,6 +226,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
   void initState() {
     super.initState();
     r.addListener(_changed);
+    _scroll.addListener(_scrolled);
     r.watch(true);
     Notify.rafiqOpen = true;
     _focus.addListener(_changed);
@@ -265,7 +266,17 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     if (_focus.hasFocus) return false;
     if (_peek) return true;
     if (r.state == 'lost' || (r.state == 'asleep' && !r.loaded)) return true;
-    return _page == 0 && r.messages.isEmpty && r.sending.isEmpty;
+    // he stands in his scene over the conversation, and steps up into the bar when you read back through it
+    return _page == 0 && !_back;
+  }
+
+  /// You scrolled back through the conversation: the room is for the words then.
+  bool _back = false;
+  void _scrolled() {
+    final back = _scroll.hasClients && _scroll.offset > 80;
+    if (back == _back) return;
+    _back = back;
+    _settle();
   }
 
   void _settle() {
@@ -359,6 +370,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               gaze: _gazeAt ?? (out.isNotEmpty ? Offset(rtl ? .85 : -.85, .55) : null),
               lean: _lean,
               out: out.isNotEmpty,
+              scene: r.messages.isNotEmpty || r.sending.isNotEmpty,
               onFace: () {
                 Tap.light();
                 setState(() => _peek = !_peek && !_wantBig);
@@ -461,8 +473,12 @@ class _Stage extends StatelessWidget {
     this.gaze,
     this.lean = 0,
     this.out = false,
+    this.scene = false,
   });
   final bool out;
+
+  /// There is a conversation under him: he stands in a shorter scene, his name and state in the bar above.
+  final bool scene;
   final Feel? feel;
   final Offset? gaze;
   final double lean;
@@ -488,17 +504,24 @@ class _Stage extends StatelessWidget {
       'asleep' || 'lost' => p.text3,
       _ => accent,
     };
-    return AnimatedBuilder(
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: scene ? 1 : 0),
+      duration: const Duration(milliseconds: 460),
+      curve: const Cubic(.16, 1, .3, 1),
+      builder: (context, s, _) => AnimatedBuilder(
       animation: big,
       builder: (context, _) {
         final v = big.value;
-        final h = top + 60 + (tall - 60) * v;
-        final face = 46 + ((short ? 150 : 184) - 46) * v;
+        double mix(double a, double b) => a + (b - a) * s;
+        final h = top + 60 + (mix(tall, short ? 176 : 206) - 60) * v;
+        final face = 46 + (mix(short ? 150 : 184, short ? 96 : 118) - 46) * v;
         final leftSmall = 64.0, leftBig = (w - face) / 2;
         var left = leftSmall + (leftBig - leftSmall) * v;
         if (rtl) left = w - left - face;
-        final faceTop = top + 7 + (62 - 7) * v;
+        final faceTop = top + 7 + (mix(62, 56) - 7) * v;
         final small = (1 - v * 2.2).clamp(0.0, 1.0), large = ((v - .45) / .55).clamp(0.0, 1.0);
+        // with a conversation the bar keeps his name and his state, tall or not
+        final bar = small + (1 - small) * s;
         return SizedBox(
           height: h,
           child: Stack(
@@ -529,18 +552,26 @@ class _Stage extends StatelessWidget {
                   ),
                 ),
               ),
+              // his name behind him, in his colour, fading into the floor
               if (large > 0)
                 Positioned(
                   left: 14,
                   right: 14,
-                  top: top + 52,
-                  height: 120,
+                  top: top + mix(46, 40),
+                  height: mix(132, 112),
                   child: IgnorePointer(
                     child: Opacity(
-                      opacity: large * .7,
+                      opacity: large,
                       child: Transform.translate(
                         offset: Offset(0, (1 - large) * 24),
-                        child: Center(child: OutlineName(name, color: accent.withValues(alpha: p.dark ? .75 : .9), size: 132)),
+                        child: ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.white, Color(0x00FFFFFF)], stops: [.28, .96]).createShader(r),
+                          child: FittedBox(
+                            fit: BoxFit.contain,
+                            child: Text(name, maxLines: 1, style: T.h1.copyWith(fontSize: 108, height: 1.1, letterSpacing: 0, fontWeight: FontWeight.w700, color: accent.withValues(alpha: p.dark ? .26 : .3))),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -559,14 +590,14 @@ class _Stage extends StatelessWidget {
                 ),
               ),
               // stepped up: its name and what it is doing, beside it
-              if (small > 0)
+              if (bar > 0)
                 PositionedDirectional(
-                  start: 64 + 46 + 10,
+                  start: 64 + (46 + 10) * (1 - v),
                   end: 12,
                   top: top + 5,
                   height: 52,
                   child: Opacity(
-                    opacity: small,
+                    opacity: bar,
                     child: Row(
                       children: [
                         Expanded(
@@ -591,13 +622,13 @@ class _Stage extends StatelessWidget {
                   ),
                 ),
               // standing tall: where it is and how it is
-              if (large > 0)
+              if (large * (1 - s) > 0)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 6,
                   child: Opacity(
-                    opacity: large,
+                    opacity: large * (1 - s),
                     child: Center(
                       child: Glass(
                         r: BorderRadius.circular(18),
@@ -625,19 +656,20 @@ class _Stage extends StatelessWidget {
               PositionedDirectional(
                 start: 12,
                 top: top + 8,
-                child: Ic(rtl ? LucideIcons.chevronRight : LucideIcons.chevronLeft, tip: t('Back'), color: p.text, fill: p.fill, border: true, size: 44, onTap: () => Navigator.of(context).maybePop()),
+                child: Ic(rtl ? LucideIcons.chevronRight : LucideIcons.chevronLeft, tip: t('Back'), color: p.text, glass: true, size: 42, icon_: 19, onTap: () => Navigator.of(context).maybePop()),
               ),
-              if (large > 0 && trailing != null)
+              if (large * (1 - s) > 0 && trailing != null)
                 PositionedDirectional(
                   end: 12,
                   top: top + 8,
                   height: 44,
-                  child: Opacity(opacity: large, child: Center(child: trailing)),
+                  child: Opacity(opacity: large * (1 - s), child: Center(child: trailing)),
                 ),
             ],
           ),
         );
       },
+      ),
     );
   }
 }
@@ -658,11 +690,11 @@ class _ModelChip extends StatelessWidget {
         height: 34,
         constraints: const BoxConstraints(maxWidth: 150),
         padding: const EdgeInsets.symmetric(horizontal: 11),
-        decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(17), border: Border.all(color: p.line)),
+        decoration: GlassBox(p, r: 17),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(LucideIcons.sparkles, size: 14, color: accent),
+            Icon(LucideIcons.sparkles, size: 14, color: p.text2),
             const SizedBox(width: 6),
             Flexible(
               child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text, fontSize: 12)),
@@ -685,61 +717,73 @@ class _PageDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final on = onRafiq(accent);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Glass(
-        r: BorderRadius.circular(26),
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (i, (icon, label, n, live)) in items.indexed)
-                Press(
-                  onTap: () => onPick(i),
-                  scale: .92,
-                  label: label,
-                  dim: false,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 380),
-                    curve: Curves.easeOutCubic,
-                    height: 42,
-                    padding: EdgeInsets.symmetric(horizontal: i == at ? 14 : 11),
+      child: Container(
+        height: 60,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(22), border: Border.all(color: p.line)),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final w = box.maxWidth / items.length;
+            return Stack(
+              children: [
+                AnimatedPositionedDirectional(
+                  duration: const Duration(milliseconds: 420),
+                  curve: const Cubic(.16, 1, .3, 1),
+                  start: w * at,
+                  top: 0,
+                  bottom: 0,
+                  width: w,
+                  child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: i == at ? accent : accent.withValues(alpha: 0),
-                      borderRadius: BorderRadius.circular(21),
-                      boxShadow: i == at ? [BoxShadow(color: accent.withValues(alpha: .38), blurRadius: 16, offset: const Offset(0, 4))] : const [],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Icon(icon, size: 20, color: i == at ? on : p.text2),
-                            if (n > 0) PositionedDirectional(top: -6, end: -8, child: Count(n, color: const Color(0xFFFFB020))),
-                            if (live && n == 0) PositionedDirectional(top: -2, end: -3, child: _LiveDot(color: i == at ? on : accent)),
-                          ],
-                        ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 380),
-                          curve: Curves.easeOutCubic,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: i == at
-                              ? Padding(
-                                  padding: const EdgeInsetsDirectional.only(start: 7),
-                                  child: Text(label, maxLines: 1, style: T.label.copyWith(color: on, fontWeight: FontWeight.w600)),
-                                )
-                              : const SizedBox(height: 20),
-                        ),
-                      ],
+                      color: p.dark ? p.fill2 : p.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: p.dark ? Border(top: BorderSide(color: p.hi)) : null,
+                      boxShadow: [BoxShadow(color: Color(p.dark ? 0x4D000000 : 0x1F0A0A0C), blurRadius: 3, offset: const Offset(0, 1))],
                     ),
                   ),
                 ),
-            ],
-          ),
+                Row(
+                  children: [
+                    for (final (i, (icon, label, n, live)) in items.indexed)
+                      Expanded(
+                        child: Press(
+                          onTap: () => onPick(i),
+                          scale: .92,
+                          label: label,
+                          dim: false,
+                          child: SizedBox(
+                            height: 52,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Icon(icon, size: 19, color: i == at ? p.text : p.text3),
+                                    if (n > 0) PositionedDirectional(top: -6, end: -9, child: Count(n, ring: p.dark ? p.fill2 : p.surface)),
+                                    if (live && n == 0) PositionedDirectional(top: -2, end: -4, child: _LiveDot(color: accent)),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(label, maxLines: 1, style: T.tiny.copyWith(fontSize: 11, height: 1.15, color: i == at ? p.text : p.text3, fontWeight: i == at ? FontWeight.w600 : FontWeight.w500)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1162,7 +1206,7 @@ class _Mine extends StatelessWidget {
 
   Widget _bubble(BuildContext context, {bool flush = false}) {
     final p = context.p;
-    final on = onRafiq(accent);
+    final on = p.text;
     final w = MediaQuery.sizeOf(context).width;
     final bubble = _bubbleOnly(context, p, on, w);
     return Padding(
@@ -1199,20 +1243,20 @@ class _Mine extends StatelessWidget {
                   constraints: BoxConstraints(maxWidth: w * .78),
                   padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                   decoration: BoxDecoration(
-                    color: accent,
+                    color: p.dark ? p.fill : p.fill2,
                     borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(7)),
-                    boxShadow: [BoxShadow(color: accent.withValues(alpha: p.dark ? .22 : .3), blurRadius: 18, offset: const Offset(0, 6))],
+                    border: Border.all(color: p.line),
                   ),
                   child: Stamped(
                     stamp: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (at != null) Text(clockOf(context, at!), style: T.tiny.copyWith(color: on.withValues(alpha: .72), fontSize: 10.5)),
+                        if (at != null) Text(clockOf(context, at!), style: T.tiny.copyWith(color: p.text3, fontSize: 10.5)),
                         const SizedBox(width: 3),
                         Icon(
                           tick == 'sending' ? LucideIcons.clock3 : LucideIcons.checkCheck,
                           size: 13,
-                          color: tick == 'seen' ? on : on.withValues(alpha: .5),
+                          color: tick == 'seen' ? rafiqInk(accent, p) : p.text3,
                         ),
                       ],
                     ),
@@ -1521,7 +1565,7 @@ class _TheirsState extends State<_Theirs> {
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: widget.accent.withValues(alpha: .7), width: 1.3)),
+                              decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(18), border: Border.all(color: p.line)),
                               child: Text(c, style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600)),
                             ),
                           ).animate().fadeIn(delay: (120 + i * 70).ms, duration: 260.ms).slideY(begin: .4, end: 0, curve: Curves.easeOutBack),
@@ -1781,103 +1825,104 @@ class _IslandState extends State<_Island> {
     final call = !has && !stop; // nothing written: the button rings it instead
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 4, 12, (kb > 0 ? 8 : MediaQuery.paddingOf(context).bottom + 10)),
-      child: AnimatedContainer(
-        duration: med,
-        curve: Curves.easeOut,
-        padding: const EdgeInsetsDirectional.fromSTEB(6, 3, 6, 3),
-        decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: a.withValues(alpha: focused ? .95 : .5), width: 1.4),
-          boxShadow: [BoxShadow(color: a.withValues(alpha: focused ? .32 : .14), blurRadius: focused ? 26 : 16, spreadRadius: focused ? 1 : 0)],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.files.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 2), child: AttStrip(widget.files, onRemove: widget.onRemove)),
-            Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Press(
-                onTap: widget.enabled ? widget.onAdd : null,
-                scale: .86,
-                label: t('Add a photo or a file'),
-                child: AnimatedContainer(
-                  duration: med,
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: widget.files.isEmpty ? Colors.transparent : a.withValues(alpha: .16), shape: BoxShape.circle),
-                  child: AnimatedRotation(
-                    turns: widget.files.isEmpty ? 0 : .125,
-                    duration: med,
-                    curve: Curves.easeOutBack,
-                    child: Icon(LucideIcons.plus, size: 22, color: widget.files.isEmpty ? p.text2 : a),
-                  ),
-                ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Press(
+            onTap: widget.enabled ? widget.onAdd : null,
+            scale: .86,
+            label: t('Add a photo or a file'),
+            child: Container(
+              width: 50,
+              height: 50,
+              decoration: GlassBox(p, r: 25, color: widget.files.isEmpty ? null : Color.alphaBlend(a.withValues(alpha: .16), p.surface)),
+              child: AnimatedRotation(
+                turns: widget.files.isEmpty ? 0 : .125,
+                duration: med,
+                curve: Curves.easeOutBack,
+                child: Icon(LucideIcons.plus, size: 21, color: widget.files.isEmpty ? p.text : a),
               ),
             ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: TextField(
-                controller: widget.controller,
-                focusNode: widget.focus,
-                // always writable: switching it off while its computer blinks on the line would drop the keyboard mid-word;
-                // the send button is what waits for it
-                minLines: 1,
-                maxLines: 5,
-                textCapitalization: TextCapitalization.sentences,
-                keyboardAppearance: p.dark ? Brightness.dark : Brightness.light,
-                style: T.body.copyWith(color: p.text, height: 1.35),
-                cursorColor: a,
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                  border: InputBorder.none,
-                  hintText: widget.hint,
-                  hintStyle: T.body.copyWith(color: p.text3, height: 1.35),
-                ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: AnimatedContainer(
+              duration: med,
+              curve: Curves.easeOut,
+              constraints: const BoxConstraints(minHeight: 50),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(25),
+                border: Border.all(color: focused ? a.withValues(alpha: .7) : p.line, width: focused ? 1.3 : 1),
               ),
-            ),
-            const SizedBox(width: 6),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Builder(
-                builder: (here) => Press(
-                  onTap: !widget.enabled
-                      ? null
-                      : (stop
-                            ? widget.onStop
-                            : (has
-                                  ? widget.onSend
-                                  : () {
-                                      final box = here.findRenderObject() as RenderBox?;
-                                      widget.onCall(box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
-                                    })),
-                  scale: .88,
-                  label: stop ? t('Stop') : (call ? t('Call {}', Rafiq.i.name) : t('Send')),
-                  child: AnimatedContainer(
-                    duration: med,
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(color: has || stop ? a : (widget.enabled ? a.withValues(alpha: .16) : p.fill2), shape: BoxShape.circle),
-                    child: Swap(
-                      child: Icon(
-                        stop ? LucideIcons.square : (call ? LucideIcons.phone : LucideIcons.arrowUp),
-                        key: ValueKey(stop ? 0 : (call ? 1 : 2)),
-                        size: stop ? 15 : (call ? 18 : 20),
-                        color: has || stop ? onRafiq(a) : (widget.enabled ? rafiqInk(a, p) : p.text3),
-                      ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.files.isNotEmpty) Padding(padding: const EdgeInsetsDirectional.fromSTEB(0, 10, 0, 0), child: AttStrip(widget.files, onRemove: widget.onRemove)),
+                  TextField(
+                    controller: widget.controller,
+                    focusNode: widget.focus,
+                    // always writable: switching it off while its computer blinks on the line would drop the keyboard mid-word;
+                    // the send button is what waits for it
+                    minLines: 1,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    keyboardAppearance: p.dark ? Brightness.dark : Brightness.light,
+                    style: T.body.copyWith(color: p.text, height: 1.35),
+                    cursorColor: a,
+                    decoration: InputDecoration(
+                      isCollapsed: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                      border: InputBorder.none,
+                      hintText: widget.hint,
+                      hintStyle: T.body.copyWith(color: p.text3, height: 1.35),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Builder(
+            builder: (here) => Press(
+              onTap: !widget.enabled
+                  ? null
+                  : (stop
+                        ? widget.onStop
+                        : (has
+                              ? widget.onSend
+                              : () {
+                                  final box = here.findRenderObject() as RenderBox?;
+                                  widget.onCall(box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
+                                })),
+              scale: .88,
+              label: stop ? t('Stop') : (call ? t('Call {}', Rafiq.i.name) : t('Send')),
+              // words to send: the ink key. Nothing written: a glass key that rings him.
+              child: AnimatedContainer(
+                duration: med,
+                width: 50,
+                height: 50,
+                decoration: has || stop
+                    ? BoxDecoration(
+                        color: p.inv,
+                        borderRadius: BorderRadius.circular(25),
+                        border: Border.all(color: p.inv),
+                        boxShadow: [BoxShadow(color: Color(p.dark ? 0x52000000 : 0x1F0A0A0C), blurRadius: 8, offset: const Offset(0, 3))],
+                      )
+                    : BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(25), border: Border.all(color: p.line)),
+                child: Swap(
+                  child: Icon(
+                    stop ? LucideIcons.square : (call ? LucideIcons.phone : LucideIcons.arrowUp),
+                    key: ValueKey(stop ? 0 : (call ? 1 : 2)),
+                    size: stop ? 15 : (call ? 19 : 21),
+                    color: has || stop ? p.onInv : (widget.enabled ? p.text : p.text3),
+                  ),
                 ),
               ),
             ),
-          ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

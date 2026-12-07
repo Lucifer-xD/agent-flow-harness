@@ -17,13 +17,16 @@ const gutter = 20.0;
 
 /// A round icon button.
 class Ic extends StatelessWidget {
-  const Ic(this.icon, {super.key, this.onTap, this.size = 40, this.icon_ = 20, this.color, this.fill, this.tip, this.border = false, this.badge = 0});
+  const Ic(this.icon, {super.key, this.onTap, this.size = 40, this.icon_ = 20, this.color, this.fill, this.tip, this.border = false, this.badge = 0, this.glass = false});
   final IconData icon;
   final VoidCallback? onTap;
   final double size, icon_;
   final Color? color, fill;
   final String? tip;
   final bool border;
+
+  /// A round glass button, as on a page's bar: a fill, a hairline, the light on its top edge.
+  final bool glass;
   final int badge;
 
   @override
@@ -40,7 +43,7 @@ class Ic extends StatelessWidget {
             width: size,
             height: size,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: fill, shape: BoxShape.circle, border: border ? Border.all(color: p.line) : null),
+            decoration: glass ? GlassBox(p, r: size / 2, color: fill) : BoxDecoration(color: fill, shape: BoxShape.circle, border: border ? Border.all(color: p.line) : null),
             child: Icon(icon, size: icon_, color: onTap == null ? p.text3 : color ?? p.text),
           ),
           if (badge > 0) PositionedDirectional(top: 4, end: 2, child: Count(badge)),
@@ -51,16 +54,19 @@ class Ic extends StatelessWidget {
 }
 
 class Count extends StatelessWidget {
-  const Count(this.n, {super.key, this.color});
+  const Count(this.n, {super.key, this.color, this.ring});
   final int n;
   final Color? color;
+
+  /// The colour of what it sits on: it gets a ring of it, so it reads as standing on top.
+  final Color? ring;
   @override
   Widget build(BuildContext context) => Container(
     constraints: const BoxConstraints(minWidth: 17),
     height: 17,
     padding: const EdgeInsets.symmetric(horizontal: 4.5),
     alignment: Alignment.center,
-    decoration: BoxDecoration(color: color ?? context.p.accent, borderRadius: BorderRadius.circular(9)),
+    decoration: BoxDecoration(color: color ?? context.p.accent, borderRadius: BorderRadius.circular(9), boxShadow: ring == null ? null : [BoxShadow(color: ring!, spreadRadius: 2)]),
     child: Text('$n', style: T.tiny.copyWith(fontSize: 10.5, height: 1, color: context.p.onAccent, fontWeight: FontWeight.w700)),
   );
 }
@@ -99,7 +105,7 @@ class Btn extends StatelessWidget {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(26),
-            border: kind == Kind.soft ? Border.all(color: p.line) : null,
+            border: kind == Kind.soft && p.dark ? Border(top: BorderSide(color: p.hi.withValues(alpha: p.hi.a * .6))) : null,
             boxShadow: kind == Kind.main ? [BoxShadow(color: Color(p.dark ? 0x4D000000 : 0x240A0A0C), blurRadius: 3, offset: const Offset(0, 1))] : null,
           ),
           child: Swap(
@@ -147,10 +153,9 @@ class Pill extends StatelessWidget {
       curve: Curves.easeOutCubic,
       height: dense ? 26 : 34,
       padding: EdgeInsets.symmetric(horizontal: dense ? 9 : 12),
-      decoration: BoxDecoration(
-        color: color != null ? p.tint(color!) : (on ? p.inv : p.fill),
-        borderRadius: BorderRadius.circular(dense ? 9 : 12),
-      ),
+      decoration: color != null || on
+          ? BoxDecoration(color: color != null ? p.tint(color!) : p.inv, borderRadius: BorderRadius.circular(17))
+          : GlassBox(p, r: dense ? 13 : 17),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -222,7 +227,7 @@ class Group extends StatelessWidget {
               for (final (i, c) in children.indexed) ...[
                 if (i > 0)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Container(height: 1, color: p.line),
                   ),
                 c,
@@ -251,7 +256,7 @@ class Head extends StatelessWidget {
     padding: EdgeInsetsDirectional.fromSTEB(4, top, 4, 10),
     child: Row(
       children: [
-        Text(text, style: T.label.copyWith(color: context.p.text2)),
+        Text(text, style: T.label.copyWith(color: context.p.text2, fontSize: 13.5)),
         if (count != null) ...[const SizedBox(width: 7), Text('$count', style: T.label.copyWith(color: context.p.text3))],
         const Spacer(),
         ?trailing,
@@ -278,19 +283,21 @@ class Tile extends StatelessWidget {
     final p = context.p;
     final fg = danger ? p.bad : p.text;
     final row = Padding(
-      padding: EdgeInsets.symmetric(horizontal: inset, vertical: 13),
-      child: Row(
+      padding: EdgeInsets.symmetric(horizontal: inset, vertical: 11),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(
         children: [
           if (lead != null) ...[lead!, const SizedBox(width: 13)],
-          if (icon != null) ...[Icon(icon, size: 20, color: color ?? (danger ? p.bad : p.text2)), const SizedBox(width: 14)],
+          if (icon != null) ...[Square(icon, color: danger ? p.bad : color, ink: color == null && !danger), const SizedBox(width: 13)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, maxLines: titleMax, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: fg)),
+                Text(title, maxLines: titleMax, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: fg, fontWeight: FontWeight.w600)),
                 if (sub != null && sub!.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  Text(sub!, maxLines: subMax, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
+                  Text(sub!, maxLines: subMax, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text2)),
                 ],
               ],
             ),
@@ -303,8 +310,9 @@ class Tile extends StatelessWidget {
             ),
           ],
           if (trail != null) ...[const SizedBox(width: 10), trail!],
-          if (arrow) ...[const SizedBox(width: 6), Icon(Directionality.of(context) == TextDirection.rtl ? LucideIcons.chevronLeft : LucideIcons.chevronRight, size: 17, color: p.text3)],
+          if (arrow) ...[const SizedBox(width: 6), Icon(Directionality.of(context) == TextDirection.rtl ? LucideIcons.chevronLeft : LucideIcons.chevronRight, size: 17, color: p.text3.withValues(alpha: .7))],
         ],
+        ),
       ),
     );
     if (onTap == null && onLong == null) return row;
@@ -332,19 +340,19 @@ class Toggle extends StatelessWidget {
         child: AnimatedContainer(
           duration: med,
           curve: Curves.easeOutCubic,
-          width: 46,
-          height: 28,
+          width: 50,
+          height: 30,
           padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(color: value ? p.accent : p.fill2, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: value ? p.accent : p.fill2, borderRadius: BorderRadius.circular(15), border: value ? null : Border.all(color: p.line)),
           child: AnimatedAlign(
             duration: const Duration(milliseconds: 420),
             curve: spring,
             alignment: value ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
             child: Container(
-              width: 22,
-              height: 22,
+              width: 24,
+              height: 24,
               decoration: BoxDecoration(
-                color: value ? p.onAccent : Colors.white,
+                color: Colors.white,
                 shape: BoxShape.circle,
                 boxShadow: const [BoxShadow(color: Color(0x30000000), blurRadius: 4, offset: Offset(0, 1))],
               ),
@@ -383,9 +391,9 @@ class Seg extends StatelessWidget {
     final p = context.p;
     final n = labels.length;
     return Container(
-      height: height,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(height / 2.9)),
+      height: height + 2,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(height / 2 + 1), border: Border.all(color: p.line)),
       child: Stack(
         children: [
           AnimatedAlign(
@@ -398,8 +406,9 @@ class Seg extends StatelessWidget {
               child: Container(
                 decoration: BoxDecoration(
                   color: p.dark ? p.fill2 : p.surface,
-                  borderRadius: BorderRadius.circular(height / 3.6),
-                  boxShadow: p.dark ? null : const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 1))],
+                  borderRadius: BorderRadius.circular(height / 2),
+                  border: p.dark ? Border(top: BorderSide(color: p.hi)) : null,
+                  boxShadow: [BoxShadow(color: Color(p.dark ? 0x4D000000 : 0x1F0A0A0C), blurRadius: 3, offset: const Offset(0, 1))],
                 ),
               ),
             ),
@@ -470,7 +479,7 @@ class Field extends StatelessWidget {
         Container(
           constraints: const BoxConstraints(minHeight: 52),
           padding: const EdgeInsetsDirectional.only(start: 15, end: 6),
-          decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(16)),
+          decoration: GlassBox(p, r: icon == LucideIcons.search ? 26 : 18),
           child: Row(
             children: [
               if (icon != null) ...[Icon(icon, size: 18, color: p.text3), const SizedBox(width: 10)],
@@ -624,7 +633,7 @@ class _PageState extends State<AppPage> {
   Widget build(BuildContext context) {
     final p = context.p;
     final pad = MediaQuery.paddingOf(context);
-    const barH = 52.0;
+    const barH = 54.0;
     Widget list = CustomScrollView(
       controller: _c,
       physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
@@ -641,7 +650,7 @@ class _PageState extends State<AppPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(widget.title, style: T.display.copyWith(color: p.text)),
-                  if (widget.sub != null) ...[const SizedBox(height: 6), Text(widget.sub!, style: T.sub.copyWith(color: p.text2))],
+                  if (widget.sub != null) ...[const SizedBox(height: 4), Text(widget.sub!, style: T.sub.copyWith(color: p.text2, fontSize: 15))],
                 ],
               ),
             ),
@@ -690,7 +699,7 @@ class _PageState extends State<AppPage> {
                           else if (widget.back && Navigator.of(context).canPop())
                             const BackBtn()
                           else if (!widget.back)
-                            const AfhLogo(width: 38, intro: false), // a root page carries the mark
+                            const AfhLogo(width: 42, intro: false), // a root page carries the mark
                           Expanded(
                             child: Opacity(
                               opacity: k,
@@ -726,12 +735,11 @@ class BackBtn extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsetsDirectional.only(start: 4),
     child: Ic(
-      icon ?? (Directionality.of(context) == TextDirection.rtl ? LucideIcons.arrowRight : LucideIcons.arrowLeft),
+      icon ?? (Directionality.of(context) == TextDirection.rtl ? LucideIcons.chevronRight : LucideIcons.chevronLeft),
       tip: t('Back'),
-      size: 38,
+      size: 42,
       icon_: 19,
-      fill: context.p.surface,
-      border: true,
+      glass: true,
       onTap: () => Navigator.of(context).maybePop(),
     ),
   );
@@ -764,8 +772,8 @@ Future<R?> sheet<R>(BuildContext context, Widget Function(BuildContext) builder,
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .93 - kb),
           decoration: BoxDecoration(
             color: p.raised,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border(top: BorderSide(color: p.line)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            border: Border(top: BorderSide(color: p.line2)),
           ),
           clipBehavior: Clip.antiAlias,
           child: Material(
@@ -777,9 +785,9 @@ Future<R?> sheet<R>(BuildContext context, Widget Function(BuildContext) builder,
                 Center(
                   child: Container(
                     margin: const EdgeInsets.only(top: 10, bottom: 8),
-                    width: 34,
-                    height: 4,
-                    decoration: BoxDecoration(color: p.fill2, borderRadius: BorderRadius.circular(2)),
+                    width: 38,
+                    height: 4.5,
+                    decoration: BoxDecoration(color: p.line2, borderRadius: BorderRadius.circular(3)),
                   ),
                 ),
                 if (title != null)
@@ -1059,9 +1067,12 @@ class Dot extends StatelessWidget {
 
 /// A square with an icon in it, for lists.
 class Square extends StatelessWidget {
-  const Square(this.icon, {super.key, this.color, this.size = 38, this.child});
+  const Square(this.icon, {super.key, this.color, this.size = 38, this.child, this.ink = false});
   final IconData? icon;
   final Color? color;
+
+  /// A neutral square whose icon is drawn in the text colour (a row in a list).
+  final bool ink;
   final double size;
   final Widget? child;
   @override
@@ -1072,7 +1083,7 @@ class Square extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: color == null ? p.fill : p.tint(color!), borderRadius: BorderRadius.circular(size * .32)),
-      child: child ?? Icon(icon, size: size * .47, color: color ?? p.text2),
+      child: child ?? Icon(icon, size: size * .47, color: color ?? (ink ? p.text : p.text2)),
     );
   }
 }

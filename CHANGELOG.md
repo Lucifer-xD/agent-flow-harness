@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 2.16.0 (2026-12-07)
+
+**AFH One on the phone, screen by screen**
+
+- **Home:** one line at the top says what needs you and what is working. Under it the ask box, what needs you, what is working now (a slim card with the logo's colours running along its edge), Rafiq's card in his own colour, and your computers as rows with a light each.
+- **Rafiq:** he stays standing over the conversation with his name behind him, and steps up into the bar when you type or read back. His office is three glass cards, his pages are a row of named tabs, your messages are quiet bubbles instead of his colour, and the box you write in is a field between round keys.
+- **Chats:** the answer sits in its own bubble, the model and its effort are under the chat's name, and the box is a glass field between round keys: add, dictate, send. The model chips sit just above it.
+- **Work threads:** the same bar and the same box. Ask first, Pause and the rest sit above it as glass pills.
+- **Models:** each provider's models sit in one glass card. The chosen one carries the tick and how hard it thinks.
+- **The dock:** a little taller, the count on Home ringed, the logo's colours under Threads while something is working, and Rafiq's door with his name.
+- Round glass buttons at the top of every page, a chevron for back, rows with their icon in a small square, pill tabs and switches. In dark and light, Arabic and English.
+
 ## 1.65.0 and phone app 2.15.0 (2026-12-07)
 
 **AFH One: one look for Windows, the phone and the website. And a mic that really understands you**

@@ -52,11 +52,14 @@ class HomeTab extends StatelessWidget {
       final writing = Runs.i.live.values.toList();
       final models = providers.any((x) => x.offers);
       final recent = _recent();
-      final status = asks.isNotEmpty
-          ? (asks.length == 1 ? t('One thing needs you.') : t('{} things need you.', asks.length))
-          : running.isNotEmpty
-          ? (running.length == 1 ? t('One thread is working.') : t('{} threads are working.', running.length))
-          : t('All quiet.');
+      // one line: what needs you, then what is working
+      String bare(String x) => x.replaceAll(RegExp(r'[.۔]+$'), '');
+      final status = asks.isEmpty && running.isEmpty
+          ? t('All quiet.')
+          : [
+              if (asks.isNotEmpty) bare(asks.length == 1 ? t('One thing needs you.') : t('{} things need you.', asks.length)),
+              if (running.isNotEmpty) bare(running.length == 1 ? t('One thread is working.') : t('{} threads are working.', running.length)),
+            ].join(' · ');
       var n = 0;
       return Stack(
         children: [
@@ -77,28 +80,26 @@ class HomeTab extends StatelessWidget {
               children: [
                 AfhLogo(width: 42, working: running.isNotEmpty || writing.isNotEmpty),
                 const Spacer(),
-                Ic(LucideIcons.search, tip: t('Search'), color: p.text2, onTap: () => go(context, const SearchScreen())),
+                Ic(LucideIcons.search, size: 42, icon_: 19, glass: true, tip: t('Search'), onTap: () => go(context, const SearchScreen())),
               ],
             ),
-            const SizedBox(height: 26),
+            const SizedBox(height: 16),
             Rise(
               n++,
-              child: Text(_hello(), style: T.display.copyWith(color: p.text, fontSize: 34)),
+              child: Text(_hello(), style: T.display.copyWith(color: p.text, fontSize: 32, height: 1.2)),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Rise(
               n++,
               child: Swap(
                 align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                child: Text(status, key: ValueKey(status), style: T.h2.copyWith(color: asks.isNotEmpty ? p.accent : p.text3, fontWeight: FontWeight.w400)),
+                child: Text(status, key: ValueKey(status), style: T.sub.copyWith(fontSize: 15, color: asks.isNotEmpty ? p.accent : p.text2)),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 18),
             Rise(n++, child: _Ask()),
-            if (Rafiq.i.host != null) ...[const SizedBox(height: 12), Rise(n++, child: const RafiqCard())],
-            if (!models || !Account.i.signedIn) ...[const SizedBox(height: 14), Rise(n++, child: _Setup(models: models))],
             if (asks.isNotEmpty) ...[
-              Head(t('Needs you'), count: asks.length),
+              Head(t('Needs you'), count: asks.length > 1 ? asks.length : null, top: 22),
               for (final a in asks)
                 Padding(
                   key: ValueKey(a.id),
@@ -107,26 +108,22 @@ class HomeTab extends StatelessWidget {
                 ),
             ],
             if (running.isNotEmpty || writing.isNotEmpty) ...[
-              Head(t('Working now')),
+              Head(t('Working now'), top: asks.isNotEmpty ? 12 : 22),
               for (final (h, s) in running) Rise(n++, key: ValueKey('w${s['id']}'), child: WorkingCard(h, s)),
               if (writing.isNotEmpty) ChatGroup([for (final r in writing) if (!r.chat.temporary) r.chat]),
             ],
+            if (Rafiq.i.host != null) ...[const SizedBox(height: 16), Rise(n++, child: const RafiqCard())],
             if (Account.i.computers.isNotEmpty) ...[
-              Head(t('Computers')),
-              SizedBox(
-                height: 104,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.none,
-                  itemCount: Account.i.computers.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (_, i) => ComputerCard(Account.i.computers[i], width: Account.i.computers.length == 1 ? MediaQuery.sizeOf(context).width - gutter * 2 : 176),
-                ),
-              ),
+              Head(t('Computers'), top: 22),
+              Rise(n++, child: Group(children: [for (final c in Account.i.computers) ComputerRow(c)])),
             ],
             if (recent.isNotEmpty) ...[
-              Head(t('Recent')),
+              Head(t('Recent'), top: 22),
               Rise(n++, child: Group(children: recent)),
+            ],
+            if (!models || !Account.i.signedIn) ...[
+              Head(t('Finish setting up'), top: 22),
+              Rise(n++, child: _Setup(models: models)),
             ],
           ],
         ),
@@ -177,18 +174,13 @@ class _Ask extends StatelessWidget {
       onTap: () => compose(context),
       scale: .985,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(18, 17, 10, 8),
-        decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: p.line),
-          boxShadow: p.dark ? null : const [BoxShadow(color: Color(0x0A000000), blurRadius: 24, offset: Offset(0, 8))],
-        ),
+        padding: const EdgeInsetsDirectional.fromSTEB(22, 17, 14, 12),
+        decoration: GlassBox(p, r: 26),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(t('Ask, or start some work'), style: T.body.copyWith(color: p.text3)),
-            const SizedBox(height: 18),
+            Text(t('Ask, or start some work'), style: T.body.copyWith(color: p.text3, fontSize: 16.5)),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Transform.translate(
@@ -202,9 +194,9 @@ class _Ask extends StatelessWidget {
                 ),
                 const Spacer(),
                 Ic(
-                  LucideIcons.audioLines,
-                  size: 40,
-                  icon_: 18,
+                  LucideIcons.mic,
+                  size: 48,
+                  icon_: 20,
                   color: p.onInv,
                   fill: p.inv,
                   tip: t('Talk'),
@@ -224,14 +216,13 @@ class _Setup extends StatelessWidget {
   final bool models;
   @override
   Widget build(BuildContext context) {
-    final p = context.p;
     return Group(
       children: [
         if (!models)
           Tile(
             t('Connect a model'),
             sub: t('ChatGPT, Gemini, Claude or any key, to chat on the phone'),
-            lead: Square(LucideIcons.sparkles, color: p.accent),
+            lead: const Square(LucideIcons.sparkles, ink: true),
             arrow: true,
             onTap: () => go(context, const ProvidersScreen()),
           ),
@@ -239,11 +230,44 @@ class _Setup extends StatelessWidget {
           Tile(
             t('Connect your computer'),
             sub: t('Start work there and follow it from here'),
-            lead: Square(LucideIcons.monitorSmartphone, color: p.accent),
+            lead: const Square(LucideIcons.monitorSmartphone, ink: true),
             arrow: true,
             onTap: () => go(context, const SignInScreen()),
           ),
       ],
+    );
+  }
+}
+
+/// One of your devices in Home's list: what it is, how it is doing, a dot that says the same.
+class ComputerRow extends StatelessWidget {
+  const ComputerRow(this.c, {super.key});
+  final Computer c;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final h = Hubs.i.of(c.id);
+    final live = c.online && h != null && h.state != 'offline';
+    final n = h?.sessions.where((s) => s['running'] == true).length ?? 0;
+    final rafiq = Rafiq.i.host?.id == c.id;
+    final sub = !live
+        ? (c.lastSeen == null ? t('Offline') : t('Last online {}', ago(c.lastSeen!)))
+        : h.state == 'live'
+        ? (n > 0 ? (n == 1 ? t('1 thread working') : t('{} threads working', n)) : (rafiq ? t('{} lives here', Rafiq.i.name) : t('Ready')))
+        : t('Connecting');
+    final dot = !live ? p.fill2 : (n > 0 ? strand2 : (h.state == 'live' ? p.good : p.warn));
+    return Tile(
+      c.name,
+      sub: sub,
+      subMax: 1,
+      lead: Square(rafiq ? LucideIcons.server : LucideIcons.laptop, ink: live),
+      trail: Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: dot, shape: BoxShape.circle, boxShadow: live ? [BoxShadow(color: dot.withValues(alpha: .6), blurRadius: 10)] : null),
+      ),
+      arrow: true,
+      onTap: () => go(context, ComputerScreen(c)),
     );
   }
 }
@@ -300,24 +324,28 @@ class RafiqCard extends StatelessWidget {
     final r = Rafiq.i;
     final a = rafiqAccent(r.look);
     final said = r.said.replaceAll(RegExp(r'[#*`>\n]+'), ' ').trim();
-    final line = r.state == 'working' || r.state == 'waiting' || r.state == 'asleep' || said.isEmpty ? rafiqStatus(r) : said;
+    final line = r.state == 'working' || r.state == 'waiting' || r.state == 'asleep' || said.isEmpty ? (r.state == 'awake' ? t('At his desk. Say anything.') : rafiqStatus(r)) : said;
     return Press(
       onTap: () {
         final box = context.findRenderObject() as RenderBox?;
         openRafiq(context, from: box?.localToGlobal(Offset(44, box.size.height / 2)));
       },
       scale: .985,
-      child: Container(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 14, 10),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: a.withValues(alpha: r.state == 'waiting' ? .9 : .35)),
           gradient: LinearGradient(
             begin: AlignmentDirectional.centerStart,
             end: AlignmentDirectional.centerEnd,
-            colors: [Color.alphaBlend(a.withValues(alpha: p.dark ? .2 : .14), p.surface), p.surface],
+            colors: [a.withValues(alpha: 0), a.withValues(alpha: 0), a.withValues(alpha: p.dark ? .13 : .1)],
+            stops: const [0, .3, 1],
           ),
         ),
+        child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 14, 12),
+        foregroundDecoration: r.state == 'waiting' ? BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.accent.withValues(alpha: .46))) : null,
+        decoration: GlassBox(p, r: 22),
         child: Row(
           children: [
             ValueListenableBuilder<int>(
@@ -329,22 +357,21 @@ class RafiqCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(child: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text))),
-                      const SizedBox(width: 8),
-                      Dot(r.state == 'asleep' ? p.text3 : (r.state == 'waiting' ? p.warn : a), size: 7),
-                    ],
+                  Text(
+                    '${r.name} · ${rafiqStatus(r)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: T.small.copyWith(color: r.state == 'asleep' ? p.text3 : Color.lerp(a, p.text, .3)),
                   ),
                   const SizedBox(height: 2),
                   r.state == 'working'
-                      ? Shine(line, style: T.small.copyWith(color: p.text2))
+                      ? Shine(line, style: T.h3.copyWith(color: p.text))
                       : Text(
                           line,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           textDirection: isRtl(line) ? TextDirection.rtl : TextDirection.ltr,
-                          style: T.small.copyWith(color: r.state == 'waiting' ? p.warn : p.text2),
+                          style: T.h3.copyWith(color: r.state == 'waiting' ? p.accent : p.text),
                         ),
                 ],
               ),
@@ -352,6 +379,7 @@ class RafiqCard extends StatelessWidget {
             const SizedBox(width: 8),
             Icon(Directionality.of(context) == TextDirection.rtl ? LucideIcons.chevronLeft : LucideIcons.chevronRight, size: 18, color: p.text3),
           ],
+        ),
         ),
       ),
     );

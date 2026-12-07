@@ -77,17 +77,17 @@ class _AskCardState extends State<AskCard> {
     final p = context.p;
     final (icon, title) = askTitle(a);
     return Container(
+      // needs you: the accent as a hairline and as a glow that rises from the bottom edge
       decoration: BoxDecoration(
-        color: p.raised,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: p.accent.withValues(alpha: .32)),
-        boxShadow: [
-          BoxShadow(
-            color: p.accent.withValues(alpha: p.dark ? .1 : .08),
-            blurRadius: 30,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        border: Border.all(color: p.accent.withValues(alpha: .44)),
+        gradient: RadialGradient(
+          center: const Alignment(0, 1.7),
+          radius: 1.5,
+          colors: [Color.alphaBlend(p.accent.withValues(alpha: p.dark ? .22 : .14), p.surface), p.surface],
+          stops: const [0, .62],
+        ),
+        boxShadow: p.dark ? null : const [BoxShadow(color: Color(0x0F0A0A0C), blurRadius: 9, offset: Offset(0, 4))],
       ),
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -199,10 +199,11 @@ class _AskCardState extends State<AskCard> {
             flex: 2,
             child: Btn(t('Allow'), small: true, busy: _busy, onTap: () => _reply('once')),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
           Ic(
             LucideIcons.ellipsis,
-            color: p.text2,
+            color: p.text,
+            fill: p.fill,
             tip: t('More'),
             onTap: () => actions(context, [
               Act(t('Allow for the rest of this thread'), LucideIcons.checkCheck, () => _reply('always'), sub: t('Never asks for this kind of step again here')),

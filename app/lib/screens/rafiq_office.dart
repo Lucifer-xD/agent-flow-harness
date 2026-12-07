@@ -507,11 +507,11 @@ class OfficeBoard extends StatelessWidget {
       ),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
       child: Row(
         children: [
           for (final (i, w) in tiles.indexed) ...[
-            if (i > 0) const SizedBox(width: 7),
+            if (i > 0) const SizedBox(width: 8),
             Expanded(
               child: calmOf(context)
                   ? w
@@ -570,44 +570,29 @@ class _Tile extends StatelessWidget {
       onTap: onTap,
       scale: .96,
       child: Container(
-        height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: light.withValues(alpha: .28)),
-          gradient: LinearGradient(
-            begin: AlignmentDirectional.topStart,
-            end: AlignmentDirectional.bottomEnd,
-            colors: [light.withValues(alpha: p.dark ? .12 : .09), p.surface.withValues(alpha: 0)],
-          ),
-        ),
-        child: Row(
+        height: 82,
+        padding: const EdgeInsets.fromLTRB(13, 11, 13, 10),
+        decoration: GlassBox(p, r: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 16, color: light),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontSize: 10.5)),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    transitionBuilder: (child, a) => FadeTransition(
-                      opacity: a,
-                      child: SlideTransition(position: Tween(begin: const Offset(0, .5), end: Offset.zero).animate(a), child: child),
-                    ),
-                    child: Text(value, key: ValueKey(value), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w700)),
-                  ),
-                ],
-              ),
-            ),
-            // the light: blinks once when what it shows changes
-            Dot(light, size: 7)
+            // its sign: comes in once when what it shows changes
+            Icon(icon, size: 18, color: light)
                 .animate(key: ValueKey('$value$light'))
-                .scale(begin: const Offset(2.2, 2.2), end: const Offset(1, 1), duration: 520.ms, curve: Curves.easeOutBack)
+                .scale(begin: const Offset(1.5, 1.5), end: const Offset(1, 1), duration: 520.ms, curve: Curves.easeOutBack)
                 .fadeIn(duration: 200.ms),
+            const Spacer(),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2, fontSize: 11.5, height: 1.2)),
+            const SizedBox(height: 1),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              layoutBuilder: (now, old) => Stack(alignment: AlignmentDirectional.centerStart, children: [...old, ?now]),
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: SlideTransition(position: Tween(begin: const Offset(0, .5), end: Offset.zero).animate(a), child: child),
+              ),
+              child: Text(value, key: ValueKey(value), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text, fontWeight: FontWeight.w600, fontSize: 14.5, height: 1.25)),
+            ),
           ],
         ),
       ),
