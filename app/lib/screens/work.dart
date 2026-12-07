@@ -113,7 +113,7 @@ class _WorkPageState extends State<WorkPage> {
                 onTap: widget.onGoal,
                 child: Row(
                   children: [
-                    Square(LucideIcons.target, color: p.accent),
+                    Square(LucideIcons.target, ink: true),
                     const SizedBox(width: 13),
                     Expanded(
                       child: Column(
@@ -284,7 +284,7 @@ class _WorkPageState extends State<WorkPage> {
                 ],
               ),
               const SizedBox(height: 9),
-              Bar(used / limit, color: used / limit > .8 ? p.warn : p.accent),
+              Bar(used / limit, color: used / limit > .8 ? p.warn : p.text),
               const SizedBox(height: 18),
             ],
             Row(children: [stat(t('In'), count(n('input'))), stat(t('Out'), count(n('output'))), stat(t('From cache'), count(cache))]),

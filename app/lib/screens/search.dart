@@ -70,14 +70,18 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(8, mq.top + 8, gutter, 6),
+            padding: EdgeInsets.fromLTRB(8, mq.top + 8, gutter, 4),
             child: Row(
               children: [
                 const BackBtn(),
-                const SizedBox(width: 4),
-                Expanded(child: Field(_q, hint: t('Search chats and threads'), icon: LucideIcons.search, auto: true, onChanged: _run)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(t('Search'), style: T.h2.copyWith(color: p.text, fontSize: 19))),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(gutter, 6, gutter, 6),
+            child: Field(_q, hint: t('Search chats and threads'), icon: LucideIcons.search, auto: true, onChanged: _run),
           ),
           Expanded(
             child: ListView(

@@ -93,12 +93,11 @@ class ComputerScreen extends StatelessWidget {
                     Expanded(
                       child: Panel(
                         onTap: () => go(context, page),
-                        pad: const EdgeInsets.fromLTRB(14, 15, 8, 14),
+                        pad: const EdgeInsets.fromLTRB(8, 15, 8, 14),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(icon, size: 21, color: p.text),
-                            const SizedBox(height: 18),
+                            Icon(icon, size: 20, color: p.text),
+                            const SizedBox(height: 9),
                             Text(
                               label,
                               maxLines: 1,
@@ -843,7 +842,7 @@ class _UsageScreenState extends State<UsageScreen> {
                                     builder: (_, v, _) => Container(
                                       height: 3 + 117 * v,
                                       decoration: BoxDecoration(
-                                        color: _tok(x.$2) == 0 ? p.fill : (_pick == i || _pick < 0 ? p.accent : p.accent.withValues(alpha: .35)),
+                                        color: _tok(x.$2) == 0 ? p.fill : (_pick == i ? p.text : p.text.withValues(alpha: _pick < 0 ? .55 : .22)),
                                         borderRadius: BorderRadius.circular(3),
                                       ),
                                     ),
@@ -886,7 +885,7 @@ class _UsageScreenState extends State<UsageScreen> {
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Bar(_tok(m) / (_tok(models.first) == 0 ? 1 : _tok(models.first)), h: 4, color: p.accent.withValues(alpha: .8)),
+                            Bar(_tok(m) / (_tok(models.first) == 0 ? 1 : _tok(models.first)), h: 4, color: p.text),
                           ],
                         ),
                       ),

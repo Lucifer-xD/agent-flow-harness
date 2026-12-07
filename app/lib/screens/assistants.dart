@@ -68,7 +68,7 @@ class AssistantsScreen extends StatelessWidget {
                     Tile(
                       a.name,
                       sub: a.system.replaceAll('\n', ' '),
-                      lead: Square(assistantIcon(a.icon), color: context.p.accent),
+                      lead: Square(assistantIcon(a.icon), ink: true),
                       trail: Ic(LucideIcons.pencil, size: 34, icon_: 16, color: context.p.text3, tip: t('Edit'), onTap: () => go(context, AssistantScreen(a: a))),
                       onTap: () => go(context, ChatScreen(newChat(assistant: a), focus: true)),
                     ),

@@ -155,21 +155,18 @@ class _ComposeScreenState extends State<ComposeScreen> {
         children: [
           SizedBox(height: mq.top + 8),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsetsDirectional.only(start: 12, end: gutter),
             child: Row(
               children: [
-                Ic(LucideIcons.x, tip: t('Close'), onTap: () => Navigator.maybePop(context)),
-                Expanded(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 250),
-                      child: Seg([t('Chat'), t('Computer')], _where, _pick, icons: const [LucideIcons.messageCircle, LucideIcons.monitor]),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 40),
+                Ic(LucideIcons.x, tip: t('Close'), size: 42, icon_: 19, color: p.text, glass: true, onTap: () => Navigator.maybePop(context)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(t('New'), style: T.h2.copyWith(color: p.text, fontSize: 19))),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
+            child: Seg([t('Chat'), t('Computer')], _where, _pick, icons: const [LucideIcons.messageCircle, LucideIcons.monitor]),
           ),
           Expanded(
             child: AnimatedSwitcher(
@@ -181,7 +178,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
               ),
               child: ListView(
                 key: ValueKey('$_where${h?.computer.id}'),
-                padding: const EdgeInsets.fromLTRB(gutter, 26, gutter, 20),
+                padding: const EdgeInsets.fromLTRB(gutter, 22, gutter, 20),
                 keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 children: computer ? _computerBody(h) : _chatBody(),
               ),
@@ -234,13 +231,20 @@ class _ComposeScreenState extends State<ComposeScreen> {
           ),
         ),
       ],
-      const SizedBox(height: 18),
-      for (final (i, (icon, label, text)) in [
-        (LucideIcons.globe, t('Find out something'), t('Search the web for ')),
-        (LucideIcons.penLine, t('Write with me'), t('Help me write ')),
-        (LucideIcons.code, t('Solve a bug'), t('Why does this code fail? ')),
-      ].indexed)
-        _Idea(i + 3, icon, label, () => _fill(text)),
+      const SizedBox(height: 20),
+      Rise(
+        3,
+        child: Group(
+          children: [
+            for (final (icon, label, text) in [
+              (LucideIcons.globe, t('Find out something'), t('Search the web for ')),
+              (LucideIcons.penLine, t('Write with me'), t('Help me write ')),
+              (LucideIcons.code, t('Solve a bug'), t('Why does this code fail? ')),
+            ])
+              Tile(label, icon: icon, sub: '${text.trim()}…', arrow: true, onTap: () => _fill(text)),
+          ],
+        ),
+      ),
     ];
   }
 
@@ -398,29 +402,4 @@ class _ComposeScreenState extends State<ComposeScreen> {
       if (v.isNotEmpty && v != 'default') CChip(effortName(v), icon: LucideIcons.brain),
     ];
   }
-}
-
-class _Idea extends StatelessWidget {
-  const _Idea(this.i, this.icon, this.label, this.onTap);
-  final int i;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Rise(
-    i,
-    child: Press(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        child: Row(
-          children: [
-            Icon(icon, size: 19, color: context.p.text2),
-            const SizedBox(width: 14),
-            Text(label, style: T.row.copyWith(color: context.p.text)),
-          ],
-        ),
-      ),
-    ),
-  );
 }

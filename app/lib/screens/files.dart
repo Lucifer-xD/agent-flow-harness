@@ -113,7 +113,7 @@ class _FilesScreenState extends State<FilesScreen> {
                   Tile(
                     '${e['name']}',
                     sub: e['dir'] == true ? null : '${bytesText((e['size'] as num?)?.toInt() ?? 0)} · ${ago(DateTime.fromMillisecondsSinceEpoch((e['modified'] as num?)?.toInt() ?? 0))}',
-                    lead: Square(e['dir'] == true ? LucideIcons.folder : fileIcon('${e['name']}'), color: e['dir'] == true ? p.accent : fileColor('${e['name']}', p), size: 34),
+                    lead: Square(e['dir'] == true ? LucideIcons.folder : fileIcon('${e['name']}'), color: e['dir'] == true ? null : fileColor('${e['name']}', p), ink: e['dir'] == true, size: 34),
                     arrow: e['dir'] == true,
                     onTap: () => go(context, e['dir'] == true ? FilesScreen(widget.hub, widget.root, path: '${e['path']}') : FileScreen(widget.hub, '${e['path']}', root: widget.root)),
                   ),

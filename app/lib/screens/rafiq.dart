@@ -343,7 +343,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     final out = ready && r.state == 'idle' ? r.outJobs : const <J>[];
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return Look(
-      pal: p.withAccent(rafiqInk(accent, p)),
+      pal: p,
       child: Scaffold(
         backgroundColor: p.bg,
         body: Column(
@@ -412,11 +412,11 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                       child: KeyedSubtree(
                         key: ValueKey(_page),
                         child: switch (_page) {
-                          1 => RafiqBrowserPage(accent: accent),
-                          2 => RafiqAppsPage(accent: accent),
-                          3 => RafiqRoutinesPage(accent: accent, onAsk: _ask),
-                          4 => RafiqMemoryPage(accent: accent),
-                          5 => RafiqSettingsPage(accent: accent),
+                          1 => RafiqBrowserPage(accent: p.text),
+                          2 => RafiqAppsPage(accent: p.text),
+                          3 => RafiqRoutinesPage(accent: p.text, onAsk: _ask),
+                          4 => RafiqMemoryPage(accent: p.text),
+                          5 => RafiqSettingsPage(accent: p.text),
                           _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2), reading: _reading),
                         },
                       ),

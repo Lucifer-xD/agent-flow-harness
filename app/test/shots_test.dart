@@ -9,7 +9,18 @@ import 'package:afh_app/core/l10n.dart';
 import 'package:afh_app/core/rafiq.dart';
 import 'package:afh_app/core/relay.dart';
 import 'package:afh_app/core/store.dart';
+import 'package:afh_app/screens/account.dart';
+import 'package:afh_app/screens/assistants.dart';
 import 'package:afh_app/screens/chat.dart';
+import 'package:afh_app/screens/welcome.dart';
+import 'package:afh_app/screens/talk.dart';
+import 'package:afh_app/screens/search.dart';
+import 'package:afh_app/screens/rafiq_call.dart';
+import 'package:afh_app/screens/providers.dart';
+import 'package:afh_app/screens/lists.dart';
+import 'package:afh_app/screens/files.dart';
+import 'package:afh_app/screens/computer.dart';
+import 'package:afh_app/screens/compose.dart';
 import 'package:afh_app/screens/home.dart';
 import 'package:afh_app/screens/pick.dart';
 import 'package:afh_app/screens/rafiq.dart';
@@ -34,7 +45,7 @@ Future<void> _font(String family, List<String> files) async {
 final _out = Platform.environment['AFH_SHOTS'] ?? '';
 
 /// One screen on a phone-sized canvas, saved as `name-mode.png`.
-Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844}) async {
+Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false}) async {
   debugDisableShadows = false;
   for (final mode in ['dark', 'light']) {
     Settings.i.put('look.mode', mode, quiet: true);
@@ -59,7 +70,7 @@ Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {d
             ),
           ),
         ),
-        home: Builder(builder: (_) => screen()),
+        home: pushed ? _Opener((c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => screen()))) : Builder(builder: (_) => screen()),
       ),
     );
     for (var i = 0; i < 14; i++) {
@@ -81,6 +92,8 @@ Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {d
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
     Rafiq.i.still();
+    await tester.pump(const Duration(seconds: 30)); // one-shot timers a page left behind
+    Rafiq.i.still();
   }
   debugDisableShadows = true;
 }
@@ -91,6 +104,7 @@ void seed() {
   final pc = Computer('pc1', 'لابتوب الشغل', true, DateTime.now(), '1.65.0');
   final srv = Computer('srv', 'سيرفر البيت', true, DateTime.now(), '1.65.0');
   final old = Computer('pc2', 'كمبيوتر المكتب', false, DateTime.now().subtract(const Duration(hours: 3)), '1.64.0');
+  Settings.i.relayToken = 'demo';
   Account.i.computers = [pc, srv, old];
   final h = Hub(pc)
     ..state = 'live'
@@ -106,6 +120,50 @@ void seed() {
     ..clear()
     ..['pc1'] = h
     ..['srv'] = (Hub(srv)..state = 'live'..loaded = true);
+  final at = DateTime.now();
+  Chats.i.all
+    ..clear()
+    ..addAll([
+      Chat(id: 'c1', title: 'خطة رحلة إسكندرية', provider: 'chatgpt', model: 'gpt-5.6-sol', updated: at.subtract(const Duration(minutes: 1)), messages: [
+        Msg(role: 'user', text: 'عايز خطة يومين في إسكندرية لأسرة من أربعة.', at: at.subtract(const Duration(minutes: 6))),
+        Msg(role: 'assistant', model: 'gpt-5.6-sol', at: at.subtract(const Duration(minutes: 5)), tookMs: 4200, text: 'تمام، دي خطة خفيفة ومناسبة للأطفال:\n\n**اليوم الأول**\n- الصبح: قلعة قايتباي والمشي على الكورنيش.\n- الغدا: سمك في بحري.\n- العصر: مكتبة الإسكندرية والقبة السماوية.\n\n**اليوم التاني**\n- الصبح: حدائق المنتزه.\n- بعد الضهر: ستانلي والقهوة على البحر.'),
+        Msg(role: 'user', text: 'والميزانية تقريباً؟', at: at.subtract(const Duration(minutes: 2))),
+        Msg(role: 'assistant', model: 'gpt-5.6-sol', at: at.subtract(const Duration(minutes: 1)), tookMs: 2100, text: 'حوالي **٤٥٠٠ جنيه** شاملة الأكل والتذاكر والمواصلات جوه البلد، من غير الفندق.'),
+      ]),
+      Chat(id: 'c2', title: 'إيميل اعتذار للعميل', provider: 'chatgpt', model: 'gpt-5.6-sol', pinned: true, updated: at.subtract(const Duration(hours: 3)), messages: [Msg(role: 'user', text: 'اكتبلي إيميل اعتذار مهذب عن التأخير.'), Msg(role: 'assistant', text: 'أكيد، اتفضل صيغة قصيرة ومحترمة.')]),
+      Chat(id: 'c3', title: 'شرح الفايدة المركبة', provider: 'google', model: 'gemini-4-flash', updated: at.subtract(const Duration(days: 1)), messages: [Msg(role: 'user', text: 'اشرحلي الفايدة المركبة ببساطة.'), Msg(role: 'assistant', text: 'تخيل إن فلوسك بتجيب فلوس.')]),
+      Chat(id: 'c4', title: 'أسماء لمحل قهوة', provider: 'chatgpt', model: 'gpt-5.6-instant', updated: at.subtract(const Duration(days: 4)), messages: [Msg(role: 'user', text: 'اقترح ١٠ أسماء.'), Msg(role: 'assistant', text: 'بُن وبَس، فنجان…')]),
+    ]);
+  h.thread('s2')
+    ..loaded = true
+    ..running = true
+    ..startedAt = DateTime.now().subtract(const Duration(minutes: 4, seconds: 12))
+    ..todos = [
+      {'content': 'اقرا كود السلة', 'status': 'completed'},
+      {'content': 'صلّح حساب الخصم', 'status': 'in_progress'},
+      {'content': 'شغّل الاختبارات', 'status': 'pending'},
+    ]
+    ..diff = [
+      {'file': 'src/cart/checkout.ts', 'additions': 4, 'deletions': 9, 'status': 'modified'},
+      {'file': 'src/cart/total.ts', 'additions': 12, 'deletions': 3, 'status': 'modified'},
+      {'file': 'test/cart.test.ts', 'additions': 31, 'deletions': 0, 'status': 'added'},
+    ]
+    ..msgs = [
+      TMsg({'id': 'u1', 'type': 'user', 'text': 'السلة بتحسب الخصم مرتين لما أضيف كوبون. صلّحها وشغّل الاختبارات.', 'time': {'created': now - 260000}}),
+      TMsg({
+        'id': 'a1',
+        'type': 'assistant',
+        'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
+        'time': {'created': now - 250000},
+        'content': <J>[
+          {'type': 'text', 'ordinal': 0, 'text': 'هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.'},
+          {'type': 'tool', 'id': 't1', 'name': 'read', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'title': 'src/cart/total.ts'}},
+          {'type': 'tool', 'id': 't2', 'name': 'grep', 'state': {'status': 'completed', 'input': {'pattern': 'applyCoupon'}, 'title': 'applyCoupon'}},
+          {'type': 'text', 'ordinal': 1, 'text': 'لقيتها: `applyCoupon` بتتنادى في `total.ts` وكمان في `checkout.ts`. هشيل النداء التاني.'},
+          {'type': 'tool', 'id': 't3', 'name': 'edit', 'state': {'status': 'running', 'input': {'path': 'src/cart/checkout.ts'}, 'title': 'src/cart/checkout.ts'}},
+        ],
+      })..live = true,
+    ];
   Rafiq.i
     ..host = srv
     ..loaded = true
@@ -117,6 +175,11 @@ void seed() {
         {'id': 'm1', 'role': 'user', 'text': 'ابعتلي تقرير مبيعات الأسبوع وقارنه باللي قبله.', 'at': now - 420000, 'seen': now - 418000},
         {'id': 'm2', 'role': 'agent', 'text': 'خلّصت ✅ المبيعات **زادت ١٢٪** عن الأسبوع اللي فات. أكتر حاجة اتباعت: المشويات. تحب أبعته على الإيميل؟', 'at': now - 60000, 'steps': ['فتح الشيت', 'قرا مبيعات الأسبوع', 'قارن بالأسبوع اللي فات'], 'chips': ['ابعته', 'ورّيني الأول', 'لأ'], 'felt': '👍'},
       ],
+      'routines': [
+        {'id': 'r1', 'title': 'ملخص الإيميل', 'prompt': 'كل يوم ٨ الصبح قولّي أهم الإيميلات', 'when': 'daily 08:00', 'enabled': true, 'next': now + 3600000},
+        {'id': 'r2', 'title': 'تقرير المبيعات', 'prompt': 'كل أحد ابعتلي تقرير الأسبوع', 'when': 'weekly sun 10:00', 'enabled': true, 'next': now + 86400000},
+      ],
+      'memory': ['بيحب الرد قصير ومباشر', 'المحاسب اسمه كريم', 'التقرير الأسبوعي يوم الأحد', 'المطعم بيقفل الاتنين'],
       'desk': {'computers': [{'id': 'pc1', 'name': 'لابتوب الشغل', 'online': true}, {'id': 'srv', 'name': 'سيرفر البيت', 'online': true}], 'tasks': []},
       'abilities': {'model': {'name': 'GPT-5.6 Sol', 'provider': 'chatgpt'}},
     };
@@ -149,6 +212,9 @@ void main() {
     } catch (_) {}
     pickLanguage();
     await loadProviders();
+    for (final name in ['flutter_tts', 'plugin.csdcorp.com/speech_to_text', 'com.llfbandit.record/messages']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(name), (call) async => null);
+    }
     await _font('Geist', [for (final w in [400, 500, 600, 700]) 'assets/fonts/Geist-$w.ttf']);
     await _font('PlexArabic', [for (final w in [400, 500, 600, 700]) 'assets/fonts/IBMPlexSansArabic-$w.ttf']);
     await _font('GeistMono', ['assets/fonts/GeistMono-400.ttf', 'assets/fonts/GeistMono-500.ttf']);
@@ -163,46 +229,12 @@ void main() {
 
   testWidgets('chat', (tester) async {
     seed();
-    final now = DateTime.now();
-    final c = Chat(id: 'c1', title: 'خطة رحلة إسكندرية', provider: 'chatgpt', model: 'gpt-5.6-sol', messages: [
-      Msg(role: 'user', text: 'عايز خطة يومين في إسكندرية لأسرة من أربعة.', at: now.subtract(const Duration(minutes: 6))),
-      Msg(role: 'assistant', model: 'gpt-5.6-sol', at: now.subtract(const Duration(minutes: 5)), tookMs: 4200, text: 'تمام، دي خطة خفيفة ومناسبة للأطفال:\n\n**اليوم الأول**\n- الصبح: قلعة قايتباي والمشي على الكورنيش.\n- الغدا: سمك في بحري.\n- العصر: مكتبة الإسكندرية والقبة السماوية.\n\n**اليوم التاني**\n- الصبح: حدائق المنتزه.\n- بعد الضهر: ستانلي والقهوة على البحر.'),
-      Msg(role: 'user', text: 'والميزانية تقريباً؟', at: now.subtract(const Duration(minutes: 2))),
-      Msg(role: 'assistant', model: 'gpt-5.6-sol', at: now.subtract(const Duration(minutes: 1)), tookMs: 2100, text: 'حوالي **٤٥٠٠ جنيه** شاملة الأكل والتذاكر والمواصلات جوه البلد، من غير الفندق.'),
-    ]);
-    await shot(tester, 'chat', () => ChatScreen(c));
+    await shot(tester, 'chat', () => ChatScreen(Chats.i.all.first), pushed: true);
   });
 
   testWidgets('thread', (tester) async {
     seed();
-    final h = Hubs.i.all['pc1']!;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    h.thread('s2')
-      ..loaded = true
-      ..running = true
-      ..startedAt = DateTime.now().subtract(const Duration(minutes: 4, seconds: 12))
-      ..todos = [
-        {'content': 'اقرا كود السلة', 'status': 'completed'},
-        {'content': 'صلّح حساب الخصم', 'status': 'in_progress'},
-        {'content': 'شغّل الاختبارات', 'status': 'pending'},
-      ]
-      ..msgs = [
-        TMsg({'id': 'u1', 'type': 'user', 'text': 'السلة بتحسب الخصم مرتين لما أضيف كوبون. صلّحها وشغّل الاختبارات.', 'time': {'created': now - 260000}}),
-        TMsg({
-          'id': 'a1',
-          'type': 'assistant',
-          'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
-          'time': {'created': now - 250000},
-          'content': <J>[
-            {'type': 'text', 'ordinal': 0, 'text': 'هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.'},
-            {'type': 'tool', 'id': 't1', 'name': 'read', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'title': 'src/cart/total.ts'}},
-            {'type': 'tool', 'id': 't2', 'name': 'grep', 'state': {'status': 'completed', 'input': {'pattern': 'applyCoupon'}, 'title': 'applyCoupon'}},
-            {'type': 'text', 'ordinal': 1, 'text': 'لقيتها: `applyCoupon` بتتنادى في `total.ts` وكمان في `checkout.ts`. هشيل النداء التاني.'},
-            {'type': 'tool', 'id': 't3', 'name': 'edit', 'state': {'status': 'running', 'input': {'path': 'src/cart/checkout.ts'}, 'title': 'src/cart/checkout.ts'}},
-          ],
-        })..live = true,
-      ];
-    await shot(tester, 'thread', () => ThreadScreen(h, 's2'));
+    await shot(tester, 'thread', () => ThreadScreen(Hubs.i.all['pc1']!, 's2'), pushed: true);
   });
 
   testWidgets('pick', (tester) async {
@@ -230,6 +262,57 @@ void main() {
       );
     }));
   });
+
+  Widget tab(Widget page, int at) => Builder(
+    builder: (context) => Scaffold(
+      backgroundColor: context.p.bg,
+      body: Stack(children: [
+        page,
+        Positioned(left: 0, right: 0, bottom: 32, child: Center(child: DockBar(at: at, onPick: (_) {}))),
+      ]),
+    ),
+  );
+  final more = <String, Widget Function()>{
+    'chats': () => tab(ChatsTab(controller: ScrollController()), 1),
+    'threads': () => tab(ThreadsTab(controller: ScrollController()), 2),
+    'archive': () => const ArchiveScreen(),
+    'search': () => const SearchScreen(),
+    'compose': () => const ComposeScreen(),
+    'talk': () => TalkScreen(Chats.i.all.first),
+    'assistants': () => const AssistantsScreen(),
+    'assistant': () => const AssistantScreen(),
+    'computer': () => ComputerScreen(Account.i.computers.first),
+    'project': () => ProjectScreen(Hubs.i.all['pc1']!, 'C:/projects/shop'),
+    'automations': () => AutomationsScreen(Hubs.i.all['pc1']!),
+    'usage': () => UsageScreen(Hubs.i.all['pc1']!),
+    'files': () => FilesScreen(Hubs.i.all['pc1']!, 'C:/projects/shop'),
+    'work': () => ThreadScreen(Hubs.i.all['pc1']!, 's2', page: 1),
+    'changes': () => ThreadScreen(Hubs.i.all['pc1']!, 's2', page: 2),
+    'providers': () => const ProvidersScreen(),
+    'provider': () => ProviderScreen(providers.first),
+    'rbrowser': () => const RafiqScreen(page: 1),
+    'rapps': () => const RafiqScreen(page: 2),
+    'rroutines': () => const RafiqScreen(page: 3),
+    'rmemory': () => const RafiqScreen(page: 4),
+    'rsettings': () => const RafiqScreen(page: 5),
+    'call': () => const RafiqCallScreen(),
+    'account': () => const AccountScreen(),
+    'signin': () => const SignInScreen(),
+    'addpc': () => const AddComputer(),
+    'ylook': () => const LookScreen(),
+    'ynotify': () => const NotifyScreen(),
+    'yvoice': () => const VoiceScreen(),
+    'yprivacy': () => const PrivacyScreen(),
+    'ymemory': () => const MemoryScreen(),
+    'ytools': () => const ToolsScreen(),
+    'welcome': () => const Welcome(),
+  };
+  for (final e in more.entries) {
+    testWidgets(e.key, (tester) async {
+      seed();
+      await shot(tester, e.key, e.value, pushed: !const {'chats', 'threads', 'welcome'}.contains(e.key));
+    });
+  }
 
   testWidgets('home', (tester) async {
     seed();

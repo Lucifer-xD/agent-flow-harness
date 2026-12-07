@@ -634,28 +634,40 @@ class _PageState extends State<AppPage> {
     final p = context.p;
     final pad = MediaQuery.paddingOf(context);
     const barH = 54.0;
+    // a root page (a tab) opens with the mark and a large name; a page you went into keeps its name in the bar
+    final inner = widget.back;
+    final sub = widget.sub;
+    final line = inner && sub != null && sub.length <= 38; // short: under the name; longer: a paragraph on the page
     Widget list = CustomScrollView(
       controller: _c,
       physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
-        SliverToBoxAdapter(child: SizedBox(height: pad.top + barH)),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(gutter, 4, gutter, 14),
-            child: ValueListenableBuilder(
-              valueListenable: _off,
-              builder: (_, o, child) => Opacity(opacity: (1 - (o - 4) / 20).clamp(0, 1), child: child),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(widget.title, style: T.display.copyWith(color: p.text)),
-                  if (widget.sub != null) ...[const SizedBox(height: 4), Text(widget.sub!, style: T.sub.copyWith(color: p.text2, fontSize: 15))],
-                ],
+        SliverToBoxAdapter(child: SizedBox(height: pad.top + barH + (inner ? 8 : 0))),
+        if (!inner)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(gutter, 4, gutter, 14),
+              child: ValueListenableBuilder(
+                valueListenable: _off,
+                builder: (_, o, child) => Opacity(opacity: (1 - (o - 4) / 20).clamp(0, 1), child: child),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.title, style: T.display.copyWith(color: p.text)),
+                    if (sub != null) ...[const SizedBox(height: 4), Text(sub, style: T.sub.copyWith(color: p.text2, fontSize: 15))],
+                  ],
+                ),
               ),
             ),
+          )
+        else if (sub != null && !line)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(gutter + 2, 0, gutter + 2, 14),
+              child: Text(sub, style: T.sub.copyWith(color: p.text2, fontSize: 14.5, height: 1.5)),
+            ),
           ),
-        ),
         ...widget.slivers,
         SliverToBoxAdapter(child: SizedBox(height: widget.bottom + pad.bottom)),
       ],
@@ -669,6 +681,7 @@ class _PageState extends State<AppPage> {
         child: list,
       );
     }
+    final canBack = widget.back && Navigator.of(context).canPop();
     return Scaffold(
       backgroundColor: p.bg,
       body: Stack(
@@ -681,38 +694,50 @@ class _PageState extends State<AppPage> {
             child: ValueListenableBuilder(
               valueListenable: _off,
               builder: (_, o, child) {
-                final k = ((o - 26) / 26).clamp(0.0, 1.0);
+                final k = inner ? ((o - 2) / 18).clamp(0.0, 1.0) : ((o - 26) / 26).clamp(0.0, 1.0);
                 return Container(
                   padding: EdgeInsets.only(top: pad.top),
                   decoration: BoxDecoration(
-                    color: p.bg.withValues(alpha: k),
+                    color: p.bg.withValues(alpha: inner ? .86 + .14 * k : k),
                     border: Border(bottom: BorderSide(color: p.line.withValues(alpha: p.line.a * k))),
                   ),
                   child: SizedBox(
-                    height: barH,
+                    height: barH + (inner ? 4 : 0),
                     child: Padding(
-                      padding: EdgeInsetsDirectional.only(start: widget.back || widget.lead != null ? 8 : gutter, end: 10),
+                      padding: EdgeInsetsDirectional.only(start: canBack || widget.lead != null ? 8 : gutter, end: 12),
                       child: Row(
                         children: [
                           if (widget.lead != null)
                             widget.lead!
-                          else if (widget.back && Navigator.of(context).canPop())
+                          else if (canBack)
                             const BackBtn()
                           else if (!widget.back)
                             const AfhLogo(width: 42, intro: false), // a root page carries the mark
                           Expanded(
-                            child: Opacity(
-                              opacity: k,
-                              child: Transform.translate(
-                                offset: Offset(0, (1 - k) * 8),
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.only(start: 6),
-                                  child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h2.copyWith(color: p.text)),
-                                ),
-                              ),
-                            ),
+                            child: inner
+                                ? Padding(
+                                    padding: EdgeInsetsDirectional.only(start: canBack || widget.lead != null ? 10 : 2, end: 6),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h2.copyWith(color: p.text, fontSize: 19, height: 1.25)),
+                                        if (line) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2, fontSize: 12.5)),
+                                      ],
+                                    ),
+                                  )
+                                : Opacity(
+                                    opacity: k,
+                                    child: Transform.translate(
+                                      offset: Offset(0, (1 - k) * 8),
+                                      child: Padding(
+                                        padding: const EdgeInsetsDirectional.only(start: 6),
+                                        child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h2.copyWith(color: p.text)),
+                                      ),
+                                    ),
+                                  ),
                           ),
-                          ...widget.actions,
+                          for (final a in widget.actions) Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: glassAction(context, a)),
                         ],
                       ),
                     ),
@@ -726,6 +751,13 @@ class _PageState extends State<AppPage> {
       ),
     );
   }
+}
+
+/// A bar's action as the round glass button every bar uses (a plain icon button is given the glass; others pass).
+Widget glassAction(BuildContext context, Widget a) {
+  if (a is! Ic || a.glass || a.fill != null) return a;
+  final p = context.p;
+  return Ic(a.icon, onTap: a.onTap, size: 42, icon_: 19, color: a.color == null || a.color == p.text2 ? p.text : a.color, tip: a.tip, badge: a.badge, glass: true);
 }
 
 class BackBtn extends StatelessWidget {

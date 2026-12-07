@@ -58,10 +58,10 @@ class YouTab extends StatelessWidget {
                     width: 50,
                     height: 50,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: p.tint(p.accent), shape: BoxShape.circle),
+                    decoration: GlassBox(p, r: 25, color: p.fill),
                     child: a.signedIn
-                        ? Text(a.email.isEmpty ? '·' : a.email[0].toUpperCase(), style: T.h1.copyWith(color: p.accent))
-                        : Icon(LucideIcons.userRound, size: 22, color: p.accent),
+                        ? Text(a.email.isEmpty ? '·' : a.email[0].toUpperCase(), style: T.h1.copyWith(color: p.text))
+                        : Icon(LucideIcons.userRound, size: 22, color: p.text),
                   ),
                   const SizedBox(width: 14),
                   Expanded(

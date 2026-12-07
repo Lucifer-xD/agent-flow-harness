@@ -1255,12 +1255,12 @@ class _ProviderScreenState extends State<ProviderScreen> {
                     padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
                     child: Row(
                       children: [
-                        Icon(LucideIcons.externalLink, size: 15, color: pal.accent),
+                        Icon(LucideIcons.externalLink, size: 15, color: pal.text2),
                         const SizedBox(width: 7),
                         Flexible(
                           child: Text(
                             p.keysUrl == p.docs ? t('{} docs', p.name) : t('Get a key from {}', p.name),
-                            style: T.label.copyWith(color: pal.accent),
+                            style: T.label.copyWith(color: pal.text2),
                           ),
                         ),
                       ],

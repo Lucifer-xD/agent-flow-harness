@@ -422,7 +422,7 @@ class ConvoBar extends StatelessWidget {
                   for (final a in actions)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 8),
-                      child: a is Ic ? Ic(a.icon, onTap: a.onTap, size: 42, icon_: 19, color: a.color == p.text2 || a.color == null ? p.text : a.color, tip: a.tip, badge: a.badge, glass: true) : a,
+                      child: glassAction(context, a),
                     ),
                   const SizedBox(width: 4),
                 ],

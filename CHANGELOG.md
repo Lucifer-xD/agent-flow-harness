@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 2.17.0 (2026-12-07)
+
+**AFH One on every screen of the phone app**
+
+- **Every page you go into** has the same bar now: a round back button, the page's name beside it, its actions as round glass buttons. The large title stays only on the four pages of the dock.
+- **Rafiq's pages** (his browser, apps, routines, memory and settings) use the same white keys and neutral switches as the rest of the app. His green is his own: on him, his status and his card, not on the buttons around him.
+- **New:** a close button and the page's name, Chat or Computer as one full-width switch, and the ideas as a card of rows.
+- **Search:** the same bar, with the search field on its own line under it.
+- **A computer's page:** Screen, Automations and Usage as three even cards, and the usage chart in ink instead of your accent.
+- **The accent only where it means something:** signs in lists, folders, the context meter and your account's picture are ink now. Your accent is kept for what needs you and what is chosen.
+- Checked in pictures on all 39 screens, in dark and light.
+
 ## Phone app 2.16.0 (2026-12-07)
 
 **AFH One on the phone, screen by screen**
