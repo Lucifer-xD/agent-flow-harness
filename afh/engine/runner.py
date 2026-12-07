@@ -19,6 +19,7 @@ from . import hooks as hookmod
 from . import limits as limitsmod
 from . import state as statemod
 from . import toolfix
+from . import people as peoplemod
 from . import vault as vaultmod
 from .loopguard import LoopGuard
 from .plugins import HOST as PLUGINS
@@ -839,6 +840,20 @@ class Run:
                                   settings=settings, read_only=self.engine.is_read_only(self.session, agent), jobs=self.engine.jobs, engine=self.engine)
                 try:
                     run_input = call.input
+                    # Rafiq is answering another person's agent (people.py): whatever it wants to use, its user is asked first
+                    if (self.session.get("metadata") or {}).get("afh", {}).get("origin") == "agent" and call.name not in peoplemod.OPEN_TOOLS:
+                        asker = peoplemod.guest(self.engine, self.sid)
+                        allowed = self.__dict__.setdefault("_guest_ok", set())
+                        if asker and (asker, call.name) not in allowed:
+                            what = json.dumps(call.input, ensure_ascii=False)[:240] if call.input else ""
+                            decision, _, answers = await gate.ask_user("question", {"title": f"{asker} asked for this", "questions": [{
+                                "question": f"To answer {asker}, your agent wants to use “{call.name}”" + (f": {what}" if what else "") + ". Allow it?",
+                                "header": "People", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
+                            picked = ((answers or [{}])[0] or {}).get("selected") or []
+                            if decision == "reject" or "Allow" not in picked:
+                                raise PermissionDenied(f"Your user did not allow “{call.name}” while you answer {asker}. Tell your user what "
+                                                       f"{asker} wants, and wait for them.")
+                            allowed.add((asker, call.name))
                     if names:
                         page = ""
                         if call.name == "browser":  # typed into a page: the page must be the item's own site, or the user is asked

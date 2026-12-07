@@ -38,7 +38,7 @@ def test_the_persona_makes_rafiq_the_manager(desk_home, monkeypatch):
     e = make_engine(FakeProvider([]))
     text = peers.persona(e)
     assert "# Your job: you manage the work, AFH does it" in text and "{job}" not in text
-    for must in ("`new_project`", "always the user's choice", "## The brief", "**Done when:**", "`reply` in the SAME", "continue from where it stopped",
+    for must in ("`new_project`", "always the user's choice", "## The brief", "`done_when`", "## How the pieces fit", "to that same", "carry on from there", "# Your memory", "In the same turn you learn it",
                  "Keep your own turns short and cheap"):
         assert must in text, must
     assert "Real work (building or fixing code" not in text
@@ -99,7 +99,8 @@ def test_rafiq_asks_for_the_model_and_makes_the_project_through_the_desk(desk_ho
 
         await pc_asks()
         brief = "صفحة هبوط لمطعم دار زيتون.\n\n**Details:**\n- وسط القاهرة"
-        base = {"action": "send", "to": "PC", "task": brief, "new_project": "Rafiq Test", "place": "Desktop", "title": "Landing page"}
+        base = {"action": "send", "to": "PC", "task": brief, "new_project": "Rafiq Test", "place": "Desktop", "title": "Landing page",
+                "done_when": ["index.html opens in a browser"]}
         # the model is the user's choice: not named, not sent
         no_model = await tool.run(ctx, base)
         assert no_model.is_error and "no `model`" in no_model.text and "question tool" in no_model.text
@@ -123,7 +124,7 @@ def test_rafiq_asks_for_the_model_and_makes_the_project_through_the_desk(desk_ho
         assert s["model"] == {"providerID": "fake", "id": "m", "variant": "high"}
         await pc.runs[thread].task
         req = pc.providers["fake"].requests[0]
-        assert req.messages[0].text == brief  # the brief, and nothing wrapped around it
+        assert req.messages[0].text == brief + "\n\n**يعتبر خلص لما**\n1. index.html opens in a browser"  # the brief as laid out, nothing wrapped around it
         assert "This session was opened by Rafiq, the user's personal agent, who manages this work for them" in req.system
         await pc_asks()
         res = await sending
@@ -132,7 +133,7 @@ def test_rafiq_asks_for_the_model_and_makes_the_project_through_the_desk(desk_ho
         done = await tool.run(ctx, {"action": "check", "id": res.metadata["task"]})
         assert f"Its folder: {want}." in done.text and "no console errors" in done.text
         # "default" is a choice the user can make
-        sending = asyncio.create_task(tool.run(ctx, {"action": "send", "to": "PC", "task": "x", "model": "default"}))
+        sending = asyncio.create_task(tool.run(ctx, {"action": "send", "to": "PC", "task": "x", "model": "default", "done_when": ["It opens in a browser."]}))
         await asyncio.sleep(0.1)
         assert desk.OUTBOX["pc_1"][0]["model"] == ""
         sending.cancel()
@@ -156,12 +157,12 @@ def test_a_session_here_is_told_who_manages_it_and_a_reply_carries_on(desk_home,
         tool = peers.AgentTool(e)
         sid = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full", origin="agent")["id"]
         ctx = ctx_of(e, sid, tmp_path)
-        sent = await tool.run(ctx, {"action": "send", "to": "here", "task": "Build the site.", "new_project": "my-site", "model": "default", "wait": 5})
+        sent = await tool.run(ctx, {"action": "send", "to": "here", "task": "Build the site.", "new_project": "my-site", "model": "default", "wait": 5, "done_when": ["It opens in a browser."]})
         tid = sent.metadata["task"]
         s = e.store.get_session(tid)
         assert s["location"]["directory"] == str((peers.workspace() / "projects" / "my-site").resolve())
         first = e.providers["fake"].requests[0]
-        assert first.messages[0].text == "Build the site." and "opened by Nova, the user's personal agent" in first.system
+        assert first.messages[0].text == "Build the site.\n\n**Done when**\n1. It opens in a browser." and "opened by Nova, the user's personal agent" in first.system
         replied = await tool.run(ctx, {"action": "reply", "id": tid, "text": "Continue from where you stopped: the menu is left.", "wait": 5})
         assert "Finished the rest." in replied.text
         assert [m.text for m in e.providers["fake"].requests[-1].messages][-1] == "Continue from where you stopped: the menu is left."
@@ -170,13 +171,13 @@ def test_a_session_here_is_told_who_manages_it_and_a_reply_carries_on(desk_home,
         seen = []
         was = e.publish
         e.publish = lambda ev: (seen.append(ev), was(ev))[1]
-        there = await tool.run(ctx, {"action": "send", "to": "here", "task": "Build the menu.", "new_project": "Zeitoun", "place": "Desktop", "model": "default", "wait": 5})
+        there = await tool.run(ctx, {"action": "send", "to": "here", "task": "Build the menu.", "new_project": "Zeitoun", "place": "Desktop", "model": "default", "wait": 5, "done_when": ["It opens in a browser."]})
         made = e.store.get_session(there.metadata["task"])["location"]["directory"]
         assert made == str((tmp_path / "user" / "Desktop" / "Zeitoun").resolve()) and made in there.text
         assert store.load_settings()["projects"][0] == made
         assert any(ev.get("type") == "projects.changed" and ev["data"]["path"] == made and ev["data"]["by"] == "Nova" for ev in seen)
         # no such place on this machine: he is told to send it to the user's computer, and nothing is made
-        nope = await tool.run(ctx, {"action": "send", "to": "here", "task": "Build it.", "new_project": "X", "place": "Downloads", "model": "default"})
+        nope = await tool.run(ctx, {"action": "send", "to": "here", "task": "Build it.", "new_project": "X", "place": "Downloads", "model": "default", "done_when": ["It opens in a browser."]})
         assert nope.is_error and "on their own computer" in nope.text
 
     asyncio.run(go())

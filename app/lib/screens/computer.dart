@@ -147,10 +147,39 @@ class ProjectScreen extends StatefulWidget {
 class _ProjectScreenState extends State<ProjectScreen> {
   List<String>? _facts;
 
+  /// The project's book of lessons: mistakes made here before, as rules every thread reads (AFH 1.68).
+  List<J>? _lessons;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadLessons();
+  }
+
+  Future<void> _loadLessons() async {
+    if (!widget.h.computer.atLeast(1, 68)) return;
+    try {
+      final m = asMap(await widget.h.pc.get('/api/projects/lessons?directory=${Uri.encodeQueryComponent(widget.dir)}'));
+      final l = m['items'];
+      if (mounted) setState(() => _lessons = [for (final x in (l is List ? l : const [])) if (x is Map) asMap(x)]);
+    } catch (_) {}
+  }
+
+  Future<void> _saveLessons(J body) async {
+    try {
+      final m = asMap(await widget.h.pc.put('/api/projects/lessons', {'directory': widget.dir, ...body}));
+      final l = m['items'];
+      if (mounted) setState(() => _lessons = [for (final x in (l is List ? l : const [])) if (x is Map) asMap(x)]);
+    } catch (e) {
+      if (mounted) toast(context, '$e', bad: true);
+    }
+  }
+
+  String _lessonNote(J l) {
+    final times = l['times'] is num ? (l['times'] as num).toInt() : 1;
+    final by = '${l['by'] ?? ''}';
+    return [if (times > 1) t('caught {} times', '$times'), if (by.isNotEmpty) by == 'you' ? t('yours') : t('from {}', by)].join(' · ');
   }
 
   Future<void> _load() async {
@@ -236,6 +265,48 @@ class _ProjectScreenState extends State<ProjectScreen> {
                     onTap: () async {
                       final n = await askText(context, t('Remember'), lines: 3, hint: t('The tests run with npm test -- --ci'));
                       if (n != null && n.isNotEmpty) _save([..._facts!, n]);
+                    },
+                  ),
+                ],
+              ),
+            if (_lessons != null)
+              Group(
+                title: t('Mistakes not to repeat'),
+                note: t('Each correction leaves its rule here. Every later thread in this project reads them, on any model.'),
+                children: [
+                  for (final l in _lessons!)
+                    Tile(
+                      '${l['text'] ?? ''}',
+                      titleMax: 4,
+                      sub: _lessonNote(l).isEmpty ? null : _lessonNote(l),
+                      trail: Ic(
+                        LucideIcons.x,
+                        size: 32,
+                        icon_: 15,
+                        color: p.text3,
+                        tip: t('Remove'),
+                        onTap: () => _saveLessons({
+                          'lessons': [
+                            for (final x in _lessons!)
+                              if (!identical(x, l)) x['text'],
+                          ],
+                        }),
+                      ),
+                      onTap: () async {
+                        final n = await askText(context, t('Edit'), value: '${l['text'] ?? ''}', lines: 3);
+                        if (n != null && n.isNotEmpty) {
+                          _saveLessons({
+                            'lessons': [for (final x in _lessons!) identical(x, l) ? n : x['text']],
+                          });
+                        }
+                      },
+                    ),
+                  Tile(
+                    t('Add a rule of your own'),
+                    icon: LucideIcons.plus,
+                    onTap: () async {
+                      final n = await askText(context, t('A mistake not to repeat'), lines: 3, hint: t('Run the build before reporting done'));
+                      if (n != null && n.isNotEmpty) _saveLessons({'add': n});
                     },
                   ),
                 ],

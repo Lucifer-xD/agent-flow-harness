@@ -179,7 +179,18 @@ void seed() {
         {'id': 'r1', 'title': 'ملخص الإيميل', 'prompt': 'كل يوم ٨ الصبح قولّي أهم الإيميلات', 'when': 'daily 08:00', 'enabled': true, 'next': now + 3600000},
         {'id': 'r2', 'title': 'تقرير المبيعات', 'prompt': 'كل أحد ابعتلي تقرير الأسبوع', 'when': 'weekly sun 10:00', 'enabled': true, 'next': now + 86400000},
       ],
-      'memory': ['بيحب الرد قصير ومباشر', 'المحاسب اسمه كريم', 'التقرير الأسبوعي يوم الأحد', 'المطعم بيقفل الاتنين'],
+      'memory': [
+        'About: مبرمج بالليل وعنده محل قهوة اسمه زيتون في المعادي',
+        'Preference: بيحب الرد قصير ومباشر',
+        'Person: كريم شريكه في المحل وماسك الحسابات',
+        'Project: Zeitoun: صفحة واحدة بالعربي للمحل، من غير دفع أونلاين',
+        'Decision (2026-12-07): الطلبات على واتساب بس عشان المحل صغير',
+        'Routine: التقرير الأسبوعي يوم الأحد',
+      ],
+      'memoryMax': 200,
+      'projects': [
+        {'name': 'Zeitoun', 'computer': 'الكمبيوتر', 'here': false, 'where': 'C:/projects/Zeitoun', 'sessions': 2, 'id': 's1', 'title': 'صفحة المنيو', 'state': 'done', 'at': now - 3600000},
+      ],
       'desk': {'computers': [{'id': 'pc1', 'name': 'لابتوب الشغل', 'online': true}, {'id': 'srv', 'name': 'سيرفر البيت', 'online': true}], 'tasks': []},
       'abilities': {'model': {'name': 'GPT-5.6 Sol', 'provider': 'chatgpt'}},
     };
@@ -247,6 +258,19 @@ void main() {
       {'name': 'bank', 'label': 'Bank', 'kind': 'login', 'site': 'bank.example', 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': true, 'uses': 1, 'used': now - 3 * 86400000},
     ];
     await shot(tester, 'rafiq-vault', () => const RafiqScreen(page: 6));
+  });
+
+  testWidgets('rafiq-people', (tester) async {
+    seed();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Rafiq.i.peopleNow = {
+      'owner': 'عمر',
+      'contacts': [
+        {'id': 'pl_1', 'owner': 'سارة', 'agent': 'Nova', 'mode': 'ask', 'note': 'الأوقات اللي أنا فاضي فيها وبس', 'since': now - 86400000, 'count': 4, 'last': {'text': 'الخميس الساعة 6 مناسب؟', 'at': now - 1500000, 'dir': 'in'}},
+        {'id': 'pl_2', 'owner': 'كريم', 'agent': 'Atlas', 'mode': 'free', 'note': '', 'since': now - 3 * 86400000, 'count': 2, 'last': {'text': 'بعتلك كشف الحساب بتاع الشهر.', 'at': now - 7200000, 'dir': 'out'}},
+      ],
+    };
+    await shot(tester, 'rafiq-people', () => const RafiqScreen(page: 7));
   });
 
   testWidgets('rafiq-office', (tester) async {

@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 import agents
 import analytics
 import errors
+import people
 import push
 import store
 
@@ -327,6 +328,7 @@ async def delete_account(request: Request, body: dict = Body(...)):
         return err("Wrong password", 401)
     with db() as con:
         ids = [r["id"] for r in con.execute("SELECT id FROM computers WHERE user_id = ?", (user["id"],))]
+        people.forget_user(con, user["id"])
         con.execute("DELETE FROM users WHERE id = ?", (user["id"],))
     for cid in ids:
         await drop_link(cid)
@@ -827,7 +829,7 @@ async def oauth_token(key: str, request: Request):
 # whole app. The receiving AFH learns which computer asked and has its own switch for taking tasks at all.
 
 
-PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|move|memory|routine|trigger|channel|models|model|vault|apps|companion|react|compact|reset|health|login|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop|move))?)?|move/[A-Za-z0-9_]{1,64}")
+PEER_PATH = re.compile(r"info|profile|screen|pulse|device(/stream)?|chat(/(message|file|call|stop|move|memory|routine|trigger|channel|models|model|vault|people|apps|companion|react|compact|reset|health|login|answer/[A-Za-z0-9_]{1,64}))?|tasks(/[A-Za-z0-9_]{1,64}(/(message|stop|move))?)?|move/[A-Za-z0-9_]{1,64}")
 
 
 def current_computer(request: Request) -> sqlite3.Row | None:
@@ -1220,3 +1222,5 @@ init_db()
 analytics.init_db()
 errors.init_db()
 store.install(app, db=db, current_user=current_user, digest=digest, limited=limited, client_ip=client_ip, admins=ADMINS, data_dir=DB_PATH.parent)
+people.install(app, db=db, current_computer=current_computer, err=err, limited=limited, links=LINKS,
+               base=lambda request: str(request.base_url).rstrip("/") if DEV else "https://" + (request.headers.get("host") or "agentflowharness.com"))

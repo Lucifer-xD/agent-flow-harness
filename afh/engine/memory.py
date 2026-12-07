@@ -5,6 +5,7 @@ it from the sidebar."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,29 @@ if TYPE_CHECKING:
 MEMORY_FILE = Path(".afh") / "memory.md"
 MAX_FACTS = 60
 MAX_FACT_LEN = 300
+# Rafiq's own memory (the facts of its folder) is about a person and everything they run, not about one project: it
+# is larger, and every line starts with the area it belongs to, so the user reads it in order.
+RAFIQ_MAX_FACTS = 200
+SENTENCE = re.compile(r"(?<=[.!?\u061f\u06d4])\s+(?=\S)")  # where one sentence ends and the next begins
+LABELS = ("About", "Preference", "Person", "Project", "Decision", "Goal", "Routine", "Lesson")
+
+
+def label_of(fact: str) -> str:
+    """The area a line of Rafiq's memory belongs to ("" when it has none)."""
+    head, sep, rest = str(fact or "").partition(":")
+    head = head.strip().lower()
+    if "(" in head and head.endswith(")"):  # "Decision (2026-12-07): …": the date belongs to the label
+        head = head[: head.index("(")].strip()
+    return next((x for x in LABELS if sep and rest.strip() and head == x.lower()), "")
+
+
+def twin(items: list[str], text: str) -> str:
+    """The line of Rafiq's memory that already says what `text` says (same area, nearly the same words), or ""."""
+    from .lessons import same
+
+    label = label_of(text)
+    body = text.partition(":")[2]
+    return next((f for f in items if label_of(f) == label and same(f.partition(":")[2], body)), "")
 HEADER = "# Project memory\n\nFacts AFH learned about this project. Edit freely; one fact per line.\n\n"
 
 
@@ -123,13 +147,16 @@ class MemoryTool:
             "don't write it into project files, commits or anything shared. "
             "action \"add\": remember one fact (`text`, one sentence). action \"replace\": fix a fact (`old` is the wrong one, `text` the "
             "correct one). action \"remove\": forget a fact (`old`). action \"list\": read the memory as it is now. "
-            "Each fact is one line; keep them short and specific, and replace an outdated fact instead of adding a second one."
+            "Each fact is one line; keep them short and specific, and replace an outdated fact instead of adding a second one. "
+            "action \"lesson\": you were corrected for a mistake in your work here; `text` is the rule that would have prevented it, "
+            "one general sentence any model working in this project later can follow (\"Run the build before reporting done\"), "
+            "not the story of this fix. It goes in the project's book of lessons, which every later thread reads."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["add", "replace", "remove", "list"]},
-                "text": {"type": "string", "description": "For add/replace: the fact, one short sentence."},
+                "action": {"type": "string", "enum": ["add", "replace", "remove", "list", "lesson"]},
+                "text": {"type": "string", "description": "For add/replace: the fact, one short sentence. For lesson: the rule, one sentence."},
                 "old": {"type": "string", "description": "For replace/remove: the existing fact (or a distinctive part of it)."},
             },
             "required": ["action"],
@@ -147,14 +174,37 @@ class MemoryTool:
         old = " ".join(str(input.get("old") or "").split())
         current = e.read_memory(project)
         items = facts(current)
+        rafiq = _rafiq(e, ctx.session_id)
+        most = RAFIQ_MAX_FACTS if rafiq else MAX_FACTS
         if action == "list":
             return ToolResult(text=show(current), metadata={"count": len(items), "action": action})
+        if action == "lesson":
+            from . import lessons
+
+            if _rafiq(e, ctx.session_id):
+                return ToolResult(text="Lessons belong to a project's sessions: pass `lesson` with the agent tool's `reply` when you send one back.", is_error=True)
+            if len(text) < 8:
+                return ToolResult(text="Give the rule in `text`: one sentence.", is_error=True)
+            item = lessons.learn(e, ctx.session_id, text, by="the model")
+            if not item:
+                return ToolResult(text="That lesson could not be saved.", is_error=True)
+            again = int(item.get("times") or 1) > 1
+            return ToolResult(text=("Already in the book: counted again (caught %d times)." % item["times"]) if again
+                              else "In the project's book of lessons: every later thread here reads it.", metadata={"action": action, "lesson": item["text"]})
         if action not in ("add", "replace", "remove"):
-            return ToolResult(text='action must be "add", "replace", "remove" or "list".', is_error=True)
+            return ToolResult(text='action must be "add", "replace", "remove", "list" or "lesson".', is_error=True)
         if action in ("add", "replace") and not text:
             return ToolResult(text="Give the fact in `text`.", is_error=True)
         if len(text) > MAX_FACT_LEN:
             return ToolResult(text=f"Keep a fact under {MAX_FACT_LEN} characters: one specific sentence.", is_error=True)
+        if rafiq and action in ("add", "replace"):
+            if len(SENTENCE.split(text.strip())) >= 3:  # a paragraph about the user: found badly later, and replaced whole when one part changes
+                return ToolResult(text="One fact a line: this one holds several. Save each on its own line under its own area (someone in their "
+                                  "life: Person:, how they want things done: Preference:, something they settled: Decision (date):, what they "
+                                  "build: Project: name: …). Call the tool once per line.", is_error=True)
+            if not label_of(text):
+                return ToolResult(text="Start the line with the area it belongs to: " + ", ".join(f"{x}:" for x in LABELS) + " (for example "
+                                  "\"Project: Zeitoun: landing page for the family's olive-oil shop, Arabic first\").", is_error=True)
         if action in ("replace", "remove"):
             if not old:
                 return ToolResult(text="Say which fact in `old`.", is_error=True)
@@ -174,18 +224,27 @@ class MemoryTool:
         else:
             if text.lower() in [f.lower() for f in items]:
                 same = next(f for f in items if f.lower() == text.lower())
-                if _rafiq(e, ctx.session_id):  # the personal agent heard it again: no longer a guess
+                if rafiq:  # the personal agent heard it again: no longer a guess
                     from . import companion
 
                     companion.learned(e, ctx.session_id, same, again=True)
                 return ToolResult(text="Already remembered.", metadata={"count": len(items)})
-            if len(items) >= MAX_FACTS:
-                return ToolResult(text=f"The memory is full ({MAX_FACTS} facts). Remove or merge facts that no longer matter before adding more:\n" +
+            near = twin(items, text) if rafiq else ""
+            if near:  # the same thing in other words: the line is brought up to date, never written twice
+                from . import companion
+
+                items[items.index(near)] = text
+                e.set_memory_facts(project, items, by="agent")
+                companion.learned(e, ctx.session_id, text, old=near, again=near not in companion.unsure())
+                return ToolResult(text=f"You already had a line on this (\"{near}\"): it now reads as you just wrote it. "
+                                  f"The memory has {len(items)} lines.", metadata={"count": len(items), "action": "replace"})
+            if len(items) >= most:
+                return ToolResult(text=f"The memory is full ({most} facts). Remove or merge facts that no longer matter before adding more:\n" +
                                   "\n".join(f"- {f}" for f in items), is_error=True)
             items.append(text)
-            done = "Remembered; every later thread in this project will know it."
+            done = "Remembered: it is with you in every later message." if rafiq else "Remembered; every later thread in this project will know it."
         e.set_memory_facts(project, items, by="agent")
-        if _rafiq(e, ctx.session_id):
+        if rafiq:
             from . import companion
 
             if action == "remove":

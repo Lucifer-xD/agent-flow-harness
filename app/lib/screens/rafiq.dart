@@ -32,6 +32,7 @@ import 'rafiq_device.dart';
 import 'rafiq_pages.dart';
 import 'rafiq_more.dart';
 import 'rafiq_office.dart';
+import 'rafiq_people.dart';
 import 'rafiq_vault.dart';
 
 /// Rafiq's colour, and what reads on it.
@@ -117,6 +118,7 @@ String stepWords(String tool) {
     'trigger': 'Setting a trigger',
     'identity': 'Changing its look',
     'vault': 'Opening its vault',
+    'people': 'Writing to another agent',
     'agent': 'Handing work on',
     'computer': 'Using the computer',
     'todo': 'Planning',
@@ -353,7 +355,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     // out at work on a session: he looks away at it and says so, quiet, no dots
     final out = ready && r.state == 'idle' ? r.outJobs : const <J>[];
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final pages = [t('Chat'), t('Browser'), t('Apps'), t('Routines'), t('Memory'), t('Settings'), t('Vault')];
+    final pages = [t('Chat'), t('Browser'), t('Apps'), t('Routines'), t('Memory'), t('Settings'), t('Vault'), t('People')];
     return Look(
       pal: p,
       child: PopScope(
@@ -396,11 +398,12 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                         ('apps', t('Apps'), 0, false),
                         ('clock', t('Routines'), 0, false),
                         ('mem', t('Memory'), 0, false),
+                        ('people', t('People'), 0, false),
                         ('vault', t('Vault'), 0, false),
                         ('set', t('Settings'), 0, false),
                       ]
                     : const [],
-                onDoor: (i) => _go(const [1, 2, 3, 4, 6, 5][i]),
+                onDoor: (i) => _go(const [1, 2, 3, 4, 7, 6, 5][i]),
                 onBack: () => _page == 0 ? Navigator.of(context).maybePop() : _go(0),
                 onCall: ready
                     ? (from) {
@@ -442,6 +445,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                             4 => RafiqMemoryPage(accent: p.text),
                             5 => RafiqSettingsPage(accent: p.text),
                             6 => RafiqVaultPage(accent: p.text),
+                            7 => RafiqPeoplePage(accent: p.text),
                             _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2), reading: _reading),
                           },
                         ),
@@ -1393,10 +1397,13 @@ class _NoteLine extends StatelessWidget {
                   'routine' => LucideIcons.calendarClock,
                   'trigger' => LucideIcons.radar,
                   'health' => LucideIcons.triangleAlert,
+                  'lesson' => LucideIcons.bookOpen,
+                  'memory' => LucideIcons.pin,
+                  'people' => LucideIcons.users,
                   _ => LucideIcons.info,
                 },
                 size: 13,
-                color: kind == 'health' ? const Color(0xFFF2B33D) : p.text3,
+                color: kind == 'health' ? const Color(0xFFF2B33D) : kind == 'lesson' ? const Color(0xFFFF5F5A) : p.text3,
               ),
               const SizedBox(width: 6),
               Flexible(

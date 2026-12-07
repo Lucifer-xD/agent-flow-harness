@@ -86,6 +86,15 @@ class Rafiq extends ChangeNotifier {
   List<J> get messages => asList(view['messages']);
   List<J> get waiting => asList(view['waiting']);
   List<String> get memory => [for (final m in (view['memory'] as List? ?? const [])) '$m'];
+
+  /// How many lines its memory holds at most (AFH 1.68 says; 200 since then).
+  int get memoryMax => view['memoryMax'] is num ? (view['memoryMax'] as num).toInt() : 200;
+
+  /// The projects it runs through AFH, kept by AFH itself: name, computer, folder, sessions, how the last one ended.
+  List<J> get projects => [
+    for (final m in (view['projects'] as List? ?? const []))
+      if (m is Map) asMap(m),
+  ];
   List<J> get routines => asList(view['routines']);
   String get checkin => '${view['checkin'] ?? ''}';
 
@@ -523,6 +532,17 @@ class Rafiq extends ChangeNotifier {
     if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
     final got = asMap(await p.post('/api/agent/chat/vault', body))['items'];
     return vaultNow = [for (final i in got is List ? got : const []) if (i is Map) asMap(i)];
+  }
+
+  /// Its people: other people's agents it can talk to (engine/people.py). {op: list | me | invite | look | join |
+  /// set | remove | history, …}; every answer carries the page again, or `error` with a sentence for the user.
+  J? peopleNow;
+  Future<J> people(J body) async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    final got = asMap(await p.post('/api/agent/chat/people', body));
+    if (got['contacts'] is List) peopleNow = got;
+    return got;
   }
 
   Future<J> appsDo(J body) async {

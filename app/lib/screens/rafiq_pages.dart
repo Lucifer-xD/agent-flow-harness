@@ -1447,6 +1447,28 @@ class _RoutinesList extends StatelessWidget {
 
 // ---- memory ----------------------------------------------------------------------------------
 
+/// The areas of its memory, in the order they are read (memory.LABELS on the computer).
+const _areas = <(String, String)>[
+  ('About', 'About you'),
+  ('Preference', 'How you like things'),
+  ('Person', 'People'),
+  ('Project', 'Projects'),
+  ('Decision', 'Decisions'),
+  ('Goal', 'Goals'),
+  ('Routine', 'Routines'),
+  ('Lesson', 'Lessons'),
+  ('', 'Other'),
+];
+final _areaRe = RegExp(r'^(About|Preference|Person|Project|Decision|Goal|Routine|Lesson)s?\s*(?:\(([^)]{1,24})\))?\s*:\s*', caseSensitive: false);
+
+/// A line of its memory as (area, what it says, its date when it has one).
+(String, String, String) _areaOf(String f) {
+  final m = _areaRe.firstMatch(f);
+  if (m == null) return ('', f, '');
+  final k = m.group(1)!;
+  return (k[0].toUpperCase() + k.substring(1).toLowerCase(), f.substring(m.end), m.group(2) ?? '');
+}
+
 class RafiqMemoryPage extends StatelessWidget {
   const RafiqMemoryPage({super.key, required this.accent});
   final Color accent;
@@ -1464,6 +1486,11 @@ class RafiqMemoryPage extends StatelessWidget {
     final p = context.p;
     final r = Rafiq.i;
     final facts = r.memory;
+    final groups = <String, List<String>>{};
+    for (final f in facts) {
+      groups.putIfAbsent(_areaOf(f).$1, () => []).add(f);
+    }
+    final runs = r.projects;
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 30 + MediaQuery.paddingOf(context).bottom),
       children: [
@@ -1511,11 +1538,64 @@ class RafiqMemoryPage extends StatelessWidget {
               ),
             ),
           ),
-        for (final (i, f) in facts.indexed)
+        if (runs.isNotEmpty) ...[
+          Head(t('Projects it runs through AFH'), top: 8, count: runs.length),
+          Group(
+            note: t('Kept by AFH itself, always current: where each one lives and how its last session ended.'),
+            children: [
+              for (final pr in runs)
+                Tile(
+                  '${pr['name'] ?? ''}',
+                  icon: LucideIcons.folder,
+                  sub: [
+                    pr['here'] == true ? t("{}'s own machine", r.name) : '${pr['computer'] ?? ''}',
+                    t(pr['sessions'] == 1 ? '{} session' : '{} sessions', '${pr['sessions'] ?? 1}'),
+                  ].where((x) => x.isNotEmpty).join(' · '),
+                  value: switch ('${pr['state']}') {
+                    'done' => t('Finished'),
+                    'failed' => t('Failed'),
+                    'stopped' => t('Stopped'),
+                    'waiting' => t('Waiting for you'),
+                    _ => t('Working'),
+                  },
+                ),
+            ],
+          ),
+        ],
+        for (final (key, title) in _areas)
+          if (groups[key] != null) ...[
+            Head(t(title), top: 18, count: groups[key]!.length),
+            for (final f in groups[key]!) _fact(context, f),
+          ],
+        if (facts.length > 12)
           Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(t('{} of {} lines', '${facts.length}', '${r.memoryMax}'), textAlign: TextAlign.center, style: T.tiny.copyWith(color: p.text3)),
+          ),
+        const SizedBox(height: 8),
+        Btn(
+          t('Tell it something to remember'),
+          icon: LucideIcons.plus,
+          kind: Kind.soft,
+          onTap: r.online
+              ? () async {
+                  final text = await askText(context, t('Remember this'), hint: t('I take my coffee without sugar'), action: t('Remember'), lines: 3);
+                  if (text != null && text.trim().isNotEmpty && context.mounted) await _change(context, {'action': 'add', 'text': text.trim()});
+                }
+              : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _fact(BuildContext context, String f) {
+    final p = context.p;
+    final r = Rafiq.i;
+    final (_, body, date) = _areaOf(f);
+    return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Rise(
-              i + 1,
+              1,
               child: Panel(
                 r: 18,
                 pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1538,7 +1618,8 @@ class RafiqMemoryPage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(f, textDirection: isRtl(f) ? TextDirection.rtl : TextDirection.ltr, style: T.sub.copyWith(color: p.text)),
+                          Text(body, textDirection: isRtl(body) ? TextDirection.rtl : TextDirection.ltr, style: T.sub.copyWith(color: p.text)),
+                          if (date.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(date, style: T.tiny.copyWith(color: p.text3))),
                           // it learned this by itself: kept loosely until the user says it is right (or a month passes)
                           if (r.unsure.contains(f))
                             Padding(
@@ -1572,21 +1653,7 @@ class RafiqMemoryPage extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        const SizedBox(height: 8),
-        Btn(
-          t('Tell it something to remember'),
-          icon: LucideIcons.plus,
-          kind: Kind.soft,
-          onTap: r.online
-              ? () async {
-                  final text = await askText(context, t('Remember this'), hint: t('I take my coffee without sugar'), action: t('Remember'), lines: 3);
-                  if (text != null && text.trim().isNotEmpty && context.mounted) await _change(context, {'action': 'add', 'text': text.trim()});
-                }
-              : null,
-        ),
-      ],
-    );
+          );
   }
 }
 

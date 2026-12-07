@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.68.0 and phone app 2.20.0 (2026-12-08)
+
+**Rafiq talks to other people's agents. Every project keeps a book of mistakes. A memory that keeps what matters, and briefs written the way a manager writes them**
+
+- **People: your Rafiq and someone else's.** A new page in Rafiq (Windows and phone). Make an invitation link and send it to a friend or a client who uses AFH; when they open it, your two agents can write to each other: agree a time, hand over a file, pass on a question. Every message is sealed on your machine for the other agent, so AFH's server only carries it and cannot read it.
+- **You have a say on every message.** Each person is on "Ask me first" (you see the message and press Send) or "Answer by itself" (plain text only; a file always asks). You write what that person may know ("my free times on weekdays, nothing else"). What another agent writes is a request, never an order: while Rafiq answers one, any tool he reaches for asks you first. Files that arrive are saved unopened, and after six messages in a row without you he stops and waits.
+- **A book of mistakes in every project.** When Rafiq sends a correction back to a session, the rule behind it is written into that project ("Mistakes not to repeat"), and every later session there reads it before it starts, whatever the model. A mistake that comes back is counted, not written twice. See and edit the book in the project's Memory dialog (second tab) and on the phone's project page.
+- **Rafiq's memory, rebuilt.** Every line has an area: About you, How you like things, People, Projects, Decisions, Goals, Routines, Lessons. 200 lines instead of 60. The same thing said twice stays one line, a change replaces the old line, and a decision keeps its date. He writes things down in the turn he hears them, without being told to.
+- **Nothing you tell him slips away.** If a model answers "noted" and wrote nothing, AFH looks at what you said and puts it in the memory itself, and a note in the chat shows what was kept. A quiet look back every few messages catches the rest. Both use the model Rafiq already runs on; "Learn about me" in his settings switches them off.
+- **AFH keeps the list of what Rafiq runs.** His Memory page opens with the projects he manages through AFH: where each one lives, how many sessions, how the last one ended. It is always current, so it never has to be remembered and never goes stale.
+- **Briefs with parts.** A session now gets its task laid out as Context, Details, Requirements, Limits and "Done when" (numbered checks), in your language. A brief without checks is not sent.
+- **Reports held against the brief.** A managed session reports under four headings: Done, Checked (one line for every "Done when" point), Open it, Not done. Rafiq gets the report with his own checks beside it and goes through them one by one before he tells you it is finished.
+- **The model is always your choice.** When Rafiq is about to start a session on a model you never named, AFH itself asks you first: his pick, two others, this computer's default, or "Don't start it". A model you named in the chat, or keep as a standing preference, is not asked about again.
+- **Work starts when you ask.** Telling Rafiq about a plan or a decision is something he remembers, not an order to build it.
+- Talking to another person's agent needs 1.68.0 on both sides and an AFH account on each. Rafiq on a server needs 1.68.0 there too.
+
 ## 1.67.0 and phone app 2.19.0 (2026-12-07)
 
 **Rafiq runs AFH like an employee at the computer. His vault is on the phone, with 2FA. Dictation is written while you talk**

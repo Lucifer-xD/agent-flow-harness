@@ -398,11 +398,36 @@ function renderProjectPicker() {
 
 const NO_MEMORY = { text: "", facts: 0, items: [], notes: "", path: "" };
 let memory = { ...NO_MEMORY };
+// The project's book of lessons (<project>/.afh/lessons.md): mistakes made here before, as rules every thread reads.
+// It is the second page of the Memory dialog.
+let lessons = { items: [], path: "" };
+async function refreshLessons() {
+  const dir = project();
+  if (!dir) { lessons = { items: [], path: "" }; return; }
+  let next;
+  try { next = await api.get(api.q("/api/projects/lessons", { directory: dir })); } catch { next = { items: [], path: "" }; }
+  if (dir !== project()) return;
+  lessons = next;
+  showMemoryCount();
+  memoryView?.render();
+}
+async function saveLessons(body, done) {
+  try {
+    lessons = await api.put("/api/projects/lessons", { directory: project(), ...body });
+    showMemoryCount();
+    memoryView?.render();
+    if (done) toast(done, "ok", 1400);
+    return true;
+  } catch (e) { toast(e.message, "err"); return false; }
+}
+const lessonMeta = (l) => [l.times > 1 ? `caught ${l.times} times` : "", l.by ? `from ${l.by}` : "",
+  l.when ? new Date(l.when + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""].filter(Boolean).join(" · ");
 let memoryView = null; // { render, fresh } while the Memory dialog is open
 
 function showMemoryCount() {
   const btn = $("btn-memory"), n = $("memory-count"), pill = $("draft-memory");
-  const title = memory.facts ? `Memory: ${memory.facts} thing${memory.facts === 1 ? "" : "s"} the agent knows about this project` : "Memory: what the agent knows about this project";
+  const learned = lessons.items.length ? ` · ${lessons.items.length} lesson${lessons.items.length === 1 ? "" : "s"} from past mistakes` : "";
+  const title = (memory.facts ? `Memory: ${memory.facts} thing${memory.facts === 1 ? "" : "s"} the agent knows about this project` : "Memory: what the agent knows about this project") + learned;
   btn.hidden = !project() || !S.current;
   n.textContent = memory.facts ? String(memory.facts) : "";
   n.hidden = !memory.facts;
@@ -421,6 +446,7 @@ async function refreshMemory() {
   memory = next;
   showMemoryCount();
   memoryView?.render();
+  refreshLessons();
 }
 async function saveMemory(body, done) {
   try {
@@ -446,11 +472,49 @@ async function rememberFacts(lines) {
   return saveMemory({ facts: [...memory.items, ...fresh] }, fresh.length > 1 ? `Remembered ${fresh.length} things` : "Remembered");
 }
 
-function openMemory() {
+function openMemory(startTab) {
   if (!project() || memoryView) return;
   // editing: the fact being edited (by its text, so the agent changing the list meanwhile is harmless);
   // draft: what is typed in it so far, kept across redraws
   let mode = "list", editing = null, draft = "", loaded = "";
+  let tab = startTab === "lessons" ? "lessons" : "memory";
+  const tabs = el("div.mem-tabs");
+  const lessonBox = el("textarea.inp", { rows: 1, placeholder: "A mistake that must not happen here again… e.g. “Run the build before reporting done”" });
+  const addLesson = async () => {
+    const text = lessonBox.value.trim();
+    if (text && await saveLessons({ add: text }, "In the book")) { lessonBox.value = ""; growTa(lessonBox); lessonBox.focus(); }
+  };
+  lessonBox.addEventListener("input", () => growTa(lessonBox));
+  lessonBox.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); addLesson(); } });
+  const setLesson = async (old, value) => {
+    const text = value.trim();
+    const items = lessons.items.map((l) => l.text);
+    const i = items.indexOf(old);
+    if (i >= 0) { if (text) items[i] = text; else items.splice(i, 1); }
+    editing = null;
+    await saveLessons({ lessons: items }, text ? "Updated" : "Removed");
+  };
+  const lessonRow = (l) => {
+    if (l.text === editing) {
+      const inp = el("textarea.inp.mem-edit", { value: draft, rows: 1 });
+      inp.addEventListener("input", () => { draft = inp.value; growTa(inp); });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); setLesson(l.text, inp.value); }
+        if (e.key === "Escape") { e.stopPropagation(); editing = null; render(); }
+      });
+      return el("div.mem-row.editing", el("span.mem-dot.lesson"), inp,
+        el("div.mem-acts", { style: { opacity: 1 } },
+          el("button.icon-btn", { title: "Save (Enter)", on: { click: () => setLesson(l.text, inp.value) } }, ico("check")),
+          el("button.icon-btn", { title: "Cancel (Esc)", on: { click: () => { editing = null; render(); } } }, ico("x"))));
+    }
+    const meta = lessonMeta(l);
+    return el("div.mem-row", el("span.mem-dot.lesson"),
+      el("div.mem-text", { title: "Click to edit", on: { click: () => { editing = l.text; draft = l.text; render(); } } }, l.text,
+        meta ? el("div.mem-meta", meta) : null),
+      el("div.mem-acts",
+        el("button.icon-btn", { title: "Edit", on: { click: () => { editing = l.text; draft = l.text; render(); } } }, ico("edit")),
+        el("button.icon-btn", { title: "Remove", on: { click: () => setLesson(l.text, "") } }, ico("trash"))));
+  };
   const growTa = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 140) + "px"; };
   const addBox = el("textarea.inp", { rows: 1, placeholder: "Something the agent should always know here… e.g. “Run the tests with pnpm test”" });
   const add = async () => {
@@ -501,6 +565,24 @@ function openMemory() {
         el("button.icon-btn", { title: "Forget", on: { click: () => forget(f) } }, ico("trash"))));
   };
   const render = () => {
+    tabs.replaceChildren(
+      el(`button${tab === "memory" ? ".on" : ""}`, { type: "button", on: { click: () => { tab = "memory"; editing = null; render(); } } }, "What it knows", memory.facts ? el("span.mem-n", String(memory.facts)) : null),
+      el(`button${tab === "lessons" ? ".on" : ""}`, { type: "button", on: { click: () => { tab = "lessons"; mode = "list"; editing = null; render(); } } }, "Mistakes not to repeat", lessons.items.length ? el("span.mem-n", String(lessons.items.length)) : null));
+    toggle.hidden = tab === "lessons";
+    if (tab === "lessons") {
+      if (editing !== null && !lessons.items.some((l) => l.text === editing)) editing = null;
+      const hadFocus = document.activeElement === lessonBox;
+      body.replaceChildren(
+        el("div.mem-sub.lessons-sub", "Every mistake that is sent back in review leaves its rule here: Rafiq adds one with each correction, a model you correct adds its own, and you can write yours. Every later thread in this project reads them, on any model, so the same mistake is not made twice."),
+        el("div.mem-add", lessonBox, el("button.btn.primary", { on: { click: addLesson } }, ico("plus"), "Add")),
+        lessons.items.length ? el("div.mem-list", lessons.items.map(lessonRow))
+          : el("div.mem-empty", "No mistakes on record yet.", el("br"), "The first time work here is sent back with a correction, its lesson lands on this page."),
+        lessons.path ? el("div.mem-path", lessons.path) : null);
+      const inp = body.querySelector(".mem-edit");
+      if (inp) { growTa(inp); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      else if (hadFocus) lessonBox.focus();
+      return;
+    }
     toggle.replaceChildren(ico(mode === "list" ? "file" : "list"), mode === "list" ? "Edit as text" : "Back to list");
     if (mode === "text") {
       body.replaceChildren(ta, el("div.mem-foot",
@@ -528,6 +610,7 @@ function openMemory() {
         el("div.mem-private", ico("shield-check"), "Private to this computer and kept out of git — tokens and logins are fine here. It's sent only to your model provider, as part of the prompt.")),
       toggle),
     memory.inGit ? el("div.mem-warn", ico("alert"), "This file was committed to git before, so git still tracks it. Run ", el("code", "git rm --cached .afh/memory.md"), " in the project before saving credentials here.") : null,
+    tabs,
     body,
     el("div.actions", el("button.btn.ghost", { on: { click: () => m.close() } }, "Close"))),
     { small: true, onClose: () => { memoryView = null; } });
@@ -541,7 +624,7 @@ function openMemory() {
   } };
   render();
   refreshMemory();
-  addBox.focus();
+  (tab === "lessons" ? lessonBox : addBox).focus();
 }
 function onMemoryEvent(d) {
   if (!d || d.directory !== project()) return;
@@ -2133,13 +2216,22 @@ function onEvent(ev) {
   if (type === "computer.apps.changed") { ctx.onComputerAppsChanged?.(); return; }
   if (type === "chrome.sites.changed") { ctx.onChromeSitesChanged?.(); return; }
   if (type === "project.memory.updated") return onMemoryEvent(ev.data);
+  if (type === "project.lessons.updated") {
+    if (ev.data?.directory === project()) {
+      lessons = { ...lessons, items: ev.data.items || [] };
+      showMemoryCount();
+      memoryView?.render();
+      if (ev.data.new && ev.data.lesson && ev.data.by !== "user") toast(`Lesson learned: ${ev.data.lesson.text}`, "info", 6000);
+    }
+    return;
+  }
   if (type === "projects.changed") { // a project made from outside this window (Rafiq, another computer): list it at once
     api.get("/api/settings").then((s) => { S.settings = s; }).catch(() => {});
     const made = String(ev.data?.path || "");
     if (made) toast(`${ev.data?.by || "Your other computer"} made a new project: ${made.split(/[\\/]/).filter(Boolean).pop()}`, "ok", 7000);
     return;
   }
-  if (type === "agent.task" || type === "agent.routine" || type === "agent.trigger" || type === "agent.channel" || type === "agent.installed" || type === "agent.identity") return onAgentEvent(ev, notify);
+  if (type === "agent.task" || type === "agent.routine" || type === "agent.trigger" || type === "agent.channel" || type === "agent.installed" || type === "agent.identity" || type === "agent.people") return onAgentEvent(ev, notify);
   if (type === "schedule.ran") {
     const job = ev.data?.job || {};
     toast(`Scheduled job "${job.name}" started`, "ok", 5000);

@@ -130,6 +130,7 @@ class Engine:
         self.loop: asyncio.AbstractEventLoop | None = None
         self._subscribers: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = []
         self._titling: set[str] = set()
+        self._background: set = set()  # small jobs started after a run (kept here so they are not collected half way)
         self.pending: dict[str, perm.Request] = {}
         self.runs: dict[str, Run] = {}
         self.peer_watch: dict[str, asyncio.Task] = {}  # tasks sent to the user's other computers, each followed until it ends (peers.py)
@@ -565,7 +566,11 @@ class Engine:
         if goal_text:
             extra += "\n\n" + goal_text
         mem_project = session.get("project") or directory
-        extra += "\n\n" + memmod.prompt_section(mem_project, self.read_memory(mem_project))
+        if self._afh(session["id"]).get("origin") != "agent":  # Rafiq's own chat reads its memory in its own words (companion.memory_prompt)
+            from . import lessons
+
+            extra += "\n\n" + memmod.prompt_section(mem_project, self.read_memory(mem_project))
+            extra += "\n\n" + lessons.prompt_section(mem_project)  # the book of mistakes belongs to projects
         if self._afh(session["id"]).get("origin") == "agent":  # the user's personal agent: one conversation, a character (peers.py)
             from . import peers
 
@@ -628,6 +633,7 @@ class Engine:
                 from .triggers import TriggerTool
 
                 from .manage import AfhTool
+                from .people import PeopleTool
                 from .vault import VaultTool
 
                 tools.append(RoutineTool(self))
@@ -635,6 +641,7 @@ class Engine:
                 tools.append(IdentityTool(self))
                 tools.append(VaultTool(self))  # what the user hands it in the chat goes into its vault, and out of the conversation
                 tools.append(AfhTool(self))  # AFH itself is its to run: settings, providers, sign-ins, here and on the user's computers
+                tools.append(PeopleTool(self))  # other people's agents the user connected it with (people.py)
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())
@@ -1189,6 +1196,12 @@ class Engine:
 
     async def after_run(self, session: dict) -> None:
         self._title_soon(session["id"])
+        from . import companion
+
+        if companion.is_rafiq(self, session) and not session.get("parentID"):
+            task = asyncio.create_task(companion.after_turn(self, session["id"]))  # what the user told it is kept, even when it forgot to
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
 
     # ---- titles & compaction ----------------------------------------------------------------------
 

@@ -1037,6 +1037,35 @@ def set_memory(body: dict = Body(...)):
     return memory_payload(directory)
 
 
+# ---- the project's book of lessons (afh/engine/lessons.py) -------------------------------------
+
+
+@app.get("/api/projects/lessons")
+def get_lessons(directory: str):
+    """The mistakes made in a project before, as rules every thread there reads (<project>/.afh/lessons.md)."""
+    from .engine import lessons
+
+    return lessons.payload(directory)
+
+
+@app.put("/api/projects/lessons")
+def set_lessons(body: dict = Body(...)):
+    """A project's book of mistakes: {directory, add: "one more rule"} or {directory, lessons: [every rule, in order]}."""
+    from .engine import lessons
+    from .engine.types import event
+
+    directory = str(body["directory"])
+    if not Path(directory).is_dir():
+        raise ValueError("Project folder not found")
+    if isinstance(body.get("add"), str):  # one more, by the user's own hand
+        lessons.add(directory, body["add"], by="you")
+    elif isinstance(body.get("lessons"), list):
+        lessons.set_texts(directory, body["lessons"])
+    out = lessons.payload(directory)
+    engine.publish(event("project.lessons.updated", None, directory=directory, items=out["items"], by="user"))
+    return out
+
+
 # ---- computer control ----------------------------------------------------------------------
 
 
@@ -2347,7 +2376,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "pause", "desk", "move", "profile", "memory", "routine", "trigger", "channel", "models", "model", "usage", "vault", "apps", "call", *peers.COMPANION):
+    if what not in ("send", "stop", "pause", "desk", "move", "profile", "memory", "routine", "trigger", "channel", "models", "model", "usage", "vault", "people", "apps", "call", *peers.COMPANION):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
@@ -2713,6 +2742,10 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         from .engine import vault
 
         return vault.change(body)
+    if what == "people":
+        from .engine import people
+
+        return await people.change(engine, body)
     if what == "apps":
         return await peers.apps_change(engine, body)
     if what in peers.COMPANION:
@@ -2804,7 +2837,7 @@ def peer_task(sid: str, request: Request):
 async def peer_task_message(sid: str, request: Request, body: dict = Body(...)):
     from .engine import peers
 
-    return await peers.task_message(engine, _peer(request), sid, str(body.get("text") or ""), body.get("model"), body.get("effort"))
+    return await peers.task_message(engine, _peer(request), sid, str(body.get("text") or ""), body.get("model"), body.get("effort"), body.get("lesson"))
 
 
 @app.post("/api/peer/tasks/{sid}/move")

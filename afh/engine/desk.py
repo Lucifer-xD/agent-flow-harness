@@ -322,7 +322,7 @@ async def _do(engine: "Engine", cmd: dict) -> None:
         if not sid:
             return
         if op == "message":
-            await peers.task_message(engine, PEER, sid, str(cmd.get("text") or ""), cmd.get("model"), cmd.get("effort"))
+            await peers.task_message(engine, PEER, sid, str(cmd.get("text") or ""), cmd.get("model"), cmd.get("effort"), cmd.get("lesson"))
         elif op == "stop":
             peers.task_stop(engine, PEER, sid)
         elif op == "pause":

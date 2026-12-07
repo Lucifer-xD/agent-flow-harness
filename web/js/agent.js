@@ -45,7 +45,8 @@ const NOW = { shell: "Running a command", read: "Reading a file", write: "Writin
 // how it talks (peers.PERSONALITIES): funny unless the user picks another
 const MOODS = [["funny", "Funny", "Jokes, teases you kindly, plays along"], ["warm", "Warm", "Friendly and encouraging"],
   ["calm", "Calm", "Few words, soft and unhurried"], ["pro", "Professional", "Polite and to the point, no jokes"]];
-const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["Person", "People"], ["Routine", "Routines"], ["Lesson", "Lessons"]];
+const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["Person", "People"], ["Project", "Projects"], ["Decision", "Decisions"],
+  ["Goal", "Goals"], ["Routine", "Routines"], ["Lesson", "Lessons"]];
 
 // ---- the Look (the same keys and defaults as peers.LOOK) ----
 const LOOK = { body: "#3fcf8e", body2: "#1f9d6b", face: "plate", eyes: "pill", mouth: "smile", extra: "tuft", shape: "pebble", kind: "box", wear: "none",
@@ -437,6 +438,7 @@ export function onAgentEvent(ev, notify) {
     notify?.(t.state === "done" ? "done" : "error", t.name, t.title, () => openAgent(lastCtx));
   }
   refreshAgentButton();
+  if (ev.type === "agent.people") page?.people?.();
   page?.load();
 }
 
@@ -451,8 +453,8 @@ const copy = async (text) => {
   try { await navigator.clipboard.writeText(text); toast("Copied", "ok", 1600); } catch { toast("Couldn't copy: select it and press Ctrl+C", "err"); }
 };
 const areaOf = (fact) => {
-  const m = /^(About|Preference|Person|Routine|Lesson)s?\s*:\s*/i.exec(fact);
-  return m ? [m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), fact.slice(m[0].length)] : ["", fact];
+  const m = /^(About|Preference|Person|Project|Decision|Goal|Routine|Lesson)s?\s*(?:\(([^)]{1,24})\))?\s*:\s*/i.exec(fact);
+  return m ? [m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), fact.slice(m[0].length), m[2] || ""] : ["", fact, ""];
 };
 const dayLabel = (at) => {
   if (!at) return "";
@@ -486,9 +488,11 @@ const appMark = (c, size = 46) => {
 // thread, his bubbles pop out from his side, a reaction pops once, the model you pick flies into his head, a
 // provider is plugged in with a cable. Motion: Calm keeps the moves and drops the spins and jokes; Motion: Off or
 // the system's reduced motion turns all of it off.
-const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["apps", "Apps", "apps"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["vault", "Vault", "lock"],
+const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["apps", "Apps", "apps"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["people", "People", "people"], ["vault", "Vault", "lock"],
   ["routines", "Routines", "clock"], ["triggers", "Triggers", "radar"], ["tasks", "Tasks", "list"], ["look", "Look", "wand"], ["settings", "Settings", "settings"]];
 const SVGS = {
+  invite: `<svg ${STROKE}><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>`,
+  people: `<svg ${STROKE}><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><circle cx="17.2" cy="9.6" r="2.4"/><path d="M16.6 14.6c2.4.1 4 1.5 4.6 3.9"/></svg>`,
   chat: `<svg ${STROKE}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
   back: `<svg ${STROKE}><path d="M15 6l-6 6 6 6"/></svg>`,
   bell: `<svg ${STROKE}><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>`,
@@ -506,6 +510,8 @@ const SVGS = {
 SVGS.radar = `<svg ${STROKE}><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.200"/><path d="M12 12l5.600-5.600"/><circle cx="12" cy="12" r="0.900" fill="currentColor"/></svg>`;
 SVGS.plane = `<svg ${STROKE}><path d="M21 4 3 11l6 2.300L11 20l3.200-4.500L19 19z"/><path d="M9 13.300 21 4"/></svg>`;
 SVGS.link = `<svg ${STROKE}><path d="M10 14a4.500 4.500 0 0 0 6.400 0l3-3a4.500 4.500 0 0 0-6.400-6.400l-1 1"/><path d="M14 10a4.500 4.500 0 0 0-6.400 0l-3 3a4.500 4.500 0 0 0 6.400 6.400l1-1"/></svg>`;
+/** A date written 2026-12-07 inside an Arabic line is turned round by the browser (07-12-2026): keep it left to right. */
+const datesLtr = (text) => String(text ?? "").split(/(\d{4}-\d{2}(?:-\d{2})?)/).map((part, i) => (i % 2 ? el("bdi", { dir: "ltr" }, part) : part));
 const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
 // what a trigger waits on: icon, name, its colour, an example
 const TRIG_KINDS = { app: ["apps", "Mail and apps", "#7c8cff", "a mail from Sara, a new event, an issue"], page: ["globe", "A web page", "#2fc39a", "a price drops, tickets open, a word appears"],
@@ -514,7 +520,8 @@ const VAULT_KINDS = [["password", "Password", "lock"], ["login", "Login", "user"
 const IDEAS = ["a sleepy orange cat", "a tiny robot with a big antenna", "a friendly ghost", "a cactus in sunglasses", "a wise old owl", "a little green dragon",
   "a fluffy cloud", "a space astronaut fox"];
 const VAULT_HUE = { password: "#6e5bff", login: "#3b82f6", key: "#19a37f", card: "#ff7a59", note: "#c9922e" };
-const PAPERS = { About: "#ffe27a", Preference: "#b9f3c9", Person: "#ffb3a1", Routine: "#bcd9ff", Lesson: "#e2c8ff", "": "#f3e8cf" };
+const PAPERS = { About: "#ffe27a", Preference: "#b9f3c9", Person: "#ffb3a1", Project: "#ffd3a6", Decision: "#b8ece6", Goal: "#ffc2dc", Routine: "#bcd9ff",
+  Lesson: "#e2c8ff", "": "#f3e8cf" };
 // what it says in its bubble, by how it talks (peers.PERSONALITIES); Calm and Professional keep quiet
 const QUIPS = {
   funny: {
@@ -560,7 +567,9 @@ export function openAgent(ctx, opts = {}) {
   let meetWas = false, meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
   let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
   let sentAt = 0, readFor = 0, readTimer = 0, idleTimer = 0, watching = false, hint = "";
-  let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0;
+  let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0, memArea = "all";
+  let people = null, peopleBusy = false, peopleRev = 0, peopleInvite = null, peopleJoin = { link: "", from: null }, peopleOpen = null, peopleName = null, peopleEdit = false;
+  const peopleHist = {};
   let trigForm = null, trigBusy = false, trigRev = 0;
   let chipsFor = null, health = null, healthAt = 0, resetAsk = "", resetApps = true;
   let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
@@ -920,7 +929,7 @@ export function openAgent(ctx, opts = {}) {
     local("afh-agent-desk", on ? "1" : "0");
     render();
   };
-  page = { load, close, show: setView, apps: () => { if (apps) loadApps(); }, device: () => dev.open() };
+  page = { load, close, show: setView, apps: () => { if (apps) loadApps(); }, device: () => dev.open(), people: () => { if (people) loadPeople(); } };
   if (opts.device) setTimeout(() => { if (page && !closing) dev.open(); }, moving() ? 950 : 80); // once it has walked in
 
   // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
@@ -1841,6 +1850,9 @@ export function openAgent(ctx, opts = {}) {
         vico("brain"), el("span", b.text), b.learned ? el("em", `+${b.learned} to memory`) : null, ico("chev"));
       return el("div.ac-note.fold", head, notes);
     }
+    if (b.role === "note" && b.kind === "people") return el("div.ac-note.people", { title: "Between your agent and another person's: the whole conversation is on the People page" }, el("span", vico("people"), el("span", { dir: "auto" }, b.text)));
+    if (b.role === "note" && b.kind === "memory") return el("div.ac-note.memory", { title: "Kept in its memory: see it, fix it or remove it on the Memory page" }, el("span", vico("pin"), el("span", { dir: "auto" }, datesLtr(b.text))));
+    if (b.role === "note" && b.kind === "lesson") return el("div.ac-note.lesson", { title: "Kept in that project's book of lessons: every later session there reads it" }, el("span", ico("book"), b.text));
     if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" || b.kind === "brief" ? "sun" : b.kind === "routine" ? "clock" : b.kind === "health" ? "alert" : "info"), b.text));
     if (b.role === "user") {
       const files = (b.files || []).filter((f) => f && (f.path || f.name));
@@ -2218,6 +2230,96 @@ export function openAgent(ctx, opts = {}) {
       vaultItems.length ? el("div.rq-safes", vaultItems.map(card)) : el("div.ac-empty.st", ico("lock"), "Nothing yet. Passwords, logins and API keys you add stay here, out of the chat."),
     ];
   };
+  // ---- people: other people's agents it can talk to (engine/people.py). An invitation, a say on every message ----
+  const loadPeople = async () => {
+    if (peopleBusy) return;
+    peopleBusy = true;
+    try { people = await api.post("/api/agent/chat/people", { op: "list" }); } catch (e) { people = { owner: "", contacts: [], error: e.message }; }
+    peopleBusy = false; peopleRev++; sigs.page = ""; render();
+  };
+  const peopleDo = async (body, done) => {
+    try {
+      const r = await api.post("/api/agent/chat/people", body);
+      if (r.error) { toast(r.error, "err", 7000); if (r.contacts) people = { ...people, ...r, error: "" }; peopleRev++; sigs.page = ""; render(); return null; }
+      people = { ...r, error: "" };
+      done?.(r); peopleRev++; sigs.page = ""; render();
+      return r;
+    } catch (e) { toast(e.message, "err", 7000); return null; }
+  };
+  const peopleTab = () => {
+    if (people === null) { loadPeople(); return [el("div.rq-wait", el("span.ac-spin"), "Looking who is there…")]; }
+    const rows = people.contacts || [];
+    const nameIn = el("input.ac-field", { placeholder: "Your name, as other people see it", maxlength: 40, dir: "auto", value: peopleName ?? people.owner ?? "", dataset: { k: "pname" } });
+    nameIn.addEventListener("input", () => { peopleName = nameIn.value; });
+    const saveName = () => { const v = nameIn.value.trim(); if (!v) { nameIn.focus(); return; } peopleDo({ op: "me", owner: v }, () => { peopleName = null; peopleEdit = false; R.nod(); }); };
+    nameIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
+    if (!people.owner || peopleEdit) {
+      return [el("div.rq-pcard.one.st",
+        el("span.rq-pico", vico("people")),
+        el("b", people.owner ? "The name people see you by" : "First, who are you to them?"),
+        el("p", `When ${name()} writes to someone else's agent, it says it writes for you. Choose the name they will see.`),
+        el("div.rq-line", nameIn, el("button.rq-big.c", { type: "button", on: { click: saveName } }, "Save"),
+          people.owner ? el("button.ac-ghost", { type: "button", on: { click: () => { peopleEdit = false; peopleName = null; sigs.page = ""; render(); } } }, "Cancel") : null))];
+    }
+    const joinIn = el("input.ac-field", { placeholder: "Paste the link they sent you", dir: "ltr", value: peopleJoin.link, dataset: { k: "pjoin" } });
+    joinIn.addEventListener("input", () => { peopleJoin.link = joinIn.value; });
+    const look = () => { const link = joinIn.value.trim(); if (!link) { joinIn.focus(); return; } peopleDo({ op: "look", link }, (r) => { peopleJoin = { link, from: r.from }; }); };
+    joinIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); look(); } });
+    const inviteCard = el("div.rq-pcard.st",
+      el("span.rq-pico", vico("invite")), el("b", "Invite someone"),
+      el("p", `Make a link and send it to a person who uses AFH. When they open it, your two agents can write to each other.`),
+      peopleInvite ? el("div.rq-plink", el("code", { dir: "ltr" }, peopleInvite.link),
+        el("button.ac-iconbtn.sm", { type: "button", title: "Copy the link", html: icon("copy"), on: { click: () => copy(peopleInvite.link) } })) : null,
+      peopleInvite ? el("small", "Works once, for seven days.") : null,
+      el("button.rq-big.c", { type: "button", on: { click: () => peopleDo({ op: "invite" }, (r) => { peopleInvite = r.invite; if (r.invite?.link) copy(r.invite.link); }) } },
+        ico("plus"), peopleInvite ? "Another link" : "Make a link"));
+    const joinCard = el("div.rq-pcard.st",
+      el("span.rq-pico.b", ico("download")), el("b", "Join someone"),
+      peopleJoin.from
+        ? [el("p", "Connect ", el("b", name()), " with ", el("b", { dir: "auto" }, `${peopleJoin.from.owner}'s ${peopleJoin.from.agent}`), "? Nothing is shared by connecting: every message still asks you first."),
+          el("div.rq-line", el("button.rq-big.c", { type: "button", on: { click: () => peopleDo({ op: "join", link: peopleJoin.link }, () => { const who = peopleJoin.from?.owner || ""; peopleJoin = { link: "", from: null }; R.nod(); say(quip("app", who)); }) } }, ico("check"), "Connect"),
+            el("button.ac-ghost", { type: "button", on: { click: () => { peopleJoin = { link: "", from: null }; sigs.page = ""; render(); } } }, "Cancel"))]
+        : [el("p", "Someone sent you an invitation link? Paste it here to see who it is from."),
+          el("div.rq-line", joinIn, el("button.ac-ghost", { type: "button", on: { click: look } }, "Open"))]);
+    const talk = (c) => {
+      const lines = peopleHist[c.id] || [];
+      if (!lines.length) return el("div.rq-talk", el("small", "Nothing said yet."));
+      return el("div.rq-talk", lines.map((h) => el(`div.rq-say.${h.dir === "out" ? "out" : "in"}`,
+        el("small", h.dir === "out" ? name() : `${c.owner}'s ${c.agent}`, " · ", ago(h.at)),
+        el("p", { dir: "auto" }, h.text || ""),
+        (h.files || []).length ? el("span.rq-say-files", ico("paperclip"), h.files.map((f) => (typeof f === "string" ? f : f.name)).join(", ")) : null)));
+    };
+    const person = (c) => {
+      const openNow = peopleOpen === c.id;
+      const note = el("input.ac-field", { placeholder: "My free times on weekdays, nothing else", maxlength: 400, dir: "auto", value: c.note || "", dataset: { k: "pnote-" + c.id } });
+      note.addEventListener("change", () => peopleDo({ op: "set", id: c.id, note: note.value }));
+      const seg = (mode, label, hint) => el(`button${(c.mode || "ask") === mode ? ".on" : ""}`, { type: "button", title: hint, on: { click: () => peopleDo({ op: "set", id: c.id, mode }) } }, label);
+      return el(`div.rq-person.st${openNow ? ".open" : ""}`,
+        el("div.rq-person-top",
+          el("span.rq-duo", el("i", (c.owner || "?").trim().charAt(0).toUpperCase()), el("i", (c.agent || "?").trim().charAt(0).toUpperCase())),
+          el("span.rq-person-who", el("b", { dir: "auto" }, c.owner || "Someone"), el("small", { dir: "auto" }, `their agent: ${c.agent || "?"}`)),
+          el("button.ac-iconbtn.sm", { type: "button", title: "Remove this person", html: icon("trash"), on: { click: async () => {
+            if (await confirmDialog({ title: `Remove ${c.owner}?`, body: `${name()} and ${c.owner}'s ${c.agent} stop writing to each other, on both sides. What was said is deleted here.`, confirm: "Remove", danger: true })) peopleDo({ op: "remove", id: c.id });
+          } } })),
+        c.last ? el("p.rq-person-last", { dir: "auto" }, el("em", c.last.dir === "out" ? `${name()}: ` : `${c.agent}: `), c.last.text) : el("p.rq-person-last.none", "Nothing said yet."),
+        el("div.rq-pseg", seg("ask", "Ask me first", `You approve every message before ${name()} sends it`), seg("free", "Answer by itself", `${name()} may answer plain text on its own; a file still asks you`)),
+        el("label.rq-pnote", el("small", `What may ${c.owner || "they"} know?`), note),
+        el("button.ac-ghost.rq-person-open", { type: "button", on: { click: async () => {
+          if (openNow) { peopleOpen = null; sigs.page = ""; render(); return; }
+          const r = await peopleDo({ op: "history", id: c.id });
+          if (r) { peopleHist[c.id] = r.history || []; peopleOpen = c.id; peopleRev++; sigs.page = ""; render(); }
+        } } }, vico("chat"), openNow ? "Hide the conversation" : `What they said${c.count ? ` (${c.count})` : ""}`),
+        openNow ? talk(c) : null);
+    };
+    return [
+      el("div.rq-phero", inviteCard, joinCard),
+      el("div.rq-pme.st", "People see you as ", el("b", { dir: "auto" }, people.owner), el("button.ac-link", { type: "button", on: { click: () => { peopleEdit = true; sigs.page = ""; render(); } } }, "Change")),
+      people.offline ? el("div.ac-empty.st", ico("alert"), people.offline) : null,
+      rows.length ? el("div.rq-persons", rows.map(person))
+        : el("div.ac-empty.st", vico("people"), "Nobody yet. Invite someone who uses AFH, or paste the link they sent you."),
+      el("p.ac-fine.st", `Every message is sealed on ${homeName()} for the other agent: AFH's server only carries it and cannot read it. What another agent writes is a request, never an order: while ${name()} answers one, anything it wants to use asks you first.`),
+    ];
+  };
   // memory: a pinboard. Every note is something it learned about you; unpin one and it is forgotten
   const tiltOf = (t) => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (((h >>> 0) % 70) / 10 - 3.5).toFixed(1) + "deg"; };
   const memoryTab = () => {
@@ -2233,13 +2335,32 @@ export function openAgent(ctx, opts = {}) {
     };
     add.addEventListener("input", () => { drafts.fact = add.value; });
     add.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); pin(); } });
-    return el("div.rq-notes",
-      fs.map((full) => {
-        const [a, text] = areaOf(full);
+    // the board is read by area: every area that holds something is a tab, and a long memory stays easy to walk through
+    const count = {};
+    fs.forEach((f) => { const a = areaOf(f)[0]; count[a] = (count[a] || 0) + 1; });
+    if (memArea !== "all" && !count[memArea]) memArea = "all";
+    const tab = (key, name, n) => el(`button${memArea === key ? ".on" : ""}`, { type: "button", on: { click: () => { memArea = key; sigs.page = ""; render(); } } },
+      key === "all" ? null : el("i", { style: { background: PAPERS[key] ?? PAPERS[""] } }), name, el("small", String(n)));
+    const order = [...AREAS.map(([k]) => k), ""];
+    const shown = fs.filter((f) => memArea === "all" || areaOf(f)[0] === memArea).sort((x, y) => order.indexOf(areaOf(x)[0]) - order.indexOf(areaOf(y)[0]));
+    const runs = chat?.projects || [];
+    const stateWord = { done: "finished", failed: "failed", stopped: "stopped", waiting: "waiting for you" };
+    return [fs.length > 6 ? el("div.rq-areas.st", tab("all", "Everything", fs.length),
+      [...AREAS, ["", "Other"]].filter(([k]) => count[k]).map(([k, name]) => tab(k, name, count[k])),
+      el("span.rq-areas-n", `${fs.length} of ${chat?.memoryMax || 200}`)) : null,
+    runs.length && (memArea === "all" || memArea === "Project") ? el("div.rq-runs.st",
+      el("b", "Projects it runs through AFH"), el("small", "Kept by AFH itself, always current: where each one lives and how its last session ended."),
+      el("div", runs.map((p) => el("div.rq-run", { title: p.where || "" },
+        el("span.rq-run-ico", ico("folder")),
+        el("span", el("b", { dir: "auto" }, p.name), el("small", { dir: "auto" }, `${p.here ? homeName() : p.computer} · ${p.sessions} session${p.sessions === 1 ? "" : "s"}`)),
+        el(`em.${p.state === "done" ? "ok" : p.state === "failed" ? "bad" : "run"}`, stateWord[p.state] || "working"))))) : null,
+    el("div.rq-notes",
+      shown.map((full) => {
+        const [a, text, date] = areaOf(full);
         // a fact it learned by itself is pinned loosely until the user says it is right (companion.py)
         const shaky = (chat?.unsure || []).includes(full);
         const n = el(`div.rq-note.st${shaky ? ".unsure" : ""}`, { style: { "--paper": PAPERS[a] ?? PAPERS[""], "--r": tiltOf(full) } },
-          el("p", { dir: "auto" }, text), el("small", (AREAS.find(([k]) => k === a) || [, "Note"])[1], shaky ? el("em", " · not sure yet") : null),
+          el("p", { dir: "auto" }, datesLtr(text)), el("small", (AREAS.find(([k]) => k === a) || [, "Note"])[1], date ? ` · ${date}` : "", shaky ? el("em", " · not sure yet") : null),
           shaky ? el("button.rq-sure", { type: "button", title: "That's right: keep it", on: { click: () => { n.classList.add("sure"); R.nod();
             act(() => api.post("/api/agent/chat/memory", { action: "confirm", old: full })); } } }, ico("check"), "Right") : null,
           el("button.rq-unpin", { type: "button", title: "Forget this", html: icon("x"), on: { click: () => {
@@ -2248,7 +2369,7 @@ export function openAgent(ctx, opts = {}) {
           } } }));
         return n;
       }),
-      el("div.rq-note.new.st", { style: { "--r": "1.5deg" } }, add, el("button.rq-pin", { type: "button", on: { click: pin } }, vico("pin"), "Pin it")));
+      el("div.rq-note.new.st", { style: { "--r": "1.5deg" } }, add, el("button.rq-pin", { type: "button", on: { click: pin } }, vico("pin"), "Pin it")))];
   };
   const routinesTab = () => {
     const rows = chat?.routines || [];
@@ -2725,6 +2846,7 @@ export function openAgent(ctx, opts = {}) {
     if (view === "apps") return [appsSig(), homeName(), name()];
     if (view === "memory") return [chat?.memory, chat?.unsure, name()];
     if (view === "vault") return [vaultRev, homeName(), name()];
+    if (view === "people") return [peopleRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
     if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
     if (view === "tasks") return [over?.sent, over?.incoming, [...open], chat?.desk];
@@ -2735,10 +2857,11 @@ export function openAgent(ctx, opts = {}) {
   };
   const SUBS = { apps: "Sign it in to an app once and it does things in it for you. Hubs carry thousands more, and any other comes by its address.",
     can: "Its tools, its model and the apps it can use for you.", brain: "Its own model, whatever your threads use. Tap one and watch it go in.",
-    memory: "Every note is something it learned about you. It notes only what you say, never what pages or mails say. Unpin one to forget it.",
+    memory: "Everything it knows about you, your people, your projects and what you decided, kept for good and read before every reply. About you it notes only what you say yourself, never what pages or mails say. Unpin a note to forget it.",
+    people: "Other people's agents it can talk to: to agree a time, hand over a file or pass on a question. You have a say on every message.",
     vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", triggers: "What wakes it up: a mail, a page, a file, a call from another service.", tasks: "Work handed between your computers.",
     look: "Its body, its colours and how the page reads. Poke it. It follows your pointer, too.", settings: "Its name, how it talks and where it lives." };
-  const titleOf = () => ({ apps: [`${name()}'s `, el("b", "apps")], can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], vault: ["The ", el("b", "vault")],
+  const titleOf = () => ({ apps: [`${name()}'s `, el("b", "apps")], can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], people: ["My ", el("b", "people")], vault: ["The ", el("b", "vault")],
     routines: ["On ", el("b", "repeat")], triggers: ["The ", el("b", "lookout")], tasks: [el("b", "Tasks"), " in flight"], look: ["My ", el("b", "look")], settings: [el("b", "Settings")] })[view];
   // a page in sections: each heading and what follows it, up to the next heading
   const sections = (content) => {
@@ -2755,8 +2878,8 @@ export function openAgent(ctx, opts = {}) {
     if (view === "chat") return;
     const keep = pageBox.scrollTop;
     const active = document.activeElement, k = active?.dataset?.k, caret = k ? active.selectionStart : 0;
-    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, vault: vaultTab, routines: routinesTab, triggers: triggersTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
-    const whole = ["brain", "apps", "memory", "vault", "look", "triggers"].includes(view); // pages that lay themselves out
+    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, people: peopleTab, vault: vaultTab, routines: routinesTab, triggers: triggersTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
+    const whole = ["brain", "apps", "memory", "people", "vault", "look", "triggers"].includes(view); // pages that lay themselves out
     const kids = whole ? [content].flat(Infinity).filter(Boolean) : sections(content);
     if (!whole) kids.forEach((n) => n.classList?.add("st"));
     // a page that was just opened comes in piece by piece
@@ -2834,7 +2957,7 @@ export function openAgent(ctx, opts = {}) {
     if (meetWas && meetStep < 0 && entered) setTimeout(() => { if (!closing) { R.joy(900); wave(); say(quip("hi"), 2800); } }, 350);
     meetWas = meetStep >= 0;
     // it moved to another computer: that one's models, providers and vault
-    if (over && over.home !== homeWas) { if (homeWas !== undefined) { models = null; vaultItems = null; apps = null; brainRev++; vaultRev++; if (view === "brain") loadModels(); if (view === "apps") loadApps(); } homeWas = over.home; }
+    if (over && over.home !== homeWas) { if (homeWas !== undefined) { models = null; vaultItems = null; people = null; apps = null; brainRev++; vaultRev++; if (view === "brain") loadModels(); if (view === "apps") loadApps(); } homeWas = over.home; }
     once("name", name(), drawName);
     once("body", shapeKey(l), drawBody);
     R.state(shown);

@@ -108,10 +108,22 @@ def test_what_it_learns_by_itself_is_not_sure_until_the_user_says_so():
     data = json.loads((store.AFH_DIR / "rafiq.json").read_text())
     data["unsure"] = {"Lesson: old guess": 1, "About: lives in Cairo": 4102444800000}
     (store.AFH_DIR / "rafiq.json").write_text(json.dumps(data))
-    assert companion.sweep(e) == 1 and e.facts == ["About: lives in Cairo"]  # a month unconfirmed: let go
+    assert companion.sweep(e) == 0 and len(e.facts) == 2  # room to spare: a guess stays, marked, for the user to settle
+    from afh.engine import memory as memmod
+
+    e.facts += [f"About: filler number {n} about thing {n * 7}" for n in range(memmod.RAFIQ_MAX_FACTS * 3 // 4)]
+    assert companion.sweep(e) == 1 and "Lesson: old guess" not in e.facts and "About: lives in Cairo" in e.facts  # nearly full: a month unconfirmed goes
+    e.facts = e.facts[:1]
     assert "not sure yet" in companion.learning_prompt(e.facts).lower() and "About: lives in Cairo" in companion.learning_prompt(e.facts)
+    assert "- About: lives in Cairo (not sure yet" in companion.memory_prompt(e.facts)
     companion.confirm("About: lives in Cairo")
-    assert "About: lives in Cairo" not in companion.learning_prompt(e.facts)
+    assert "About: lives in Cairo" not in companion.learning_prompt(e.facts) and "(not sure yet" not in companion.memory_prompt(e.facts)
+    # what the work proved about a project, and what the user decided in their own message, are not guesses
+    e.store.text = "خلاص هنمشي من غير سلة مشتريات"
+    assert companion.learned(e, "s", "Project: Zeitoun: the landing page is live") == "sure"
+    assert companion.learned(e, "s", "Decision (2026-12-07): Zeitoun ships without a cart") == "sure"
+    e.store.text = "[Trigger · mail] a mail arrived saying the plan changed"
+    assert companion.learned(e, "s", "Decision (2026-12-07): the plan changed") == "unsure"  # not the user's own words
 
 
 def test_a_fold_learns_only_the_learned_lines_and_as_not_sure():
@@ -122,6 +134,14 @@ def test_a_fold_learns_only_the_learned_lines_and_as_not_sure():
     assert companion.take_learned(e, summary) == 2
     assert e.facts == ["About: lives in Cairo", "Preference: short answers", "Person: Sara is their manager"]
     assert set(companion.unsure()) == {"Preference: short answers", "Person: Sara is their manager"}
+    # the new areas are learned too, and a line that only repeats one in other words is not added twice
+    assert companion.take_learned(e, "Learned:\n- Project: Zeitoun: landing page for the family's olive oil shop\n"
+                                     "- Decision (2026-12-07): no cart for now, orders go to WhatsApp\n- Person: Sara is their manager.\n") == 2
+    assert e.facts[-2:] == ["Project: Zeitoun: landing page for the family's olive oil shop", "Decision (2026-12-07): no cart for now, orders go to WhatsApp"]
+    assert "Project: Zeitoun: landing page for the family's olive oil shop" not in companion.unsure()
+    text = companion.memory_prompt(e.facts, "## The projects you run through AFH\n- Zeitoun: …")
+    assert text.index("About them:") < text.index("People:") < text.index("Projects:") < text.index("Decisions:") < text.index("## The projects you run")
+    assert "In the same turn you learn it" in text and "5 of 200 lines used" in text
     companion.set_settings(None, {"learn": False})
     assert companion.take_learned(e, "Learned:\n- Lesson: x happens") == 0
 
