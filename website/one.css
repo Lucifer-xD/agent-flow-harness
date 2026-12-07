@@ -119,37 +119,9 @@ a.link, .prose a, .doc a:not(.btn) { text-decoration-color: color-mix(in srgb, v
 .eyebrow .tag, .tag.new { background: var(--ink); color: var(--on-ink); }
 .world .w-cap h1 { padding-bottom: 0.14em; }
 
-/* ---- the home hero: what AFH is on one side; on the other the pieces the apps are made of ----
-   Rafiq at his desk (a wash of his colour, his name behind him), a session, and the one thing that needs you. */
+/* ---- the home tour, said in AFH One: the 3D place is the stage; what is said on it is glass cards and white keys ---- */
 :root { --rc: #3fcf8e; --good: #18a664; }
 :root[data-theme="dark"] { --good: #3fcf8e; }
-.one-hero { position: relative; display: grid; gap: clamp(32px, 5vw, 64px); align-items: center; padding: clamp(104px, 15vh, 150px) 0 clamp(28px, 5vh, 56px); }
-.one-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 -12vw auto; height: 620px; pointer-events: none; background: radial-gradient(52% 70% at 24% 34%, color-mix(in srgb, var(--rc) 15%, transparent), transparent 72%); }
-@media (min-width: 960px) { .one-hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
-.oh-copy { display: grid; justify-items: start; min-width: 0; }
-.oh-plate { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 15px 8px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--glass); font-size: 14px; color: var(--ink-2); transition: color 0.25s, transform 0.4s var(--ease-out); }
-.oh-plate:hover { color: var(--ink); transform: translateY(-1px); }
-.oh-plate i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 4px color-mix(in srgb, var(--coral) 20%, transparent); }
-.oh-plate span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.one-hero h1.display { margin: 22px 0 0; font-size: clamp(42px, 5.6vw, 78px); line-height: 1.06; letter-spacing: -0.045em; text-wrap: balance; }
-.one-hero h1.display em { background-size: 100% 0.07em; padding-bottom: 0.05em; }
-.one-hero .lead { margin-top: 20px; max-width: 540px; }
-.oh-cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 30px 0 0; }
-.oh-meta { margin: 18px 0 0; font-size: 14px; color: var(--ink-3); }
-.oh-meta > span { margin-left: 8px; font-family: var(--mono); font-size: 12.5px; }
-.oh-art { display: grid; gap: 12px; min-width: 0; width: min(100%, 470px); justify-self: center; }
-@media (min-width: 960px) { .oh-art { justify-self: end; } }
-
-.oh-raf { position: relative; height: 236px; display: grid; justify-items: center; align-items: end; border-radius: 26px; overflow: hidden; box-shadow: var(--glass); background: radial-gradient(90% 110% at 50% 0, color-mix(in srgb, var(--rc) 30%, transparent), transparent 78%), var(--surface); }
-.oh-name { position: absolute; top: -6px; left: 0; right: 0; text-align: center; font: 700 clamp(96px, 13vw, 148px)/1 var(--display); letter-spacing: -0.06em; color: color-mix(in srgb, var(--rc) 22%, transparent); pointer-events: none; user-select: none; }
-.oh-raf canvas { position: relative; display: block; width: 216px; height: 216px; margin-bottom: -8px; cursor: pointer; opacity: 0; transform: translateY(14px) scale(0.94); transition: opacity 0.6s, transform 0.9s var(--ease-out); }
-.oh-raf.on canvas { opacity: 1; transform: none; }
-.oh-raf.flat canvas { display: none; }
-.oh-say { position: absolute; top: 16px; left: 16px; max-width: 46%; margin: 0; padding: 9px 13px; border-radius: 16px 16px 16px 6px; background: var(--surface); box-shadow: var(--glass), 0 10px 24px -14px rgb(0 0 0 / 0.5); font-size: 13.5px; line-height: 1.4; color: var(--ink); transform-origin: 0 100%; transition: opacity 0.22s, transform 0.4s var(--ease-out); }
-.oh-say:empty, .oh-say.swap { opacity: 0; transform: scale(0.86) translateY(6px); }
-.oh-state { position: absolute; right: 14px; bottom: 12px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 82%, transparent); box-shadow: var(--glass); font-size: 12px; color: var(--ink-2); }
-.oh-state i { width: 7px; height: 7px; border-radius: 50%; background: var(--rc); }
-
 .oh-live { position: relative; display: flex; align-items: center; gap: 13px; padding: 15px 16px 17px; border-radius: 22px; overflow: hidden; background: var(--surface); box-shadow: var(--glass); }
 .oh-ring { position: relative; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); }
 .oh-ring::before { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: var(--accent); transition: background 0.3s, inset 0.4s var(--ease-out); }
@@ -168,7 +140,6 @@ a.link, .prose a, .doc a:not(.btn) { text-decoration-color: color-mix(in srgb, v
 .oh-live.ok .oh-t small { color: var(--good); }
 @keyframes oh-sweep { to { transform: translateX(300%); } }
 @keyframes oh-spin { to { transform: rotate(1turn); } }
-
 .oh-ask { display: grid; gap: 12px; padding: 16px; border-radius: 24px; background: radial-gradient(130% 80% at 50% 128%, color-mix(in srgb, var(--accent) 17%, transparent), transparent 62%), var(--surface); box-shadow: inset 0 1px 0 var(--hi), 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent), 0 18px 40px -26px color-mix(in srgb, var(--accent) 60%, transparent); transition: box-shadow 0.5s, background 0.5s; }
 .oh-ask header { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .oh-ic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 17%, transparent); color: var(--accent); transition: background 0.4s, color 0.4s; }
@@ -182,27 +153,52 @@ a.link, .prose a, .doc a:not(.btn) { text-decoration-color: color-mix(in srgb, v
 .oh-ask.done { background: var(--surface); box-shadow: var(--glass); }
 .oh-ask.done .oh-ic { background: var(--surface-2); color: var(--ink-2); }
 .oh-ask.done .oh-btns { display: none; }
-
-/* the four steps, as glass cards */
-.one-steps { display: grid; gap: 14px; padding: clamp(20px, 4vh, 40px) 0 clamp(40px, 8vh, 90px); }
-@media (min-width: 720px) { .one-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1120px) { .one-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.one-steps .os { display: grid; align-content: start; gap: 8px; padding: 22px 22px 24px; }
-.os-n { font: 500 12px var(--mono) !important; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3) !important; }
-.one-steps .os h3 { margin: 4px 0 0; font-size: 19px; }
-.one-steps .os p { font-size: 15px; }
-.one-steps .os ul { display: grid; gap: 7px; margin: 8px 0 0; padding: 12px 0 0; list-style: none; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; color: var(--ink-2); }
-.one-steps .os li { position: relative; padding-left: 16px; }
-.one-steps .os li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--line-3); }
-.one-steps .os li b { color: var(--ink); font-weight: 600; }
-.os-more { margin-top: 8px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
-.os-more:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; }
-@media (max-width: 520px) { .oh-raf { height: 212px; } .oh-raf canvas { width: 190px; height: 190px; } .oh-cta .btn { flex: 1 1 auto; } }
 @media (prefers-reduced-motion: reduce) { .oh-live.run::after, .oh-live.run .oh-ring { animation: none; } }
+.world .w-new { gap: 10px; padding: 8px 16px 8px 13px; font-size: 14px; color: #dcd9e2; background: rgba(21, 21, 24, 0.74); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.world .w-new .w-dot, .world .w-new:hover .w-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 4px rgb(255 95 90 / 0.22); transform: none; }
+.world .w-meta { margin: 16px 0 0; font-size: 14px; color: var(--w-ink-3); text-shadow: 0 1px 14px rgba(0, 0, 0, 0.9); }
+.world .w-meta > span { margin-left: 8px; font-family: var(--mono); font-size: 12.5px; }
+.world .wbtn { border: 0; cursor: pointer; justify-content: center; font-weight: 600; color: #0c0c0e; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.4s var(--ease-out), background 0.25s, box-shadow 0.4s var(--ease-out); }
+.world .wbtn:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 14px 30px -14px rgba(255, 255, 255, 0.5); }
+.world .wbtn:active { transform: scale(0.96); }
+.world .wbtn.ghost { color: #f4f4f6; background: rgba(27, 27, 31, 0.78); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.world .wbtn.ghost:hover { background: rgba(40, 40, 46, 0.86); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
+.world .w-cap:not(.w-hero) { background: rgba(17, 17, 20, 0.8); border: 0; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 30px 70px -30px rgba(0, 0, 0, 0.8); }
+.world .w-eyebrow { color: var(--w-ink-3); font-weight: 500; letter-spacing: 0.06em; }
+.world .w-eyebrow::before { background: var(--grad); }
+.world .w-points li::before { left: 3px; width: 6px; height: 6px; background: var(--accent); }
+/* "Stay in control" carries the real thing: a session waiting, and the approval it is waiting for */
+.world .w-try { --surface: #1b1b1f; --surface-2: #27272d; --bg: #0c0c0e; --ink: #f4f4f6; --ink-2: #a6a6b1; --ink-3: #73737f; --line: rgba(255, 255, 255, 0.09); --accent: #ff6a45; --good: #3fcf8e;
+  --glass: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.09); width: min(520px, calc(100% - 32px)); }
+.world .w-try .oh-live { margin-top: 18px; color: var(--ink); }
+.world .w-try .oh-ask { margin-top: 10px; color: var(--ink); }
+.world .w-try .oh-ask code { padding: 0; border-radius: 0; background: none; box-shadow: none; font: 13px var(--mono); color: var(--ink-2); }
+.world .w-try .oh-btns .wbtn { flex: 1; height: 44px; padding: 0 14px; font-size: 15px; }
+.world .w-try .oh-btns #oh-yes { flex: 2.2; }
+/* the guide steps to the other side when a chapter stands on his */
+.guide { transition: opacity 0.26s var(--ease-out), transform 0.5s var(--ease-out); }
+.guide.on.away { opacity: 0; transform: translateY(14px) scale(0.92); }
+@media (min-width: 1101px) {
+  .guide.left { right: auto; left: clamp(8px, 3.4vw, 56px); }
+  .guide.left .guide-say { right: auto; left: 62%; border-radius: 18px 18px 18px 4px; transform-origin: 0 100%; }
+}
+/* on a tablet or a narrow window he stands at the top, as on a phone, clear of the words and the keys */
+@media (min-width: 701px) and (max-width: 1100px) {
+  .guide { top: 84px; bottom: auto; right: 16px; width: 128px; }
+  .guide-say { right: 94%; top: 34%; bottom: auto; max-width: 300px; border-radius: 16px 4px 16px 16px; transform-origin: 100% 0; }
+}
+@media (max-width: 700px) {
+  .world .w-meta { display: none; }
+  .world .w-try { width: auto; }
+  .world .w-try .oh-live { margin-top: 12px; padding: 11px 13px 13px; border-radius: 18px; }
+  .world .w-try .oh-ask { padding: 13px; border-radius: 20px; gap: 10px; }
+  .world .w-try .oh-btns .wbtn { height: 42px; }
+}
 
-/* ---- the head of every inner page: the copy on the page's own ground, a wash of Rafiq's colour behind it ---- */
+/* ---- the head of every inner page: the copy set left in AFH One, over the same 3D place as the home, seen from
+   the page's own angle. No wash of colour: the only colour up here is the place itself and the strand ---- */
+.world.w-banner .kicker, .world.w-banner .eyebrow { color: #dcd9e2; }
 .one-head { position: relative; border-bottom: 1px solid var(--line); margin-bottom: clamp(20px, 4vh, 44px); }
-.one-head::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(46% 120% at 18% 0, color-mix(in srgb, var(--rc) 14%, transparent), transparent 72%); }
 .one-head > section { position: relative; z-index: 1; }
 .one-head .page-hero, .one-head .docs-hero { padding: clamp(120px, 17vh, 168px) 0 clamp(40px, 7vh, 64px); min-height: 0; }
 .one-head .page-hero .page-copy { max-width: 760px; margin: 0; text-align: left; }
@@ -215,10 +211,46 @@ a.link, .prose a, .doc a:not(.btn) { text-decoration-color: color-mix(in srgb, v
 .dl-card { border-color: transparent; box-shadow: var(--glass); }
 .dl-card::before { display: none; }
 .one-head.one-full { display: grid; min-height: 100vh; min-height: 100svh; margin-bottom: 0; border-bottom: 0; }
-.one-head.one-full::before { background: radial-gradient(50% 60% at 50% 34%, color-mix(in srgb, var(--rc) 14%, transparent), transparent 72%); }
 
 /* the recommended download is the key, like every main action; what is selected in a list wears the accent */
 html:not([data-os="mac"]) .dl-buttons .dl-win, html[data-os="mac"] .dl-buttons .dl-apple { background: var(--ink); border-color: transparent; color: var(--on-ink); box-shadow: var(--key); }
 .dl-buttons .btn { border-color: transparent; background: var(--surface-2); box-shadow: var(--glass); }
 .dl-ways a.on { background: var(--surface-2); box-shadow: var(--glass); }
 .toc a.on::before { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* the banner runs edge to edge, so on a light page it is a band of night, never a dark box with margins */
+.wrap > .world.w-banner { margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%); }
+.world.w-banner .dl-card { background: rgba(19, 19, 22, 0.86); }
+
+/* ---- every page on a phone and on a narrow window ----
+   One rule for the head of a page: it is set left at every width, with its keys under it. */
+@media (max-width: 999px) {
+  .one-head .page-hero .page-copy, .one-head .dl-hero .dl-main { margin-left: 0; margin-right: 0; text-align: left; }
+  .one-head .page-hero .lead, .one-head .dl-hero .lead, .one-head .docs-hero .lead { margin-left: 0; margin-right: 0; }
+  .one-head .page-hero .cta-row, .one-head .dl-hero .cta-row { justify-content: flex-start; }
+  .one-head .tui-hero .install { margin-top: 22px; }
+}
+@media (max-width: 640px) {
+  .one-head .page-hero, .one-head .docs-hero { padding-top: 104px; padding-bottom: 32px; }
+  .one-head .page-hero .display, .one-head .docs-hero .display, .one-head .dl-hero .display { font-size: clamp(34px, 10vw, 44px); }
+  /* the download card: the recommended build is one full key, the others share the row under it */
+  .dl-buttons { gap: 8px; }
+  .dl-buttons .btn { flex: 1 1 auto; min-width: 0; height: 48px; padding-inline: 10px; font-size: 14px; white-space: nowrap; }
+  html:not([data-os="mac"]) .dl-buttons .dl-win, html[data-os="mac"] .dl-buttons .dl-apple { flex: 1 1 100%; }
+  .dl-meta { gap: 6px 14px; font-size: 13.5px; }
+  .dl-steps li { font-size: 14.5px; }
+  /* the step number sits beside its title, never under it */
+  .steps3 .fcard::after { top: 18px; right: 18px; font-size: 26px; color: rgb(var(--ink-rgb) / 0.16); }
+  .steps3 .fcard h3 { padding-right: 46px; }
+  .section { padding: 60px 0; }
+  .h2 { font-size: clamp(28px, 8.2vw, 38px); }
+  .release { padding: 26px 20px; }
+  .release-head b { font-size: 21px; }
+  .footer-word { font-size: 9.1vw; letter-spacing: -0.045em; }
+  /* words over the 3D place always get a backing: on a phone the monument stands right behind them */
+  .world.w-banner::after { background: linear-gradient(0deg, rgba(8, 6, 12, 0.94) 0%, rgba(8, 6, 12, 0.7) 52%, rgba(8, 6, 12, 0.32) 100%); }
+  .world.w-banner .dl-card { background: rgba(19, 19, 22, 0.92); }
+  .show-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .show-tabs button { padding: 8px 13px; white-space: nowrap; }
+  main p, main li, main dd, main td { overflow-wrap: anywhere; }
+}

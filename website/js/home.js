@@ -1,4 +1,4 @@
-// The home page: Rafiq in the hero, the window that stands up, the flow board, the live file, the
+// The home page: Rafiq as the tour's guide, the window that stands up, the flow board, the live file, the
 // modes, Rafiq's stage and the phone. Everything that loops runs only while its section is on screen.
 import { CODE } from "./code-sample.js";
 
@@ -140,18 +140,37 @@ const say = (el, text) => {
     if (r.width) R.look((e.clientX - r.left - r.width / 2) / reach, (e.clientY - r.top - r.height / 2) / reach);
   };
 
-  // the hero: Rafiq at his desk. He says what each step card is about when you point at it, and when you allow the
-  // command in the card under him the session runs, ends, and he tells you. Nothing moves until you do something.
+  // the guide: he says each chapter's line as the tour reaches it, steps aside when a chapter stands on his side,
+  // and when you allow the command in "Stay in control" the session runs, ends, and he tells you.
   const guide = $("#guide"), gcan = $("#guide-canvas"), gsay = $("#guide-say");
   const G = guide && createRafiq(gcan, { floor: false, zoom: 1, max: 320 });
   if (G) {
     G.style(asLook(CHARACTERS[0]));
     guide.classList.add("on");
-    say(gsay, "Hi, I'm Rafiq.");
-    G.idle("wave");
-    addEventListener("pointermove", (e) => { if (scrollY < innerHeight * 1.5) lookAt(G, gcan, e, 700); }, { passive: true });
-    gcan.addEventListener("click", () => { G.feel("laugh"); say(gsay, "Hey! That tickles."); });
-    $$(".one-steps .os").forEach((card) => card.addEventListener("pointerenter", () => { say(gsay, card.dataset.say); G.feel(card.dataset.feel || "agree", 1400); }));
+    const caps = $$(".world .w-cap[data-say]");
+    let now = null, side = false;
+    const FEEL = ["wave", "think", "agree", "wink", "hype", "love"];
+    const tick = () => {
+      const cap = caps.find((c) => c.classList.contains("w-on"));
+      if (cap && cap !== now) {
+        now = cap;
+        const left = cap.classList.contains("w-right");
+        if (left !== side) {
+          side = left;
+          guide.classList.add("away");
+          setTimeout(() => { guide.classList.toggle("left", left); guide.classList.remove("away"); }, reduced ? 0 : 260);
+        }
+        say(gsay, cap.dataset.say);
+        const what = FEEL[caps.indexOf(cap)] || "agree";
+        if (what === "wave") G.idle("wave"); else G.feel(what, 1600);
+        G.hop(0.5);
+      }
+    };
+    new MutationObserver(tick).observe($(".world-pin"), { attributes: true, attributeFilter: ["class"], subtree: true });
+    tick();
+    if (!gsay.textContent) say(gsay, caps[0]?.dataset.say || "Hi, I'm Rafiq.");
+    addEventListener("pointermove", (e) => { if (scrollY < innerHeight * 7) lookAt(G, gcan, e, 700); }, { passive: true });
+    gcan.addEventListener("click", () => { G.feel("laugh"); say(gsay, "Hey! That tickles."); setTimeout(() => { now = null; tick(); }, 2400); });
     const live = $("#oh-live"), ask = $("#oh-ask"), sub = $("#oh-live-sub"), title = $("#oh-ask-t");
     let ran = false;
     const answer = (yes) => {
@@ -174,7 +193,7 @@ const say = (el, text) => {
     };
     $("#oh-yes")?.addEventListener("click", () => answer(true));
     $("#oh-no")?.addEventListener("click", () => answer(false));
-  } else if (guide) guide.classList.add("flat");
+  } else if (guide) guide.remove();
 
   // the stage
   const stage = $("#rq-stage"), can = $("#rq-canvas"), sec = $("#rafiq");

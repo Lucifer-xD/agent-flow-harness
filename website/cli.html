@@ -31,6 +31,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/pages.css">
+  <link rel="stylesheet" href="/world.css">
   <link rel="stylesheet" href="/one.css">
   <script type="importmap">
     { "imports": {
@@ -45,7 +46,8 @@
 
   <main class="wrap">
     <!-- the page opens on the same place as the home, seen from its own angle -->
-    <div class="one-head" data-view="cli">
+    <div class="world w-banner one-head" data-view="cli">
+      <canvas id="world" aria-hidden="true"></canvas>
       <section class="page-hero tui-hero">
         <div class="page-copy">
           <p class="kicker" data-reveal>Terminal</p>
@@ -172,5 +174,6 @@
   <footer data-footer></footer>
   <script src="/js/layout.js"></script>
   <script type="module" src="/js/page.js"></script>
+  <script type="module" src="/js/world.js"></script>
 </body>
 </html>

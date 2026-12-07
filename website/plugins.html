@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/pages.css">
   <link rel="stylesheet" href="/store.css">
+  <link rel="stylesheet" href="/world.css">
   <link rel="stylesheet" href="/one.css">
   <script type="importmap">
     { "imports": {
@@ -40,7 +41,8 @@
   <header data-nav></header>
 
   <main>
-    <div class="one-head" data-view="plugins">
+    <div class="world w-banner one-head" data-view="plugins">
+      <canvas id="world" aria-hidden="true"></canvas>
       <section class="page-hero">
         <div class="page-copy">
         <p class="kicker" data-reveal>Plugins &amp; connectors</p>
@@ -124,5 +126,6 @@
   <script src="/js/layout.js"></script>
   <script type="module" src="/js/page.js"></script>
   <script type="module" src="/js/store.js"></script>
+  <script type="module" src="/js/world.js"></script>
 </body>
 </html>
