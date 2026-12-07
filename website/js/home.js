@@ -1,4 +1,4 @@
-// The home page: Rafiq as the tour's guide, the window that stands up, the flow board, the live file, the
+// The home page: Rafiq in the hero, the window that stands up, the flow board, the live file, the
 // modes, Rafiq's stage and the phone. Everything that loops runs only while its section is on screen.
 import { CODE } from "./code-sample.js";
 
@@ -140,31 +140,41 @@ const say = (el, text) => {
     if (r.width) R.look((e.clientX - r.left - r.width / 2) / reach, (e.clientY - r.top - r.height / 2) / reach);
   };
 
-  // the guide
+  // the hero: Rafiq at his desk. He says what each step card is about when you point at it, and when you allow the
+  // command in the card under him the session runs, ends, and he tells you. Nothing moves until you do something.
   const guide = $("#guide"), gcan = $("#guide-canvas"), gsay = $("#guide-say");
   const G = guide && createRafiq(gcan, { floor: false, zoom: 1, max: 320 });
   if (G) {
     G.style(asLook(CHARACTERS[0]));
     guide.classList.add("on");
-    const caps = $$(".world .w-cap[data-say]");
-    let now = null;
-    const FEEL = ["wave", "think", "agree", "wink", "hype", "love"];
-    const tick = () => {
-      const cap = caps.find((c) => c.classList.contains("w-on"));
-      if (cap && cap !== now) {
-        now = cap;
-        say(gsay, cap.dataset.say);
-        const what = FEEL[caps.indexOf(cap)] || "agree";
-        if (what === "wave") G.idle("wave"); else G.feel(what, 1600);
-        G.hop(0.5);
-      }
+    say(gsay, "Hi, I'm Rafiq.");
+    G.idle("wave");
+    addEventListener("pointermove", (e) => { if (scrollY < innerHeight * 1.5) lookAt(G, gcan, e, 700); }, { passive: true });
+    gcan.addEventListener("click", () => { G.feel("laugh"); say(gsay, "Hey! That tickles."); });
+    $$(".one-steps .os").forEach((card) => card.addEventListener("pointerenter", () => { say(gsay, card.dataset.say); G.feel(card.dataset.feel || "agree", 1400); }));
+    const live = $("#oh-live"), ask = $("#oh-ask"), sub = $("#oh-live-sub"), title = $("#oh-ask-t");
+    let ran = false;
+    const answer = (yes) => {
+      if (ran || !ask) return;
+      ran = true;
+      ask.classList.add("done");
+      if (!yes) { title.textContent = "Rejected. It will find another way."; sub.textContent = "This PC \u00b7 thinking again"; G.feel("think", 1600); say(gsay, "No problem. Your call."); return; }
+      title.textContent = "Allowed";
+      sub.textContent = "This PC \u00b7 running npm run build";
+      live.classList.add("run");
+      G.feel("think", 2400);
+      say(gsay, "On it.");
+      setTimeout(() => {
+        live.classList.remove("run");
+        live.classList.add("ok");
+        sub.textContent = "This PC \u00b7 build passed, 42 tests";
+        G.feel("hype", 1800); G.hop(0.6);
+        say(gsay, "Done. I told you I finish the job.");
+      }, reduced ? 300 : 3200);
     };
-    new MutationObserver(tick).observe($(".world-pin"), { attributes: true, attributeFilter: ["class"], subtree: true });
-    tick();
-    if (!gsay.textContent) say(gsay, caps[0]?.dataset.say || "Hi, I'm Rafiq.");
-    addEventListener("pointermove", (e) => { if (scrollY < innerHeight * 7) lookAt(G, gcan, e, 700); }, { passive: true });
-    gcan.addEventListener("click", () => { G.feel("laugh"); say(gsay, "Hey! That tickles."); setTimeout(() => { now = null; tick(); }, 2400); });
-  } else if (guide) guide.remove();
+    $("#oh-yes")?.addEventListener("click", () => answer(true));
+    $("#oh-no")?.addEventListener("click", () => answer(false));
+  } else if (guide) guide.classList.add("flat");
 
   // the stage
   const stage = $("#rq-stage"), can = $("#rq-canvas"), sec = $("#rafiq");

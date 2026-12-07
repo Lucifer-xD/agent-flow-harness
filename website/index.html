@@ -30,7 +30,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/site.css">
-  <link rel="stylesheet" href="/world.css">
   <link rel="stylesheet" href="/home.css">
   <link rel="stylesheet" href="/one.css">
   <script type="importmap">
@@ -44,91 +43,85 @@
   <header data-nav></header>
 
   <main id="top">
-    <!-- 1 · the tour: a place you travel through by scrolling, with Rafiq as the guide -->
-    <section class="world" id="world-sec" aria-label="A tour of AFH that plays as you scroll">
-      <div class="world-pin">
-        <canvas id="world" aria-hidden="true"></canvas>
-        <div class="w-veil" id="veil"><span class="w-veil-mark"></span><span class="w-veil-t">Agent Flow Harness</span></div>
-
-        <div class="w-cap w-hero" data-a="0" data-b="0.15" data-first data-say="Hi, I'm Rafiq. Scroll and I'll show you around.">
-          <a class="w-new" href="/changelog"><b>New</b><span>Rafiq rings your phone, even with AFH closed</span><i aria-hidden="true">→</i></a>
-          <h1>The agent that <em>finishes</em> the job.</h1>
-          <p class="w-lead">A free desktop app for Windows. It plans the work, does it on your PC with the models you already use, and shows you every step.</p>
-          <p class="w-cta"><a class="wbtn" href="/download">Download for Windows</a><a class="wbtn ghost" href="#app">See the app</a></p>
+    <!-- 1 · the hero, in AFH One: what it is on the left; on the right the same pieces the apps are made of,
+         Rafiq at his desk, a session at work, and the one thing that needs you -->
+    <section class="one-hero wrap" id="hero">
+      <div class="oh-copy">
+        <a class="oh-plate" href="/changelog"><i></i><span>New · Rafiq rings your phone, even with AFH closed</span></a>
+        <h1 class="display">The agent that <em>finishes</em> the job.</h1>
+        <p class="lead">A free desktop app for Windows. It plans the work, does it on your PC with the models you already use, and shows you every step.</p>
+        <p class="oh-cta"><a class="btn btn-primary btn-big" href="/download" data-os-cta>Download AFH</a><a class="btn btn-ghost btn-big" href="#app">See the app</a></p>
+        <p class="oh-meta">Free. Also on Mac and on your phone. No account, no tracking. <span>v<span data-version>1.60.0</span></span></p>
+      </div>
+      <div class="oh-art">
+        <div class="oh-raf" id="guide">
+          <span class="oh-name" aria-hidden="true">Rafiq</span>
+          <canvas id="guide-canvas" width="300" height="300" aria-label="Rafiq, AFH's own agent: a small glossy character that looks at your pointer"></canvas>
+          <p class="oh-say" id="guide-say" aria-live="polite"></p>
+          <span class="oh-state"><i></i>At his desk · awake</span>
         </div>
-        <div class="w-cap" data-a="0.2" data-b="0.36" data-say="Plain words are enough.">
-          <p class="w-eyebrow">01 &nbsp;Say it</p>
-          <h2>Describe what you <em>want</em>.</h2>
-          <p class="w-lead">In plain words. AFH turns it into a goal and a plan you can read, then starts.</p>
-          <ul class="w-points">
-            <li><b>A goal</b> it keeps working toward until it is met.</li>
-            <li><b>A to-do list</b> you can read and change while it works.</li>
-            <li><b>A memory of your project</b>, kept between threads.</li>
-          </ul>
+        <div class="oh-live" id="oh-live">
+          <span class="oh-ring" aria-hidden="true"></span>
+          <span class="oh-t"><b>Restaurant landing page</b><small id="oh-live-sub">This PC · waiting for you</small></span>
+          <time id="oh-clock">12:40</time>
         </div>
-        <div class="w-cap" data-a="0.41" data-b="0.56" data-say="Nothing happens behind your back.">
-          <p class="w-eyebrow">02 &nbsp;Watch it work</p>
-          <h2>Every command. Every file. <em>Live</em>.</h2>
-          <p class="w-lead">You see what it runs and what it changes, as it happens.</p>
-          <ul class="w-points">
-            <li><b>The file being written</b>, line by line.</li>
-            <li><b>Each command</b> with its output and how it ended.</li>
-            <li><b>A built-in browser</b> that opens your app and reads the errors.</li>
-          </ul>
-        </div>
-        <div class="w-cap w-right" data-a="0.61" data-b="0.76" data-say="You're the boss. Always.">
-          <p class="w-eyebrow">03 &nbsp;Stay in control</p>
-          <h2>Approve. Steer. <em>Rewind</em>.</h2>
-          <p class="w-lead">You decide what it may do alone, and nothing is final until you say so.</p>
-          <ul class="w-points">
-            <li><b>Approvals</b> before anything risky.</li>
-            <li><b>Send a note</b> while it works, without stopping it.</li>
-            <li><b>Undo</b> the chat, the files, or both.</li>
-          </ul>
-        </div>
-        <div class="w-cap" data-a="0.8" data-b="0.9" data-say="ChatGPT, Gemini, Claude… bring them all.">
-          <p class="w-eyebrow">04 &nbsp;Your models</p>
-          <h2>Bring the models you <em>already</em> use.</h2>
-          <p class="w-lead">Sign in with ChatGPT, Gemini or Claude, add any provider's key, or start on free models with no account at all.</p>
-          <a class="w-more" href="/models">See the models &rarr;</a>
-        </div>
-        <div class="w-cap w-end" data-a="0.945" data-b="1.01" data-say="And I'll ping your phone when it's done.">
-          <h2>Agent Flow Harness</h2>
-          <p class="w-lead">Free for Windows. Also on Mac and on your phone. No account, no tracking. <span class="w-ver">v<span data-version>1.60.0</span></span></p>
-          <p class="w-cta"><a class="wbtn" href="/download">Download for Windows</a><a class="wbtn ghost" href="/features">Everything it does</a></p>
-        </div>
-
-        <!-- the guide: Rafiq himself, alive -->
-        <div class="guide" id="guide" aria-hidden="true">
-          <p class="guide-say" id="guide-say"></p>
-          <canvas id="guide-canvas" width="220" height="220"></canvas>
-        </div>
-
-        <div class="w-hud-bottom">
-          <div class="w-scroll-hint" id="hint"><i></i><span>Scroll</span></div>
-          <a class="w-skip" href="#app">Skip the tour</a>
+        <div class="oh-ask" id="oh-ask">
+          <header>
+            <span class="oh-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-5-6-5"/><path d="M12 19h8"/></svg></span>
+            <span><small>Restaurant landing page · This PC</small><b id="oh-ask-t">Wants to run a command</b></span>
+          </header>
+          <code>npm run build</code>
+          <p class="oh-btns"><button type="button" class="btn btn-ghost btn-small" id="oh-no">Reject</button><button type="button" class="btn btn-primary btn-small" id="oh-yes">Allow</button></p>
         </div>
       </div>
-      <noscript><style>.world { height: auto; } .world-pin { position: static; height: auto; padding: 96px 0 72px; display: grid; gap: 40px; } .world-pin::after, .world #world, .world .w-hud-bottom, .world .w-veil, .guide { display: none; } .world .w-cap { position: static; opacity: 1; transform: none; margin: 0 auto; }</style></noscript>
+    </section>
+
+    <!-- how it works: the four things the app is about -->
+    <section class="one-steps wrap" aria-label="How AFH works">
+      <article class="card os" data-say="Plain words are enough." data-feel="think">
+        <p class="os-n">01 · Say it</p>
+        <h3>Describe what you want</h3>
+        <p>In plain words. AFH turns it into a goal and a plan you can read, then starts.</p>
+        <ul><li><b>A goal</b> it keeps working toward until it is met.</li><li><b>A to-do list</b> you can read and change while it works.</li><li><b>A memory of your project</b>, kept between threads.</li></ul>
+      </article>
+      <article class="card os" data-say="Nothing happens behind your back." data-feel="agree">
+        <p class="os-n">02 · Watch it work</p>
+        <h3>Every command, every file, live</h3>
+        <p>You see what it runs and what it changes, as it happens.</p>
+        <ul><li><b>The file being written</b>, line by line.</li><li><b>Each command</b> with its output and how it ended.</li><li><b>A built-in browser</b> that opens your app and reads the errors.</li></ul>
+      </article>
+      <article class="card os" data-say="You're the boss. Always." data-feel="wink">
+        <p class="os-n">03 · Stay in control</p>
+        <h3>Approve, steer, rewind</h3>
+        <p>You decide what it may do alone, and nothing is final until you say so.</p>
+        <ul><li><b>Approvals</b> before anything risky.</li><li><b>Send a note</b> while it works, without stopping it.</li><li><b>Undo</b> the chat, the files, or both.</li></ul>
+      </article>
+      <article class="card os" data-say="ChatGPT, Gemini, Claude… bring them all." data-feel="hype">
+        <p class="os-n">04 · Your models</p>
+        <h3>Bring the models you already use</h3>
+        <p>Sign in with ChatGPT, Gemini or Claude, add any provider's key, or start on free models with no account at all.</p>
+        <a class="os-more" href="/models">See the models &rarr;</a>
+      </article>
     </section>
 
     <!-- 2 · the product: the window lies back, and stands up as you reach it -->
     <section class="show" id="app" aria-label="The app">
       <div class="wrap section-head">
         <p class="kicker">The app</p>
-        <h2 class="h2">That was the tour. Here's the <em>real</em> thing.</h2>
-        <p class="sub">One window: your threads on the left, the work in the middle, the model one click away. Three interfaces, every one with light and dark.</p>
+        <h2 class="h2">One window. <em>Everything</em> in view.</h2>
+        <p class="sub">One window: your threads on the left, the work in the middle, the model one click away. Four interfaces, every one with light and dark.</p>
       </div>
       <div class="show-stage wrap" id="show-stage">
         <div class="show-tabs" role="tablist" aria-label="Interface">
-          <button type="button" role="tab" class="on" aria-selected="true" data-shot="/assets/shot-onyx-light.webp" data-shot-dark="/assets/shot-onyx.webp">Onyx</button>
+          <button type="button" role="tab" class="on" aria-selected="true" data-shot="/assets/shot-one-light.webp" data-shot-dark="/assets/shot-one.webp">AFH One</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="/assets/shot-onyx-light.webp" data-shot-dark="/assets/shot-onyx.webp">Onyx</button>
           <button type="button" role="tab" aria-selected="false" data-shot="/assets/app-light.webp" data-shot-dark="/assets/app-dark.webp">Studio</button>
           <button type="button" role="tab" aria-selected="false" data-shot="/assets/shot-pebble.webp" data-shot-dark="/assets/shot-pebble.webp">Pebble</button>
         </div>
         <div class="show-tilt">
           <div class="window show-win">
             <div class="win-bar"><i></i><i></i><i></i><span>Agent Flow Harness</span></div>
-            <img id="show-img" src="/assets/shot-onyx-light.webp" data-dark="/assets/shot-onyx.webp" width="1440" height="900" alt="The AFH window: threads on the left, a finished reply with its steps folded under one line, and the message box with the model and effort one click away">
+            <img id="show-img" src="/assets/shot-one-light.webp" data-dark="/assets/shot-one.webp" width="1568" height="773" alt="The AFH window: threads on the left, a finished reply with its steps folded under one line, a command waiting for your approval, and the message box with the model one click away">
           </div>
           <span class="chipf c1"><i class="ok"></i>12 tests passed</span>
           <span class="chipf c2"><i></i>Edited 3 files · +84 −3</span>
@@ -254,7 +247,7 @@
           <div class="rw"><span>Turn 4</span><span>Turn 5</span><span class="on">Turn 6</span><button type="button" tabindex="-1">↶ Rewind to here</button></div>
         </article>
         <article class="tile t-look" data-reveal style="--d:.12s">
-          <header><b>Your look</b><span>3 interfaces · themes · English and Arabic</span></header>
+          <header><b>Your look</b><span>4 interfaces · themes · English and Arabic</span></header>
           <div class="sw"><i style="--a:#ff6a2a;--b:#111014"></i><i style="--a:#7c5cff;--b:#f6f5f3"></i><i style="--a:#18a664;--b:#0e1512"></i><i style="--a:#e0169a;--b:#fff"></i><i style="--a:#1f55b8;--b:#0b1020"></i><i style="--a:#ffb11f;--b:#1b1716"></i></div>
         </article>
       </div>
@@ -460,7 +453,6 @@
 
   <script src="/js/layout.js"></script>
   <script type="module" src="/js/home.js"></script>
-  <script type="module" src="/js/world.js"></script>
   <script src="/js/promo.js" defer></script>
 </body>
 </html>
