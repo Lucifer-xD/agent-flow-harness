@@ -516,6 +516,15 @@ class Rafiq extends ChangeNotifier {
     usageNow = asMap(await p.post('/api/agent/chat/usage', {if (force) 'force': true}));
     return usageNow;
   }
+  /// Its vault: {action: list | save | remove, …}. Values go in and never come back (engine/vault.py).
+  List<J>? vaultNow;
+  Future<List<J>> vault(J body) async {
+    final p = pc;
+    if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
+    final got = asMap(await p.post('/api/agent/chat/vault', body))['items'];
+    return vaultNow = [for (final i in got is List ? got : const []) if (i is Map) asMap(i)];
+  }
+
   Future<J> appsDo(J body) async {
     final got = asMap(await pc!.post('/api/agent/chat/apps', body));
     return got;

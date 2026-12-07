@@ -2151,8 +2151,8 @@ export function openAgent(ctx, opts = {}) {
     try { vaultItems = (await api.post("/api/agent/chat/vault", body)).items || []; done?.(); vaultRev++; sigs.page = ""; render(); return true; }
     catch (e) { toast(e.message, "err", 6000); return false; }
   };
-  const vaultEdit = (item) => { vaultForm = item ? { was: item.name, label: item.label, kind: item.kind, site: item.site, user: "", value: "", ask: item.ask, hasUser: item.hasUser }
-    : { label: "", kind: "password", site: "", user: "", value: "", ask: true }; vaultRev++; sigs.page = ""; render(); setTimeout(() => pageBox.querySelector('[data-k="v-label"]')?.focus(), 60); };
+  const vaultEdit = (item) => { vaultForm = item ? { was: item.name, label: item.label, kind: item.kind, site: item.site, user: "", value: "", otp: "", ask: item.ask, hasUser: item.hasUser, hasOtp: item.hasOtp }
+    : { label: "", kind: "login", site: "", user: "", value: "", otp: "", ask: false }; vaultRev++; sigs.page = ""; render(); setTimeout(() => pageBox.querySelector('[data-k="v-label"]')?.focus(), 60); };
   const vaultFormEl = () => {
     const f = vaultForm;
     const field = (k, label, attrs = {}) => {
@@ -2167,15 +2167,18 @@ export function openAgent(ctx, opts = {}) {
     if (f.kind !== "note") secret.append(eye);
     const save = () => {
       if (!f.label.trim()) { toast("Give it a name", "err", 3000); return; }
-      vaultDo({ action: "save", was: f.was, label: f.label, name: f.was || f.label, kind: f.kind, site: f.site, user: f.user, value: f.value, ask: f.ask }, () => { vaultForm = null; toast("Saved in the vault", "ok", 2000); });
+      vaultDo({ action: "save", was: f.was, label: f.label, name: f.was || f.label, kind: f.kind, site: f.site, user: f.user, value: f.value, otp: f.kind === "login" ? f.otp : "", ask: f.ask }, () => { vaultForm = null; toast("Saved in the vault", "ok", 2000); });
     };
     return el("div.ag-vform",
       el("div.ag-vform-head", el("b", f.was ? `Change “${f.label}”` : "A new secret"), el("button.ac-iconbtn.sm", { type: "button", title: "Cancel", html: icon("x"), on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } })),
       el("div.ag-kinds", VAULT_KINDS.map(([k, t, ic]) => el(`button${f.kind === k ? ".on" : ""}`, { type: "button", on: { click: () => { f.kind = k; vaultRev++; sigs.page = ""; render(); } } }, ico(ic), t))),
       el("div.ag-vgrid", field("label", "Name", { at: { placeholder: f.kind === "key" ? "OpenAI key" : "GitHub", maxlength: 60 } }),
         field("site", "Where it is used", { at: { placeholder: "github.com", spellcheck: false } })),
-      f.kind === "login" ? field("user", "User name or e-mail", { at: { placeholder: f.hasUser ? "Leave empty to keep the one saved" : "", autocomplete: "off", spellcheck: false } }) : null,
+      f.kind === "login" ? field("user", "E-mail or user name", { at: { placeholder: f.hasUser ? "Leave empty to keep the one saved" : "you@example.com", autocomplete: "off", spellcheck: false } }) : null,
       secret,
+      f.kind === "login" ? field("otp", "2FA secret key (optional)", { at: { type: "password", autocomplete: "off", spellcheck: false,
+        placeholder: f.hasOtp ? "Leave empty to keep the one saved" : "The key the site shows when you add an authenticator app" } }) : null,
+      f.kind === "login" ? el("small.ag-vhint", `With the key, ${name()} types the six-digit code itself when the site asks for it.`) : null,
       el("label.ac-switch", el("span", el("b", "Ask me every time"), el("small", `${name()} asks before each use. Turn off for things it uses on its own, like a routine's key.`)),
         el("input", { type: "checkbox", checked: !!f.ask, on: { change: (e) => { f.ask = e.target.checked; } } }), el("i.ac-tog")),
       el("div.rq-line.end", el("button.ac-ghost", { type: "button", on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } }, "Cancel"),
@@ -2196,7 +2199,8 @@ export function openAgent(ctx, opts = {}) {
         el("div.rq-safe-k",
           el("p", "Works on ", el("b", { dir: "auto" }, i.site || "anywhere")),
           el("p", "Used ", el("b", i.uses ? `${i.uses} time${i.uses === 1 ? "" : "s"}${i.used ? " · " + ago(i.used) : ""}` : "never")),
-          el("p", "Asks you first ", el("b", i.ask ? "every time" : "never")),
+          el("p", "Holds ", el("b", [i.hasUser ? "e-mail" : "", i.hasValue !== false ? (i.kind === "key" ? "key" : "password") : "", i.hasOtp ? "2FA key" : ""].filter(Boolean).join(" · ") || "a secret")),
+          el("p", "Asks you first ", el("b", i.ask ? "every time" : "only off its own site")),
           el("div.rq-safe-acts",
             el("button.ac-iconbtn.sm", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`, html: icon("copy"),
               on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }),

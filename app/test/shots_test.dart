@@ -232,6 +232,23 @@ void main() {
     await shot(tester, 'rafiq-mem', () => const RafiqScreen(page: 4));
   });
 
+  testWidgets('rafiq-new', (tester) async {
+    seed();
+    Rafiq.i.view['messages'] = [];
+    await shot(tester, 'rafiq-new', () => const RafiqScreen());
+  });
+
+  testWidgets('rafiq-vault', (tester) async {
+    seed();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    Rafiq.i.vaultNow = [
+      {'name': 'chatgpt-work', 'label': 'ChatGPT work account', 'kind': 'login', 'site': 'chatgpt.com', 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': false, 'by': 'rafiq', 'uses': 3, 'used': now - 7200000},
+      {'name': 'openrouter', 'label': 'OpenRouter', 'kind': 'key', 'site': 'openrouter.ai', 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'uses': 0},
+      {'name': 'bank', 'label': 'Bank', 'kind': 'login', 'site': 'bank.example', 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': true, 'uses': 1, 'used': now - 3 * 86400000},
+    ];
+    await shot(tester, 'rafiq-vault', () => const RafiqScreen(page: 6));
+  });
+
   testWidgets('rafiq-office', (tester) async {
     seed();
     final now = DateTime.now().millisecondsSinceEpoch;

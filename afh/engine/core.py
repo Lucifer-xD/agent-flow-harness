@@ -627,9 +627,14 @@ class Engine:
                 from .peers import IdentityTool, RoutineTool
                 from .triggers import TriggerTool
 
+                from .manage import AfhTool
+                from .vault import VaultTool
+
                 tools.append(RoutineTool(self))
                 tools.append(TriggerTool(self))
                 tools.append(IdentityTool(self))
+                tools.append(VaultTool(self))  # what the user hands it in the chat goes into its vault, and out of the conversation
+                tools.append(AfhTool(self))  # AFH itself is its to run: settings, providers, sign-ins, here and on the user's computers
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())

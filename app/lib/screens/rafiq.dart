@@ -32,6 +32,7 @@ import 'rafiq_device.dart';
 import 'rafiq_pages.dart';
 import 'rafiq_more.dart';
 import 'rafiq_office.dart';
+import 'rafiq_vault.dart';
 
 /// Rafiq's colour, and what reads on it.
 Color rafiqAccent(RafiqLook l) => Color(l.accent);
@@ -257,9 +258,14 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     super.dispose();
   }
 
+  int _said = -1;
   void _changed() {
     if (!mounted) return;
     _noticeReaction();
+    // something new was said while he stood over the conversation: he steps back up, the words have the room
+    final n = r.messages.length;
+    if (_said >= 0 && n != _said) _peek = false;
+    _said = n;
     setState(() {});
     _settle();
   }
@@ -269,22 +275,18 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     if (_focus.hasFocus) return false;
     if (_peek) return true;
     if (r.state == 'lost' || (r.state == 'asleep' && !r.loaded)) return true;
-    // he stands in his scene over the conversation, and steps up into the bar when you read back through it
-    return _page == 0 && !_back;
+    // He stands large only while there is nothing said yet. Once there is a conversation the room is the words':
+    // he waits in the bar, and comes down with his doors only when you touch him, never by himself.
+    return _page == 0 && r.messages.isEmpty;
   }
 
-  /// You scrolled back through the conversation: the room is for the words then.
-  bool _back = false;
-
-  /// Where the conversation stood when you called him back down: moving on from there sends him up again.
+  /// Where the conversation stood when you called him down: moving on from there sends him up again.
   double _peekAt = 0;
   void _scrolled() {
+    if (!_peek) return;
     final at = _scroll.hasClients ? _scroll.offset : 0.0;
-    final back = at > 80;
-    final drop = _peek && (at - _peekAt).abs() > 40;
-    if (back == _back && !drop) return;
-    _back = back;
-    if (drop) _peek = false;
+    if ((at - _peekAt).abs() <= 40) return;
+    _peek = false;
     _settle();
   }
 
@@ -351,7 +353,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     // out at work on a session: he looks away at it and says so, quiet, no dots
     final out = ready && r.state == 'idle' ? r.outJobs : const <J>[];
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final pages = [t('Chat'), t('Browser'), t('Apps'), t('Routines'), t('Memory'), t('Settings')];
+    final pages = [t('Chat'), t('Browser'), t('Apps'), t('Routines'), t('Memory'), t('Settings'), t('Vault')];
     return Look(
       pal: p,
       child: PopScope(
@@ -389,9 +391,16 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                 waiting: r.waiting.length,
                 working: ready && (r.state == 'working' || out.isNotEmpty),
                 doors: ready || r.loaded
-                    ? [('web', t('Browser'), 0, r.browser), ('apps', t('Apps'), 0, false), ('clock', t('Routines'), 0, false), ('mem', t('Memory'), 0, false), ('set', t('Settings'), 0, false)]
+                    ? [
+                        ('web', t('Browser'), 0, r.browser),
+                        ('apps', t('Apps'), 0, false),
+                        ('clock', t('Routines'), 0, false),
+                        ('mem', t('Memory'), 0, false),
+                        ('vault', t('Vault'), 0, false),
+                        ('set', t('Settings'), 0, false),
+                      ]
                     : const [],
-                onDoor: (i) => _go(i + 1),
+                onDoor: (i) => _go(const [1, 2, 3, 4, 6, 5][i]),
                 onBack: () => _page == 0 ? Navigator.of(context).maybePop() : _go(0),
                 onCall: ready
                     ? (from) {
@@ -432,6 +441,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
                             3 => RafiqRoutinesPage(accent: p.text, onAsk: _ask),
                             4 => RafiqMemoryPage(accent: p.text),
                             5 => RafiqSettingsPage(accent: p.text),
+                            6 => RafiqVaultPage(accent: p.text),
                             _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2), reading: _reading),
                           },
                         ),
@@ -630,8 +640,9 @@ class _Stage extends StatelessWidget {
                             children: [
                               for (final (i, (icon, label, n, live)) in doors.indexed)
                                 Padding(
-                                  padding: EdgeInsets.only(top: const [0.0, 10.0, 14.0, 10.0, 0.0][i % 5]),
-                                  child: _Door(icon: icon, label: label, n: n, live: live, accent: accent, at: i, onTap: () => onDoor(i)),
+                                  // an arc: the middle doors hang lowest
+                                  padding: EdgeInsets.only(top: doors.length < 2 ? 0 : 14 * (1 - math.pow((i - (doors.length - 1) / 2) / ((doors.length - 1) / 2), 2).toDouble())),
+                                  child: _Door(icon: icon, label: label, n: n, live: live, accent: accent, at: i, wide: math.min(62, (w - 12) / doors.length), onTap: () => onDoor(i)),
                                 ),
                             ],
                           ),
@@ -724,8 +735,9 @@ class _Key extends StatelessWidget {
 
 /// One of his doors: a glass tile with a two-tone sign, its name under it. They rise one after the other.
 class _Door extends StatelessWidget {
-  const _Door({required this.icon, required this.label, required this.n, required this.live, required this.accent, required this.at, required this.onTap});
+  const _Door({required this.icon, required this.label, required this.n, required this.live, required this.accent, required this.at, required this.onTap, this.wide = 62});
   final String icon, label;
+  final double wide;
   final int n, at;
   final bool live;
   final Color accent;
@@ -739,7 +751,7 @@ class _Door extends StatelessWidget {
       label: label,
       dim: false,
       child: SizedBox(
-        width: 62,
+        width: wide,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

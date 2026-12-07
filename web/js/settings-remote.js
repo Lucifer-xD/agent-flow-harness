@@ -166,6 +166,9 @@ async function accountCard(box) {
       tasks.accept ? el("div.row", el("div.rl", el("b", "…and work in my projects"), el("span", tasks.projects
         ? "On — a task (from Rafiq too) may work in one of the projects in your sidebar: fix a bug, run the tests, build"
         : "Off — tasks work only in AFH's own folder “agent”")), toggle(!!tasks.projects, (on) => save({ projects: on }))) : null,
+      tasks.accept ? el("div.row", el("div.rl", el("b", "…and manage AFH here"), el("span", tasks.manage !== false
+        ? "On — Rafiq can run this AFH like you do from its screens: change a setting, add a provider or an API key, bring a sign-in over. Never the keys themselves, remote control or this page"
+        : "Off — Rafiq can start tasks here, but can't change anything in AFH itself")), toggle(tasks.manage !== false, (on) => save({ manage: on }))) : null,
       tasks.accept ? el("div.row", el("div.rl", el("b", "Those tasks run in"), el("span", (tasks.mode === "full" ? "Full access: no approvals, like your own threads"
         : tasks.mode === "readonly" ? "Read only: they can look but change nothing"
         : "Ask first: edits and commands wait for your yes, here or on your phone") + ". This is your Default approval mode in Settings → General: one setting for both")), mode) : null,

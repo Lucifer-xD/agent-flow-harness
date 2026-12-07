@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.67.0 and phone app 2.19.0 (2026-12-07)
+
+**Rafiq runs AFH like an employee at the computer. His vault is on the phone, with 2FA. Dictation is written while you talk**
+
+- **Rafiq can run AFH itself.** Everything AFH's own window can do, he can do now: change a setting, add a provider with an API key, pick models, switch a sign-in on, manage projects, schedules, plugins and the rest. He does it on his own machine and on your computers ("add this key on my laptop"). Ask him what he can do there and he looks it up himself.
+- **A sign-in from one machine to another.** "Sign in with this account and bring it to my laptop": he signs in on his own browser, and the sign-in travels sealed to the computer you named. Nothing of it passes through a model.
+- **A switch for it:** Settings → Remote → "…and manage AFH here", on by default wherever your computer already takes tasks from your other computers. Off, and Rafiq can only start tasks there as before.
+- **The vault takes an account whole:** e-mail, password and the 2FA secret key (the key a site shows when you add an authenticator app). With the key, Rafiq types the six-digit code himself. He uses an account on its own site without asking; before typing it into any other site he always asks you.
+- **Just give it to him in the chat.** An account or a key you write to Rafiq goes into the vault at once and is taken out of the conversation: your own message then shows a lock and the item's name instead of the password. He no longer refuses it, and no model sees it again. A key he is handed for a provider is kept the same way, whatever the model does.
+- **Phone app 2.19.0: the Vault page.** A new door on Rafiq's page: what he keeps for you, what each item holds (e-mail, password, 2FA code), when he last used it, and a form to add an account, an API key or a secret.
+- **Rafiq stays out of the conversation (phone).** Once you have talked, he lives in the slim bar and the room is the words'. He comes down with his doors only when you touch him, and steps back up when something new is said. He stands large by himself only on an empty page.
+- **Dictation is written as you speak (phone).** Every pause sends the words before it to be written down while the microphone stays open, so the text grows as you talk and only the last few words are left to wait for when you stop. A long sentence no longer ends the recording by itself, and a piece that fails no longer loses the rest.
+- Rafiq's own machine and the computer he manages both need 1.67.0.
+
 ## 1.66.0 and phone app 2.18.0 (2026-12-07)
 
 **Rafiq manages the work, AFH does it. Plan usage in Rafiq. His page on the phone is "The Stage"**

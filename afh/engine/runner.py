@@ -840,13 +840,21 @@ class Run:
                 try:
                     run_input = call.input
                     if names:
-                        for item in vaultmod.asks(names):
+                        page = ""
+                        if call.name == "browser":  # typed into a page: the page must be the item's own site, or the user is asked
+                            from .tools import browser as _br
+
+                            page = _br.LAST_URL.get(self.sid) or ""
+                        for item in vaultmod.asks(names, page):
+                            where = (f" on {item['page']}, which is not its own site ({item['site']})" if item.get("page")
+                                     else f" on {item['site']}" if item["site"] else "")
                             decision, _, answers = await gate.ask_user("question", {"title": "Use a vault item?", "questions": [{
-                                "question": f"Use “{item['label']}” from your vault{' on ' + item['site'] if item['site'] else ''} ({call.name})?",
+                                "question": f"Use “{item['label']}” from your vault{where} ({call.name})?",
                                 "header": "Vault", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
                             picked = ((answers or [{}])[0] or {}).get("selected") or []
                             if decision == "reject" or "Allow" not in picked:
                                 raise PermissionDenied(f"The user did not allow using {item['label']} from the vault.")
+                            vaultmod.allowed_elsewhere(item)
                         secrets.update(vaultmod._values(names))
                         missing = names - set(secrets)
                         if missing:

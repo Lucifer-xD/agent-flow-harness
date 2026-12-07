@@ -11,7 +11,10 @@ it there ("…and work in my projects"), in one of their project folders. They s
 pause it, stop it. Rafiq follows it through what the computer reports with every question, and its ``agent`` tool
 starts, checks, writes to, pauses and stops it (peers.AgentTool, ``via: "line"``).
 
-Nothing here gives Rafiq more than the relay path does: it can start tasks and follow its own, nothing else.
+With the computer's switch "…and manage AFH here" (on unless the user turns it off), Rafiq also runs that AFH the way
+the user does from its screens: an ``afh`` order is one call to the computer's own local API (manage.py), and its
+answer goes back with the computer's next question. That is how Rafiq changes a setting, adds a provider or a key,
+or brings a sign-in over, as the user's employee at that computer.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ log = logging.getLogger("afh.desk")
 
 HOLD = 25.0  # seconds Rafiq keeps a computer's question open when it has nothing for it
 ONLINE = 45.0  # a computer that asked within this many seconds is online
-OPS = ("start", "message", "stop", "pause", "resume")
+OPS = ("start", "message", "stop", "pause", "resume", "afh")
 
 # ---- Rafiq's side ------------------------------------------------------------------------------------
 
@@ -42,6 +45,7 @@ DESK: dict[str, dict] = {}  # computer id -> what it said of itself, and when it
 OUTBOX: dict[str, list[dict]] = {}  # computer id -> what waits for it
 STATUS: dict[str, dict] = {}  # task id -> how the computer last said it stands (peers.view's shape)
 _wake: dict[str, asyncio.Event] = {}
+_asked: dict[str, asyncio.Future] = {}  # an afh order's id -> who waits for its answer
 
 
 def _event(cid: str) -> asyncio.Event:
@@ -55,7 +59,7 @@ async def poll(body: dict) -> dict:
     cid = str(body.get("id") or "")[:64]
     if not cid:
         raise ValueError("Who is asking?")
-    me = {k: body.get(k) for k in ("name", "os", "version", "mode", "accept", "projectsOn")}
+    me = {k: body.get(k) for k in ("name", "os", "version", "mode", "accept", "projectsOn", "manage")}
     me["models"] = [{k: str(m.get(k) or "")[:160] for k in ("ref", "name", "provider")} | {"efforts": [str(e)[:20] for e in (m.get("efforts") or [])[:8]]}
                     for m in (body.get("models") or [])[:400] if isinstance(m, dict) and m.get("ref")]
     me["projects"] = [{"name": str(p.get("name") or "")[:80], "path": str(p.get("path") or "")[:400]}
@@ -64,6 +68,10 @@ async def poll(body: dict) -> dict:
     for tid, v in (body.get("tasks") or {}).items():
         if isinstance(v, dict) and str(tid).startswith("dsk_"):  # only the tasks Rafiq gave out
             STATUS[str(tid)] = {**v, "id": str(tid), "computer": cid}
+    for rid, ans in (body.get("answers") or {}).items():
+        fut = _asked.pop(str(rid), None)
+        if fut is not None and not fut.done() and isinstance(ans, dict):
+            fut.set_result(ans)
     ev = _event(cid)
     if not OUTBOX.get(cid):
         ev.clear()
@@ -107,6 +115,23 @@ def status(tid: str) -> dict | None:
     return dict(v) if v else None
 
 
+async def ask(cid: str, call: dict, timeout: float = 100.0) -> dict:
+    """One call to computer `cid`'s own AFH (manage.handle there), and its answer: {status, body}. TimeoutError when
+    the computer does not answer in time."""
+    rid = "afh_" + uuid.uuid4().hex[:12]
+    fut: asyncio.Future = asyncio.get_running_loop().create_future()
+    _asked[rid] = fut
+    OUTBOX.setdefault(cid, []).append({"op": "afh", "tid": rid, **call})
+    _event(cid).set()
+    try:
+        return await asyncio.wait_for(fut, timeout)
+    except asyncio.TimeoutError:
+        raise TimeoutError(rid) from None
+    finally:
+        _asked.pop(rid, None)
+        OUTBOX[cid] = [c for c in OUTBOX.get(cid) or [] if c.get("tid") != rid]
+
+
 def view() -> dict:
     """For Rafiq's pages: the computers and the tasks it gave them."""
     from . import peers
@@ -114,7 +139,7 @@ def view() -> dict:
     names = {c["id"]: c.get("name") or "a computer" for c in DESK.values()}
     tasks = [{**peers.public(t), **{k: (STATUS.get(t["id"]) or {}).get(k) for k in ("state", "steps", "doing", "paused")}}
              for t in peers.tasks() if t.get("via") == "line"]
-    return {"computers": [{k: c.get(k) for k in ("id", "name", "online", "os", "accept", "projectsOn", "mode")} | {"projects": len(c.get("projects") or [])}
+    return {"computers": [{k: c.get(k) for k in ("id", "name", "online", "os", "accept", "projectsOn", "mode", "manage")} | {"projects": len(c.get("projects") or [])}
                           for c in computers()],
             "tasks": [{**t, "computerName": names.get(t.get("computer"), t.get("name"))} for t in tasks][-30:]}
 
@@ -280,6 +305,11 @@ async def _do(engine: "Engine", cmd: dict) -> None:
     from . import peers
 
     op, tid = cmd.get("op"), str(cmd.get("tid") or "")
+    if op == "afh":  # Rafiq running this AFH: one call to its own API, answered with the next question
+        from . import manage
+
+        _answers[tid] = await manage.handle(engine, cmd)
+        return
     try:
         if op == "start":
             v = await peers.start_task(engine, {**PEER, "name": str(cmd.get("from") or "Rafiq")[:40]},
@@ -306,6 +336,7 @@ async def _do(engine: "Engine", cmd: dict) -> None:
 
 
 _failed: dict[str, str] = {}
+_answers: dict[str, dict] = {}  # what this computer's AFH answered to Rafiq's afh orders, until the next question carries it
 
 
 def _refused() -> dict:
@@ -337,16 +368,20 @@ async def _loop(engine: "Engine") -> None:
             if not row or not cfg["accept"]:
                 await asyncio.sleep(20)
                 continue
+            sent = dict(_answers)
             body = {"id": my_id(), "name": peers.info(engine)["name"], "os": f"{platform.system()} {platform.release()}".strip(),
                     "version": __version__, "mode": cfg["mode"], "accept": True, "projectsOn": bool(cfg.get("projects")),
+                    "manage": bool(cfg.get("manage")), "answers": sent,
                     "projects": projects() if cfg.get("projects") else [], "models": models(engine),
                     "tasks": {**_report(engine), **_refused()}, "hold": HOLD}
             got = await line.request(row, "POST", "/api/agent/desk", body, timeout=HOLD + 15)
+            for rid in sent:
+                _answers.pop(rid, None)
             for cmd in (got or {}).get("do") or []:
                 if isinstance(cmd, dict):
                     await _do(engine, cmd)
             wait = 2.0
-            if (got or {}).get("do"):
+            if (got or {}).get("do") and not _answers:
                 await asyncio.sleep(0.3)  # report the new thread at once
         except asyncio.CancelledError:
             raise

@@ -290,9 +290,9 @@ def test_the_tool_is_offered_on_an_account_only_and_never_inside_a_task_from_a_c
 
 def test_the_switch_is_kept_on_this_computer(account):
     peers.store.save_settings({"defaultMode": "ask"})
-    assert peers.config() == {"accept": False, "mode": "ask", "projects": False}  # off until the user turns it on here
-    assert peers.set_config(accept=True) == {"accept": True, "mode": "ask", "projects": False} and cloud.status()["tasks"] == {"accept": True, "mode": "ask", "projects": False}
-    assert peers.set_config(mode="full") == {"accept": True, "mode": "full", "projects": False}
+    assert peers.config() == {"accept": False, "mode": "ask", "projects": False, "manage": True}  # off until the user turns it on here
+    assert peers.set_config(accept=True) == {"accept": True, "mode": "ask", "projects": False, "manage": True} and cloud.status()["tasks"] == {"accept": True, "mode": "ask", "projects": False, "manage": True}
+    assert peers.set_config(mode="full") == {"accept": True, "mode": "full", "projects": False, "manage": True}
     assert peers.store.load_settings()["defaultMode"] == "full"  # one approval mode: the one in Settings
     assert peers.set_config(projects=True)["projects"] is True and cloud.status()["tasks"]["projects"] is True
     with pytest.raises(ValueError):
@@ -307,7 +307,7 @@ def test_tasks_run_in_the_default_approval_mode_of_settings(account):
     # an old mode of the tasks' own: a Settings choice the user made wins, and the old field goes
     peers.store.save_settings({"defaultMode": "full"})
     cloud.save({**cloud.load(), "tasks": {"accept": True, "mode": "ask"}})
-    assert peers.config() == {"accept": True, "mode": "full", "projects": False} and "mode" not in cloud.load()["tasks"]
+    assert peers.config() == {"accept": True, "mode": "full", "projects": False, "manage": True} and "mode" not in cloud.load()["tasks"]
 
 
 def test_an_old_full_task_mode_moves_into_untouched_settings(account):
@@ -354,7 +354,7 @@ def test_a_task_with_no_computer_named_goes_to_the_one_the_user_calls_their_agen
         peers._pick(rows, "")
     peers.set_agent("c_b")
     assert peers._pick(rows, "")["name"] == "Server" and peers._pick(rows, "office")["name"] == "Office"
-    assert peers.config() == {"accept": False, "mode": "full", "projects": False}  # naming an agent does not touch this computer's own switch
+    assert peers.config() == {"accept": False, "mode": "full", "projects": False, "manage": True}  # naming an agent does not touch this computer's own switch
 
 
 def test_tasks_still_running_when_afh_closed_are_followed_again(account, tmp_path, monkeypatch):

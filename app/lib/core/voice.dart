@@ -45,8 +45,9 @@ class Voice extends ChangeNotifier {
   /// The signed-in ChatGPT (chat) that writes speech down, or null: then the phone's own recogniser listens.
   static Provider? get ears => providers.where((p) => p.login == 'chatgpt-web' && Settings.i.auth[p.id]?['type'] == 'chatgpt-web').firstOrNull;
 
-  /// Starts listening; [onText] gets the words (as they come with the phone's recogniser, once at the end with
-  /// ChatGPT's dictation), [onDone] the final ones. It ends by itself after [pause] of silence.
+  /// Starts listening; [onText] gets everything said so far each time more of it is written down (as it comes with
+  /// the phone's recogniser, at every pause with ChatGPT's dictation), [onDone] the final words. It ends by itself
+  /// after [pause] of silence.
   Future<bool> listen({required void Function(String) onText, void Function(String)? onDone, Duration pause = const Duration(seconds: 3)}) async {
     await hush();
     error = null;
@@ -63,10 +64,26 @@ class Voice extends ChangeNotifier {
   String? _file;
   StreamSubscription<Amplitude>? _amp;
   void Function(String)? _onText;
-  DateTime _startAt = DateTime.now(), _spokeAt = DateTime.now();
-  bool _said = false;
+  DateTime _startAt = DateTime.now(), _spokeAt = DateTime.now(), _pieceAt = DateTime.now();
+  bool _said = false, _pieceSaid = false;
   double _floor = 0;
   int _take = 0;
+
+  // What was said so far, piece by piece. Every pause sends the words before it to be written down while the
+  // recording goes on, so the text grows as you talk and only the last few words are left to wait for at the end.
+  final List<String?> _pieces = [];
+  int _writingNow = 0;
+  Future<void>? _cutting;
+  String? _failed;
+
+  static const _config = RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1, autoGain: true, noiseSuppress: true);
+
+  static Future<String> _newFile() async {
+    final dir = await getTemporaryDirectory();
+    return '${dir.path}/dictation-${DateTime.now().microsecondsSinceEpoch}.m4a';
+  }
+
+  String get _soFar => _pieces.whereType<String>().where((x) => x.isNotEmpty).join(' ');
 
   Future<bool> _record(Provider p, void Function(String) onText, void Function(String)? onDone, Duration pause) async {
     final rec = _rec ??= AudioRecorder();
@@ -77,9 +94,8 @@ class Voice extends ChangeNotifier {
         return false;
       }
       if (await rec.isRecording()) await rec.cancel();
-      final dir = await getTemporaryDirectory();
-      _file = '${dir.path}/dictation-${DateTime.now().millisecondsSinceEpoch}.m4a';
-      await rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1, autoGain: true, noiseSuppress: true), path: _file!);
+      _file = await _newFile();
+      await rec.start(_config, path: _file!);
     } catch (e) {
       debugLog('record: $e');
       error = t('The microphone could not start. Try again.');
@@ -91,30 +107,114 @@ class Voice extends ChangeNotifier {
     _ears = p;
     _onText = onText;
     _done = onDone;
-    _said = false;
+    _said = _pieceSaid = false;
     _floor = 0;
-    _startAt = _spokeAt = DateTime.now();
+    _pieces.clear();
+    _writingNow = 0;
+    _failed = null;
+    _cutting = null;
+    _startAt = _spokeAt = _pieceAt = DateTime.now();
     notifyListeners();
-    _amp = rec.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
+    _amp = rec.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
       if (!listening || _ears == null) return;
       // dBFS: around -50 in a quiet room, -30 and up while someone speaks. The room's own noise is the floor, so a
-      // loud room does not count as speech; the floor creeps up slowly to follow a room that got louder.
+      // loud room does not count as speech. The floor follows a quieter room at once and a louder one slowly, and
+      // hardly moves while someone is speaking (or a long sentence would lift it until the voice no longer counted).
       final db = a.current.isFinite ? a.current.clamp(-80.0, 0.0) : -80.0;
-      _floor = _floor == 0 ? db : (db < _floor ? db : _floor + .04);
+      final speech = _floor != 0 && db > _floor + 9 && db > -45;
+      _floor = _floor == 0 ? db : (db < _floor ? db : _floor + (speech ? .006 : .05));
       level = ((db + 50) / 40).clamp(0.0, 1.0);
       final now = DateTime.now();
-      if (db > _floor + 9 && db > -45) {
-        _said = true;
+      if (speech) {
+        _said = _pieceSaid = true;
         _spokeAt = now;
       }
       final quiet = now.difference(_said ? _spokeAt : _startAt);
-      if ((_said && quiet >= pause) || (!_said && quiet >= const Duration(seconds: 8)) || now.difference(_startAt) >= const Duration(minutes: 2)) {
+      final piece = now.difference(_pieceAt);
+      if ((_said && quiet >= pause) || (!_said && quiet >= const Duration(seconds: 8)) || now.difference(_startAt) >= const Duration(minutes: 5)) {
         _finish();
+      } else if (_cutting == null &&
+          _pieceSaid &&
+          ((quiet >= const Duration(milliseconds: 750) && piece >= const Duration(milliseconds: 1500)) || // between two sentences
+              (quiet >= const Duration(milliseconds: 350) && piece >= const Duration(seconds: 20)) || // a long one: the next breath
+              piece >= const Duration(seconds: 45))) {
+        _cutting = _cut().whenComplete(() => _cutting = null);
       } else {
         notifyListeners();
       }
     });
     return true;
+  }
+
+  /// A pause: what was said before it goes to be written down now, and the recording carries on in a new file.
+  Future<void> _cut() async {
+    final rec = _rec, p = _ears;
+    if (rec == null || p == null) return;
+    final mine = _take;
+    String? path;
+    try {
+      path = await rec.stop() ?? _file;
+      _file = null;
+      if (_ears != null && mine == _take) {
+        final next = await _newFile();
+        await rec.start(_config, path: next);
+        _file = next;
+      }
+    } catch (e) {
+      debugLog('dictation: $e');
+    }
+    _pieceAt = DateTime.now();
+    final said = _pieceSaid;
+    _pieceSaid = false;
+    if (path != null && mine == _take && said) {
+      _send(p, path, mine);
+    } else {
+      _drop(path);
+    }
+    // the microphone did not come back: end here with what there is
+    if (_file == null && _ears != null && mine == _take) unawaited(_finish(byUser: true));
+  }
+
+  /// One piece of the recording goes to ChatGPT; its words take their place when they come back.
+  void _send(Provider p, String path, int mine) {
+    final at = _pieces.length;
+    _pieces.add(null);
+    _writingNow++;
+    () async {
+      var text = '';
+      String? failed;
+      try {
+        final audio = await File(path).readAsBytes();
+        if (audio.length > 1500) text = await _write(p, audio);
+      } on AiError catch (e) {
+        failed = e.message;
+      } catch (e) {
+        debugLog('dictation: $e');
+        failed = t('Couldn\'t write that down. Check your connection.');
+      }
+      _drop(path);
+      if (mine != _take) return; // closed, or listening again already
+      if (at < _pieces.length) _pieces[at] = text;
+      _writingNow--;
+      _failed = failed ?? _failed;
+      heard = _soFar;
+      if (text.isNotEmpty) _onText?.call(heard);
+      _settled();
+    }();
+  }
+
+  /// The microphone is closed and every piece is back: the words are final.
+  void _settled() {
+    if (listening || _writingNow > 0) {
+      notifyListeners();
+      return;
+    }
+    final done = _done;
+    _onText = _done = null;
+    error = _failed;
+    writing = false;
+    notifyListeners();
+    done?.call(heard);
   }
 
   Future<void> _finish({bool cancel = false, bool byUser = false}) async {
@@ -124,43 +224,35 @@ class Voice extends ChangeNotifier {
     final mine = _take;
     unawaited(_amp?.cancel());
     _amp = null;
-    final onText = _onText, done = _done;
-    _onText = _done = null;
-    final long = DateTime.now().difference(_startAt) > const Duration(milliseconds: 700);
-    final worth = !cancel && long && (_said || byUser);
+    final long = DateTime.now().difference(_pieceAt) > const Duration(milliseconds: 500);
+    final worth = !cancel && long && (_pieceSaid || (byUser && _pieces.isEmpty));
     listening = false;
     level = 0;
-    writing = worth;
+    writing = !cancel && (worth || _writingNow > 0);
     notifyListeners();
+    final cutting = _cutting;
+    if (cutting != null) await cutting;
     String? path;
     try {
       path = await _rec?.stop();
     } catch (_) {}
     path ??= _file;
-    if (!worth || path == null) {
+    _file = null;
+    if (mine != _take) return _drop(path);
+    if (cancel) {
+      _take++; // the pieces still on their way are no longer wanted
       _drop(path);
-      if (!cancel) done?.call('');
+      _onText = _done = null;
+      writing = false;
+      notifyListeners();
       return;
     }
-    var text = '';
-    String? failed;
-    try {
-      final audio = await File(path).readAsBytes();
-      if (audio.length > 1500) text = await _write(p, audio);
-    } on AiError catch (e) {
-      failed = e.message;
-    } catch (e) {
-      debugLog('dictation: $e');
-      failed = t('Couldn\'t write that down. Check your connection.');
+    if (worth && path != null) {
+      _send(p, path, mine);
+    } else {
+      _drop(path);
     }
-    _drop(path);
-    if (mine != _take) return; // closed, or listening again already
-    error = failed;
-    heard = text;
-    if (text.isNotEmpty) onText?.call(text);
-    writing = false;
-    notifyListeners();
-    done?.call(text);
+    _settled();
   }
 
   static void _drop(String? path) {

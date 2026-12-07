@@ -738,6 +738,7 @@ textarea.ac-field { height: auto; padding: 12px 16px; line-height: 1.5; resize: 
 .ag-kinds .ico { width: 15px; height: 15px; }
 .ag-vgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .ag-vf { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.ag-vhint { margin-top: -4px; font-size: 12px; color: var(--mut); }
 .ag-vf > span { font: 500 11px var(--code); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mut); }
 .ag-eye { position: absolute; right: 6px; bottom: 6px; }
 

@@ -2287,7 +2287,7 @@ def cloud_update(body: dict = Body(...)):
 
         t = body["tasks"]
         peers.set_config(accept=t.get("accept") if "accept" in t else None, mode=t.get("mode") if "mode" in t else None,
-                         projects=t.get("projects") if "projects" in t else None)
+                         projects=t.get("projects") if "projects" in t else None, manage=t.get("manage") if "manage" in t else None)
     if "enabled" in body:
         return cloud.set_enabled(bool(body.get("enabled")))
     return cloud.status()

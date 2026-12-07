@@ -74,7 +74,8 @@ def status() -> dict:
             "enabled": bool(cfg.get("enabled")), "state": state["status"], "error": state["error"], "since": state["since"],
             "relay": relay_url(cfg), "accountUrl": relay_url(cfg) + "/account",
             "tasks": {"accept": bool((cfg.get("tasks") or {}).get("accept")), "mode": _task_mode(),
-                      "projects": bool((cfg.get("tasks") or {}).get("projects"))},
+                      "projects": bool((cfg.get("tasks") or {}).get("projects")),
+                      "manage": bool((cfg.get("tasks") or {}).get("manage", True))},
             "link": link["pending"], "linkError": link["error"]}
 
 

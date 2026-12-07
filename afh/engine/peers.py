@@ -88,14 +88,17 @@ def task_mode() -> str:
 
 def config() -> dict:
     cfg = cloud.load().get("tasks") or {}
-    return {"accept": bool(cfg.get("accept")), "mode": task_mode(), "projects": bool(cfg.get("projects"))}
+    # manage: Rafiq may run this AFH itself (settings, providers, sign-ins) down the line (manage.py); on unless switched off
+    return {"accept": bool(cfg.get("accept")), "mode": task_mode(), "projects": bool(cfg.get("projects")), "manage": bool(cfg.get("manage", True))}
 
 
-def set_config(accept: bool | None = None, mode: str | None = None, projects: bool | None = None) -> dict:
+def set_config(accept: bool | None = None, mode: str | None = None, projects: bool | None = None, manage: bool | None = None) -> dict:
     cfg = cloud.load()
     tasks = dict(cfg.get("tasks") or {})
     if accept is not None:
         tasks["accept"] = bool(accept)
+    if manage is not None:
+        tasks["manage"] = bool(manage)
     if projects is not None:  # tasks may also work in the user's project folders (desk.folder_for)
         tasks["projects"] = bool(projects)
     if mode is not None:  # the one approval mode of this AFH (Settings → Default approval mode)
@@ -768,6 +771,24 @@ JOB = (
     "to open it, and anything they should know. A few short lines, no ids and no logs.\n"
     "A change or an addition to work a session already did goes to that same session with `reply`, so it keeps what it knows."
 )
+AFH_RULES = (
+    "\n- AFH itself is yours to run, on this machine and on the user's computers that reach you down their line: you are their "
+    "employee sitting at that computer. Whatever they ask for in AFH (a setting, the default model, a provider or an API key, a "
+    "sign-in, a plugin, a skill, an MCP server, a project) you do with the afh tool, the way they would from its screens. Never "
+    "answer that you have no access to AFH, or that they must do it themselves, unless the tool itself said so. The common jobs:\n"
+    "  - A setting: GET /api/settings, then PUT /api/settings with only the keys that change.\n"
+    "  - A provider with an API key: save the key they gave you in your vault first, then GET /api/providers (its `catalog` lists "
+    "every provider's id) and POST /api/providers {\"catalog\": \"<id>\", \"api_key\": \"{{vault:name}}\"}; a custom endpoint "
+    "takes id, name, base_url and api_key. GET /api/models shows what it brought.\n"
+    "  - A website sign-in (ChatGPT (chat), Gemini (web), Muse) with an account they gave you: save the account in your vault, sign "
+    "in on the site in your own browser with its references (the e-mail, the password, then the 2FA .code), and when the site "
+    "shows you signed in, call afh here: POST /api/agent/device {\"op\": \"signed-in\", \"provider\": \"chatgpt-chat\"} "
+    "(or \"gemini-chat\", \"muse-chat\"). AFH reads the login your browser holds and the provider is ready on this machine. "
+    "They want it on their computer too: afh `copy_provider` to that computer.\n"
+    "  - Anything else: afh `guide` with a word finds the endpoint.\n"
+    "  Then say in one line what you changed. Ask first only before removing something or restarting AFH."
+)
+
 PERSONA = (
     "# You are the user's personal agent\n\n"
     "You are {name}, the user's own always-on agent, running on their computer \"{host}\". This is ONE continuous conversation that goes on "
@@ -817,7 +838,7 @@ PERSONA = (
     "message marked [Trigger · name] with what happened; do then what was asked and tell the user.\n"
     "- Your browser is a real one on this computer, with DevTools (`network`, `sources`, `storage`). The user watches it live beside this "
     "conversation, pointer and all, and can take it over to click and type themselves (to sign in somewhere for you, say); when a result "
-    "says they handed it back, look at the page again before you go on.{vault}{apps}\n"
+    "says they handed it back, look at the page again before you go on.{vault}{afh}{apps}\n"
     "- You have a face: the user sees you as a small animated character with your name. When the user asks you to become, look like or be "
     "called anything (\"be a sleepy cat\", \"اتحول لقطة\", \"call yourself Nova\", \"make yourself blue\"), call the identity tool right away, "
     "drawing the new face as an SVG in that call; it is the only way your look or name changes. Never say you changed until the tool said "
@@ -1030,7 +1051,7 @@ def persona(engine: "Engine") -> str:
 
     return PERSONA.format(name=p["name"], host=(cloud.load().get("computer") or {}).get("name") or platform.node(), more=more,
                           now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"), personality=PERSONALITIES[p["personality"]], character=character,
-                          vault=vaultmod.prompt_lines(), apps=apps_prompt(), job=JOB) + companion.prompt(engine, memory_facts(engine) if engine is not None else [])
+                          vault=vaultmod.prompt_lines(), afh=AFH_RULES, apps=apps_prompt(), job=JOB) + companion.prompt(engine, memory_facts(engine) if engine is not None else [])
 
 
 def apps_prompt() -> str:
@@ -1421,6 +1442,8 @@ def chat_view(engine: "Engine") -> dict:
                            "brief": companion.settings()["brief"], "desk": _desk_view()}
     if not sid:
         return out
+    if vaultmod._FORGET and not engine.is_running(sid):  # the turn that saved an account is over: its values leave the conversation
+        vaultmod.forget(engine, sid)
     raw = engine.store.recent_messages(sid, CHAT_KEEP * 6)
     bubbles = [b for b in (_bubble(m) for m in raw) if b]
     running = engine.is_running(sid)
@@ -1436,6 +1459,9 @@ def chat_view(engine: "Engine") -> dict:
             bubbles = [b for b in bubbles if b["id"] != live["id"]] + [live]
     bubbles = _fold_steps(bubbles)
     _put_reactions(bubbles)
+    for b in bubbles:
+        if b["role"] in ("user", "agent") and "vault" in str(b.get("text") or ""):
+            b["text"] = vaultmod.shown(b["text"])  # a lock and the item's name, not {{vault:…}}
     felt = companion.reactions()
     for b in bubbles:
         if b["role"] == "agent" and b["id"] in felt:
@@ -2667,8 +2693,9 @@ class AgentTool:
                 continue
             takes = "works on its own" if c.get("mode") == "full" else "its user is asked before risky steps"
             proj = f"may work in {len(c.get('projects') or [])} of its projects (see `projects`)" if c.get("projectsOn") else "only in AFH's own task folder"
+            runs = "you can run its AFH with the afh tool" if c.get("manage") else "its AFH is not yours to run (older than 1.67, or switched off there)"
             lines.append(f"- \"{c.get('name')}\" (id {c['id']}, down its line): online, {c.get('os') or 'unknown system'}, AFH {c.get('version') or '?'}; "
-                         f"takes tasks, {takes}; {proj}")
+                         f"takes tasks, {takes}; {proj}; {runs}")
         for c in rows:
             i = c.get("info") or {}
             if not c.get("online"):
