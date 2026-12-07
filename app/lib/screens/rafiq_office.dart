@@ -392,3 +392,225 @@ class _CardBtn extends StatelessWidget {
     ),
   );
 }
+
+// ---- every day at the office: his door plate and his desk ----
+
+/// What he is doing, on a small plate under his name: green at his desk, his colour while he types or works,
+/// amber while he is out on a session, grey asleep. A change slides the old words up and out and the plate's light
+/// blinks once (nothing moves while nothing changes).
+class StatusPlate extends StatelessWidget {
+  const StatusPlate({super.key, required this.state, required this.status, required this.accent, this.out = false});
+  final String state, status;
+  final Color accent;
+  final bool out;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final (Color ink, IconData icon) = out
+        ? (p.dark ? officeAmber : const Color(0xFFB4650F), LucideIcons.briefcase)
+        : switch (state) {
+            'working' => (accent, LucideIcons.penLine),
+            'waiting' => (p.dark ? officeAmber : const Color(0xFFB4650F), LucideIcons.hand),
+            'asleep' || 'lost' => (p.text3, LucideIcons.moon),
+            _ => (const Color(0xFF3FCF8E), LucideIcons.coffee),
+          };
+    final key = '$out$state$status';
+    return AnimatedContainer(
+      duration: med,
+      curve: Curves.easeOutCubic,
+      height: 22,
+      padding: const EdgeInsetsDirectional.fromSTEB(7, 0, 9, 0),
+      decoration: BoxDecoration(color: ink.withValues(alpha: p.dark ? .14 : .12), borderRadius: BorderRadius.circular(11)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: ink)
+              .animate(key: ValueKey('i$key'))
+              .scale(begin: const Offset(.3, .3), duration: 420.ms, curve: Curves.elasticOut)
+              .then()
+              .shimmer(duration: 700.ms, color: Colors.white),
+          const SizedBox(width: 5),
+          Flexible(
+            child: ClipRect(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: (cur, prev) => Stack(alignment: AlignmentDirectional.centerStart, children: [...prev, ?cur]),
+                transitionBuilder: (child, a) {
+                  final coming = child.key == ValueKey(key);
+                  return FadeTransition(
+                    opacity: a,
+                    child: SlideTransition(position: Tween(begin: Offset(0, coming ? .8 : -.8), end: Offset.zero).animate(a), child: child),
+                  );
+                },
+                child: Text(status, key: ValueKey(key), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: ink, fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// His desk, always in view under the bar: where his desk is, which of your computers he can see from it, and what is
+/// on it now. Three small tiles that come in one after the other; a light blinks when what it shows changes.
+class OfficeBoard extends StatelessWidget {
+  const OfficeBoard({super.key, required this.accent});
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = Rafiq.i;
+    final p = context.p;
+    final green = const Color(0xFF3FCF8E);
+    final amber = p.dark ? officeAmber : const Color(0xFFB4650F);
+    final here = r.host;
+    final others = [for (final c in Account.i.computers) if (c.id != here?.id) c];
+    final seen = [for (final c in others) if (c.online) c];
+    final out = r.outJobs;
+    final tiles = <Widget>[
+      _Tile(
+        icon: here == null ? LucideIcons.serverOff : LucideIcons.server,
+        label: t('His desk'),
+        value: here?.name ?? t('Nowhere yet'),
+        light: r.online ? green : p.text3,
+        onTap: null,
+      ),
+      _Tile(
+        icon: LucideIcons.monitor,
+        label: t('He sees'),
+        value: others.isEmpty
+            ? (Account.i.signedIn ? t('No other computer') : t('Sign in to AFH'))
+            : seen.isEmpty
+            ? t('{} asleep', '${others.length}')
+            : seen.length == 1
+            ? seen.first.name
+            : t('{} computers', '${seen.length}'),
+        light: seen.isNotEmpty ? green : p.text3,
+        onTap: others.isEmpty ? null : () => _seeing(context, others),
+      ),
+      _Tile(
+        icon: out.isEmpty ? LucideIcons.coffee : LucideIcons.briefcase,
+        label: t('On his desk'),
+        value: out.isEmpty ? t('Nothing, free') : '${out.last['title'] ?? t('A session')}',
+        light: out.isEmpty ? green : amber,
+        onTap: out.isEmpty
+            ? null
+            : () {
+                final h = jobHub(out.last);
+                if (h == null) return toast(context, t('Open it from that computer'));
+                openThread(context, h, '${out.last['id']}');
+              },
+      ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+      child: Row(
+        children: [
+          for (final (i, w) in tiles.indexed) ...[
+            if (i > 0) const SizedBox(width: 7),
+            Expanded(
+              child: calmOf(context)
+                  ? w
+                  : w.animate().fadeIn(delay: (80 * i).ms, duration: 320.ms).slideY(begin: .35, end: 0, delay: (80 * i).ms, duration: 420.ms, curve: Curves.easeOutBack),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _seeing(BuildContext context, List<Computer> cs) {
+    Tap.light();
+    sheet<void>(
+      context,
+      title: t('What {} sees', Rafiq.i.name),
+      (context) {
+        final p = context.p;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (i, c) in cs.indexed)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.monitor, size: 18, color: p.text2),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(c.name, style: T.body.copyWith(color: p.text))),
+                    Dot(c.online ? const Color(0xFF3FCF8E) : p.text3, size: 8),
+                    const SizedBox(width: 6),
+                    Text(c.online ? t('Online') : t('Asleep'), style: T.small.copyWith(color: p.text2)),
+                  ],
+                ),
+              ).animate().fadeIn(delay: (60 * i).ms).slideX(begin: .08, end: 0),
+            const SizedBox(height: 6),
+            Text(t('He can send work to these and move sessions between them.'), style: T.small.copyWith(color: p.text3)),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile({required this.icon, required this.label, required this.value, required this.light, this.onTap});
+  final IconData icon;
+  final String label, value;
+  final Color light;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Press(
+      onTap: onTap,
+      scale: .96,
+      child: Container(
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: light.withValues(alpha: .28)),
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: [light.withValues(alpha: p.dark ? .12 : .09), p.surface.withValues(alpha: 0)],
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: light),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontSize: 10.5)),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    transitionBuilder: (child, a) => FadeTransition(
+                      opacity: a,
+                      child: SlideTransition(position: Tween(begin: const Offset(0, .5), end: Offset.zero).animate(a), child: child),
+                    ),
+                    child: Text(value, key: ValueKey(value), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+            // the light: blinks once when what it shows changes
+            Dot(light, size: 7)
+                .animate(key: ValueKey('$value$light'))
+                .scale(begin: const Offset(2.2, 2.2), end: const Offset(1, 1), duration: 520.ms, curve: Curves.easeOutBack)
+                .fadeIn(duration: 200.ms),
+          ],
+        ),
+      ),
+    );
+  }
+}

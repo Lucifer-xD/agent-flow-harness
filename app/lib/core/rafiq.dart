@@ -331,6 +331,7 @@ class Rafiq extends ChangeNotifier {
       if (line != null) {
         Lines.i.online[host!.id] = true;
         unawaited(joinAccount(line!));
+        unawaited(keepRafiqNew(line!));
       }
     } on ApiError catch (e) {
       error = e.message;

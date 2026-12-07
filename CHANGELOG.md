@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.64.1 and phone app 2.14.1 (2026-12-07)
+
+**His desk, always in view, and a Rafiq on a server that keeps itself up to date**
+
+- **His desk:** under Rafiq's name, three tiles you see every day: where his desk is, which of your computers he can see from it (tap for the list), and what is on his desk now (tap to open the session). A tile's light blinks when what it shows changes.
+- **A status plate:** what he is doing sits on a small plate that changes colour: green at his desk, his colour while he writes, amber while he is out on a session, grey asleep. The words slide out and in when they change.
+- **Rafiq on a server is always the newest AFH:** a Rafiq you put on a server from your phone gets the newest AFH, not the last published one. One that is older is brought up to date by your phone by itself, keeping everything it has ("Updating to AFH …" shows meanwhile). So a new server Rafiq sees your computers on the account right away.
+
 ## 1.64.0 and phone app 2.14.0 (2026-12-07)
 
 **Rafiq at the office: he goes out to work and comes back, like a person**

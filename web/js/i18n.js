@@ -158,6 +158,7 @@ const AR = {
   "The text to replace isn't in this copy of the file (it may have changed).": "النص المراد استبداله غير موجود في هذه النسخة من الملف (ربما تغيّر).",
   // thread menu, dialogs, toasts
   "Rename": "إعادة تسمية", "Fork thread": "انسخ المحادثة", "Edit context…": "عدّل السياق…", "Change or remove anything the model sees": "غيّر أو احذف أي شيء يراه النموذج",
+  "His desk": "مكتبه", "He sees": "شايف", "On his desk": "على مكتبه", "Nothing, free": "فاضي", "No other computer": "مفيش كمبيوتر تاني", "A session": "جلسة",
   "Out working": "خرج يشتغل", "Open it": "افتحها", "Moving…": "جارٍ النقل…", "Open the session": "افتح الجلسة",
   "Moved: its files, chat and context go on there": "تم النقل: الملفات والمحادثة والسياق تكمل هناك",
   "Continue on…": "أكمل على…", "Its files, chat and context go to another of your computers": "تنتقل ملفاتها ومحادثتها وسياقها إلى جهاز آخر من أجهزتك",
@@ -530,6 +531,7 @@ const AR = {
 
 // Text with numbers or names in it.
 const AR_PATTERNS = [
+  [/^(\d+) asleep$/, "$1 نايمين"], [/^(\d+) computers$/, "$1 أجهزة"], [/^(.+) · online$/, "$1 · شغّال"], [/^(.+) · asleep$/, "$1 · نايم"],
   [/^Out working · (.+)$/, "خرج يشتغل · $1"], [/^Back · (.+)$/, "رجع · $1"], [/^Busy · (.+)$/, "مشغول · $1"], [/^AFH session · on (.+)$/, "جلسة AFH · على $1"],
   [/^On (.+) now$/, "بقت على $1"], [/^on (.+) · \+(\d+)$/, "على $1 · +$2"],
   [/^Continues on (.+)$/, "تستمر على $1"], [/^Moving to (.+): its files, chat and context…$/, "جارٍ النقل إلى $1: الملفات والمحادثة والسياق…"],

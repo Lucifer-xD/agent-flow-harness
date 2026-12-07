@@ -79,6 +79,8 @@ class Lines extends ChangeNotifier {
   List<LineRow> rows = [];
   final Map<String, bool> online = {};
   final Map<String, String> errors = {};
+  final Map<String, String> updating = {}; // line id → the AFH version Rafiq there is being brought up to now
+  final Map<String, String> updated = {}; // line id → the AFH version Rafiq there was brought up to this run
   final Map<String, _Tunnel> _tunnels = {};
   bool _loaded = false;
 
@@ -95,6 +97,8 @@ class Lines extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  void _changed() => notifyListeners();
 
   Future<void> _save() => _secure.write(key: 'lines', value: jsonEncode([for (final r in rows) r.toJson()]));
 
@@ -132,6 +136,7 @@ class Lines extends ChangeNotifier {
       online[r.id] = true;
       errors.remove(r.id);
       if ('${p['version'] ?? ''}'.isNotEmpty && p['version'] != r.version) r.version = '${p['version']}';
+      unawaited(keepRafiqNew(r));
       return true;
     } catch (e) {
       online[r.id] = false;
@@ -140,6 +145,58 @@ class Lines extends ChangeNotifier {
     } finally {
       notifyListeners();
     }
+  }
+}
+
+/// The AFH version main has now (read once a run; '' when GitHub can't be reached).
+Future<String>? _newest;
+Future<String> newestAfh() => _newest ??= () async {
+      try {
+        final r = await http.get(Uri.parse('https://raw.githubusercontent.com/Lucifer-xD/agent-flow-harness/main/afh/__init__.py')).timeout(const Duration(seconds: 15));
+        final m = RegExp(r'__version__ = "(\d+\.\d+\.\d+)"').firstMatch(r.body);
+        if (r.statusCode == 200 && m != null) return m.group(1)!;
+      } catch (_) {}
+      _newest = null; // try again on the next look
+      return '';
+    }();
+
+bool olderAfh(String a, String b) {
+  final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList(), y = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
+  for (var i = 0; i < 3 && i < x.length && i < y.length; i++) {
+    if (x[i] != y[i]) return x[i] < y[i];
+  }
+  return false;
+}
+
+/// A Rafiq on a server is kept on the newest AFH by the phones that reach it, down their own SSH line: nobody
+/// updates it by hand, and one that was installed from an older AFH catches up (a new user never sees two AFHs
+/// that don't know each other). Once a run per line; it keeps everything Rafiq has.
+final _updating = <String>{};
+
+Future<void> keepRafiqNew(LineRow r) async {
+  if (r.version.isEmpty || _updating.contains(r.id)) return;
+  final newest = await newestAfh();
+  if (newest.isEmpty || !olderAfh(r.version, newest)) return;
+  _updating.add(r.id);
+  Lines.i.updating[r.id] = newest;
+  Lines.i._changed();
+  try {
+    final script = (await rootBundle.loadString('assets/rafiq/rafiq-update.sh')).replaceAll('__TARBALL__', 'https://github.com/Lucifer-xD/agent-flow-harness/archive/refs/heads/main.tar.gz');
+    final c = await Lines.i._tunnel(r)._ssh();
+    final (code, out) = await sshRun(c, 'bash -s', input: script, timeout: const Duration(minutes: 10));
+    final v = RegExp(r'"version": "([^"]*)"').firstMatch(out)?.group(1) ?? '';
+    if (code == 0 && v.isNotEmpty) {
+      r.version = v;
+      await Lines.i._save();
+      Lines.i.updated[r.id] = v;
+    } else {
+      debugPrint('update Rafiq: $code ${out.trim().split('\n').last}');
+    }
+  } catch (e) {
+    debugPrint('update Rafiq: $e');
+  } finally {
+    Lines.i.updating.remove(r.id);
+    Lines.i._changed();
   }
 }
 
@@ -356,25 +413,8 @@ class ServerSetup extends ChangeNotifier {
 
   static String _device() => base64.encode(utf8.encode(Platform.isIOS ? 'iPhone' : 'Android phone'));
 
-  Future<String> _version() async {
-    try {
-      final r = await http.get(Uri.parse('https://api.github.com/repos/Lucifer-xD/agent-flow-harness/releases/latest')).timeout(const Duration(seconds: 15));
-      final tag = '${asMap(jsonDecode(r.body))['tag_name'] ?? ''}';
-      if (RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag) && !_older(tag.substring(1), _needs)) return tag.substring(1);
-    } catch (_) {}
-    return ''; // main: the newest code, when no release is new enough yet
-  }
-
-  /// The oldest AFH that knows lines (a key per device, x-afh-via: line) and Rafiq's companion settings.
-  static const _needs = '1.56.0';
-
-  static bool _older(String a, String b) {
-    final x = a.split('.').map((s) => int.tryParse(s) ?? 0).toList(), y = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    for (var i = 0; i < 3; i++) {
-      if (x[i] != y[i]) return x[i] < y[i];
-    }
-    return false;
-  }
+  /// The newest AFH there is (what main has now): a new Rafiq gets it, not the last release that was published.
+  Future<String> _version() => newestAfh();
 
   /// [host] is user@address (root, or a user with passwordless sudo). The password is used once, to let the
   /// phone's key in, and kept nowhere.
@@ -420,10 +460,10 @@ class ServerSetup extends ChangeNotifier {
       } else {
         final version = await _version();
         _step(t('Installing Rafiq (a few minutes)'));
-        final tag = version.isEmpty ? '$_repo/archive/refs/heads/main.tar.gz' : '$_repo/archive/refs/tags/v$version.tar.gz';
+        const tag = '$_repo/archive/refs/heads/main.tar.gz';
         final script = (await rootBundle.loadString('assets/rafiq/rafiq-install.sh'))
             .replaceAll('__NAME__', base64.encode(utf8.encode(name)))
-            .replaceAll('__VERSION__', version.isEmpty ? 'main' : version)
+            .replaceAll('__VERSION__', version.isEmpty ? '' : version)
             .replaceAll('__TARBALL__', tag)
             .replaceAll('__FALLBACK__', '$_repo/archive/refs/heads/main.tar.gz')
             .replaceAll('__CODES__', '') // the phone's sign-ins go down the line afterwards, sealed (provshare.dart)

@@ -1569,14 +1569,35 @@ export function openAgent(ctx, opts = {}) {
     nameEl.replaceChildren(...(whole ? [el("span", { style: { "--i": 0 } }, n)] : letters.map((c, i) => el("span", { style: { "--i": i } }, c === " " ? " " : c))));
   };
   const liveMsg = () => { const m = chat?.messages?.at?.(-1); return m?.role === "agent" && m.live ? m : null; };
-  const metaSig = () => { const m = liveMsg(); return JSON.stringify([outJobs().map((j) => j.id), statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || "", !!chat?.paused, chat?.check?.site || ""]); };
+  // his desk, always in view (design A): where his desk is, which of your computers he sees from it, what is on it now
+  const seesList = () => {
+    const home = remoteHome(), me = over?.self;
+    let rows = others().filter((c) => c.id !== home?.id);
+    if (home && me?.id && !rows.some((c) => c.id === me.id)) rows = [{ id: me.id, name: `${me.name || "This computer"}`, online: true }, ...rows];
+    return rows;
+  };
+  let deskWas = null; // what each tile showed last time: only a tile whose value changed blinks; the tiles come in once
+  const deskBoard = () => {
+    const was = deskWas; deskWas = {};
+    const home = remoteHome(), rows = seesList(), on = rows.filter((c) => c.online), away = outJobs().at(-1);
+    const tile = (k, ic, label, value, lit, click) => el(`button.rq-tile.${lit}`, { type: "button", dataset: { k }, disabled: !click, title: value, on: click ? { click } : {} },
+      el("i", { html: ic }), el("span", el("small", label), el("b", { dir: "auto" }, value)), (deskWas[k] = value + lit, el(`u${was && was[k] === value + lit ? ".still" : ""}`)));
+    return el(`div.rq-desk${was ? ".again" : ""}`,
+      tile("desk", home ? OFFICE.server : icon("monitor"), "His desk", homeName(), (home ? home.online : true) ? "ok" : "off", null),
+      tile("sees", icon("monitor"), "He sees", !rows.length ? "No other computer" : !on.length ? `${rows.length} asleep` : on.length === 1 ? on[0].name : `${on.length} computers`,
+        on.length ? "ok" : "off", rows.length ? (e) => popover(e.currentTarget, rows.map((c) => ({ title: `${c.name} · ${c.online ? "online" : "asleep"}`, icon: "monitor", onSelect: () => {} })), { align: "left", width: 260 }) : null),
+      tile("work", away ? icon("briefcase") : icon("coffee"), "On his desk", away ? away.title || "A session" : "Nothing, free", away ? "busy" : "ok",
+        away && jobHere(away) ? () => lastCtx?.openThread?.(away.id) : null));
+  };
+  const metaSig = () => { const m = liveMsg(); return JSON.stringify([outJobs().map((j) => j.id), seesList().map((c) => c.id + c.online), homeName(), statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || "", !!chat?.paused, chat?.check?.site || ""]); };
   const drawMeta = () => {
     const shown = preview || baseState(), m = liveMsg(), steps = m?.steps?.length || 0;
     const now = shown === "waiting" ? "Waiting for your answer" : shown === "working" ? NOW[chat?.doing] || "Working" : shown === "thinking" ? "Thinking" : "";
     const did = shown === "working" && m ? (m.did || [])[steps - 1] || "" : "";
     const away = outJobs().at(-1);
     meta.replaceChildren(
-      el("div.rq-status", { title: livesText() }, el("i"), el("span", preview ? (STATES.find(([k]) => k === preview) || [, "Awake"])[1] : statusText()), el("em", { dir: "auto" }, `on ${homeName()}`)),
+      el("div.rq-status", { title: livesText(), dataset: { k: away ? "out" : shown } }, el("i"), el("span", { key: statusText() }, preview ? (STATES.find(([k]) => k === preview) || [, "Awake"])[1] : statusText()), el("em", { dir: "auto" }, `on ${homeName()}`)),
+      deskBoard(),
       away ? el("button.rq-out", { type: "button", title: jobHere(away) ? "Open the session" : "", on: { click: () => jobHere(away) && lastCtx?.openThread?.(away.id) } },
         el("i", { html: away.via === "self" ? OFFICE.server : icon("monitor") }),
         el("span", el("b", "Out working"), el("bdi", ` ${away.title || ""}`), el("small", `on ${jobWhere(away)}${outJobs().length > 1 ? ` · +${outJobs().length - 1}` : ""}`)),

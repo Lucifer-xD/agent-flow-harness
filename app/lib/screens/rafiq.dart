@@ -344,7 +344,9 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               top: mq.top,
               name: r.name,
               state: out.isNotEmpty ? 'working' : r.state,
-              status: out.isNotEmpty && !_reading
+              status: r.line != null && Lines.i.updating[r.line!.id] != null
+                  ? t('Updating to AFH {}…', Lines.i.updating[r.line!.id]!)
+                  : out.isNotEmpty && !_reading
                   ? t('Busy · {}', '${out.last['title'] ?? ''}')
                   : _reading
                   ? t('Reading…')
@@ -356,6 +358,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               feel: _feel,
               gaze: _gazeAt ?? (out.isNotEmpty ? Offset(rtl ? .85 : -.85, .55) : null),
               lean: _lean,
+              out: out.isNotEmpty,
               onFace: () {
                 Tap.light();
                 setState(() => _peek = !_peek && !_wantBig);
@@ -365,6 +368,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
             ),
             if (ready && (r.check != null || r.working)) _NowBar(accent: accent, onScreen: () => _go(1)),
             if (ready) const WorkStrip(),
+            if (ready && _page == 0) OfficeBoard(accent: accent),
             if (ready || r.loaded)
               Padding(
                 padding: const EdgeInsets.only(top: 4, bottom: 6),
@@ -456,7 +460,9 @@ class _Stage extends StatelessWidget {
     this.feel,
     this.gaze,
     this.lean = 0,
+    this.out = false,
   });
+  final bool out;
   final Feel? feel;
   final Offset? gaze;
   final double lean;
@@ -557,8 +563,8 @@ class _Stage extends StatelessWidget {
                 PositionedDirectional(
                   start: 64 + 46 + 10,
                   end: 12,
-                  top: top + 8,
-                  height: 46,
+                  top: top + 5,
+                  height: 52,
                   child: Opacity(
                     opacity: small,
                     child: Row(
@@ -573,20 +579,8 @@ class _Stage extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h2.copyWith(color: p.text)),
-                                Row(
-                                  children: [
-                                    Dot(dot, size: 7),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Swap(
-                                        align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                                        child: state == 'working'
-                                            ? Shine(status, key: ValueKey(status), style: T.small.copyWith(color: p.text2))
-                                            : Text(status, key: ValueKey(status), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text2)),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                const SizedBox(height: 3),
+                                StatusPlate(state: state, status: status, accent: accent, out: out),
                               ],
                             ),
                           ),
