@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.64.0 and phone app 2.14.0 (2026-12-07)
+
+**Rafiq at the office: he goes out to work and comes back, like a person**
+
+- **Out working:** when Rafiq hands a job to an AFH session he says one line and goes out to do it. Under his face a strip says what he is on, on which computer, and for how long, with a light running along it; his status says "Busy · …" and he turns to the work, no dots. Tap the strip to watch the session.
+- **When he left, when he came back:** the chat marks both moments with their time, the lines drawing out from the words.
+- **His report carries the session:** under the message he comes back with, a card with the session: open it, or "Continue on…" to carry it on at another of your computers with its files and its chat. The move fills its button as it goes.
+- On the phone and the desktop, with Arabic throughout.
+
 ## 1.63.6 and phone app 2.13.4 (2026-12-07)
 
 **One account, one Rafiq: nothing to link by hand**

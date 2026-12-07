@@ -38,18 +38,18 @@ void openThread(BuildContext context, Hub h, String sid) {
 Att2 toAtt2(Att a) => Att2(a.label, a.mime, () => a.file.readAsBytes(), local: a.name);
 
 /// Continue session `sid` on another computer of the account: its files, chat and context go there (engine/move.py).
-/// `to` given (bring it back), straight there; else pick one of the online ones.
-Future<bool> moveSession(BuildContext context, Hub h, String sid, {String? to, String? toName}) async {
+/// `to` given (bring it back), straight there; else pick one of the online ones. The name of where it went, or null.
+Future<String?> moveSession(BuildContext context, Hub h, String sid, {String? to, String? toName}) async {
   var id = to, name = toName;
   if (id == null) {
     try {
       await Account.i.refresh();
     } catch (_) {}
     final rows = [for (final c in Account.i.computers) if (c.online && c.id != h.computer.id) c];
-    if (!context.mounted) return false;
+    if (!context.mounted) return null;
     if (rows.isEmpty) {
       toast(context, t('No other computer of yours is online. Open AFH there, signed in to the same account.'), bad: true);
-      return false;
+      return null;
     }
     await actions(context, title: t('Continue on…'), [
       for (final c in rows) Act(c.name, LucideIcons.monitor, () {
@@ -57,17 +57,17 @@ Future<bool> moveSession(BuildContext context, Hub h, String sid, {String? to, S
         name = c.name;
       }),
     ]);
-    if (id == null) return false;
+    if (id == null) return null;
   }
-  if (!context.mounted) return false;
+  if (!context.mounted) return null;
   toast(context, t('Moving to {}: its files, chat and context…', name ?? ''));
   try {
     final got = asMap(await h.pc.call('POST', '/api/sessions/$sid/move', body: {'to': id}, timeout: const Duration(minutes: 10)));
     if (context.mounted) toast(context, t('It continues on {}, in {}', '${got['name'] ?? name}', '${got['folder'] ?? ''}'));
-    return true;
+    return '${got['name'] ?? name ?? ''}';
   } catch (e) {
     if (context.mounted) toast(context, '$e', bad: true);
-    return false;
+    return null;
   }
 }
 
@@ -239,7 +239,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   Future<void> _move({String? to, String? name}) async {
-    if (await moveSession(context, h, s.sid, to: to, toName: name)) await s.load();
+    if (await moveSession(context, h, s.sid, to: to, toName: name) != null) await s.load();
   }
 
   Future<void> _menu() => actions(context, title: s.title, [

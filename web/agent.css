@@ -1309,3 +1309,56 @@ button.tg-reach:hover { transform: translateX(4px); border-color: #29a9eb; }
 .rq-dev-save .btns { display: flex; justify-content: flex-end; gap: 8px; }
 .rq-dev-save button { padding: 8px 14px; border-radius: 10px; border: 0; font: inherit; cursor: pointer; background: rgba(127,127,127,.15); color: inherit; }
 .rq-dev-save button.go { background: var(--c1, var(--accent, #4f46e5)); color: #fff; }
+
+/* ---- design A, "The Office": out working (a strip with a light running along it), left/back marks that draw their
+   lines out, and the session card under his report. Endless motion only while he is out, transform/opacity only. ---- */
+.rq-out { --amber: #f4a23b; position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; max-width: 100%; margin-top: 2px; padding: 8px 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--amber) 34%, transparent); background: color-mix(in srgb, var(--amber) 13%, var(--bg)); color: var(--fg); font: inherit; font-size: 12.5px; text-align: start; cursor: pointer; animation: rqOutIn .5s var(--spring) both; }
+.rq-out > i { width: 17px; height: 17px; flex: none; color: var(--amber); animation: rqOutBeat 1.8s ease-in-out infinite; }
+.rq-out > i svg { width: 100%; height: 100%; }
+.rq-out span { display: grid; min-width: 0; }
+.rq-out b { color: var(--amber); font-weight: 700; }
+.rq-out bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-out span { grid-template-columns: auto 1fr; column-gap: 4px; }
+.rq-out small { grid-column: 1 / -1; color: var(--mut); font-size: 11.5px; }
+.rq-out time { margin-inline-start: auto; color: var(--amber); font: 600 12.5px var(--code); font-variant-numeric: tabular-nums; }
+.rq-out u { position: absolute; inset: auto 0 0; height: 2px; background: linear-gradient(90deg, transparent, var(--amber), transparent); animation: rqScan 2.4s linear infinite; }
+@keyframes rqOutIn { from { opacity: 0; transform: translateY(-10px) scale(.96); } }
+@keyframes rqOutBeat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+@keyframes rqScan { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+.rq-gap { display: flex; justify-content: center; margin: 14px 0 8px; }
+.rq-gap span { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #f4a23b; }
+.rq-gap.back span { color: var(--ac); }
+.rq-gap i { width: 13px; height: 13px; display: inline-grid; }
+.rq-gap i svg { width: 100%; height: 100%; }
+.rq-gap span::before, .rq-gap span::after { content: ""; width: 52px; height: 1px; background: var(--line); transform-origin: center; }
+.rq-gap.draw span::before, .rq-gap.draw span::after { animation: rqLine .7s cubic-bezier(.2, .8, .2, 1) both; }
+.rq-gap.draw span { animation: rqFade .5s ease both; }
+@keyframes rqLine { from { transform: scaleX(0); } }
+@keyframes rqFade { from { opacity: 0; } }
+
+.rq-job { margin: 6px 0 4px 44px; max-width: 360px; padding: 11px; display: grid; gap: 10px; border-radius: 16px; background: var(--card); border: 1px solid color-mix(in srgb, var(--ac) 28%, transparent); box-shadow: 0 8px 22px -12px color-mix(in srgb, var(--ac) 40%, transparent); }
+[dir="rtl"] .rq-job, .rq-job:dir(rtl) { margin: 6px 44px 4px 0; }
+.rq-job.rise { animation: rqJobIn .6s var(--spring) both; }
+.rq-job.rise .rq-job-go { animation: rqFade .4s ease both; }
+.rq-job.rise .rq-job-go:nth-child(1) { animation-delay: .18s; } .rq-job.rise .rq-job-go:nth-child(2) { animation-delay: .3s; }
+@keyframes rqJobIn { from { opacity: 0; transform: translateY(12px) scale(.96); } }
+.rq-job-h { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rq-job-h > i { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; color: var(--ac); background: color-mix(in srgb, var(--ac) 15%, transparent); }
+.rq-job.bad .rq-job-h > i { color: var(--err, #e5484d); background: color-mix(in srgb, var(--err, #e5484d) 15%, transparent); }
+.rq-job-h > i svg { width: 17px; height: 17px; }
+.rq-job-h div { display: grid; min-width: 0; }
+.rq-job-h b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-job-h small { font-size: 11.5px; color: var(--mut); }
+.rq-job-acts { display: flex; gap: 8px; }
+.rq-job-go { position: relative; overflow: hidden; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 11px; background: var(--ac); color: var(--k, #06140e); font: 600 12.5px inherit; font-family: inherit; cursor: pointer; transition: transform .15s; }
+.rq-job-go:active { transform: scale(.95); }
+.rq-job-go.alt { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.rq-job-go:disabled { cursor: default; opacity: .75; }
+.rq-job-go i { width: 15px; height: 15px; display: inline-grid; }
+.rq-job-go i svg { width: 100%; height: 100%; }
+.rq-job-go span { position: relative; }
+.rq-job-go.moving::before { content: ""; position: absolute; inset: 0; background: var(--ac); opacity: .3; transform-origin: left; animation: rqFill 12s cubic-bezier(.2, .8, .2, 1) both; }
+[dir="rtl"] .rq-job-go.moving::before { transform-origin: right; }
+@keyframes rqFill { from { transform: scaleX(0); } to { transform: scaleX(.92); } }
+@media (prefers-reduced-motion: reduce) { .rq-out, .rq-out > i, .rq-out u, .rq-gap.draw span, .rq-gap.draw span::before, .rq-gap.draw span::after, .rq-job.rise { animation: none; } }

@@ -631,11 +631,67 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.state === "working") return chat.doing ? "working" : reading() ? "awake" : "thinking";
     return "awake";
   };
+  // ---- design A, "The Office": he hands work to an AFH session, says one line and goes out to do it; the chat marks when
+  // he left and came back, and his report carries the session, to open it or carry it on at another computer ----
+  const ENDS = ["done", "failed", "stopped"];
+  const jobs = () => chat?.jobs || [];
+  const outJobs = () => jobs().filter((j) => !j.ended && !ENDS.includes(j.state));
+  const awayOn = () => (chat?.state === "idle" || !chat?.state) ? outJobs().at(-1) : null;
+  const OFFICE = {
+    server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>',
+    case: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 10l-5 5 5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg>',
+  };
+  const jobWhere = (j) => j.via === "self" ? (remoteHome()?.name || homeName()) : (j.name || "a computer");
+  const jobHere = (j) => j.via === "self" && !remoteHome(); // its session is on this very computer
+  const since = (ms) => { const s = Math.max(0, Math.floor((Date.now() - ms) / 1000)), two = (n) => String(n).padStart(2, "0");
+    return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s % 3600 / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`; };
+  let sinceTimer = 0;
+  let awayLook = false;
+  const tickSince = () => {
+    const ns = root.querySelectorAll("[data-since]");
+    ns.forEach((n) => { n.textContent = since(Number(n.dataset.since)); });
+    if (ns.length && !sinceTimer) sinceTimer = setInterval(tickSince, 1000);
+    else if (!ns.length && sinceTimer) { clearInterval(sinceTimer); sinceTimer = 0; }
+  };
+  const moveJob = async (j, btn) => {
+    let to = "";
+    if (j.via === "self") {
+      let rows = [];
+      try { rows = ((await api.get("/api/computers")).computers || []).filter((c) => c.online); } catch (e) { toast(e.message, "err", 6000); return; }
+      const me = over?.self;
+      if (remoteHome() && me?.id) rows = [{ id: me.id, name: `${me.name} (this computer)`, online: true }, ...rows.filter((c) => c.id !== me.id)];
+      rows = rows.filter((c) => c.id !== remoteHome()?.id);
+      if (!rows.length) { toast("No other computer of yours is online. Open AFH there, signed in to the same account.", "err", 7000); return; }
+      const pick = rows.length === 1 ? rows[0] : await new Promise((done) => popover(btn, rows.map((c) => ({ title: c.name, icon: "monitor", onSelect: () => done(c) })),
+        { align: "right", width: 240, onClose: () => done(null) }));
+      if (!pick) return;
+      to = pick.id;
+    }
+    btn.classList.add("moving"); btn.disabled = true;
+    btn.querySelector("span").textContent = "Moving…";
+    const ok = await act(() => api.post("/api/agent/chat/move", { id: j.id, to }));
+    btn.classList.remove("moving"); btn.disabled = false;
+    if (ok) toast("Moved: its files, chat and context go on there", "ok", 5000);
+  };
+  const jobCard = (j) => {
+    const failed = ["failed", "stopped"].includes(j.state), moved = j.movedTo;
+    const mv = el("button.rq-job-go.alt", { type: "button", on: { click: (e) => moveJob(j, e.currentTarget) } }, el("i", { html: icon("send") }),
+      el("span", moved ? `On ${moved === "here" ? homeName() : moved} now` : jobHere(j) || j.via === "self" ? "Continue on…" : "Bring it here"));
+    if (moved) mv.disabled = true;
+    return el(`div.rq-job${failed ? ".bad" : ""}`,
+      el("div.rq-job-h", el("i", { html: j.via === "self" ? OFFICE.server : icon("monitor") }),
+        el("div", el("b", { dir: "auto" }, j.title || ""), el("small", `AFH session · on ${jobWhere(j)}`))),
+      el("div.rq-job-acts",
+        jobHere(j) ? el("button.rq-job-go", { type: "button", on: { click: () => lastCtx?.openThread?.(j.id) } }, el("i", { html: icon("external") }), el("span", "Open it")) : null,
+        j.via === "line" ? null : mv));
+  };
   const statusText = () => {
     const remote = remoteHome();
     if (chat?.error) return chat.error;
     if (remote && !remote.online) return `Asleep: ${remote.name} is offline`;
     if (chat?.state === "waiting") return "Needs you";
+    if (awayOn()) return `Busy · ${awayOn().title || "on a task"}`;
     if (chat?.state === "working" && typeof chat.typing === "boolean") return reading() ? "Reading…" : chat.typing ? "Typing…" : "Busy"; // dots only while he really writes
     if (chat?.state === "working") return chat.doing ? "Working" : reading() ? "Reading…" : "Typing…"; // like a person in a chat app; what it does is under it and on the desk
     return "Awake";
@@ -740,7 +796,7 @@ export function openAgent(ctx, opts = {}) {
     if (lookRaf || !moving()) return;
     lookRaf = requestAnimationFrame(() => {
       lookRaf = 0;
-      if (preview || listening()) return;
+      if (preview || listening() || awayLook) return; // out at work: his eyes stay on it
       if (watching) unwatch();
       const r = bodyBox.getBoundingClientRect();
       if (r.width) R.look((px - r.left - r.width / 2) / 520, (py - r.top - r.height / 2) / 420);
@@ -1513,13 +1569,18 @@ export function openAgent(ctx, opts = {}) {
     nameEl.replaceChildren(...(whole ? [el("span", { style: { "--i": 0 } }, n)] : letters.map((c, i) => el("span", { style: { "--i": i } }, c === " " ? " " : c))));
   };
   const liveMsg = () => { const m = chat?.messages?.at?.(-1); return m?.role === "agent" && m.live ? m : null; };
-  const metaSig = () => { const m = liveMsg(); return JSON.stringify([statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || "", !!chat?.paused, chat?.check?.site || ""]); };
+  const metaSig = () => { const m = liveMsg(); return JSON.stringify([outJobs().map((j) => j.id), statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || "", !!chat?.paused, chat?.check?.site || ""]); };
   const drawMeta = () => {
     const shown = preview || baseState(), m = liveMsg(), steps = m?.steps?.length || 0;
     const now = shown === "waiting" ? "Waiting for your answer" : shown === "working" ? NOW[chat?.doing] || "Working" : shown === "thinking" ? "Thinking" : "";
     const did = shown === "working" && m ? (m.did || [])[steps - 1] || "" : "";
+    const away = outJobs().at(-1);
     meta.replaceChildren(
       el("div.rq-status", { title: livesText() }, el("i"), el("span", preview ? (STATES.find(([k]) => k === preview) || [, "Awake"])[1] : statusText()), el("em", { dir: "auto" }, `on ${homeName()}`)),
+      away ? el("button.rq-out", { type: "button", title: jobHere(away) ? "Open the session" : "", on: { click: () => jobHere(away) && lastCtx?.openThread?.(away.id) } },
+        el("i", { html: away.via === "self" ? OFFICE.server : icon("monitor") }),
+        el("span", el("b", "Out working"), el("bdi", ` ${away.title || ""}`), el("small", `on ${jobWhere(away)}${outJobs().length > 1 ? ` · +${outJobs().length - 1}` : ""}`)),
+        el("time", { "data-since": away.sent || Date.now() }, since(away.sent || Date.now())), el("u")) : null,
       L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null,
       el("div.rq-act", now ? [el("span.rq-bars", el("i"), el("i"), el("i")), el("span.rq-act-t", chat?.paused ? "Paused" : now), did ? el("small", { dir: "ltr" }, did) : null, steps > 1 ? el("span.rq-act-n", `step ${steps}`) : null,
         // pause: it finishes the step it is on and waits; what you write meanwhile it reads when it goes on
@@ -1752,7 +1813,29 @@ export function openAgent(ctx, opts = {}) {
     const lastTick = msgs[lastUser]?.id === "pending" ? "sending" : real ? (msgs[lastUser]?.seen ? "seen" : "delivered")
       : answered || (busy() && settled) ? "seen" : "delivered";
     if (!real && busy() && !settled) { clearTimeout(readTimer); readTimer = setTimeout(() => render(), 920 - (Date.now() - sentAt)); }
+    const marks = [], cardAfter = new Map();
+    for (const j of jobs()) {
+      if (j.sent) marks.push([j.sent, `go:${j.id}`, "out", `Out working · ${clock(j.sent)}`]);
+      if (!j.ended) continue;
+      marks.push([j.ended, `back:${j.id}`, "back", `Back · ${clock(j.ended)}`]);
+      const report = msgs.find((b) => b.role === "agent" && !b.live && (b.at || 0) >= j.ended);
+      if (report && !cardAfter.has(report.id)) cardAfter.set(report.id, j);
+    }
+    marks.sort((a, b) => a[0] - b[0]);
+    let mi = 0;
+    const flush = (upTo) => {
+      while (mi < marks.length && marks[mi][0] <= upTo) {
+        const [, key, kind, text] = marks[mi++];
+        if (!cache.has("mark:" + key) || cache.get("mark:" + key).sig !== text) {
+          const n = el(`div.rq-gap.${kind}`, el("span", el("i", { html: kind === "out" ? OFFICE.case : OFFICE.back }), text));
+          if (primed && moving()) n.classList.add("draw");
+          cache.set("mark:" + key, { sig: text, n });
+        }
+        kids.push(cache.get("mark:" + key).n);
+      }
+    };
     for (const [i, b] of msgs.entries()) {
+      if (b.at) flush(b.at);
       const day = dayLabel(b.at);
       if (day && (day !== prevDay || (prevAt && b.at - prevAt > 45 * 60e3))) {
         prevDay = day;
@@ -1785,8 +1868,19 @@ export function openAgent(ctx, opts = {}) {
         cache.set(b.id, c);
       }
       kids.push(c.n);
+      const job = cardAfter.get(b.id);
+      if (job) {
+        const sig = JSON.stringify([job, !!remoteHome()]);
+        if (!cache.has("job:" + job.id) || cache.get("job:" + job.id).sig !== sig) {
+          const n = jobCard(job);
+          if (primed && moving()) n.classList.add("rise");
+          cache.set("job:" + job.id, { sig, n });
+        }
+        kids.push(cache.get("job:" + job.id).n);
+      }
       prevRole = b.role === "note" ? "" : b.role;
     }
+    flush(Number.MAX_SAFE_INTEGER);
     if (kids.length !== thread.children.length || kids.some((k, i) => thread.children[i] !== k)) thread.replaceChildren(...kids);
     if (chat?.messages) primed = true;
   };
@@ -2655,7 +2749,10 @@ export function openAgent(ctx, opts = {}) {
     once("name", name(), drawName);
     once("body", shapeKey(l), drawBody);
     R.state(shown);
+    // out at work on a session: he is busy and looks away at it, like a person at his desk
+    if (shown === "awake" && !preview && awayOn()) { R.state("working"); if (!awayLook) { awayLook = true; R.look(-0.85, 0.45); } } else awayLook = false;
     once("meta", metaSig(), drawMeta);
+    tickSince(); // the time he has been out, every second while he is
     once("dock", JSON.stringify(counts()), drawDock);
     once("tools", toolsSig(), drawTools);
     once("intro", JSON.stringify([name(), homeName()]), drawIntro);

@@ -2344,7 +2344,7 @@ async def agent_chat():
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers
 
-    if what not in ("send", "stop", "pause", "desk", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call", *peers.COMPANION):
+    if what not in ("send", "stop", "pause", "desk", "move", "profile", "memory", "routine", "trigger", "channel", "models", "model", "vault", "apps", "call", *peers.COMPANION):
         raise KeyError(what)
     if what == "apps":
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through

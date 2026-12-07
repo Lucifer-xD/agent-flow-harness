@@ -574,9 +574,9 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
     S.sleep.to = state === "asleep" ? 1 : 0;
     S.blink.to = state === "asleep" ? 1 : state === "working" ? 0.3 : 0;
     S.roll.to = state === "waiting" ? 0.2 : state === "thinking" ? -0.07 : 0;
-    S.yaw.to = awake ? look[0] * 0.55 : state === "working" ? -0.12 : 0;
+    S.yaw.to = awake ? look[0] * 0.55 : state === "working" ? -0.42 : 0; // at work: turned to it, like a person at a desk
     S.pitch.to = state === "asleep" ? 0.2 : state === "thinking" ? -0.16 : state === "working" ? 0.12 : awake ? look[1] * 0.3 : 0;
-    S.eyeX.to = awake ? look[0] : 0;
+    S.eyeX.to = awake ? look[0] : state === "working" ? -0.75 : 0;
     S.eyeY.to = awake ? -look[1] : state === "working" ? -0.6 : 0;
     if (state !== "working") S.squash.to = 0;
     wake();

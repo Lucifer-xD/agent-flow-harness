@@ -104,6 +104,12 @@ class Rafiq extends ChangeNotifier {
   /// It is writing to you right now (its computer says so); null from an older AFH there.
   bool? get typing => view['typing'] as bool?;
 
+  /// The work it handed to AFH sessions (its own machine or your computers): when it left, when it came back, where.
+  List<J> get jobs => asList(view['jobs']);
+
+  /// Those it is out working on right now.
+  List<J> get outJobs => [for (final j in jobs) if (j['ended'] == null && !const {'done', 'failed', 'stopped'}.contains('${j['state']}')) j];
+
   /// Paused by the user: it finished its step and waits (runner.Run.pause).
   bool get paused => view['paused'] == true;
 

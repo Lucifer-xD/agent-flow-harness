@@ -28,6 +28,7 @@ import 'rafiq_call.dart';
 import 'rafiq_device.dart';
 import 'rafiq_pages.dart';
 import 'rafiq_more.dart';
+import 'rafiq_office.dart';
 
 /// Rafiq's colour, and what reads on it.
 Color rafiqAccent(RafiqLook l) => Color(l.accent);
@@ -327,6 +328,9 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
     final accent = rafiqAccent(look);
     final mq = MediaQuery.paddingOf(context);
     final ready = r.host != null && r.online;
+    // out at work on a session: he looks away at it and says so, quiet, no dots
+    final out = ready && r.state == 'idle' ? r.outJobs : const <J>[];
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Look(
       pal: p.withAccent(rafiqInk(accent, p)),
       child: Scaffold(
@@ -339,8 +343,10 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               accent: accent,
               top: mq.top,
               name: r.name,
-              state: r.state,
-              status: _reading
+              state: out.isNotEmpty ? 'working' : r.state,
+              status: out.isNotEmpty && !_reading
+                  ? t('Busy · {}', '${out.last['title'] ?? ''}')
+                  : _reading
                   ? t('Reading…')
                   : r.state == 'working' && r.typing == null && r.doing.isEmpty
                   ? t('Typing…')
@@ -348,7 +354,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               where: r.host?.name ?? '',
               joy: r.joy,
               feel: _feel,
-              gaze: _gazeAt,
+              gaze: _gazeAt ?? (out.isNotEmpty ? Offset(rtl ? .85 : -.85, .55) : null),
               lean: _lean,
               onFace: () {
                 Tap.light();
@@ -358,6 +364,7 @@ class _RafiqScreenState extends State<RafiqScreen> with TickerProviderStateMixin
               trailing: ready ? _ModelChip(accent: accent) : null,
             ),
             if (ready && (r.check != null || r.working)) _NowBar(accent: accent, onScreen: () => _go(1)),
+            if (ready) const WorkStrip(),
             if (ready || r.loaded)
               Padding(
                 padding: const EdgeInsets.only(top: 4, bottom: 6),
@@ -843,6 +850,15 @@ class _Away extends StatelessWidget {
 
 Hub? _lineHub; // the one Hub for a Rafiq on a line, so what is waiting stays put between frames
 
+/// The AFH where Rafiq lives, to answer what it waits on and to open the sessions it started there. A Rafiq on a line
+/// (its own server) is answered down the line, never through the AFH server, which does not know that computer and
+/// refused every answer with "Sign in again".
+Hub? rafiqHub() {
+  final r = Rafiq.i;
+  if (r.host == null) return null;
+  return (r.line == null ? Hubs.i.of(r.host!.id) : null) ?? (_lineHub?.computer.id == r.host!.id ? _lineHub : _lineHub = Hub(r.host!, pc: r.pc));
+}
+
 class _Chat extends StatelessWidget {
   const _Chat({required this.accent, required this.scroll, required this.onApp, this.reading = false});
   final Color accent;
@@ -867,9 +883,28 @@ class _Chat extends StatelessWidget {
     final real = msgs.any((m) => m['role'] == 'user' && m['seen'] != null);
     final answered = lastMine >= 0 && msgs.skip(lastMine + 1).any((m) => m['role'] == 'agent');
     bool seenAt(int i) => real ? msgs[i]['seen'] != null : i < lastMine || (i == lastMine && !reading && (answered || r.state == 'working' || r.state == 'waiting'));
+    // design A: he goes out to work and comes back, like a person; his report carries the session he worked in
+    final marks = <(int, Widget)>[];
+    final cardAfter = <String, J>{};
+    for (final j in r.jobs) {
+      final sent = (j['sent'] as num?)?.toInt(), ended = (j['ended'] as num?)?.toInt();
+      if (sent != null) marks.add((sent, GapLine(t('Out working · {}', clockOf(context, sent)), color: officeAmber, icon: LucideIcons.briefcase, key: ValueKey('go${j['id']}'))));
+      if (ended == null) continue;
+      marks.add((ended, GapLine(t('Back · {}', clockOf(context, ended)), color: accent, icon: LucideIcons.cornerDownLeft, key: ValueKey('back${j['id']}'))));
+      final report = msgs.firstWhere((m) => m['role'] == 'agent' && m['live'] != true && ((m['at'] as num?)?.toInt() ?? 0) >= ended, orElse: () => const {});
+      if (report.isNotEmpty && !cardAfter.containsKey('${report['id']}')) cardAfter['${report['id']}'] = j;
+    }
+    marks.sort((a, b) => a.$1.compareTo(b.$1));
+    var mi = 0;
+    void flush(int upTo) {
+      while (mi < marks.length && marks[mi].$1 <= upTo) {
+        items.add(marks[mi++].$2);
+      }
+    }
     for (final (i, m) in msgs.indexed) {
       final next = i + 1 < msgs.length ? msgs[i + 1] : null;
       final role = '${m['role']}';
+      if ((m['at'] as num?)?.toInt() case final at?) flush(at);
       if (role == 'user') {
         items.add(
           _Mine(
@@ -890,8 +925,10 @@ class _Chat extends StatelessWidget {
       } else {
         final faced = next == null ? !(r.state == 'working' && m['live'] != true) : next['role'] != 'agent';
         items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, chips: '${m['id']}' == chipsFor, key: ValueKey('a${m['id']}')));
+        if (cardAfter['${m['id']}'] case final j?) items.add(JobCard(j, accent: accent, key: ValueKey('job${j['id']}')));
       }
     }
+    flush(1 << 52);
     for (final (n, (id, text, files)) in r.sending.indexed) {
       items.add(_Mine(text, accent: accent, waiting: true, tick: 'sending', newest: n == r.sending.length - 1, files: [for (final f in files) Shot.local(f)], key: ValueKey('s$id')));
     }
@@ -900,9 +937,7 @@ class _Chat extends StatelessWidget {
     if (!reading && (r.typing != null ? r.state == 'working' && r.typing! && !lastLive : (r.state == 'working' && !lastLive) || (r.sending.isNotEmpty && r.state != 'waiting'))) {
       items.add(_Typing(accent: accent, doing: r.doing, key: const ValueKey('typing')));
     }
-    // a Rafiq on a line (its own server) is answered down the line, never through the AFH server, which
-    // does not know that computer and refused every answer with "Sign in again"
-    final hub = r.host == null ? null : (r.line == null ? Hubs.i.of(r.host!.id) : null) ?? (_lineHub?.computer.id == r.host!.id ? _lineHub : _lineHub = Hub(r.host!, pc: r.pc));
+    final hub = rafiqHub();
     if (hub != null) {
       for (final w in r.waiting) {
         final ask = hub.asks['${w['id']}'] ?? Ask(hub, {...w, 'sessionID': r.thread});

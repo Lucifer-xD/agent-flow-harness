@@ -1041,6 +1041,10 @@ def test_rafiq_starts_an_afh_session_on_its_own_machine_and_hears_back(account, 
     task = e.store.get_session(mine[0]["id"])
     assert task["location"]["directory"] == str((peers.workspace() / "projects" / "hello").resolve())
     assert task["metadata"]["afh"]["peer"]["id"] == "self"
+    # the phone marks when it left to do it and when it came back
+    monkeypatch.setattr(peers, "main_thread", lambda engine, create=False: sid)
+    job = peers.chat_view(e)["jobs"][0]
+    assert job["id"] == mine[0]["id"] and job["via"] == "self" and job["sent"] and job["ended"] and job["state"] == "done"
     with pytest.raises(ValueError):
         peers.here_folder("../../elsewhere")
 

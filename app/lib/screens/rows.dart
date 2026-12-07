@@ -197,7 +197,7 @@ Future<void> threadActions(BuildContext context, Hub h, J s) {
       if (n != null && n.isNotEmpty) await run(() => h.change(sid, {'title': n}));
     }),
     Act(t('Continue on…'), LucideIcons.send, () async {
-      if (await moveSession(context, h, sid)) await h.load();
+      if (await moveSession(context, h, sid) != null) await h.load();
     }, sub: t('Its files, chat and context go to another of your computers')),
     Act(t('Archive'), LucideIcons.archive, () => run(() => h.change(sid, {'archived': true}))),
     Act(t('Delete'), LucideIcons.trash2, () async {

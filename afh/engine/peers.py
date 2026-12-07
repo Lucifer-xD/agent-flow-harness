@@ -1292,10 +1292,42 @@ def chat_view(engine: "Engine") -> dict:
                for r in engine.pending.values() if r.session_id == sid]
     last = bubbles[-1] if bubbles else {}
     out["typing"] = bool(running and not waiting and _typing(raw, (run.msg if run else None)))
+    # the work it handed off: when it left to do it and when it came back (the chat marks both, and "out working" shows
+    # while one runs), and where the session is, to open it or carry it on elsewhere
+    out["jobs"] = [{**public(t), "via": t.get("via") or "relay", **({"movedTo": t["movedTo"]} if t.get("movedTo") else {})}
+                   for t in sent(engine, sid)][-20:]
     out.update(state=("waiting" if waiting else "working") if running else "idle", waiting=waiting, messages=bubbles[-CHAT_KEEP:],
                doing=(last.get("steps") or [""])[-1] if running and last.get("role") == "agent" else "", total=len(bubbles),
                paused=engine.is_paused(sid), check=robotcheck.view(sid))
     return out
+
+
+async def job_move(engine: "Engine", body: dict) -> dict:
+    """From its report card: the session of a job it handed off goes on at computer `to` with its files and chat. One
+    on its own machine goes to any computer of the account; one on a computer comes back to its own machine ("self")."""
+    from . import move
+
+    row = find(str(body.get("id") or ""))
+    if not row:
+        raise KeyError(str(body.get("id") or ""))
+    to = str(body.get("to") or "").strip()
+    via = row.get("via") or "relay"
+    try:
+        if via == "self":
+            if not to or to == "self":
+                raise ValueError("It is here already")
+            got = await move.send(engine, row["id"], to)
+            record({**row, "movedTo": got.get("name")})
+        elif via == "line":
+            raise ValueError("A session on a computer that reaches it by its line can't move yet")
+        else:
+            if to and to not in ("self", "here"):
+                raise ValueError("That session can come here, to where your agent lives, and go on from there")
+            got = await call("POST", f"/relay/api/peer/{row['computer']}/tasks/{row['id']}/move", {}, timeout=600)
+            record({**row, "movedTo": "here"})
+    except (move.MoveError, PeerError) as exc:
+        raise ValueError(str(exc)) from None
+    return chat_view(engine)
 
 
 async def desk_change(engine: "Engine", body: dict) -> dict:
@@ -1767,6 +1799,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
             return chat_pause(engine, bool(body.get("on", True)))
         if what == "desk":
             return await desk_change(engine, body)
+        if what == "move":
+            return await job_move(engine, body)
         if what == "call":
             return call_said(engine, body.get("said")) if body.get("said") is not None else call_brief(engine)
         if what == "answer":
@@ -2243,7 +2277,7 @@ async def overview(engine: "Engine", fresh: bool = False) -> dict:
     return {"signedIn": signed, "me": {"id": comp.get("id"), "name": comp.get("name")} if signed else None, "computers": rows,
             "error": _seen["error"] if signed else "", "tasks": config(), "agent": agent if any(c["id"] == agent for c in rows) else "",
             "sent": [public(t) for t in reversed(tasks()[-80:])], "incoming": incoming(engine), "workspace": str(workspace()),
-            "home": where if known else HOME_SELF, "self": info(engine), "lines": lines,
+            "home": where if known else HOME_SELF, "self": {**info(engine), "id": (cloud.load().get("computer") or {}).get("id") or ""}, "lines": lines,
             "sync": bool((_seen.get("prefs") or {}).get("sync", True)) if signed else False}
 
 
