@@ -126,10 +126,10 @@
   --surface: rgba(22, 17, 28, 0.72); --surface-2: rgba(32, 26, 40, 0.72); --bg: #0b0810; --bg-2: #120e18; --ink-rgb: 248 245 242; --bg-rgb: 11 8 16; --glass-rgb: 22 17 28; --on-ink: #14090a; color: var(--ink); }
 .world.w-banner > #world { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
 /* on a tall screen the first words have no card: the lower part of the picture is their backing */
-@media (max-aspect-ratio: 9/10) { .world-pin::after { background: linear-gradient(0deg, rgba(8, 6, 12, 0.92) 0%, rgba(8, 6, 12, 0.78) 42%, rgba(8, 6, 12, 0.36) 62%, transparent 78%); } }
+@media (max-aspect-ratio: 9/10) { .world-pin::after { background: linear-gradient(180deg, rgba(8, 6, 12, 0.6) 0, transparent 88px), linear-gradient(0deg, rgba(8, 6, 12, 0.92) 0%, rgba(8, 6, 12, 0.78) 42%, rgba(8, 6, 12, 0.36) 62%, transparent 78%); } }
 
 .world.w-banner::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: linear-gradient(0deg, rgba(8, 6, 12, 0.9) 0%, rgba(8, 6, 12, 0.5) 42%, rgba(8, 6, 12, 0.18) 100%), linear-gradient(90deg, rgba(8, 6, 12, 0.62), transparent 62%); }
+  background: linear-gradient(0deg, rgba(8, 6, 12, 0.82) 0%, rgba(8, 6, 12, 0.3) 40%, rgba(8, 6, 12, 0.08) 100%), linear-gradient(90deg, rgba(8, 6, 12, 0.62), transparent 62%); }
 .world.w-banner > section { position: relative; z-index: 2; padding-bottom: 52px; }
 .world.w-banner .display, .world.w-banner h1 { color: #ffffff; text-shadow: 0 4px 40px rgba(0, 0, 0, 0.6); }
 .world.w-banner .lead { color: var(--ink-2); text-shadow: 0 2px 20px rgba(0, 0, 0, 0.7); }
@@ -139,6 +139,15 @@
 .no3d .world.w-banner { background: radial-gradient(120% 90% at 70% 0%, #3a1626 0%, #161022 50%, #0b0810 100%); }
 .no3d .world.w-banner > #world { display: none; }
 @media (max-width: 700px) { .world.w-banner { min-height: 0; } .world.w-banner > section { padding-bottom: 36px; } }
+/* on a narrow screen the words take the whole width: the place gets its own strip above them and fades into the page under it */
+@media (max-width: 1199px) {
+  .world.w-banner:not(.w-full) { --strip: clamp(260px, 72vw, 430px); background: #05060f; }
+  .world.w-banner:not(.w-full) > #world { height: calc(var(--strip) + 80px); bottom: auto; -webkit-mask-image: linear-gradient(#000 0%, #000 66%, transparent 100%); mask-image: linear-gradient(#000 0%, #000 66%, transparent 100%); }
+  .world.w-banner:not(.w-full) > section { padding-top: calc(var(--strip) - 4px); }
+  .world.w-banner:not(.w-full)::after { background: linear-gradient(180deg, rgba(8, 6, 12, 0.6) 0, transparent 88px); }
+}
 /* the 404 page: the whole screen is the place */
 .world.w-banner.w-full { min-height: 100vh; min-height: 100svh; justify-content: center; border-bottom: 0; }
 .world.w-banner.w-full > section.lost { min-height: 0; padding-bottom: 80px; }
+@media (max-width: 700px) { .world.w-banner.w-full > section.lost { place-items: start center; padding-top: calc(70px + 46vw); } }     /* a small screen: the mark gets its own room over the words */
+.world.w-banner.w-full::after { background: linear-gradient(180deg, rgba(8, 6, 12, 0.6) 0, transparent 88px), linear-gradient(0deg, rgba(8, 6, 12, 0.86) 0%, rgba(8, 6, 12, 0.45) 40%, transparent 66%); }

@@ -30,8 +30,8 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 0.1
 // ---- the sky is a formula: near black overhead, indigo where the moon hangs, stars above the haze
 const MOON = new THREE.Vector3(0, 0.17, -1).normalize();
 const tone = (hex) => ({ value: new THREE.Color(hex) });
-const air = { uMoon: { value: MOON }, uNear0: tone("#2f3384"), uNear1: tone("#14163f"), uFar0: tone("#090b20"), uFar1: tone("#050714"), uZenith: tone("#02030a"), uGlow: tone("#93a8ff"), uDeep: tone("#03040b"), uDisc: { value: new THREE.Vector3(1.12, 1.14, 1.22) }, uT: { value: 0 } };
-const SKY = `uniform vec3 uMoon, uNear0, uNear1, uFar0, uFar1, uZenith, uGlow, uDisc;
+const air = { uMoon: { value: MOON }, uNear0: tone("#2f3384"), uNear1: tone("#14163f"), uFar0: tone("#090b20"), uFar1: tone("#050714"), uZenith: tone("#02030a"), uGlow: tone("#93a8ff"), uDeep: tone("#03040b"), uRing: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uDisc: { value: new THREE.Vector3(1.12, 1.14, 1.22) }, uT: { value: 0 } };
+const SKY = `uniform vec3 uMoon, uNear0, uNear1, uFar0, uFar1, uZenith, uGlow, uDisc; uniform float uT;
 vec3 sky(vec3 d) {
   float h = clamp(d.y, 0.0, 1.0), w = pow(clamp(dot(normalize(d.xz + 1e-5), normalize(uMoon.xz)) * 0.5 + 0.5, 0.0, 1.0), 9.0);
   vec3 c = mix(mix(uFar0, uNear0, w), mix(uFar1, uNear1, w), smoothstep(0.0, 0.22, h));
@@ -50,7 +50,7 @@ const skyMat = new THREE.ShaderMaterial({ uniforms: air, side: THREE.BackSide, d
   vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `${SKY}
 varying vec3 vDir;
-float star(vec3 d, float n) { vec3 p = d * n, i = floor(p), f = fract(p) - 0.5; float k = fract(sin(dot(i, vec3(127.1, 311.7, 74.7))) * 43758.5453); return smoothstep(0.2, 0.0, length(f)) * smoothstep(0.986, 1.0, k); }
+float star(vec3 d, float n) { vec3 p = d * n, i = floor(p), f = fract(p) - 0.5; float k = fract(sin(dot(i, vec3(127.1, 311.7, 74.7))) * 43758.5453); return smoothstep(0.2, 0.0, length(f)) * smoothstep(0.986, 1.0, k) * (0.6 + 0.4 * sin(uT * (1.3 + fract(k * 977.0) * 2.6) + k * 5000.0)); }
 void main() { vec3 d = normalize(vDir); float clear = smoothstep(0.03, 0.4, d.y) * (1.0 - smoothstep(0.985, 0.999, dot(d, uMoon)));     // none in the haze, none beside the moon
   vec3 c = sky(d); if (clear > 0.0) c += vec3(0.8, 0.86, 1.0) * (star(d, 150.0) * 1.5 + star(d, 90.0) * 2.4) * clear;
   gl_FragColor = vec4(c, 1.0);
@@ -63,11 +63,12 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), skyMat); sky.r
 const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.ShaderMaterial({ uniforms: air, depthWrite: false,
   vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `${SKY}
-uniform vec3 uDeep; uniform float uT; varying vec3 vW;
+uniform vec3 uDeep; uniform vec4 uRing[4]; varying vec3 vW;
 void main() {
   vec3 V = vW - cameraPosition; float dist = length(V); V /= dist; vec2 p = vW.xz; float near = 1.0 / (1.0 + dist * 0.05);
   vec2 n = vec2(1.0, 0.3) * cos(dot(p, vec2(1.0, 0.3)) * 0.55 + uT * 0.8) * 0.03 + vec2(-0.4, 1.0) * cos(dot(p, vec2(-0.4, 1.0)) * 1.3 - uT * 1.2) * 0.028
     + (vec2(0.7, -0.7) * cos(dot(p, vec2(0.7, -0.7)) * 2.9 + uT * 1.9) * 0.022 + vec2(0.2, 0.9) * cos(dot(p, vec2(0.2, 0.9)) * 6.1 - uT * 2.7) * 0.014) * near;
+  for (int i = 0; i < 4; i++) { vec2 q = p - uRing[i].xy; float r = length(q) + 1e-4, k = max(0.0, 1.0 - abs(r - uRing[i].z) * 0.75); n += q / r * (sin((r - uRing[i].z) * 5.0) * k * k * uRing[i].w); }     // rings: where something touched the water
   vec3 N = normalize(vec3(-n.x, 1.0, -n.y)), Rf = reflect(V, N); Rf.y = abs(Rf.y) + 0.002;
   float F = pow(1.0 - clamp(dot(-V, N), 0.0, 1.0), 3.0);
   Rf = normalize(Rf); float lit = clamp(dot(Rf, uMoon), 0.0, 1.0), l4 = lit * lit * lit * lit, l12 = l4 * l4 * l4, l48 = l12 * l12; l48 *= l48; float l384 = l48 * l48; l384 *= l384; l384 *= l384;     // the moon's path: its light caught on every ripple that faces it
@@ -91,6 +92,8 @@ void main() { gl_FragColor = vec4(vC * uTint, 0.62 * exp(-vD * 0.12));
   #include <colorspace_fragment>
 }` });
 const reflect = (geo, mat, at) => { const m = new THREE.Mesh(geo, mat); if (at) m.position.copy(at); m.renderOrder = -1; m.frustumCulled = false; scene.add(m); return m; };
+const rings = air.uRing.value.map((v) => ({ v, t0: -99, amp: 0 })); let ringAt = 0;
+const drop = (x, z, amp, t) => { const r = rings[ringAt++ % 4]; r.v.set(x, z, 0, 0); r.t0 = t; r.amp = amp; };
 const waterline = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
 const wet = (g) => { g.traverse((o) => { if (o.material && !o.isSprite) o.material.clippingPlanes = waterline; }); return g; };     // what comes up out of the sea is cut at its surface
 
@@ -110,19 +113,19 @@ const bezier = (s, t) => { const i = t < 0.5 ? 0 : 3, u = t < 0.5 ? t * 2 : (t -
 // ---- the mark: it stands upright in the sea, three cables between six spheres, so it reads as the logo from the front and again in the water
 class Strand extends THREE.Curve { constructor(s) { super(); this.s = s; } getPoint(t, o = new THREE.Vector3()) { const [x, y] = bezier(this.s, t); return o.set((x - 120) * K, BASE + (112 - y) * K, this.s.lift * Math.sin(Math.PI * t)); } }
 const mark = new THREE.Group(); scene.add(mark);
-const dots = [], packets = [], ca = new THREE.Color(), cb = new THREE.Color(), cc = new THREE.Color(), ball = new THREE.SphereGeometry(DOT, 48, 32);
+const dots = [], packets = [], tubes = [], ca = new THREE.Color(), cb = new THREE.Color(), cc = new THREE.Color(), ball = new THREE.SphereGeometry(DOT, 48, 32);
 const strands = STRANDS.map((s, k) => {
   const curve = new Strand(s), geo = new THREE.TubeGeometry(curve, 220, R, 20, false), uv = geo.attributes.uv, col = new Float32Array(uv.count * 3);
   ca.set(s.c[0]); cb.set(s.c[1]); for (let i = 0; i < uv.count; i++) { cc.copy(ca).lerp(cb, uv.getX(i)); col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b; }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
   const mat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 });
   mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.3;"); };
-  mark.add(new THREE.Mesh(geo, mat)); reflect(geo, mirror());
+  mark.add(new THREE.Mesh(geo, mat)); reflect(geo, mirror()); tubes.push(geo);
   [0, 1].forEach((side) => {
     const m = vivid(s.c[side], 0.34), sphere = new THREE.Mesh(ball, m), halo = glow(s.c[side], DOT * 5, 0.12);
-    sphere.position.copy(curve.getPoint(side)); halo.position.copy(sphere.position); mark.add(sphere, halo); reflect(ball, mirror(s.c[side]), sphere.position); dots.push({ sphere, halo, mat: m, k, side });
+    sphere.position.copy(curve.getPoint(side)); halo.position.copy(sphere.position); mark.add(sphere, halo); dots.push({ sphere, halo, mat: m, k, side, mir: reflect(ball, mirror(s.c[side]), sphere.position) });
   });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(R * 0.26, 16, 12), new THREE.MeshBasicMaterial({ color: "#fff7ec" })); head.add(glow("#fff1dc", R * 5, 0.85)); mark.add(head); packets.push({ head, curve, k, boost: 0 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(R * 0.26, 16, 12), new THREE.MeshBasicMaterial({ color: "#fff7ec" })); head.add(glow("#fff1dc", R * 5, 0.85)); mark.add(head); packets.push({ head, curve, k, boost: 0, pos: k / 3 });
   return curve;
 });
 
@@ -165,7 +168,7 @@ const ringMat = new THREE.MeshBasicMaterial({ color: "#ffb11f" }), domeMat = viv
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.035, 10, 80), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.305;
   dome.scale.y = 0.62; dome.position.y = 0.3; btnHalo.position.y = 0.6; button.add(puck, ring, dome, btnHalo); wet(button); }
 const btn = { down: 0, flash: 0, shake: 0, ok: 0 };
-document.getElementById("oh-yes")?.addEventListener("click", () => { btn.down = 1; btn.flash = 1; btn.ok = 1; packets.forEach((p) => (p.boost = 1)); });
+document.getElementById("oh-yes")?.addEventListener("click", () => { btn.down = 1; btn.flash = 1; btn.ok = 1; packets.forEach((p) => (p.boost = 1)); drop(button.position.x, button.position.z, 0.16, air.uT.value); });
 document.getElementById("oh-no")?.addEventListener("click", () => { btn.shake = 1; btn.ok = 0; });
 
 // ---- the models: each is named over its own dot of the mark
@@ -181,6 +184,11 @@ const models = NAMES.map((name, k) => {
 function relabel() { fileShown = -1; askShown = ""; models.forEach((m) => { const t = plate(NAMES[m.k], STRANDS[m.k].c[0]); m.tag.material.map.dispose(); m.tag.material.map = t.material.map; }); }
 document.fonts?.ready.then(() => { relabel(); resize(); });
 
+// ---- a shooting star now and then: one streak that rides with the camera, high over the horizon
+const shoot = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, map: paint(256, 16, (c) => { const g = c.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.85, "rgba(200,215,255,.5)"); g.addColorStop(1, "rgba(255,255,255,1)"); c.fillStyle = g; c.beginPath(); c.moveTo(0, 8); c.lineTo(256, 2); c.lineTo(256, 14); c.fill(); }) }));
+shoot.visible = false; camera.add(shoot); scene.add(camera);
+const star = { next: 3.2, t0: -9, x: 0, y: 0, dx: 0, dy: 0 };
+
 // ---- lights: the moon from where it hangs, the night sky itself, and a soft fill from the viewer's side so the mark keeps its colours
 scene.add(new THREE.HemisphereLight(0x7f8dff, 0x05060e, 0.55));
 const moon = new THREE.DirectionalLight(0xc3d2ff, 2.6); moon.position.copy(MOON).multiplyScalar(60); scene.add(moon);
@@ -195,24 +203,45 @@ const KEYS = [
   { t: 0.85, pos: [-9, 5.2, 25], look: [-9, 5, 0], shift: [0.2, 0], tpos: [-10, 5.5, 31], tlook: [-9.6, 5, 0], tshift: [0, 0.22] },
   { t: 1, pos: [0, 2.2, 34], look: [0, MID, 0], shift: [0, 0.12], tpos: [0, 2.4, 48], tlook: [0, MID, 0], tshift: [0, 0.16] },
 ];
+// an inner page looks at one thing: where its middle is, half its width and half its height (with a little of its reflection), and the side the camera stands on
 const VIEWS = {
-  features: [[-2.5, 2.9, 20], [7.2, 3.3, 6.6]], docs: [[-10, 2.2, 20], [-7.4, 2.2, 9]], download: [[9, 3.4, 27], [-1.5, 4.6, 0]], changelog: [[11, 2.8, 32], [-2, 4.6, 0]],
-  models: [[-9, 5.2, 25], [-9, 5, 0]], plugins: [[-5.4, 3.2, 16], [-10.4, 0.9, 7]], cli: [[-7.5, 1.7, 22], [-9.8, 2, 9]], api: [[6.5, 4, 14], [-0.5, 5, 0]], lost: [[0, 2.4, 70], [0, 12, 0]],
+  features: { at: [-0.5, 3.7, 30.2], rx: 5.7, ry: 4.3, from: [-0.22, 0, 1] }, docs: { at: [-4, 2, 9], rx: 4.2, ry: 1.9, from: [-0.2, 0.03, 1] }, cli: { at: [-4, 2, 9], rx: 4.2, ry: 1.9, from: [0.25, 0.05, 1] },
+  download: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0.02, -0.03, 1], low: true }, changelog: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0.2, -0.04, 1] }, api: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [-0.24, -0.02, 1] },
+  models: { at: [-9.4, 4.7, 0], rx: 5.8, ry: 4.9, from: [0, 0, 1] }, plugins: { at: [-9.6, 0.9, 7], rx: 2.9, ry: 1.9, from: [0.5, 0.26, 1] }, lost: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0, -0.03, 1], low: true },
 };
 const caps = [...document.querySelectorAll(".w-cap")].map((el) => ({ el, a: +el.dataset.a, b: +el.dataset.b }));
 const rail = document.getElementById("rail"), count = document.getElementById("count"), hint = document.getElementById("hint");
 const sec = document.getElementById("world-sec") || document.querySelector(".world.w-banner"), banner = sec.classList.contains("w-banner"), page = sec.dataset.view;
-const view = VIEWS[page] || VIEWS.changelog;
-if (banner) air.uDisc.value.set(1.3, 1.32, 1.42);     // a banner lays a shade over the scene: a brighter disc stays a moon under it instead of a grey coin
+if (banner && page === "features") { panel.position.set(0, 0, 30); panel.rotation.y = -0.18; }     // on its own page the window stands in front of the mark, so nothing lies behind the words
+const view = VIEWS[page] || VIEWS.changelog, side = new THREE.Vector3().fromArray(view.from).normalize(), fit = { d: 30, k: 20, sx: 0, sy: 0 };
 let target = 0, prog = 0, px = 0, py = 0, tx = 0, ty = 0, W = 1, H = 1, tall = false;
 const readScroll = () => { if (banner) return; const max = sec.offsetHeight - innerHeight; target = max > 0 ? clamp(-sec.getBoundingClientRect().top / max) : 0; };
 addEventListener("scroll", readScroll, { passive: true });
-addEventListener("pointermove", (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; }, { passive: true });
+const ptr = { x: 0, y: 0, moved: false, last: 0 }, ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+addEventListener("pointermove", (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; ptr.x = e.clientX; ptr.y = e.clientY; ptr.moved = true; }, { passive: true });
 function resize() {
   W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; tall = W / H < 0.9;
   renderer.setSize(W, H, false); camera.aspect = W / H; camera.fov = tall ? 48 : 36; camera.updateProjectionMatrix(); readScroll();
   caps.forEach((c) => (c.top = c.el.offsetTop / H));
+  if (banner) place();
 }
+/** An inner page: find where its words are, take the largest clear part of the picture beside or above them, and stand the camera so the subject fills that part. */
+function place() {
+  const b = canvas.getBoundingClientRect(), rg = document.createRange(); let right = 0, top = 1e9;
+  sec.querySelectorAll(":scope > section :is(h1, .lead, .kicker, .eyebrow, .cta-row, [data-install], .dl-card)").forEach((el) => {
+    let q = el; if (!el.matches(".dl-card")) { rg.selectNodeContents(el); q = rg; } q = q.getBoundingClientRect(); if (!q.width || !q.height) return;
+    right = Math.max(right, q.right - b.left); top = Math.min(top, q.top - b.top);
+  });
+  const head = 70, pad = 14, strip = b.height < sec.offsetHeight - 2;     // on a narrow screen the picture is a strip above the words
+  const spots = strip ? [[pad, head, W - pad, H * 0.74]] : [[Math.max(pad, right + 30), head, W - pad, H - pad], [pad, head, W - pad, Math.min(H, top) - 12]];
+  let k = 0, g = spots[0];
+  for (const q of spots) { const kq = Math.min((q[2] - q[0]) / (2 * view.rx), (q[3] - q[1]) / (2 * view.ry)); if (kq > k) { k = kq; g = q; } }
+  k = Math.max(k, 14 / view.ry);     // never smaller than a thumbnail
+  fit.k = k; fit.d = Math.max(5, H / 2 / Math.tan(camera.fov * Math.PI / 360) / (k * 0.94)); fit.sx = ((g[0] + g[2]) / 2 - W / 2) / W; fit.sy = (H / 2 - (g[1] + g[3]) / 2) / H;
+  // a banner lays a shade over the scene: a brighter disc stays a moon under it instead of a grey coin; a strip has no shade
+  if (strip) air.uDisc.value.set(1.12, 1.14, 1.22); else air.uDisc.value.set(1.45, 1.47, 1.58);
+}
+if (banner) { setTimeout(place, 1400); new ResizeObserver(() => resize()).observe(sec); }
 addEventListener("resize", resize);
 const A = new THREE.Vector3(), B = new THREE.Vector3(), look = new THREE.Vector3(), away = new THREE.Vector3();
 const pick = (k, f) => KEYS[k][(tall ? "t" : "") + f];
@@ -235,7 +264,9 @@ function pose(p) {
 
 // ---- every frame
 const clock = new THREE.Clock();
-let arrive = reduced ? 1 : 0, shown = -1, frames = 0, fpsT = 0, drawn = false;
+let arrive = reduced ? 1 : 0, intro = reduced ? 1 : 0, risen = reduced ? 1 : 0, shown = -1, frames = 0, fpsT = 0, drawn = false, was = [0, 0, 0];
+const pop = (x) => { x = clamp(x); const u = x - 1; return 1 + 2.70158 * u * u * u + 1.70158 * u * u; };
+if (!reduced) { tubes.forEach((g) => g.setDrawRange(0, 0)); MOON.set(0, 0.04, -1).normalize(); }
 const fpsEl = new URLSearchParams(location.search).has("fps") ? document.body.appendChild(Object.assign(document.createElement("div"), { style: "position:fixed;right:12px;top:80px;z-index:20;font:12px ui-monospace,monospace;color:#9f9" })) : null;
 const rises = (g, y, drop, k) => { g.visible = k > 0.002; g.position.y = y - drop * (1 - smooth(k)); };
 function frame() {
@@ -245,24 +276,43 @@ function frame() {
   prog += (target - prog) * (reduced ? 1 : 1 - Math.exp(-dt * 4.2));
   px += (tx - px) * 0.06; py += (ty - py) * 0.06; arrive = reduced ? 1 : Math.min(1, arrive + dt * 0.6);
   air.uT.value = reduced ? 0 : t;
+  // the opening: the moon comes up, the mark draws itself cable by cable and its spheres pop in as the line reaches them
+  if (risen < 1 && drawn) { risen = Math.min(1, risen + dt * 0.3); const e = 1 - Math.pow(1 - risen, 3); MOON.set(0, lerp(0.04, 0.17, e), -1).normalize(); moon.position.copy(MOON).multiplyScalar(60); }
+  if (intro < 1 && drawn) {
+    intro = Math.min(1, intro + dt * 0.5);
+    tubes.forEach((g, k) => { const e = smooth((intro - k * 0.09) / 0.72); g.setDrawRange(0, e >= 1 ? Infinity : Math.floor(g.index.count * e / 6) * 6); });
+  }
+  for (const r of rings) { const age = t - r.t0, f = Math.max(0, 1 - age / 3.4); r.v.z = 0.3 + age * 2.4; r.v.w = r.amp * f * f * Math.min(1, age * 5); }
+  if (ptr.moved && t - ptr.last > 0.5 && !reduced) {     // the pointer touches the water where it passes over it
+    ptr.moved = false; const b = canvas.getBoundingClientRect(); ndc.set((ptr.x - b.left) / b.width * 2 - 1, -(ptr.y - b.top) / b.height * 2 + 1);
+    if (Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1) { camera.updateMatrixWorld(); ray.setFromCamera(ndc, camera); const o = ray.ray.origin, d = ray.ray.direction, far = d.y < -0.01 ? -o.y / d.y : 1e9; if (far < 70) { drop(o.x + d.x * far, o.z + d.z * far, 0.07, t); ptr.last = t; } }
+  }
+  if (!reduced && t > star.next) { const left = Math.random() < 0.5 ? -1 : 1; star.t0 = t; star.next = t + 7 + Math.random() * 8; star.x = (Math.random() * 1.2 - 0.6) * W / H; star.y = 0.55 + Math.random() * 0.35; star.dx = left * (0.55 + Math.random() * 0.25); star.dy = -0.2 - Math.random() * 0.12; shoot.material.rotation = Math.atan2(star.dy, star.dx); }
+  { const u = (t - star.t0) / 0.75; shoot.visible = u >= 0 && u < 1; if (shoot.visible) { const hh = 300 * Math.tan(camera.fov * Math.PI / 360); shoot.position.set((star.x + star.dx * u) * hh, (star.y + star.dy * u) * hh, -300); shoot.scale.set(hh * 0.5 * Math.sin(u * Math.PI), hh * 0.012, 1); shoot.material.opacity = Math.sin(u * Math.PI) * 0.9; } }
 
   if (banner) {
-    const s = clamp(-sec.getBoundingClientRect().top / Math.max(1, sec.offsetHeight)), drift = Math.sin(t * 0.07) * 0.8;
-    look.fromArray(view[1]); camera.position.fromArray(view[0]); away.subVectors(camera.position, look).multiplyScalar((tall ? 0.55 : 0) + s * 0.2); camera.position.add(away);
-    camera.position.x += drift; camera.position.y += s * 1.6; shiftX = tall ? 0 : 0.16; shiftY = tall ? 0.2 : 0.08;
+    const s = clamp(-sec.getBoundingClientRect().top / Math.max(1, sec.offsetHeight)), drift = Math.sin(t * 0.07) * Math.min(0.8, 10 / fit.k);     // a slow drift, never more than a few pixels of the picture
+    look.fromArray(view.at); camera.position.copy(look).addScaledVector(side, fit.d * (1 + s * 0.2));
+    if (view.low) camera.position.y = 0.9;     // from just over the water, so the moon stands behind the mark however far the camera is
+    camera.position.x += drift; camera.position.y += s * 1.6; shiftX = fit.sx; shiftY = fit.sy;
   } else pose(prog);
   if (arrive < 1) { const e = 1 - Math.pow(1 - arrive, 3); away.subVectors(camera.position, look).multiplyScalar(0.22 * (1 - e)); camera.position.add(away); camera.position.y += 1.6 * (1 - e); }
-  const top = 0, sway = banner ? 1 : 1 - 0.7 * smooth((prog - 0.9) / 0.08);
+  const sway = banner ? clamp(fit.d / 30, 0.2, 1) : 1 - 0.7 * smooth((prog - 0.9) / 0.08);
   camera.position.x += (Math.sin(t * 0.21) * 0.12 + px * 0.9) * sway; camera.position.y = Math.max(0.5, camera.position.y + (Math.sin(t * 0.17 + 1.3) * 0.06 - py * 0.4) * sway);
   camera.lookAt(look);
   camera.setViewOffset(W, H, -shiftX * W, shiftY * H, W, H); sky.position.copy(camera.position);
 
   // the mark: light runs along each cable, and the sphere it reaches answers
+  const rush = banner ? 0 : Math.min(1, Math.abs(target - prog) * 16);     // scrolling sends the light faster down the cables
   for (const p of packets) {
-    p.boost = Math.max(0, p.boost - dt * 0.5); const head = (t * (0.1 + p.boost * 0.5) + p.k / 3) % 1; p.pos = head;
-    p.curve.getPoint(head, p.head.position); p.head.position.z += R * 0.9; p.head.scale.setScalar((1 + p.boost) * Math.min(1, head * 12, (1 - head) * 12));
+    p.boost = Math.max(0, p.boost - dt * 0.5); const head = (p.pos + dt * (0.1 + p.boost * 0.5 + rush * 0.4)) % 1;
+    if (head < p.pos && p.k === 2 && intro >= 1) { const a = dots[4].sphere.position, b = dots[5].sphere.position; drop(a.x, a.z, 0.05, t); drop(b.x, b.z, 0.05, t + 0.01); }     // the lowest cable hangs just over the sea: its light stirs the water at both ends
+    p.pos = head; p.curve.getPoint(head, p.head.position); p.head.position.z += R * 0.9; p.head.scale.setScalar(intro < 1 ? 0.0001 : (1 + p.boost) * Math.min(1, head * 12, (1 - head) * 12));
   }
-  for (const d of dots) { const h = packets[d.k].pos, near = d.side ? 1 - h : h, pulse = Math.exp(-near * near * 90); d.mat.emissiveIntensity = 0.3 + pulse * 0.9 + btn.flash * 0.8; d.sphere.scale.setScalar(1 + pulse * 0.04); d.halo.material.opacity = 0.06 + pulse * 0.12; }
+  for (const d of dots) {
+    const h = packets[d.k].pos, near = d.side ? 1 - h : h, pulse = intro < 1 ? 0 : Math.exp(-near * near * 90), on = intro >= 1 ? 1 : pop((intro - d.k * 0.09 - d.side * 0.62) / 0.2);
+    d.mat.emissiveIntensity = 0.3 + pulse * 0.9 + btn.flash * 0.8; d.sphere.scale.setScalar(Math.max(0.0001, on) * (1 + pulse * 0.04)); d.mir.scale.copy(d.sphere.scale); d.halo.material.opacity = (0.06 + pulse * 0.12) * clamp(on);
+  }
 
   // the request, the window and its file, the button, the names: each comes up when its part of the story does
   const asking = banner ? (page === "docs" || page === "cli" ? 1 : 0) : bell(prog, 0.16, 0.4);
@@ -279,6 +329,8 @@ function frame() {
     const r = smooth(clamp(rise * 1.5 - m.k * 0.22)); m.g.visible = r > 0.002; if (!m.g.visible) continue;
     m.g.scale.set(Math.max(0.001, r), 1, 1); m.tag.material.opacity = smooth((r - 0.5) / 0.5); m.tag.scale.set(TAG / Math.max(0.3, r) * (0.7 + 0.3 * r), TAG * 0.267 * (0.7 + 0.3 * r), 1);
   }
+
+  [[asking, bubble], [working, panel], [here, button]].forEach(([k, g], i) => { if (k > 0.25 && was[i] <= 0.25 && !banner) drop(g.position.x, g.position.z, 0.11, t); was[i] = k; });     // what comes up out of the sea leaves a ring on it
 
   renderer.render(scene, camera);
   if (!drawn) { drawn = true; canvas.classList.add("w-in"); }
@@ -303,7 +355,7 @@ function frame() {
 /** Sharpest pixel ratio this GPU draws in under ~8 ms a frame, measured low over the water (the widest view of it). */
 function calibrate() {
   const gl = renderer.getContext(), best = Math.min(devicePixelRatio || 1, 1.5);
-  if (banner) { camera.position.fromArray(view[0]); look.fromArray(view[1]); } else pose(0);
+  if (banner) { look.fromArray(view.at); camera.position.copy(look).addScaledVector(side, 30); } else pose(0);
   camera.lookAt(look); sky.position.copy(camera.position);
   for (const r of [best, 1.25, 1, 0.85, 0.7].filter((x, i, a) => x <= best && a.indexOf(x) === i)) {
     renderer.setPixelRatio(r); resize(); renderer.render(scene, camera); gl.finish();
@@ -320,7 +372,7 @@ window.afhWorld = {
   bench: (n = 30) => { const gl = renderer.getContext(), t0 = performance.now(); for (let i = 0; i < n; i++) { renderer.render(scene, camera); gl.finish(); } return +((performance.now() - t0) / n).toFixed(2); },
   /** Frames the browser really shows a second, counted over ms of real time. */
   fps: (ms = 2000) => new Promise((done) => { let n = 0; const t0 = performance.now(), tick = () => { n++; performance.now() - t0 < ms ? requestAnimationFrame(tick) : done(Math.round(n * 1000 / (performance.now() - t0))); }; requestAnimationFrame(tick); }),
-  ratio: () => renderer.getPixelRatio(), keys: KEYS, views: VIEWS, air, renderer, scene,
+  ratio: () => renderer.getPixelRatio(), keys: KEYS, views: VIEWS, fit, camera, air, renderer, scene,
 };
 // the version on the last screen comes from the installer the site is serving, like every other page
 fetch("/downloads/latest.yml", { cache: "no-cache" }).then((r) => (r.ok ? r.text() : "")).then((t) => {
