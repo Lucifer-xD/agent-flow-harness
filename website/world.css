@@ -8,11 +8,11 @@
 /* no loading screen: the words are there at once on the night's own colours, and the place fades in behind them when it is drawn */
 .world #world, .world.w-banner > #world { opacity: 0; transition: opacity 0.9s ease; }
 .world #world.w-in, .world.w-banner > #world.w-in { opacity: 1; }
-.world-pin, .world.w-banner { background: radial-gradient(80% 70% at 64% 34%, #3b1524 0%, #1a101f 44%, #0b0810 100%); }
+.world-pin, .world.w-banner { background: linear-gradient(180deg, #0c0620 0%, #1d0d38 30%, #6a2358 47%, #c9563f 54%, #3a1648 62%, #100719 100%); }
 .world .w-cap[data-first] { opacity: 1; transform: none; }
 /* a soft shade under the words, so they read against anything the camera passes */
 .world-pin::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: linear-gradient(0deg, rgba(8, 6, 12, 0.82) 0%, rgba(8, 6, 12, 0.42) 30%, transparent 58%), linear-gradient(90deg, rgba(8, 6, 12, 0.5), transparent 52%); }
+  background: linear-gradient(0deg, rgba(8, 6, 12, 0.6) 0%, rgba(8, 6, 12, 0.2) 26%, transparent 46%), linear-gradient(90deg, rgba(8, 6, 12, 0.66), rgba(8, 6, 12, 0.3) 36%, transparent 60%); }
 
 /* the words: each block belongs to a stretch of the journey. They sit on dark glass, so they are readable
    whatever is behind them. */
@@ -125,6 +125,9 @@
   --ink: #f8f5f2; --ink-2: #e2dce6; --ink-3: #b3abba; --line: rgba(255, 255, 255, 0.1); --line-2: rgba(255, 255, 255, 0.16); --line-3: rgba(255, 255, 255, 0.26);
   --surface: rgba(22, 17, 28, 0.72); --surface-2: rgba(32, 26, 40, 0.72); --bg: #0b0810; --bg-2: #120e18; --ink-rgb: 248 245 242; --bg-rgb: 11 8 16; --glass-rgb: 22 17 28; --on-ink: #14090a; color: var(--ink); }
 .world.w-banner > #world { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+/* on a tall screen the first words have no card: the lower part of the picture is their backing */
+@media (max-aspect-ratio: 9/10) { .world-pin::after { background: linear-gradient(0deg, rgba(8, 6, 12, 0.92) 0%, rgba(8, 6, 12, 0.78) 42%, rgba(8, 6, 12, 0.36) 62%, transparent 78%); } }
+
 .world.w-banner::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background: linear-gradient(0deg, rgba(8, 6, 12, 0.9) 0%, rgba(8, 6, 12, 0.5) 42%, rgba(8, 6, 12, 0.18) 100%), linear-gradient(90deg, rgba(8, 6, 12, 0.62), transparent 62%); }
 .world.w-banner > section { position: relative; z-index: 2; padding-bottom: 52px; }
