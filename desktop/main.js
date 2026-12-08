@@ -13,6 +13,7 @@ const os = require("os");
 const path = require("path");
 const overlay = require("./overlay-main");
 const browser = require("./browser-main");
+const claudeVoice = require("./claude-voice");
 
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
@@ -731,6 +732,7 @@ function onReady() {
   // The computer-use overlay listens to the backend itself (it works while this window is minimized).
   overlay.registerOverlay({ backendUrl, mainWindow: () => mainWindow });
   browser.registerBrowser();
+  claudeVoice.register(() => mainWindow);
   if (backendUrl) createWindow();
 
   app.on("activate", () => {

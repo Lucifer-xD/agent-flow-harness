@@ -11,6 +11,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../core/ai.dart';
 import '../core/l10n.dart';
 import '../core/signin.dart';
+import '../core/store.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
@@ -40,6 +41,7 @@ class ChatgptSignInScreen extends StatefulWidget {
     try {
       await WebViewCookieManager().clearCookies();
     } catch (_) {}
+    Settings.i.put('voice.claudeIn', null); // the web view's cookies were claude.ai's too
   }
 
   @override

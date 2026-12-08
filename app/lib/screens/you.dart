@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/ai.dart';
+import '../core/claude_voice.dart';
 import '../core/l10n.dart';
 import '../core/native.dart';
 import '../core/relay.dart';
@@ -23,6 +25,7 @@ import '../ui/md.dart';
 import '../ui/motion.dart';
 import 'account.dart';
 import 'assistants.dart';
+import 'claude_signin.dart';
 import 'chat.dart' show phoneStepIcon;
 import 'providers.dart';
 
@@ -371,23 +374,53 @@ class _VoiceScreenState extends State<VoiceScreen> {
           pad([
             Group(
               title: t('Dictation'),
-              note: Voice.ears != null
+              note: ClaudeVoice.on
+                  ? t('Claude writes down what you say, live as you talk, in Arabic or English: the same dictation as the mic on claude.ai, with your Claude account. It runs on claude.ai\'s website through your sign-in, not an official API, so claude.ai can change it; if it fails, ChatGPT or the phone writes it instead.')
+                  : Voice.ears != null
                   ? t('ChatGPT writes down what you say, in any language, and does nothing else with it. It keeps each recording in your ChatGPT account for 30 days.')
-                  : t('Sign in to ChatGPT (chat), a free account works, and ChatGPT\'s own dictation writes down what you say, far more accurately than the phone does.'),
+                  : t('Sign in to Claude or ChatGPT (chat) and its own dictation writes down what you say, far more accurately than the phone does.'),
               children: [
-                if (Voice.ears != null) ...[
-                  Tile(t('Written down by'), icon: LucideIcons.mic, value: 'ChatGPT', trail: Dot(p.good)),
+                if (s.flag('voice.claudeIn')) ...[
+                  Tile(t('Written down by'), icon: LucideIcons.mic, value: s.flag('voice.claude', true) ? 'Claude' : (Voice.ears != null ? 'ChatGPT' : t('The phone')), trail: Dot(p.good)),
                   ToggleTile(
-                    t('ChatGPT only for dictation'),
+                    t('Use Claude for voice notes'),
+                    s.flag('voice.claude', true),
+                    (v) => s.put('voice.claude', v ? null : false),
+                    icon: LucideIcons.audioLines,
+                    sub: t('Off: ChatGPT or the phone writes what you say, even with Claude signed in.'),
+                  ),
+                  Tile(
+                    t('Sign out of Claude'),
+                    icon: LucideIcons.logOut,
+                    sub: t('Only the claude.ai sign-in in this app.'),
+                    onTap: () async {
+                      try {
+                        await WebViewCookieManager().clearCookies();
+                      } catch (_) {}
+                      s.put('voice.claudeIn', null);
+                      ClaudeVoice.i.reset();
+                    },
+                  ),
+                ] else
+                  Tile(
+                    t('Sign in to Claude'),
+                    icon: LucideIcons.mic,
+                    sub: t('Claude writes what you say, live as you talk, in Arabic or English.'),
+                    arrow: true,
+                    onTap: () => go(context, const ClaudeSignInScreen()),
+                  ),
+                if (Voice.ears != null) ...[
+                  if (!ClaudeVoice.on) Tile(t('Written down by'), icon: LucideIcons.mic, value: 'ChatGPT', trail: Dot(p.good)),
+                  ToggleTile(
+                    t('ChatGPT only for calls'),
                     s.flag('voice.chatgptOnly'),
                     (v) => s.put('voice.chatgptOnly', v ? true : null),
-                    icon: LucideIcons.ear,
-                    sub: t('Keep the ChatGPT sign-in just to write down what you say: its models leave the model list.'),
+                    icon: LucideIcons.phone,
+                    sub: t('Keep the ChatGPT sign-in for Rafiq\'s calls (and dictation without Claude): its models leave the model list.'),
                   ),
-                ] else ...[
-                  Tile(t('Sign in to ChatGPT'), icon: LucideIcons.mic, sub: t('For accurate dictation. Until then the phone\'s own listens.'), arrow: true, onTap: () => go(context, const ProvidersScreen())),
-                  Tile(t('Language I speak'), icon: LucideIcons.languages, value: s.str('voice.lang').isEmpty ? t('The phone\'s language') : s.str('voice.lang'), arrow: true, onTap: _pick),
-                ],
+                ] else if (!ClaudeVoice.on)
+                  Tile(t('Sign in to ChatGPT'), icon: LucideIcons.messageCircle, sub: t('For Rafiq\'s calls, and dictation without Claude.'), arrow: true, onTap: () => go(context, const ProvidersScreen())),
+                Tile(t('Language I speak'), icon: LucideIcons.languages, value: s.str('voice.lang').isEmpty ? t('The phone\'s language') : s.str('voice.lang'), arrow: true, onTap: _pick),
               ],
             ),
             Group(

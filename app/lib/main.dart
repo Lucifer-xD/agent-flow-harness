@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'core/ai.dart';
+import 'core/claude_voice.dart';
 import 'core/hub.dart';
 import 'core/l10n.dart';
 import 'core/native.dart';
@@ -123,6 +124,7 @@ class _AfhAppState extends State<AfhApp> with WidgetsBindingObserver {
             child: Stack(
               children: [
                 KeyboardAway(child: child!),
+                const ClaudeVoiceHost(),
                 if (_locked) Positioned.fill(child: _Lock(onOpen: () => setState(() => _locked = false))),
               ],
             ),

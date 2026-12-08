@@ -1,12 +1,15 @@
 // Speaking and listening: dictation into a message, reading a reply aloud, and the two together.
 //
-// Dictation records the microphone and has ChatGPT's own dictation (the one behind chatgpt.com's mic button) write it
+// Dictation: with claude.ai signed in (You → Voice), Claude's own live dictation writes the words while you talk
+// (claude_voice.dart). Otherwise it records the microphone and has ChatGPT's own dictation (the one behind chatgpt.com's mic button) write it
 // down, with this phone's "ChatGPT (chat)" sign-in: a free account works, in any language, Egyptian Arabic included.
 // It only writes down what was said: it is not a model here and takes part in nothing else. Without that sign-in the
 // phone's own recogniser listens, which hears far less well.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -17,6 +20,7 @@ import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'ai.dart';
+import 'claude_voice.dart';
 import 'l10n.dart';
 import 'signin.dart';
 import 'store.dart';
@@ -53,9 +57,176 @@ class Voice extends ChangeNotifier {
     error = null;
     _take++; // whatever was still being written down is no longer wanted
     writing = false;
+    if (ClaudeVoice.on) {
+      final went = await _claude(onText, onDone, pause);
+      if (went != null) return went;
+    }
     final p = ears;
     if (p != null) return _record(p, onText, onDone, pause);
     return _listenOs(onText: onText, onDone: onDone, pause: pause);
+  }
+
+  // ---- Claude's dictation: the words appear while you talk ----
+
+  StreamSubscription<Uint8List>? _pcm;
+  bool _claudeOn = false;
+
+  /// Null when Claude can't take this dictation (then ChatGPT or the phone's own recogniser listens).
+  Future<bool?> _claude(void Function(String) onText, void Function(String)? onDone, Duration pause) async {
+    final rec = _rec ??= AudioRecorder();
+    try {
+      if (!await rec.hasPermission()) {
+        error = t('AFH needs the microphone. Allow it in the phone\'s settings.');
+        notifyListeners();
+        return false;
+      }
+      if (await rec.isRecording()) await rec.cancel();
+    } catch (e) {
+      debugLog('claude dictation: $e');
+      return null;
+    }
+    final mine = _take;
+    final Stream<Uint8List> stream;
+    try {
+      stream = await rec.startStream(const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1, autoGain: true, noiseSuppress: true, echoCancel: true));
+    } catch (e) {
+      debugLog('claude dictation: $e');
+      return null;
+    }
+    heard = '';
+    listening = true;
+    writing = false;
+    _claudeOn = true;
+    _onText = onText;
+    _done = onDone;
+    notifyListeners();
+    final held = <Uint8List>[];
+    final buf = BytesBuilder(copy: false);
+    var open = false, said = false;
+    var floor = 0.0;
+    final started = DateTime.now();
+    var spoke = started, checked = started;
+    _pcm = stream.listen((data) {
+      if (!_claudeOn || mine != _take) return;
+      // how loud: drives the mic's ring, and the end after a pause (the room's noise is the floor, as in _record)
+      final n = data.length ~/ 2;
+      if (n > 0) {
+        final v = ByteData.sublistView(data);
+        var sum = 0.0;
+        for (var k = 0; k < n; k++) {
+          final x = v.getInt16(k * 2, Endian.little) / 32768.0;
+          sum += x * x;
+        }
+        final rms = math.sqrt(sum / n);
+        final db = rms > 0 ? (20 * math.log(rms) / math.ln10).clamp(-80.0, 0.0) : -80.0;
+        final speech = floor != 0 && db > floor + 9 && db > -45;
+        floor = floor == 0 ? db : (db < floor ? db : floor + (speech ? .006 : .05));
+        level = ((db + 50) / 40).clamp(0.0, 1.0);
+        final now = DateTime.now();
+        if (speech) {
+          said = true;
+          spoke = now;
+        }
+        if (now.difference(checked) >= const Duration(milliseconds: 100)) {
+          checked = now;
+          final quiet = now.difference(said ? spoke : started);
+          if ((said && quiet >= pause) || (!said && quiet >= const Duration(seconds: 8)) || now.difference(started) >= const Duration(minutes: 5)) {
+            unawaited(_claudeFinish());
+          } else {
+            notifyListeners();
+          }
+        }
+      }
+      if (!open) {
+        if (held.length < 150) held.add(data);
+        return;
+      }
+      buf.add(data);
+      if (buf.length >= 6400) ClaudeVoice.i.push(buf.takeBytes()); // about 0.2 s at a time
+    });
+    final r = await ClaudeVoice.i.start((ev) {
+      if (mine != _take) return;
+      switch (ev['type']) {
+        case 'text':
+          heard = '${ev['text'] ?? ''}';
+          if (heard.isNotEmpty) _onText?.call(heard);
+          notifyListeners();
+        case 'error':
+          final why = '${ev['reason'] ?? ''}';
+          if (why == 'signed-out') {
+            error = t('Claude\'s sign-in for voice notes ended. Sign in again in You → Voice.');
+          } else if (heard.isEmpty) {
+            error = t('Claude\'s dictation stopped. Try again.');
+          }
+          notifyListeners();
+        case 'end':
+          final text = '${ev['text'] ?? ''}';
+          if (text.isNotEmpty) heard = text;
+          _claudeSettled(mine);
+      }
+    });
+    if (mine != _take) return true;
+    if (r != 'started') {
+      await _pcm?.cancel();
+      _pcm = null;
+      try {
+        await rec.stop();
+      } catch (_) {}
+      _claudeOn = false;
+      listening = false;
+      level = 0;
+      _onText = _done = null;
+      notifyListeners();
+      debugLog('claude dictation: $r');
+      return null;
+    }
+    open = true;
+    for (final h in held) {
+      ClaudeVoice.i.push(h);
+    }
+    held.clear();
+    return true;
+  }
+
+  /// The microphone stops; the last words still come back, then the stream ends.
+  Future<void> _claudeFinish({bool cancel = false}) async {
+    if (!_claudeOn || !listening) return;
+    final mine = _take;
+    listening = false;
+    level = 0;
+    writing = !cancel;
+    notifyListeners();
+    await _pcm?.cancel();
+    _pcm = null;
+    try {
+      await _rec?.stop();
+    } catch (_) {}
+    ClaudeVoice.i.stop(cancel: cancel);
+    if (cancel) {
+      _take++;
+      _claudeOn = false;
+      writing = false;
+      _onText = _done = null;
+      notifyListeners();
+      return;
+    }
+    // if the stream never says it ended, settle with what came back
+    Timer(const Duration(seconds: 6), () => _claudeSettled(mine));
+  }
+
+  void _claudeSettled(int mine) {
+    if (mine != _take || !_claudeOn) return;
+    if (listening) {
+      // the stream ended on its own while the mic was still open (a dropped connection): stop the mic too
+      unawaited(_claudeFinish());
+    }
+    _claudeOn = false;
+    writing = false;
+    final done = _done;
+    _onText = _done = null;
+    if (heard.isEmpty && error == null) error = t('Didn\'t catch any words. Try again.');
+    notifyListeners();
+    done?.call(heard);
   }
 
   // ---- ChatGPT's dictation: record, then have it written down ----
@@ -376,11 +547,13 @@ class Voice extends ChangeNotifier {
   Future<void> stopListening({bool cancel = false}) async {
     if (writing && cancel) {
       _take++;
+      _claudeOn = false;
       writing = false;
       notifyListeners();
       return;
     }
     if (!listening) return;
+    if (_claudeOn) return _claudeFinish(cancel: cancel);
     if (_ears != null) return _finish(cancel: cancel, byUser: true);
     if (cancel) _done = null;
     await _stt.stop();

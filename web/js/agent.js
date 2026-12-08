@@ -24,7 +24,7 @@
 
 import { api, native } from "./api.js";
 import { createDevice } from "./device.js";
-import { addWords, dictate } from "./dictate.js";
+import { dictate, intoBox } from "./dictate.js";
 import { fileIcon } from "./fileicons.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { canCall, openCall } from "./rafiq-call.js";
@@ -2098,7 +2098,7 @@ export function openAgent(ctx, opts = {}) {
   ta.addEventListener("focus", () => { if (moving() && entered && !preview) { toBox(); R.nod(); } });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   sendBtn.addEventListener("click", () => send());
-  micBtn.addEventListener("click", () => dictate(micBtn, (text) => { ta.value = addWords(ta.value, text); drafts.text = ta.value; fit(); ta.focus(); }));
+  micBtn.addEventListener("click", () => dictate(micBtn, intoBox(() => ta.value, (v) => { ta.value = v; drafts.text = ta.value; fit(); ta.focus(); })));
   // the + in the box: what you do with it besides talking
   plusBtn.addEventListener("click", () => popover(plusBtn, [
     { title: `Call ${name()}`, sub: "Talk to it out loud, with a real voice", icon: "phone", onSelect: () => ringHim(tools.querySelector(".rq-ring")) },

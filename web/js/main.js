@@ -9,7 +9,7 @@ import { initInterface } from "./interface.js";
 import { openPalette } from "./palette.js";
 import { P as PLUGINS, activatePlugins, declarePlugins, drawHomeSlots, firePluginEvent, isPluginPanel, pluginCommands, renderPanel, runPluginCommand } from "./plugins.js";
 import { openContextEditor } from "./context.js";
-import { addWords, dictate } from "./dictate.js";
+import { dictate, intoBox } from "./dictate.js";
 import { initLive, liveState, onLiveEvent, renderLive } from "./livefile.js";
 import { logoNode, setWorking } from "./logo.js";
 import { SETTINGS_TABS, openSettings } from "./settings.js";
@@ -1841,7 +1841,7 @@ async function addFiles(list) {
 // ---- voice input: record with the mic button, transcribe, type the words into the composer ----
 
 function toggleMic() {
-  return dictate($("btn-mic"), (text) => { setInput(addWords($("input").value, text)); $("input").focus(); });
+  return dictate($("btn-mic"), intoBox(() => $("input").value, (v) => { setInput(v); $("input").focus(); }));
 }
 
 function setInput(text) {

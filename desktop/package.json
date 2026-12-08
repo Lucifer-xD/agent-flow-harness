@@ -1,7 +1,7 @@
 {
   "name": "agent-flow-harness",
   "productName": "Agent Flow Harness",
-  "version": "1.68.0",
+  "version": "1.69.0",
   "description": "Desktop shell for Agent Flow Harness (AFH), an open-source desktop coding agent.",
   "main": "main.js",
   "private": true,
@@ -31,6 +31,8 @@
       "preload.js",
       "overlay-main.js",
       "browser-main.js",
+      "claude-voice.js",
+      "claude-voice-preload.js",
       "overlay-preload.js",
       "overlay.html",
       "overlay.js",

@@ -214,12 +214,44 @@ export async function agentPane(pane, ctx) {
   const voLang = el("input.inp", { value: vo.language || "", placeholder: "Detect", style: { width: "90px" } });
   voModel.addEventListener("change", () => save({ voice: { model: voModel.value.trim() } }, "Saved"));
   voLang.addEventListener("change", () => save({ voice: { language: voLang.value.trim().toLowerCase() } }, "Saved"));
-  pane.append(card("Voice", "The mic button in the message box: speak, click again, and your words are typed in for you to check and send. With ChatGPT (chat) signed in, even on a free account, ChatGPT's own dictation writes them down, in any language. Without it, a speech-to-text (Whisper) endpoint of a provider you added.", null,
-    row("ChatGPT only for dictation", "Keep the ChatGPT (chat) sign-in just to write down what you say: its models leave every model picker", toggle(vo.chatgptOnly === true, (v) => save({ voice: { chatgptOnly: v } }))),
-    row("Speech-to-text provider", "Automatic uses your ChatGPT (chat) sign-in, then Groq, then OpenAI. ChatGPT keeps each recording in your account for 30 days",
+  const cvApi = window.afh?.claudeVoice;
+  const cvState = el("span.li-sub", "…");
+  const cvBtn = el("button.btn.sm", "Sign in");
+  const drawCv = async () => {
+    let on = false;
+    try { on = !!(await cvApi.state()).signedIn; } catch {}
+    cvState.textContent = on ? "Signed in to claude.ai — your voice notes are written by Claude, live as you talk" : "Not signed in";
+    cvBtn.textContent = on ? "Sign out" : "Sign in";
+    cvBtn.classList.toggle("primary", !on);
+    cvBtn.dataset.on = on ? "1" : "";
+  };
+  cvBtn.addEventListener("click", async () => {
+    cvBtn.disabled = true;
+    try {
+      if (cvBtn.dataset.on) await cvApi.signOut();
+      else {
+        toast("Sign in to claude.ai in the window that opens. Your password goes only to claude.ai", "info", 6000);
+        const r = await cvApi.signIn();
+        toast(r?.signedIn ? "Claude now writes your voice notes" : "Not signed in", r?.signedIn ? "ok" : "info");
+      }
+    } catch (err) { toast(err.message, "err"); }
+    cvBtn.disabled = false;
+    drawCv();
+  });
+  const claudeRows = cvApi ? [
+    row("Claude writes voice notes", "The same live dictation as the mic on claude.ai, with your own Claude account: the words appear while you speak, in Arabic or English. It runs on claude.ai's website through your sign-in (not an official API), so claude.ai can change or stop it; if it fails, the dictation below is used",
+      el("div.row-inline", { style: { display: "flex", gap: "8px", alignItems: "center" } }, cvBtn)),
+    row("", "", cvState),
+    row("Use Claude for voice notes", "Off: the mic uses the dictation below even when Claude is signed in", toggle(vo.claude !== false, (v) => save({ voice: { claude: v } }))),
+  ] : [row("Claude writes voice notes", "In the AFH desktop app: sign in to claude.ai there and the mic writes with Claude's live dictation", el("span"))];
+  if (cvApi) drawCv();
+  pane.append(card("Voice", "The mic button in the message box (yours and Rafiq's): speak, click again, and your words are typed in for you to check and send. Claude writes them when it is signed in here; otherwise ChatGPT's own dictation (ChatGPT (chat) signed in) or a speech-to-text (Whisper) endpoint of a provider you added. Rafiq's voice calls use ChatGPT's live voice.", null,
+    ...claudeRows,
+    row("ChatGPT only for calls", "Keep the ChatGPT (chat) sign-in for Rafiq's voice calls (and dictation only when Claude isn't signed in): its models leave every model picker", toggle(vo.chatgptOnly === true, (v) => save({ voice: { chatgptOnly: v } }))),
+    row("Speech-to-text provider", "When Claude isn't used. Automatic uses your ChatGPT (chat) sign-in, then Groq, then OpenAI. ChatGPT keeps each recording in your account for 30 days",
       select([["", "Automatic"], ...Object.entries(names).map(([id, n]) => [id, n])], vo.provider || "", (v) => save({ voice: { provider: v } }, "Saved"), "220px")),
     row("Model", "Groq: whisper-large-v3-turbo · OpenAI: gpt-4o-mini-transcribe", voModel),
-    row("Language", "A code like en or ar makes short clips more accurate", voLang)));
+    row("Language", "A code like ar or en. Empty: the app's language (Arabic or English)", voLang)));
 
   pane.append(card("Goals", "The agent sets a goal itself for multi-step work; you can also set one with the Goal button or /goal", null,
     row("Autopilot by default", "New goals keep the agent working until it reports them achieved or blocked", toggle(goals.autopilot !== false, (v) => save({ goals: { autopilot: v } }))),

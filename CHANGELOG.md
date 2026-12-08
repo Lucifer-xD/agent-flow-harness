@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.69.0 and phone app 2.21.0 (2026-12-08)
+
+**Claude writes your voice notes, live as you talk. ChatGPT stays for Rafiq's calls**
+
+- **Claude's own dictation in every message box.** The mic in your thread's box and in Rafiq's chat (Windows and phone) now uses the same live dictation as the mic on claude.ai, with your own Claude account: the words appear while you are still speaking, and Egyptian Arabic comes out word for word. Click the mic again and the last words land a moment later.
+- **Sign in once.** Settings → Voice → Claude writes voice notes → Sign in (on the phone: You → Voice → Sign in to Claude). You sign in on claude.ai itself, in a window of its own; AFH never sees your password. With a Google account, use "Continue with email" and the code claude.ai sends.
+- **How it works.** claude.ai only answers a real browser, so AFH keeps a hidden claude.ai page (the desktop's built-in browser profile, the phone's web view) and opens claude.ai's dictation from there, as the site itself does. It is not an official API: claude.ai can change it, and if it fails AFH falls back to ChatGPT's dictation or the phone's own, and says so.
+- **ChatGPT only for calls.** The old "ChatGPT only for dictation" switch is now "ChatGPT only for calls": the ChatGPT (chat) sign-in serves Rafiq's live voice calls (and dictation only when Claude isn't signed in), and its models stay out of the model lists.
+- **Your language.** Claude listens in the language set in Voice, or the app's own language (Arabic or English) when none is set.
+- Claude's dictation needs the desktop app (not AFH opened in a normal browser) or phone app 2.21.0.
+
 ## 1.68.0 and phone app 2.20.0 (2026-12-08)
 
 **Rafiq talks to other people's agents. Every project keeps a book of mistakes. A memory that keeps what matters, and briefs written the way a manager writes them**

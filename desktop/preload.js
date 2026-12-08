@@ -54,6 +54,25 @@ contextBridge.exposeInMainWorld("afh", {
    * resolves to { data (base64 JPEG), width, height } in CSS pixels, and onEvent(cb) gets
    * { id, method, params } protocol events, { id, detached } and { id, newTab: url }.
    */
+  /**
+   * Claude's own dictation for voice notes (see claude-voice.js): sign in to claude.ai once in a window of
+   * its own, then start(), send 16 kHz mono PCM16 with chunk(), and stop(). onEvent gets
+   * { type: "text", text } with the whole text so far, then { type: "end", text } (or { type: "error", reason }).
+   */
+  claudeVoice: {
+    state: () => ipcRenderer.invoke("afh:cv:state"),
+    signIn: () => ipcRenderer.invoke("afh:cv:sign-in"),
+    signOut: () => ipcRenderer.invoke("afh:cv:sign-out"),
+    start: (language) => ipcRenderer.invoke("afh:cv:start", { language: String(language || "") }),
+    chunk: (buf) => ipcRenderer.send("afh:cv:chunk", buf),
+    stop: (cancel) => ipcRenderer.invoke("afh:cv:stop", !!cancel),
+    onEvent: (cb) => {
+      if (typeof cb !== "function") return () => {};
+      const handler = (_event, ev) => cb(ev);
+      ipcRenderer.on("afh:cv:event", handler);
+      return () => ipcRenderer.removeListener("afh:cv:event", handler);
+    },
+  },
   browser: {
     partition: "persist:afh-browser",
     attach: (id) => ipcRenderer.invoke("afh:browser:attach", Number(id)),

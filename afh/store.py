@@ -89,9 +89,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Several accounts per provider (engine/accounts.py): switch at this % of a plan window.
     "accounts": {"threshold": 90, "order": "fill", "whenAllUsed": "wait"},
     # The mic button: transcription provider ("" = Groq, then OpenAI), model and spoken language.
-    # provider "" = automatic: ChatGPT (chat) if signed in, then Groq, then OpenAI. chatgptOnly: that sign-in only writes down
-    # what you say, and its models are not offered anywhere.
-    "voice": {"provider": "", "model": "", "language": "", "chatgptOnly": False},
+    # provider "" = automatic: ChatGPT (chat) if signed in, then Groq, then OpenAI. chatgptOnly ("ChatGPT only for calls"): that
+    # sign-in only serves Rafiq's voice calls and dictation, and its models are not offered anywhere. claude: in the desktop app,
+    # Claude's own live dictation (claude.ai sign-in, desktop/claude-voice.js) writes voice notes when it is signed in.
+    "voice": {"provider": "", "model": "", "language": "", "chatgptOnly": False, "claude": True},
     # Desktop app updates: auto = download new versions in the background; feed = where to look.
     "updates": {"auto": True, "feed": ""},
     # Error reports to AFH's developer (afh/reports.py): None = not asked yet, then True / False.
