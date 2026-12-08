@@ -107,7 +107,7 @@
         h("p.sub", {}, link
           ? "Sign in, or create an account, and this computer shows up under Computers here and in the AFH app on your phone."
           : signup
-            ? "Free. Chat with any model right here in your browser — 230+ providers, with web search and more — and reach every computer running AFH from here or your phone."
+            ? "Free. Chat with any model right here in your browser, with web search and more — and reach every computer running AFH from here or your phone."
             : "Sign in to chat with any model, and to reach AFH on your computers.")),
       h("section.acct-split", {},
         h("div.panel.acct-card", {},

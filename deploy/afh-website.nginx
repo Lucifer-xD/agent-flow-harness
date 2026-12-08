@@ -79,12 +79,15 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
     }
 
+    # the Models page is gone: AFH is the harness, the guide shows how to connect a model
+    location ~ ^/models(?:\.html)?$ { return 301 /docs#providers; }
+
     # clean addresses: /features serves features.html
     location / {
         # the public pages as Markdown for agents that ask (the list matches PAGES in site_agent_files.py)
         if ($afh_markdown) {
             rewrite ^/(?:index(?:\.html)?)?$ /md/index.md last;
-            rewrite ^/(features|rafiq|download|cli|models|docs|api|changelog)(?:\.html)?$ /md/$1.md last;
+            rewrite ^/(features|rafiq|download|cli|docs|api|changelog)(?:\.html)?$ /md/$1.md last;
         }
         try_files $uri $uri.html $uri/ =404;
         # pages (and anything unversioned) are checked again on every visit

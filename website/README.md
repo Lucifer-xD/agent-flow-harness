@@ -13,7 +13,7 @@ shadows, the amber to magenta gradient for accents, and Plus Jakarta Sans for di
 Clean addresses: nginx serves `/features` from `features.html`.
 
 - `index.html` — home: the scroll story (`js/main.js`, `sections.css`)
-- `features.html`, `models.html`, `download.html`, `changelog.html`, `404.html` — `pages.css`
+- `features.html`, `download.html`, `changelog.html`, `404.html` — `pages.css`
 - `docs.html` (getting started) and `api.html` (API reference) — `docs.css`, `js/docs.js`
 
 Shared by every page:
@@ -29,7 +29,7 @@ Shared by every page:
 
 ## Data
 
-- `data/providers.json` — the Models page's directory. Rebuild it when the provider catalogue or
+- `data/providers.json` — the provider directory (the relay and the site's chat read it). Rebuild it when the provider catalogue or
   the bundled models.dev snapshot changes: `python scripts/website-data.py`
 - `sdk/` — copies of `sdk/python/afh_sdk.py` and `sdk/js/afh.mjs`; copy them again when they change
 - `changelog.html` — add each release at the top

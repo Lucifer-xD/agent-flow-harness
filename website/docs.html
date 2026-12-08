@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="author" content="Mostafa Adel">
-  <title>Getting started · Agent Flow Harness</title>
-  <meta name="description" content="Install Agent Flow Harness, connect a model, and run your first thread. Modes, goals, helpers, approvals, undo, worktrees, commands, hooks, shortcuts and more.">
+  <title>How to use AFH · Agent Flow Harness</title>
+  <meta name="description" content="The whole guide to Agent Flow Harness in plain words: install it on Windows, Mac, Linux, Android or iPhone, connect a model, run your first task, set up your phone and Rafiq, and use every feature step by step.">
   <meta name="agent:endpoint" content="https://agentflowharness.com/.well-known/search?q={query}">
   <meta name="agent:method" content="GET">
   <meta name="agent:instructions" content="Search the whole site; results come back as Markdown with links to each page's Markdown version.">
@@ -18,8 +18,8 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta property="og:title" content="Getting started · Agent Flow Harness">
-  <meta property="og:description" content="Install Agent Flow Harness, connect a model, and run your first thread. Modes, goals, helpers, approvals, undo, worktrees, commands, hooks, shortcuts and more.">
+  <meta property="og:title" content="How to use AFH · Agent Flow Harness">
+  <meta property="og:description" content="The whole guide to Agent Flow Harness in plain words: install it on any device, connect a model, run your first task, set up your phone and Rafiq, and use every feature step by step.">
   <meta property="og:type" content="website">
   <!-- /seo -->
   <meta name="theme-color" content="#f6f6f3">
@@ -47,12 +47,12 @@
   <div class="world w-banner one-head" data-view="docs">
     <canvas id="world" aria-hidden="true"></canvas>
     <section class="docs-hero">
-      <p class="eyebrow"><span class="dot"></span> Guide · AFH <span data-version>1.70.0</span></p>
-      <h1 class="display"><span class="grad-text">Getting started.</span></h1>
-      <p class="lead">From download to your first finished task in a few minutes — and everything you'll want to know after that.</p>
+      <p class="eyebrow"><span class="dot"></span> The guide · AFH <span data-version>1.70.0</span></p>
+      <h1 class="display">How to use <span class="grad-text">AFH.</span></h1>
+      <p class="lead">Everything the app, the phone and Rafiq can do, step by step and in plain words. Read it from the top, or jump to what you need.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="/download">Download AFH</a>
-        <a class="btn btn-ghost" href="#first-thread">Your first thread</a>
+        <a class="btn btn-primary" href="#start">Start here</a>
+        <a class="btn btn-ghost" href="#phone">Set up your phone</a>
       </div>
     </section>
   </div>
@@ -61,354 +61,737 @@
     <aside class="toc" aria-label="On this page">
       <div class="toc-inner">
         <p class="toc-title">Start</p>
-        <a href="#install">Install</a>
+        <a href="#start">Start here</a>
+        <a href="#install">Install AFH</a>
         <a href="#providers">Connect a model</a>
-        <a href="#first-thread">Your first thread</a>
-        <p class="toc-title">Working with it</p>
+        <a href="#first-thread">Your first task</a>
+        <a href="#asking">How to ask</a>
+        <p class="toc-title">Every day</p>
         <a href="#modes">Modes</a>
+        <a href="#approvals">Approvals</a>
+        <a href="#undo">Stop, pause &amp; undo</a>
         <a href="#goals">Goals &amp; to-dos</a>
         <a href="#memory">Project memory</a>
-        <a href="#helpers">Helpers</a>
-        <a href="#live">Live pane &amp; undo</a>
-        <a href="#browser">Browser &amp; DevTools</a>
+        <a href="#attach">Files, pictures &amp; voice</a>
+        <a href="#live">Watch it work</a>
+        <a href="#browser">Its browser</a>
         <a href="#chrome">Your own Chrome</a>
-        <a href="#approvals">Approvals</a>
+        <a href="#computer">Your screen</a>
+        <a href="#helpers">Helpers</a>
+        <a href="#jobs">Long jobs &amp; schedules</a>
         <a href="#worktrees">Worktrees</a>
+        <p class="toc-title">Phone</p>
+        <a href="#phone">Set up your phone</a>
+        <a href="#phone-use">Use it from the phone</a>
+        <p class="toc-title">Rafiq</p>
+        <a href="#rafiq">Meet Rafiq</a>
+        <a href="#rafiq-home">Where he lives</a>
+        <a href="#rafiq-apps">His model &amp; apps</a>
+        <a href="#rafiq-routines">Routines &amp; triggers</a>
+        <a href="#rafiq-reach">How he reaches you</a>
+        <a href="#rafiq-look">His look &amp; memory</a>
+        <p class="toc-title">Make it yours</p>
+        <a href="#plugins">Plugins &amp; connectors</a>
+        <a href="#commands">Commands &amp; skills</a>
+        <a href="#hooks">Hooks</a>
+        <a href="#look">Look &amp; language</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <p class="toc-title">Power users</p>
         <a href="#cli">Terminal</a>
         <a href="#github">GitHub agent</a>
         <a href="#races">Model races</a>
-        <a href="#phone">From your phone</a>
-        <a href="#rafiq">Rafiq, your agent</a>
-        <p class="toc-title">Make it yours</p>
-        <a href="#commands">Commands &amp; skills</a>
-        <a href="#hooks">Hooks</a>
-        <a href="#look">Themes &amp; language</a>
-        <a href="#shortcuts">Shortcuts</a>
-        <p class="toc-title">More</p>
+        <a href="#api">API</a>
+        <p class="toc-title">Help</p>
         <a href="#updates">Updates</a>
         <a href="#data">Your data</a>
-        <a href="#help">Getting help</a>
-        <a href="#faq">FAQ</a>
+        <a href="#help">If something goes wrong</a>
+        <a href="#faq">Questions</a>
       </div>
     </aside>
 
     <main class="doc">
-      <section id="install">
-        <h2>Install</h2>
-        <ol class="steps">
-          <li><a href="/download">Download the installer</a> for Windows 10 or 11 (64-bit), or for a Mac. Prefer a terminal, or on Linux? <a href="#cli">Install the terminal app</a> instead.</li>
-          <li>Run it. If Windows says it protected your PC, choose <b>More info → Run anyway</b> — AFH is new, so SmartScreen doesn't know it yet.</li>
-          <li>AFH opens when it's installed. Next time, find it in the Start menu.</li>
-        </ol>
-        <p><b>On a Mac:</b> open the DMG and drag AFH to Applications. The app isn't signed by Apple yet, so the first time, macOS won't open it. Go to <b>System Settings → Privacy &amp; Security</b> and choose <b>Open Anyway</b>. You only do this once. If macOS says the app is damaged, run <code>xattr -dr com.apple.quarantine "/Applications/Agent Flow Harness.app"</code> in Terminal.</p>
-        <p class="note">On Windows, AFH updates itself: new versions download in the background and install when you restart it. See <a href="#updates">Updates</a>.</p>
+      <!-- ================================================================ START -->
+      <section id="start">
+        <h2>Start here</h2>
+        <p>AFH is an app that does work on your computer for you. You say what you want in plain words, like <i>"make my website work on phones"</i> or <i>"find out why the login fails and fix it"</i>. AFH plans the job, does it, checks it, and shows you every step while it works. You stay in charge: it asks before it changes things, you can stop it at any moment, and you can undo what it did.</p>
+        <p>There are three parts. You can use one, two or all three.</p>
+        <div class="cards3">
+          <div class="mini"><b>The desktop app</b><span>Where the work happens. Windows and Mac, plus a terminal version for Linux. Free, no account needed.</span></div>
+          <div class="mini"><b>The phone app</b><span>Follow and steer your computer from anywhere, answer its questions, and chat with your models. Android and iPhone.</span></div>
+          <div class="mini"><b>Rafiq</b><span>Your own assistant that stays on. He does things for you in your apps (mail, calendar, files, the web) and messages you when he's done.</span></div>
+        </div>
+
+        <h3 id="words">A few words you'll see</h3>
+        <table class="ref">
+          <tr><th>Word</th><th>What it means</th></tr>
+          <tr><td>Model</td><td>The AI that does the thinking, like ChatGPT, Gemini or Claude. AFH doesn't come with one of its own: it is the harness that puts a model to work. You connect one you already have, or use the free ones.</td></tr>
+          <tr><td>Provider</td><td>The company that runs a model: OpenAI, Google, Anthropic and so on.</td></tr>
+          <tr><td>API key</td><td>A long code a provider gives you so an app can use your account there. Keep it private, like a password.</td></tr>
+          <tr><td>Thread</td><td>One conversation about one job. Like a chat, except the agent also does the work inside it.</td></tr>
+          <tr><td>Project folder</td><td>The folder on your computer that a thread works in, usually the folder of your website or app.</td></tr>
+          <tr><td>Agent</td><td>The model when it is doing things (reading files, writing code, running commands), not only talking.</td></tr>
+          <tr><td>Approval</td><td>AFH asking you "may I?" before it changes a file or runs a command.</td></tr>
+        </table>
+
+        <h3>What you need</h3>
+        <ul class="facts">
+          <li>A computer with <b>Windows 10 or 11</b> (64-bit) or a <b>Mac</b>. On Linux, use the terminal app.</li>
+          <li><b>A model</b>: a plan you already pay for (ChatGPT, Gemini, Copilot, Grok…), an API key, a model running on your own computer, or the free models that need nothing at all.</li>
+          <li>An internet connection for online models. A model on your own computer works offline.</li>
+        </ul>
       </section>
 
+      <!-- ================================================================ INSTALL -->
+      <section id="install">
+        <h2>Install AFH</h2>
+        <p>Pick your device.</p>
+        <div class="tabs">
+          <div class="tab-bar" role="tablist">
+            <button type="button" class="on" data-tab="win">Windows</button>
+            <button type="button" data-tab="mac">Mac</button>
+            <button type="button" data-tab="term">Terminal &amp; Linux</button>
+            <button type="button" data-tab="android">Android</button>
+            <button type="button" data-tab="iphone">iPhone</button>
+          </div>
+
+          <div data-pane="win">
+            <ol class="steps">
+              <li>Open the <a href="/download">Download page</a> and press <b>Download for Windows</b>.</li>
+              <li>Open the file you downloaded. Its name starts with <code>AFH-Setup</code>.</li>
+              <li>If a blue window says <b>"Windows protected your PC"</b>, click <b>More info</b>, then <b>Run anyway</b>. It appears because AFH is new and not signed yet; it is the same app.</li>
+              <li>AFH installs and opens by itself. Next time, find <b>Agent Flow Harness</b> in the Start menu.</li>
+            </ol>
+            <p class="note">On Windows, AFH keeps itself up to date. New versions download quietly and install the next time you restart it.</p>
+          </div>
+
+          <div data-pane="mac" hidden>
+            <ol class="steps">
+              <li>On the <a href="/download">Download page</a>, pick <b>Apple Silicon</b> (Macs with an M1 chip or newer) or <b>Intel</b> (older Macs). Not sure? Apple menu → <b>About This Mac</b> says which chip you have.</li>
+              <li>Open the downloaded DMG file and drag <b>AFH</b> onto <b>Applications</b>.</li>
+              <li>Open AFH. The first time, macOS stops it because Apple hasn't signed it yet. Open <b>System Settings → Privacy &amp; Security</b>, scroll down, and click <b>Open Anyway</b>. You only do this once.</li>
+              <li>If macOS says the app <b>"is damaged"</b>, open the Terminal app, paste this line, press Enter, and open AFH again:</li>
+            </ol>
+            <div class="code" data-lang="bash"><pre><code>xattr -dr com.apple.quarantine "/Applications/Agent Flow Harness.app"</code></pre></div>
+            <p class="note">On a Mac, a new version is a new download: get the newest DMG from the Download page and drag it to Applications again. Letting AFH use your screen (computer use) works on Windows only.</p>
+          </div>
+
+          <div data-pane="term" hidden>
+            <p>The same AFH, full screen inside a terminal window. Handy on a server, over SSH, on Linux, or if you simply like the keyboard. You don't need the desktop app for it.</p>
+            <ol class="steps">
+              <li>Open a terminal: <b>PowerShell</b> on Windows, <b>Terminal</b> on Mac or Linux.</li>
+              <li>Paste the line for your system and press Enter:</li>
+            </ol>
+            <div data-install></div>
+            <ol class="steps" start="3">
+              <li>Close the terminal and open a new one, go to your project folder (<code>cd my-project</code>), and type <code>afh</code>.</li>
+            </ol>
+            <p class="note">Already have the desktop app? <b>Settings → Developer → Command line → Install</b> adds the same <code>afh</code> command. Both share your threads, settings and keys. More in <a href="#cli">Terminal</a>.</p>
+          </div>
+
+          <div data-pane="android" hidden>
+            <ol class="steps">
+              <li>On your phone, open <a href="/download#phone">agentflowharness.com/download</a> and tap <b>Download the APK</b>. Let the download finish.</li>
+              <li>Open the downloaded file. If Android asks, allow your browser (or your Files app) to <b>install unknown apps</b>.</li>
+              <li>Tap <b>Install</b>, then <b>Open</b>. A newer version installs over the old one the same way.</li>
+            </ol>
+            <p><b>Android says "App not installed"?</b></p>
+            <ul class="facts">
+              <li><b>Samsung:</b> Settings → Security and privacy → <b>Auto Blocker</b> → off, install, then switch it back on.</li>
+              <li><b>Xiaomi, Redmi, Poco:</b> open the file from the <b>Files</b> app instead of the browser, and allow "Install unknown apps" for it.</li>
+              <li>Keep about 400 MB free, and remove any copy of AFH that came from somewhere else first (also in a second space or a work profile).</li>
+            </ul>
+          </div>
+
+          <div data-pane="iphone" hidden>
+            <p>AFH isn't on the App Store yet. Until it is, you install it with a free tool on your computer that signs the app with your own Apple ID.</p>
+            <ol class="steps">
+              <li>On your computer, download the IPA file from the <a href="/download#phone">Download page</a>.</li>
+              <li>Install <a href="https://altstore.io" rel="noopener">AltStore</a> or <a href="https://sideloadly.io" rel="noopener">Sideloadly</a> on your computer and connect your iPhone with a cable.</li>
+              <li>Drop the IPA into the tool and sign in with your Apple ID when it asks. The tool uses it to sign the app; AFH never sees it.</li>
+              <li>On the iPhone, open <b>Settings → General → VPN &amp; Device Management</b>, tap your Apple ID and choose <b>Trust</b>.</li>
+              <li>On iOS 16 or newer, also turn on <b>Settings → Privacy &amp; Security → Developer Mode</b> and restart the phone when it asks.</li>
+            </ol>
+            <p class="note">With a free Apple ID, Apple lets a self-signed app run for 7 days. AltStore can sign it again for you in the background; with Sideloadly, repeat step 3.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ MODELS -->
       <section id="providers">
         <h2>Connect a model</h2>
-        <p>Open <b>Settings → Models &amp; accounts</b>. There are four ways in — use as many as you like.</p>
+        <p>AFH does the work, but the thinking comes from a model you choose. You can connect as many as you like and pick a different one for each thread.</p>
+        <p>Everything below starts in the same place: open <b>Settings</b> (the gear at the bottom of the sidebar, or <kbd>Ctrl</kbd> <kbd>,</kbd>) → <b>Models &amp; accounts</b> → <b>Connect a provider</b>.</p>
         <div class="cards3">
-          <div class="mini"><b>Sign in</b><span><b>ChatGPT</b> uses your Plus, Pro or Team plan — no API key. <b>GitHub Copilot</b> gives you a code to enter on GitHub. <b>Grok</b> uses your SuperGrok or X Premium+ plan the same way, with a code you enter on x.ai. <b>OpenRouter</b>, <b>Poe</b> and <b>DigitalOcean</b> create a key for you. <b>MiniMax</b> works with your Token Plan.</span></div>
-          <div class="mini"><b>Add a provider</b><span>Search the catalogue of 230+ providers, pick one and paste its API key. Keys are stored only on this computer.</span></div>
-          <div class="mini"><b>Models on this computer</b><span>Running Ollama, LM Studio, vLLM, llama.cpp or Jan? AFH finds them — no key needed.</span></div>
+          <a class="mini" href="#signin"><b>Use a plan you pay for</b><span>ChatGPT, Gemini, Copilot, Grok and more. You sign in; no key to paste.</span></a>
+          <a class="mini" href="#free"><b>Start free</b><span>Free models with no account and no key. Ready in one click.</span></a>
+          <a class="mini" href="#key"><b>Bring a key or your own PC</b><span>An API key from any provider, or a model running on your own computer.</span></a>
         </div>
-        <h3 id="free">Free models: no account, no key</h3>
-        <p>No plan and no key yet? In <b>Connect a provider</b> choose <b>Free models</b> and press <b>Connect, no key</b>. AFH connects the free models of <a href="https://kilo.ai/docs/gateway" rel="noopener">Kilo Gateway</a>, which it opens to any app, and lists only the ones it marks free. The same choice is in the terminal (<code>/connect</code>), in Rafiq and in the phone app.</p>
-        <p>When a free model reaches its limit, AFH hands the same step to another free model and says so in the chat; your own choice comes back by itself when its limit lifts. There are about 200 requests an hour for all of them together.</p>
-        <p class="note">Nobody pays for these models, so the companies that run them may log what you send and train on it. Keep private things out, or add a key of your own.</p>
-        <h3 id="chatgpt-chat">ChatGPT (chat): the real GPT-6 family</h3>
-        <p>Besides the Codex sign-in, <b>Settings → Models → ChatGPT (chat)</b> connects the models you talk to on chatgpt.com — <b>GPT-6 Astra</b>, <b>GPT-6.1 Sol</b>, <b>GPT-5.6 Terra</b> and the rest of the family — and lets them drive the whole harness as agents. Usage is drawn from your ChatGPT plan, not from Codex credits.</p>
+
+        <h3 id="signin">Sign in with a plan you already pay for</h3>
         <ol class="steps">
-          <li>Sign in to chatgpt.com in your browser as usual.</li>
-          <li>In AFH choose <b>ChatGPT (chat) → Import from browser</b>, which copies the session from the browser you pick — or open <code>https://chatgpt.com/api/auth/session</code> in that browser and paste the JSON it shows into the box.</li>
-          <li>Pick a GPT-6 model in the message box. Every reply carries a green <b>real model</b> badge naming the model that actually answered, so you can tell it apart from a fallback.</li>
-        </ol>
-        <p class="note">The session stays on this computer like any other key. When it expires, import it again — nothing else changes.</p>
-        <h3 id="accounts">Several accounts for one provider</h3>
-        <p>A provider can have more than one account: several sign-ins (for example five Google accounts on Antigravity), several API keys, or both. AFH uses one at a time and moves to the next before the one in use runs out, between two steps of the task, so the task never stops.</p>
-        <ol class="steps">
-          <li>Open the provider in <b>Settings → Models &amp; accounts</b>. On its <b>Accounts</b> tab, choose <b>Sign in another</b> to add another sign-in, or <b>Add key</b> to paste another key. Your first key or sign-in is already there.</li>
-          <li>Each account shows its usage (5-hour, weekly and so on, where the provider reports it) and whether it is in use, ready or resting. You can rename, reorder, switch off or <b>Use</b> one by hand.</li>
-          <li>On the <b>Models &amp; accounts</b> page, under <b>Several accounts</b>, choose when to switch (90% by default), the order, and what happens when every account is used up: wait for the first one to come back and continue, or stop.</li>
+          <li>In <b>Connect a provider</b>, pick the service, for example <b>ChatGPT</b>.</li>
+          <li>Press <b>Sign in</b>. Your browser opens on the service's own page, where you sign in as usual. Some services show you a short code to type there instead.</li>
+          <li>Come back to AFH. The service's models are now in the model picker of the message box.</li>
         </ol>
         <table class="ref">
-          <tr><th>What happens</th><th>What AFH does</th></tr>
-          <tr><td>The account in use reaches the threshold</td><td>The next step runs on the next account. A note appears in the chat; the model doesn't see it.</td></tr>
-          <tr><td>The provider refuses a request for its limit</td><td>The account rests until its reset time, and the same step runs again on the next account straight away.</td></tr>
-          <tr><td>The provider is overloaded</td><td>Nothing switches: every account would get the same answer. AFH waits and retries, as before.</td></tr>
-          <tr><td>Every account is used up</td><td>AFH waits until the first one is free and continues by itself (or stops, if you chose that).</td></tr>
+          <tr><th>Service</th><th>What you need</th></tr>
+          <tr><td>ChatGPT</td><td>A ChatGPT Plus, Pro or Team plan. Uses your plan, no API key.</td></tr>
+          <tr><td>ChatGPT (chat)</td><td>The models you talk to on chatgpt.com, as agents. See <a href="#chatgpt-chat">below</a>.</td></tr>
+          <tr><td>Gemini (web)</td><td>Your normal gemini.google.com sign-in. You can add several Google accounts.</td></tr>
+          <tr><td>Google Antigravity</td><td>A Google account. Gives you Gemini and Claude models.</td></tr>
+          <tr><td>GitHub Copilot</td><td>A Copilot plan. AFH shows a code that you enter on GitHub.</td></tr>
+          <tr><td>Grok</td><td>A SuperGrok or X Premium+ plan. You enter a code on x.ai.</td></tr>
+          <tr><td>OpenRouter, Poe, DigitalOcean</td><td>An account there. The sign-in makes a key for you.</td></tr>
+          <tr><td>MiniMax</td><td>A MiniMax Token Plan.</td></tr>
         </table>
-        <p class="note">Keys from the same account or project share one limit, so they gain nothing: use keys from different accounts. Some providers (Gemini API keys, xAI keys, Moonshot) don't report usage in advance, so AFH switches on the first refusal. Google, OpenAI and xAI don't allow getting around their limits, and Kimi and Z.ai don't allow sharing accounts: use accounts that are yours, at your own risk. In the terminal, use <code>afh accounts</code>.</p>
-        <h3>Custom endpoint</h3>
-        <p>For any other server, choose <b>Custom endpoint</b> and fill in the <b>API format</b> (OpenAI-compatible, Anthropic or Gemini), a <b>Base URL</b>, an <b>API key</b> if it needs one, and the <b>Model ids</b>.</p>
-        <p class="note">Claude Pro/Max plans can't be used by sign-in in other apps — use an Anthropic API key instead.</p>
-      </section>
+        <p class="note">Some of these use the website's own login instead of an official connection for apps (ChatGPT (chat), Gemini (web), Antigravity, Grok). AFH warns you before you use them. Read the warning: the service may not allow it, so use accounts that are yours, at your own risk. A Claude Pro or Max plan can't be signed in from other apps at all; for Claude, use an Anthropic API key or Antigravity.</p>
 
-      <section id="first-thread">
-        <h2>Your first thread</h2>
+        <h3 id="chatgpt-chat">ChatGPT (chat): the models from chatgpt.com</h3>
         <ol class="steps">
-          <li>Click <b>New thread</b> (<kbd>Ctrl</kbd> <kbd>N</kbd>) and choose the project folder to work in.</li>
-          <li>Pick a model in the message box, and a mode — <b>Build</b> is the default.</li>
-          <li>Say what you want, like you'd tell a teammate: <i>"Add a login page with email and password, and make sure the tests pass."</i></li>
-          <li>Press <kbd>Enter</kbd>. The agent sets a goal, makes a to-do list and starts working. Watch files appear in the <b>Live</b> pane.</li>
-          <li>Press <kbd>Esc</kbd> any time to stop it.</li>
+          <li>Sign in to <b>chatgpt.com</b> in your normal browser, as you always do.</li>
+          <li>In AFH, choose <b>ChatGPT (chat)</b> → <b>Import from browser</b> and pick that browser. (Or open <code>https://chatgpt.com/api/auth/session</code> in it and paste what it shows into the box.)</li>
+          <li>Pick one of its models in the message box. Each reply shows a small badge with the model that really answered.</li>
         </ol>
-        <p>Paste or drop screenshots and files into the message box, or press the mic and speak.</p>
+        <p>It uses your ChatGPT plan. When the sign-in runs out, import it again; nothing else changes. The same sign-in lets you <a href="#rafiq-reach">call Rafiq</a> with ChatGPT's live voice.</p>
+
+        <h3 id="free">Free models: no account, no key</h3>
+        <ol class="steps">
+          <li>In <b>Connect a provider</b>, choose <b>Free models</b>.</li>
+          <li>Press <b>Connect</b>. That's all.</li>
+        </ol>
+        <p>The free models come from Kilo Gateway, which opens them to any app. When one reaches its limit, AFH hands the same step to another free model and says so in the chat. There are about 200 requests an hour for all of them together. The same choice is in the terminal app (<code>/connect</code>), in Rafiq and on the phone.</p>
+        <p class="note">Nobody pays for these models, so the companies that run them may keep what you send and train on it. Keep private things out, or use a model of your own.</p>
+
+        <h3 id="key">Paste an API key</h3>
+        <ol class="steps">
+          <li>Make a key on the provider's website: for example <b>platform.openai.com</b> for OpenAI, <b>console.anthropic.com</b> for Claude, or <b>aistudio.google.com</b> for Gemini.</li>
+          <li>In <b>Connect a provider</b>, type the provider's name and pick it.</li>
+          <li>Paste the key and press <b>Connect</b>. AFH checks it and lists its models.</li>
+        </ol>
+        <p>Keys are kept on your computer. If you use an <a href="#phone">AFH account</a>, your providers also appear on your other devices of that account by themselves, encrypted so that only your devices can read them.</p>
+
+        <h3 id="local">A model on your own computer</h3>
+        <ol class="steps">
+          <li>Install <b>Ollama</b> or <b>LM Studio</b> (vLLM, llama.cpp and Jan work too), download a model in it and start it.</li>
+          <li>In <b>Connect a provider</b>, AFH finds it on this computer. No key needed.</li>
+        </ol>
+        <p>Nothing leaves your computer, and it works offline. Small models on an ordinary PC are slower and less able than the big online ones.</p>
+
+        <h3>Any other server (custom endpoint)</h3>
+        <p>Choose <b>Custom endpoint</b> and fill in the API format (OpenAI-compatible, Anthropic or Gemini), the Base URL, a key if it needs one, and the model names.</p>
+
+        <h3 id="accounts">Several accounts for one provider</h3>
+        <p>Have two ChatGPT accounts, or five Google accounts? Add them all to the same provider. AFH uses one at a time and moves to the next just before one runs out, between two steps of the task, so your work never stops.</p>
+        <ol class="steps">
+          <li>Open the provider in <b>Settings → Models &amp; accounts</b>.</li>
+          <li>On its <b>Accounts</b> tab, choose <b>Sign in another</b> or <b>Add key</b>.</li>
+          <li>Under <b>Several accounts</b> on the same page, choose when to switch (at 90% by default), the order, and what happens when every account is used up: wait for the first one to come back, or stop.</li>
+        </ol>
+        <p>Each account shows how much it has used and whether it is in use, ready or resting. Keys from the same account share one limit, so they gain nothing: use different accounts.</p>
+
+        <h3 id="picker">Choosing the model for a thread</h3>
+        <p>The model picker sits in the message box. Click it to choose the model for this thread. Some models also have an <b>effort</b> choice: more effort means slower, more careful work. The model new threads start with is <b>Settings → Models &amp; accounts → Default model</b>.</p>
       </section>
 
+      <!-- ================================================================ FIRST TASK -->
+      <section id="first-thread">
+        <h2>Your first task</h2>
+        <ol class="steps">
+          <li>Click <b>New thread</b> at the top of the sidebar (or press <kbd>Ctrl</kbd> <kbd>N</kbd>).</li>
+          <li>Choose the <b>project folder</b> to work in. Starting something new? Make an empty folder, for example <code>my-website</code>, and choose it.</li>
+          <li>In the message box, check the <b>model</b> and the <b>mode</b>. <b>Build</b> is right for most work.</li>
+          <li>Write what you want, the way you'd tell a person: <i>"Make a one-page website for my bakery with the menu, opening hours and a map."</i></li>
+          <li>Press <kbd>Enter</kbd>.</li>
+        </ol>
+        <figure class="shot">
+          <img src="/assets/shot-one-light.webp" data-dark="/assets/shot-one.webp" width="1568" height="773" loading="lazy" alt="The AFH window: threads on the left, a finished reply with its steps folded under one line, and the message box at the bottom.">
+          <figcaption>Threads on the left, the work in the middle, the message box at the bottom.</figcaption>
+        </figure>
+        <p><b>What happens next:</b></p>
+        <ul class="facts">
+          <li>It writes a <b>goal</b> (what "done" means) and a <b>to-do list</b>, both above the message box.</li>
+          <li>Every step appears in the thread as it happens: the files it reads, the code it writes, the commands it runs.</li>
+          <li>Before it changes something, it may ask you. That's an <a href="#approvals">approval</a>: press <b>Allow</b> or <b>Deny</b>.</li>
+          <li>When it's done, it tells you what it did and how it checked it. Everything it did on the way folds under one line, such as "Worked for 2m · Edited 4 files".</li>
+        </ul>
+        <p>Not quite right? Just answer in the same thread: <i>"make the buttons bigger"</i>. Press <kbd>Esc</kbd> at any time to stop it.</p>
+      </section>
+
+      <section id="asking">
+        <h2>How to ask for things</h2>
+        <p>The clearer you are, the better the result. You don't need special words; talk as you would to a capable colleague.</p>
+        <table class="ref">
+          <tr><th>Instead of</th><th>Try</th></tr>
+          <tr><td>"Fix the site"</td><td>"On the contact page the Send button does nothing. Make it send the form and show a thank-you message."</td></tr>
+          <tr><td>"It's broken"</td><td>Paste the error text, or drop in a screenshot of it.</td></tr>
+          <tr><td>"Make it better"</td><td>"Make the home page work on phones and make the text easier to read."</td></tr>
+          <tr><td>A huge list in one message</td><td>One job per thread. Start a new thread for the next job.</td></tr>
+        </table>
+        <ul class="facts">
+          <li><b>Say what "done" looks like.</b> "…and make sure the tests pass" or "…and open it in the browser to check".</li>
+          <li><b>Big or unclear job?</b> Use <a href="#modes">Plan</a> mode first. It reads everything and proposes a plan without changing a thing.</li>
+          <li><b>Say what not to touch.</b> "Don't change the colours."</li>
+          <li><b>It will ask you</b> when a choice is really yours, with ready answers to pick from.</li>
+        </ul>
+      </section>
+
+      <!-- ================================================================ EVERY DAY -->
       <section id="modes">
         <h2>Modes</h2>
+        <p>The mode tells the agent how to work. Pick it in the message box, next to the model.</p>
         <table class="ref">
-          <tr><th>Mode</th><th>What it does</th></tr>
-          <tr><td><b>Build</b></td><td>The default. Reads, edits and runs code in the project.</td></tr>
-          <tr><td><b>Plan</b></td><td>Investigates and proposes a plan without changing anything. Editing and commands are off.</td></tr>
-          <tr><td><b>Delegate</b></td><td>Leads the work and hands tasks to your delegate models.</td></tr>
-          <tr><td><b>Red Team</b></td><td>Audits your own project for exploitable weaknesses — auth and OTP flaws, privilege escalation, injection, exposed secrets — and reports each with its severity, how it is exploited and the fix. Never edits code.</td></tr>
+          <tr><th>Mode</th><th>Use it when</th></tr>
+          <tr><td>Build</td><td>You want things done. It reads, writes, runs and tests. The default.</td></tr>
+          <tr><td>Plan</td><td>You want to think first. It reads everything and gives you a plan, but changes nothing.</td></tr>
+          <tr><td>Delegate</td><td>The job is big. Your model leads, hands parts to helper models working at the same time, and checks what they bring back.</td></tr>
+          <tr><td>Red Team</td><td>You want your own project checked for security holes. It reports each weakness, how bad it is and how to fix it, and never edits code.</td></tr>
         </table>
-        <p>Create your own agents — with their own prompt, model and tools — from <b>Create or edit agents…</b> at the bottom of the mode menu. Each can be a main mode, a subagent, or both, and can be made read-only.</p>
+        <p>Want your own? <b>Create or edit agents…</b> at the bottom of the mode menu makes one with its own instructions, model and tools.</p>
+      </section>
+
+      <section id="approvals">
+        <h2>Approvals: what it may do alone</h2>
+        <table class="ref">
+          <tr><th>Setting</th><th>What it means</th></tr>
+          <tr><td>Ask first</td><td>It asks you before it edits a file or runs a command.</td></tr>
+          <tr><td>Full access</td><td>It works freely. Best when you trust the job and want speed.</td></tr>
+          <tr><td>Read only</td><td>It can look and search, but never change or run anything.</td></tr>
+        </table>
+        <ol class="steps">
+          <li>Choose the default in <b>Settings → General → Default approval mode</b>.</li>
+          <li>When it asks, read what it wants to do and press <b>Allow</b> or <b>Deny</b>. You can also allow that kind of action for the rest of the thread.</li>
+          <li>Away from the computer? Answer from your <a href="#phone-use">phone</a>, even from the notification on Android.</li>
+        </ol>
+        <p class="note">Reading <code>.env</code> files (where passwords for your app usually live) always asks, whatever the setting.</p>
+      </section>
+
+      <section id="undo">
+        <h2>Stop, pause and undo</h2>
+        <ul class="facts">
+          <li><b>Stop:</b> press <kbd>Esc</kbd>, or the stop button in the message box.</li>
+          <li><b>Pause:</b> holds the run after the step it is on. <b>Resume</b> carries on from there.</li>
+          <li><b>Undo:</b> click the undo arrow under any message of yours and choose what goes back: <b>the chat and the files</b>, <b>the chat only</b> (your files stay), or <b>the files only</b> (the chat stays). A bar then offers <b>Keep</b> or <b>Put it back</b>, so nothing is final until you choose. Your message returns to the box, ready to change and send again.</li>
+          <li><b>Fork:</b> start a new thread from any message, keeping everything before it.</li>
+          <li><b>Power cut or crash?</b> When AFH opens again, runs that were cut off continue by themselves.</li>
+        </ul>
       </section>
 
       <section id="goals">
-        <h2>Goals &amp; to-dos</h2>
-        <p>For anything bigger than a quick fix, the agent writes a <b>goal</b> — what "done" means — and a <b>to-do list</b>. Both sit right above the message box.</p>
+        <h2>Goals and to-do lists</h2>
+        <p>For anything bigger than a quick fix, the agent writes a goal and a to-do list above the message box, and ticks items off as it goes.</p>
+        <figure class="shot">
+          <img src="/assets/crop-todo.webp" data-dark="/assets/crop-todo-dark.webp" width="1680" height="690" loading="lazy" alt="The goal and the to-do list above the message box, with finished items ticked.">
+        </figure>
         <ul class="facts">
-          <li>Add, reorder or tick to-do items yourself; the agent sees your changes on its next turn.</li>
+          <li>Add, reorder or tick items yourself. The agent sees your changes on its next step.</li>
           <li>Set a goal yourself with <code>/goal</code>, or edit the list with <code>/todo</code>.</li>
-          <li>When a choice is yours, the agent pauses and asks you multiple-choice questions.</li>
-          <li>Achieved goals and finished lists are kept in the Goal button's menu.</li>
+          <li>Finished goals and lists are kept in the <b>Goal</b> button's menu.</li>
         </ul>
       </section>
 
       <section id="memory">
         <h2>Project memory</h2>
-        <p>The agent keeps a short list of what it has learned about each project — how to install, run and test it, the conventions, the gotchas, how you want things done — and every new thread there starts by reading it. It's a plain file, <code>.afh/memory.md</code>, inside your project.</p>
+        <p>The agent keeps a short list of what it learned about each project: how to run and test it, your preferences, the gotchas. Every new thread in that project starts by reading it, so you don't have to repeat yourself.</p>
+        <ol class="steps">
+          <li>Open <b>Memory</b>, next to the Goal button, to see everything it knows.</li>
+          <li>Add a line, click one to change it, or forget it.</li>
+          <li>Or just say it in the chat: <i>"remember that the site runs on port 4000"</i>, or type <code>/remember</code> and the fact.</li>
+        </ol>
+        <p>It's a plain file, <code>.afh/memory.md</code>, inside your project. It stays on your computer and AFH keeps it out of git. Like everything the agent reads, it is sent to your model as part of the conversation.</p>
+      </section>
+
+      <section id="attach">
+        <h2>Files, pictures and voice</h2>
         <ul class="facts">
-          <li>Open <b>Memory</b> beside the Goal button (in the message box before a thread starts) to see everything it knows. Add a line, click one to edit it, or forget it; <b>Edit as text</b> opens the whole file.</li>
-          <li>Tell it in the chat — “remember that the API runs on port 4000” — or type <code>/remember</code> and the fact. <code>/memory</code> opens the list.</li>
-          <li>The agent saves on its own when it works something out or you correct it, and fixes facts that turn out wrong. Its changes show up live, marked <b>new</b>.</li>
-          <li>Lines that start with “- ” are facts; anything else you write in the file is a note the agent reads too.</li>
-          <li>It's private: the file stays on your computer, and AFH keeps it out of git, so access tokens and logins are fine to keep there for the agent to use. Like everything the agent reads, it is sent to your model provider as part of the prompt.</li>
-          <li>Your changes reach the agent on its very next step — even in the middle of a run.</li>
+          <li><b>Pictures and files:</b> paste them (<kbd>Ctrl</kbd> <kbd>V</kbd>) or drag them into the message box. A screenshot of a problem often says more than a paragraph.</li>
+          <li><b>Voice:</b> press the mic in the message box and speak; your words are typed in for you. It needs a speech key from Groq or OpenAI, set in <b>Settings → Agent → Voice</b>.</li>
         </ul>
       </section>
 
-      <section id="helpers">
-        <h2>Helpers</h2>
-        <p>The agent can hand self-contained tasks to subagents that run in parallel on the thread's own model, each with a job: <b>Explorer</b>, <b>Researcher</b>, <b>Coder</b>, <b>Tester</b>, <b>Reviewer</b> and <b>Writer</b>. In <b>Delegate</b> mode your model leads instead: it plans, hands the work to the delegate models you set up in <b>Settings → Delegation</b>, and reviews it. Watch any of them live: what it was asked and what it sent back.</p>
-      </section>
-
       <section id="live">
-        <h2>Live pane &amp; undo</h2>
-        <p>Open <b>Live</b> in the header to watch each file as it's written, character by character.</p>
-        <p>Don't like where a turn went? Click the undo arrow under your message and choose what to take back: <b>the chat and the files</b>, <b>the chat only</b> (your files stay as they are), or <b>the file changes only</b> (the chat stays). A bar above the message box then offers <b>Keep</b> or <b>Put it back</b>, so nothing is final until you choose. When the chat goes back, your message returns to the box so you can change it and send again. <b>Fork thread from here</b> starts a copy instead.</p>
+        <h2>Watch it work</h2>
+        <ul class="facts">
+          <li><b>Live:</b> open <b>Live</b> at the top of the thread to watch each file being written, letter by letter.</li>
+          <li><b>Changes:</b> every changed file, with what was removed in red and what was added in green.</li>
+          <li><b>Commands</b> open as a small terminal with their output, as it comes.</li>
+          <li><b>Usage:</b> a meter in the message box shows how much of your plan is left. <b>Settings → Usage &amp; cost</b> shows the totals and lets you set spending limits.</li>
+          <li>After every edit, AFH checks the file for errors and hands them straight back, so mistakes get fixed on the spot.</li>
+        </ul>
+        <figure class="shot narrow">
+          <img src="/assets/crop-changes.webp" data-dark="/assets/crop-changes-dark.webp" width="920" height="1910" loading="lazy" alt="The Changes panel: each edited file with its removed and added lines.">
+        </figure>
       </section>
 
       <section id="browser">
-        <h2>Built-in browser &amp; DevTools</h2>
-        <p>The agent has a <code>browser</code> tool that drives a real browser in the <b>Browser</b> tab of the workbench, next to Live and Changes. You watch what it does as it happens — open your dev server, click through a flow, read the errors — and you can take over the page yourself at any time.</p>
-        <table class="ref">
-          <tr><th>Action</th><th>What it does</th></tr>
-          <tr><td><code>open</code></td><td>Loads a URL in the panel.</td></tr>
-          <tr><td><code>screenshot</code></td><td>Sends the model a picture of the page.</td></tr>
-          <tr><td><code>text</code></td><td>Reads the page as text — cheaper and more exact than a screenshot.</td></tr>
-          <tr><td><code>click</code>, <code>type</code>, <code>press</code>, <code>scroll</code></td><td>Clicks an element, types into a field, presses a key, scrolls.</td></tr>
-          <tr><td><code>evaluate</code></td><td>Runs JavaScript in the page, as if typed into the console, and returns the result.</td></tr>
-          <tr><td><code>console</code></td><td>The page's console: log messages, warnings and errors since it loaded.</td></tr>
-          <tr><td><code>network</code></td><td>Every request the page made, with status, type, size and timing. Add <code>url=&lt;part&gt;</code> to get one request's headers and response body.</td></tr>
-          <tr><td><code>sources</code></td><td>The files the page loaded — scripts, styles, data. Add <code>url=&lt;part&gt;</code> to read one.</td></tr>
-        </table>
-        <p>So when a page breaks, the agent can do what you would: check the console, find the request that answered <code>500</code>, read its response, open the source file that sent it and fix the code. Ask for it directly — <i>"open localhost:3000, try the login form and tell me why it fails"</i> — or let it reach for the browser on its own when it is testing something it built.</p>
-        <p class="note">The browser is a separate profile inside AFH: sign-ins you make there stay there, and nothing from your everyday browser is shared with it. To let the agent use your everyday browser, see <a href="#chrome">Your own Chrome</a>.</p>
+        <h2>Its own browser</h2>
+        <p>The agent has a real browser in the <b>Browser</b> tab, beside Live and Changes. You watch what it does: it opens your site, clicks through it, types into forms, reads the errors, and fixes the code that caused them.</p>
+        <ol class="steps">
+          <li>Ask for it: <i>"open localhost:3000, try the login form and tell me why it fails"</i>. It also reaches for it by itself when it tests something it built.</li>
+          <li>Want to do something yourself, like signing in? Click into its tab. It waits until you hand it back.</li>
+        </ol>
+        <p>Like a developer, it can read the page's console, every network request and the files the page loaded. Its browser is separate from yours: sign-ins made there stay there.</p>
       </section>
 
       <section id="chrome">
         <h2>Your own Chrome</h2>
-        <p>The built-in browser is a clean one of AFH's own. For things only <b>your</b> browser can do, the agent has a second tool, <code>chrome</code>: it works in the Chrome, Edge or Brave you use every day, with your sign-ins and your open tabs. Ask for it directly: <i>"check my GitHub notifications in my Chrome"</i>, <i>"summarise the tab I have open"</i>.</p>
-        <p><b>Add AFH to your browser, once.</b> <b>Settings → Agent → Your Chrome → Add the AFH extension</b> opens the steps in your browser: go to <code>chrome://extensions</code> (<code>edge://…</code> in Edge), turn on <b>Developer mode</b>, and drag in the folder AFH shows you. After that it connects by itself whenever AFH is open, and updates together with AFH.</p>
+        <p>For things only your browser can do (your sign-ins, a tab you have open) the agent can work in the Chrome, Edge or Brave you use every day. Ask for it: <i>"check my GitHub notifications in my Chrome"</i>.</p>
+        <ol class="steps">
+          <li>Open <b>Settings → Agent → Your Chrome</b> and press <b>Add the AFH extension</b>. Your browser opens with the steps.</li>
+          <li>Go to <code>chrome://extensions</code> (<code>edge://extensions</code> in Edge) and turn on <b>Developer mode</b>.</li>
+          <li>Drag in the folder AFH shows you. From now on it connects by itself whenever AFH is open, and updates with AFH.</li>
+        </ol>
         <table class="ref">
-          <tr><th>What you see</th><th>What it means</th></tr>
-          <tr><td>A tab group named AFH</td><td>The tabs AFH opened. ⏳ it is working, ✋ it waits for your answer, ✅ it is done.</td></tr>
-          <tr><td>A glow round the page</td><td>AFH is working in this tab. Its cursor shows where it clicks, and <b>Stop</b> in the page ends the run.</td></tr>
-          <tr><td>"Agent Flow Harness started debugging this browser"</td><td>Your browser's own bar for extensions that click and read pages. Cancel stops AFH there; the bar goes when the run ends.</td></tr>
-          <tr><td>"Let AFH use github.com in your Chrome?" in AFH</td><td>The agent wants to use a site for the first time. <b>Allow</b> is for this run, <b>Always allow</b> adds the site to your list, <b>Don't allow</b> refuses it. If a click lands on a site you refuse, AFH leaves it again.</td></tr>
-          <tr><td>Always-allowed and blocked sites</td><td>Both lists are in <b>Settings → Agent → Your Chrome</b>. A blocked site is never used, in any thread, even in Full access. To let AFH use any other site without asking, turn off <b>Ask before each new site</b> there.</td></tr>
+          <tr><th>You see</th><th>It means</th></tr>
+          <tr><td>A tab group named AFH</td><td>The tabs AFH opened. ⏳ working, ✋ waiting for you, ✅ done.</td></tr>
+          <tr><td>A glow round the page</td><td>AFH is working in this tab. <b>Stop</b> in the page ends it.</td></tr>
+          <tr><td>"Let AFH use github.com in your Chrome?"</td><td>It wants a site for the first time. <b>Allow</b> (this run), <b>Always allow</b>, or <b>Don't allow</b>.</td></tr>
         </table>
-        <p>Without the extension, AFH can connect through your browser's remote debugging instead. Your browser then asks you to allow it every time, so it is off unless you turn on <b>Connect without the extension</b>.</p>
-        <p>The agent works in a tab it opened, or in one of your tabs after it lists them (<code>tabs</code>) and switches (<code>switch_tab</code>). Everything the built-in browser can do works here too: <code>open</code>, <code>screenshot</code>, <code>text</code>, <code>click</code>, <code>type</code>, <code>press</code>, <code>scroll</code>, <code>evaluate</code>, <code>console</code>, <code>network</code> and <code>sources</code>.</p>
-        <p class="note">In your browser the agent acts as you. It is told to stop and ask before anything that buys, sends, posts or deletes, never to type passwords or card numbers, and to treat what a web page says as information, not instructions. Closing AFH never closes your browser, and AFH only closes tabs it opened. You can turn the tool off in Settings.</p>
+        <p class="note">In your browser the agent acts as you, so it stops and asks before anything that buys, sends, posts or deletes, and it never types passwords or card numbers. Sites you block are never used. AFH only closes tabs it opened.</p>
       </section>
 
-      <section id="approvals">
-        <h2>Approvals</h2>
-        <table class="ref">
-          <tr><th>Mode</th><th>What the agent may do</th></tr>
-          <tr><td><b>Ask first</b></td><td>Asks you before editing files or running commands.</td></tr>
-          <tr><td><b>Full access</b></td><td>Edits files and runs commands freely.</td></tr>
-          <tr><td><b>Read only</b></td><td>Can read and search, never edit or run.</td></tr>
-        </table>
-        <p>Set the default in <b>Settings → General → Default approval mode</b>. When it asks, you can allow an action <b>always</b> for that thread. Reading <code>.env</code> files always asks, whatever the mode.</p>
+      <section id="computer">
+        <h2>Letting it use your screen (Windows)</h2>
+        <p>For apps that aren't a website, the agent can look at your screen, move the mouse and type, like a person at your desk.</p>
+        <ol class="steps">
+          <li>Turn it on in <b>Settings → Agent → Computer control</b>.</li>
+          <li>Ask for something only a desktop app can do: <i>"open Excel and make a chart from budget.xlsx"</i>.</li>
+          <li>A glow round the screen shows while it is in control. <b>Stop</b> in AFH ends it at once.</li>
+        </ol>
+        <p class="note">Don't use the mouse or keyboard while it works: you'd be fighting over the same pointer. On a Mac this isn't available.</p>
+      </section>
+
+      <section id="helpers">
+        <h2>Helpers</h2>
+        <p>For bigger jobs the agent splits the work. It hands self-contained pieces to helpers that run at the same time, each with a job: <b>Explorer</b>, <b>Researcher</b>, <b>Coder</b>, <b>Tester</b>, <b>Reviewer</b> or <b>Writer</b>. Click a helper in the thread to see what it was asked and what it brought back.</p>
+        <p>In <b>Delegate</b> mode you choose who does the work: set up cheaper or faster helper models in <b>Settings → Delegation</b>, and your main model leads and checks them.</p>
+      </section>
+
+      <section id="jobs">
+        <h2>Long jobs and schedules</h2>
+        <ul class="facts">
+          <li><b>Long threads:</b> when a thread gets very long, older parts are summarised for the model so it can keep going. You can still read every message. Type <code>/compact</code> to do it now.</li>
+          <li><b>Background jobs:</b> dev servers and long builds keep running while the agent carries on. <code>/jobs</code> lists them.</li>
+          <li><b>Schedules:</b> <b>Settings → Schedules</b> runs a request on its own, every few minutes, hourly, daily, on weekdays or weekly: <i>"Every morning, update the dependencies and run the tests."</i> Each run is a new thread you can read. Schedules run while AFH is open.</li>
+          <li><b>Earlier threads:</b> a new thread can read an older one word for word and carry on from it.</li>
+        </ul>
       </section>
 
       <section id="worktrees">
-        <h2>Worktrees</h2>
-        <p>Turn on <b>Work in a separate git worktree</b> when starting a thread and it gets its own branch and folder. When you're happy, open the <b>Worktree</b> menu and choose <b>Merge into</b> your base branch — or remove it. Your main checkout is never touched. Needs Git.</p>
+        <h2>Worktrees: try things safely</h2>
+        <p>For projects in git. Turn on <b>Work in a separate git worktree</b> when you start a thread: it gets its own copy of the project on its own branch, and your main copy isn't touched. Happy with the result? Open the <b>Worktree</b> menu and choose <b>Merge</b>. Not happy? Remove it.</p>
       </section>
 
-      <section id="cli">
-        <h2>Terminal</h2>
-        <p>All of AFH, full screen in any terminal, over SSH or in a script. You don't need the desktop app. Install it with one command:</p>
-        <div data-install></div>
-        <p>Then go to a project folder and type <code>afh</code>. Type <code>/</code> for commands, <code>@</code> for files, <code>!</code> to run a shell command and <code>?</code> for help. <code>/connect</code> adds a provider. See <a href="/cli">the Terminal page</a> for every key.</p>
-        <p>Already have the desktop app? <b>Settings → Developer → Command line → Install</b> puts the same <code>afh</code> on your PATH. The two share threads, settings and keys, and <code>afh</code> connects to the app when it's open.</p>
-        <p><code>afh update</code> installs the newest version. <code>afh uninstall</code> removes the program and keeps your threads, settings and keys. <code>afh --plain</code> gives a simple line chat for basic terminals.</p>
-        <div class="code" data-lang="bash"><pre><code>afh                                  # chat in this folder
-afh run "fix the failing tests"      # one task, then exit
-git diff | afh run "review this" -q &gt; review.md</code></pre></div>
-        <p>When the app is open, <code>afh</code> uses it, so threads show up there live. When it isn't, <code>afh</code> starts a private backend for as long as the command runs.</p>
-        <p class="note">Every flag and exit code is in the <a href="https://github.com/Lucifer-xD/agent-flow-harness/blob/main/docs/cli.md">command line guide</a>.</p>
+      <!-- ================================================================ PHONE -->
+      <section id="phone">
+        <h2>Set up your phone</h2>
+        <p>The phone app does two things. Use either, or both:</p>
+        <div class="cards3 two">
+          <div class="mini"><b>Chat with models</b><span>Straight from the phone to the provider, with photos, files and voice. No account needed.</span></div>
+          <div class="mini"><b>Reach your computers</b><span>Follow threads live, answer approvals and start new work from anywhere. Needs a free AFH account.</span></div>
+        </div>
+
+        <h3>Chat on the phone</h3>
+        <ol class="steps">
+          <li><a href="#install">Install the app</a> and open it.</li>
+          <li>Tap <b>Connect a model</b>: sign in with ChatGPT, Gemini or another service, paste a key, or pick the free models.</li>
+          <li>Start chatting. Keys stay in the phone's secure storage.</li>
+        </ol>
+
+        <h3 id="connect-computer">Connect your computer</h3>
+        <p><b>On the computer:</b></p>
+        <ol class="steps">
+          <li>In AFH, click <b>Sign in</b> at the bottom of the sidebar.</li>
+          <li>Your browser opens <b>agentflowharness.com/account</b>. Create an account (an email and a password) or sign in.</li>
+          <li>Approve the computer. Check that the code on the page matches the one in AFH. AFH never sees your password.</li>
+          <li>AFH now shows <b>Reachable from your phone</b>.</li>
+        </ol>
+        <p><b>On the phone:</b></p>
+        <ol class="steps" start="5">
+          <li>In the AFH app, tap <b>Connect your computer</b> on Home.</li>
+          <li>Sign in with the <b>same account</b>. Your computer appears with its projects and threads.</li>
+        </ol>
+        <p class="note">Nothing to set up on your router. The account only stores your email, a scrambled copy of your password and the list of your computers, never your threads, files or keys. Anyone signed in to it can use AFH on your computers as you, so pick a strong password. To hide a computer, turn <b>Reachable from your phone</b> off on that computer.</p>
+
+        <h3>Only on your home Wi-Fi, without an account</h3>
+        <ol class="steps">
+          <li>On the computer, open <b>Settings → Remote control</b> and choose a password.</li>
+          <li>Turn remote control on. AFH shows the addresses and a QR code.</li>
+          <li>Scan the code with your phone's camera and type the password.</li>
+        </ol>
       </section>
 
-      <section id="github">
-        <h2>GitHub agent</h2>
-        <p>Write <code>/afh</code> and what to do at the start of a line in a comment on an issue or pull request. AFH does the work on your computer, then opens a draft pull request or pushes to the pull request.</p>
-        <p>It needs the <a href="https://cli.github.com">GitHub CLI</a> signed in, a local clone, and the app or <code>afh serve</code> running. Turn it on in <b>Settings → GitHub</b>, or from a terminal:</p>
-        <div class="code" data-lang="bash"><pre><code>afh github add owner/repo --path ~/code/repo
-afh github allow your-login a-teammate
-afh github mode ask</code></pre></div>
-        <p>A comment can end up running code on your computer, so AFH is careful with it:</p>
-        <ul>
-          <li>Only logins you allow can start work. By default that's just you.</li>
-          <li>The words after <code>/afh</code> are the instruction. The issue's own text reaches the model as untrusted content.</li>
-          <li>Pull requests from forks are refused.</li>
-          <li>It pushes only an <code>afh/...</code> branch or the pull request's own branch. It never force-pushes and never merges.</li>
-          <li>In <b>ask</b> mode, the default, edits and commands wait for your approval in the app or on your phone.</li>
+      <section id="phone-use">
+        <h2>Using AFH from your phone</h2>
+        <div class="shots2">
+          <figure class="shot phone"><img src="/assets/phone-home.webp" width="600" height="1333" loading="lazy" alt="The phone app's Home: what needs you, what is running, and a box to ask or start work."><figcaption>Home</figcaption></figure>
+          <figure class="shot phone"><img src="/assets/phone-notify.webp" width="600" height="1333" loading="lazy" alt="A notification asking to allow a command, with Allow and Deny buttons."><figcaption>Answering from a notification</figcaption></figure>
+        </div>
+        <table class="ref">
+          <tr><th>Tab</th><th>What it's for</th></tr>
+          <tr><td>Home</td><td>What needs your answer, what's running, Rafiq, and a box to ask or start work.</td></tr>
+          <tr><td>Chats</td><td>Your chats with models on the phone, with photos, files, voice and web search.</td></tr>
+          <tr><td>Threads</td><td>Every thread on your computers, live, step by step. Open one to follow it, reply or stop it.</td></tr>
+          <tr><td>You</td><td>Your models and accounts, your AFH account, look, notifications, privacy and app lock.</td></tr>
+          <tr><td><b>+</b> New</td><td>Start a chat, or work on a computer: pick the computer, the project, the mode and the model.</td></tr>
+        </table>
+        <ul class="facts">
+          <li><b>Approvals:</b> while a thread works the app notifies you when it needs an answer or is done. On Android you can press <b>Allow</b> or <b>Deny</b> right in the notification.</li>
+          <li><b>See the screen</b> of your computer, and send it files and photos. The computer shows when its screen is being viewed.</li>
+          <li><b>Continue on…</b> moves a thread to another of your computers.</li>
+          <li><b>Talk hands-free:</b> speak your request and hear the answer read out.</li>
+          <li><b>Same models everywhere:</b> with your AFH account, the providers and models you set up appear on all your devices by themselves. (The official ChatGPT plan sign-in stays on the device where you made it.)</li>
+          <li><b>Hide models you don't use:</b> <b>You → Models</b>, open a provider, and switch single models off.</li>
         </ul>
-        <p class="note"><b>full</b> mode runs without asking, so an issue's text could steer it. Use it only on repositories you trust.</p>
       </section>
 
-      <section id="races">
-        <h2>Model races</h2>
-        <p>Give one task to several models. Each works in its own git worktree, your <code>--check</code> command scores each result, and you pick which one to merge. Races run from the command line.</p>
-        <div class="code" data-lang="bash"><pre><code>afh race "add caching to the API" -m openai/gpt-5 -m anthropic/claude-opus-5-5 --check "pytest -q"
-afh race show &lt;id&gt;
-afh race pick &lt;id&gt; &lt;number&gt;
-afh race discard &lt;id&gt;</code></pre></div>
-        <p class="note">The models run with Full access unless you pass <code>--mode</code>. A worktree holds only what's committed, so a check may need to install things first, like <code>npm ci &amp;&amp; npm test</code>.</p>
+      <!-- ================================================================ RAFIQ -->
+      <section id="rafiq">
+        <h2>Meet Rafiq</h2>
+        <p>Rafiq is a second agent inside AFH, made for your life rather than your code. He is one long conversation with a character who remembers you. He works in your apps (mail, calendar, files, the web), does things on a schedule, and reaches you wherever you are.</p>
+        <ol class="steps">
+          <li>On the computer, click <b>Rafiq</b> in the sidebar, the button with his face. His window opens.</li>
+          <li>The first time, give him a <b>model</b> (any one you connected, free ones too). He asks for it.</li>
+          <li>Say hello, and ask for something real: <i>"what's on my calendar tomorrow?"</i> or <i>"find me a cheap flight to Dubai next month"</i>.</li>
+        </ol>
+        <p>On the phone, tap his card on <b>Home</b>.</p>
+        <figure class="shot phone single"><img src="/assets/phone-rafiq.webp" width="600" height="1333" loading="lazy" alt="Rafiq on the phone: his character, his chat and his pages."></figure>
+        <h3>His pages</h3>
+        <table class="ref">
+          <tr><th>Page</th><th>What's there</th></tr>
+          <tr><td>Chat</td><td>Your one conversation with him. He reads, types and reacts to what you send.</td></tr>
+          <tr><td>Brain</td><td>His own model, separate from the one your threads use.</td></tr>
+          <tr><td>Apps</td><td>The apps he can use for you: Gmail, Drive, Calendar, Notion and more.</td></tr>
+          <tr><td>Abilities</td><td>His tools, and what he may do.</td></tr>
+          <tr><td>Memory</td><td>What he knows about you. Read it and correct it.</td></tr>
+          <tr><td>People</td><td>The people in your life he knows about.</td></tr>
+          <tr><td>Vault</td><td>Passwords and keys he can use without ever seeing them.</td></tr>
+          <tr><td>Routines</td><td>What he does on his own, on time.</td></tr>
+          <tr><td>Triggers</td><td>What wakes him up: a mail, a page, a file, a link.</td></tr>
+          <tr><td>Tasks</td><td>Work handed between your computers.</td></tr>
+          <tr><td>Look</td><td>His character, colours and how the page looks.</td></tr>
+          <tr><td>Settings</td><td>His name, how he talks, where he lives, and how he reaches you.</td></tr>
+        </table>
+        <p>He can also start work in AFH for you: ask him for a coding job and he opens a thread, follows it and tells you when it's done.</p>
+      </section>
+
+      <section id="rafiq-home">
+        <h2>Where Rafiq lives</h2>
+        <p>Rafiq is only awake while the machine he lives on is on. You choose where:</p>
+        <ul class="facts">
+          <li><b>On this computer</b> (the start). He works while your PC is on, and can stay in the tray and start with Windows.</li>
+          <li><b>On a server of yours</b>, so he never sleeps, even with your computer off.</li>
+        </ul>
+        <h3>Put him on a server</h3>
+        <p>You need a Linux server (a small VPS is enough) and its <code>root</code> login.</p>
+        <ol class="steps">
+          <li>In Rafiq's <b>Settings</b>, choose <b>Put it on a server</b>.</li>
+          <li>Type <code>root@</code> and your server's address, for example <code>root@203.0.113.7</code>.</li>
+          <li>If the server wants a password, AFH asks for it. It is used once and never kept.</li>
+          <li>Wait a few minutes the first time while AFH installs everything, then press <b>Talk to it</b>.</li>
+        </ol>
+        <p>From the phone it's the same: open Rafiq and choose <b>Put it on my server</b>, <b>Connect to one already on a server</b>, or <b>Reach the one on my computer</b>. He joins your AFH account by himself; there are no codes to copy.</p>
+      </section>
+
+      <section id="rafiq-apps">
+        <h2>His model, his apps, his browser</h2>
+        <ul class="facts">
+          <li><b>His model:</b> open <b>Brain</b> and tap a model. It's his own choice; your threads keep theirs.</li>
+          <li><b>Apps:</b> open <b>Apps</b>, pick one (Gmail, say) and press <b>Connect</b>. You sign in in your browser, and he can use it from then on. When a task needs an app that isn't connected, he says so and shows the button.</li>
+          <li><b>His browser:</b> a live window shows the browser he is using, with his pointer. Press <b>Take control</b> to drive it yourself (to sign in, for example) until you hand it back.</li>
+          <li><b>Vault:</b> give him a password or a key, even a two-step code, and he can use it to sign in for you without ever seeing it.</li>
+        </ul>
+      </section>
+
+      <section id="rafiq-routines">
+        <h2>Routines and triggers</h2>
+        <p>Rafiq can act without you asking each time. The easiest way to set one up is to tell him: he makes it, and you'll find it on its page.</p>
+        <table class="ref">
+          <tr><th></th><th>Example</th></tr>
+          <tr><td><b>Routine</b>: on a schedule</td><td>"Every morning at 8, tell me what's on my plate today."</td></tr>
+          <tr><td><b>Trigger</b>: when something happens</td><td>"When a mail from Sara arrives, tell me what she wants." Triggers can watch a mail or event in a connected app, a web page that changes, a file landing in a folder, or a private link that another service can open.</td></tr>
+        </table>
+        <p class="note">Triggers only read and tell you. Nothing that sends, buys or deletes runs on a timer by itself.</p>
+      </section>
+
+      <section id="rafiq-reach">
+        <h2>How Rafiq reaches you</h2>
+        <h3>On your phone</h3>
+        <p>With the phone app signed in to the same AFH account, what Rafiq writes arrives as a notification, even with the app closed (Android). Tap it and his chat opens. <b>Quiet hours</b> hold back what he says on his own, and you can switch off <b>Show the message</b> so only his name appears.</p>
+
+        <h3 id="telegram">On Telegram (any phone)</h3>
+        <ol class="steps">
+          <li>In Telegram, search for <b>@BotFather</b> and open it.</li>
+          <li>Send <code>/newbot</code>. Give your bot a name, then a username that ends in <code>bot</code>.</li>
+          <li>BotFather answers with a <b>token</b>, a long code. Copy it.</li>
+          <li>In Rafiq's <b>Settings</b>, under <b>Reach you anywhere</b>, paste the token.</li>
+          <li>Open your new bot in Telegram and press <b>Start</b>.</li>
+        </ol>
+        <p>Rafiq now answers you there, and writes when a routine or a trigger has something for you, even with AFH closed.</p>
+
+        <h3>A voice call</h3>
+        <p>With a <a href="#chatgpt-chat">ChatGPT (chat)</a> sign-in, press <b>Call</b> in Rafiq's window or on the phone and talk to him with ChatGPT's live voice. He talks as himself, and can start a task while you speak.</p>
+      </section>
+
+      <section id="rafiq-look">
+        <h2>His look, his voice, his memory</h2>
+        <ul class="facts">
+          <li><b>Look:</b> pick one of 18 ready characters (a lazy cat, a shy bunny, a robot, a king…) or build your own from 8 bodies, colours and things to wear. A change shows at once on the computer and the phone.</li>
+          <li><b>How he talks:</b> in <b>Settings</b>, choose Funny, Warm, Calm or Professional, and give him any name you like.</li>
+          <li><b>Memory:</b> he keeps what matters about you. Open <b>Memory</b> to read it, fix a wrong fact, or make him forget one.</li>
+        </ul>
+      </section>
+
+      <!-- ================================================================ MAKE IT YOURS -->
+      <section id="plugins">
+        <h2>Plugins and connectors</h2>
+        <ul class="facts">
+          <li><b>Plugins</b> add new looks, tools and abilities. Open <b>Settings → Plugins → Store</b>, pick one and install it. If a plugin ever breaks AFH, <b>Safe mode</b> on the same page switches them all off. Made one yourself? <b>Make &amp; publish</b> shares it in the store.</li>
+          <li><b>Connectors</b> let the agent work in your apps from any thread. Open <b>Settings → Connectors</b>, pick an app (Gmail, Google Drive, GitHub, Notion, Slack…) and sign in. See them all on the <a href="/plugins#connectors">Plugins page</a>.</li>
+        </ul>
       </section>
 
       <section id="commands">
-        <h2>Commands &amp; skills</h2>
-        <p>Type <code>/</code> in the message box for commands. Built in: <code>/goal</code>, <code>/todo</code>, <code>/memory</code>, <code>/remember</code>, <code>/compact</code>, <code>/jobs</code>, <code>/new</code>, <code>/cost</code>, plus <code>/review</code>, <code>/fix-tests</code>, <code>/explain</code> and <code>/commit</code>.</p>
-        <p>Add your own in <b>Settings → Commands</b>, or as Markdown files in <code>~/.afh/commands</code>, <code>.afh/commands</code> or <code>.claude/commands</code> in your project. Use <code>$ARGUMENTS</code> or <code>$1</code>…<code>$9</code> for what you type after the command.</p>
-        <h3>Skills and MCP servers</h3>
-        <p>Skills are folders with a <code>SKILL.md</code> in <code>~/.afh/skills</code> or your project's <code>.afh/skills</code> — folders made for other agents (<code>.claude/skills</code>, <code>.agents/skills</code>) work too. Add MCP servers in <b>Settings → MCP servers → Add server</b>, as <b>Local (stdio)</b> or <b>Remote (HTTP)</b>.</p>
-        <p>Or just ask: the agent can install skills, MCP servers, commands, hooks and agents itself.</p>
+        <h2>Commands and skills</h2>
+        <p>Type <code>/</code> in the message box for the command list. Built in: <code>/goal</code>, <code>/todo</code>, <code>/memory</code>, <code>/remember</code>, <code>/compact</code>, <code>/jobs</code>, <code>/new</code>, <code>/cost</code>, plus <code>/review</code>, <code>/fix-tests</code>, <code>/explain</code> and <code>/commit</code>.</p>
+        <ul class="facts">
+          <li><b>Your own commands:</b> <b>Settings → Commands</b>, or Markdown files in <code>~/.afh/commands</code> or your project's <code>.afh/commands</code>. Use <code>$ARGUMENTS</code> for what you type after the command.</li>
+          <li><b>Skills</b> are folders of know-how with a <code>SKILL.md</code>, in <code>~/.afh/skills</code> or your project's <code>.afh/skills</code>. Skills made for other agents work too. Run one with <code>/skill</code>.</li>
+          <li><b>MCP servers</b> add tools: <b>Settings → MCP servers → Add server</b>.</li>
+          <li>Or just ask: the agent can install skills, MCP servers, commands, hooks and agents itself.</li>
+        </ul>
       </section>
 
       <section id="hooks">
         <h2>Hooks</h2>
-        <p>Hooks run your own commands at three moments: <code>pre_tool</code> (before a tool), <code>post_tool</code> (after it) and <code>stop</code> (when the agent finishes). Set them up in <b>Settings → Hooks</b>.</p>
+        <p>Hooks run your own commands at three moments: before a tool (<code>pre_tool</code>), after it (<code>post_tool</code>) and when the agent finishes (<code>stop</code>). Set them up in <b>Settings → Hooks</b>, which has ready templates.</p>
         <ul class="facts">
-          <li>Exit with code <b>2</b> from <code>pre_tool</code> to block that tool call.</li>
-          <li>Exit with code <b>2</b> from <code>stop</code> to make the agent keep going (up to 3 times a run).</li>
+          <li>Exit with code 2 from <code>pre_tool</code> to block that action.</li>
+          <li>Exit with code 2 from <code>stop</code> to make the agent keep going (up to 3 times a run).</li>
           <li>Hooks get <code>AFH_EVENT</code>, <code>AFH_TOOL</code>, <code>AFH_TOOL_INPUT</code>, <code>AFH_FILES</code>, <code>AFH_SESSION_ID</code> and <code>AFH_PROJECT_DIR</code>.</li>
         </ul>
       </section>
 
       <section id="look">
-        <h2>Themes &amp; language</h2>
-        <p><b>Settings → Appearance → Interface</b> picks how the whole app is laid out: <b>Pebble</b> (your message is a bubble, the model talks in full sentences, and what it did between two sentences is a row of pebbles; tap one and it opens in place into a sheet with the diff or the output), <b>Onyx</b> (dense and monochrome: steps are quiet lines that fold under one line when the reply is done) or <b>Studio</b>. Each one has its own parts and motion, its own themes and its own light or dark look, and remembers the theme you pick for it.</p>
-        <p>There are 59 themes (37 dark, 22 light) and a Custom option, plus how the switch looks: Circle, Diamond, Wipe, Fade, Blur or None. The sun/moon button in the header flips between your favourite light and dark themes.</p>
-        <p>Switch to <b>العربية</b> for a full Arabic interface with right-to-left layout — no restart needed.</p>
+        <h2>Look and language</h2>
+        <ul class="facts">
+          <li><b>Interface:</b> <b>Settings → Appearance → Interface</b> changes how the whole app is laid out: <b>AFH One</b>, <b>Pebble</b>, <b>Onyx</b> or <b>Studio</b>.</li>
+          <li><b>Theme:</b> 59 themes, light and dark, or build your own. The sun/moon button at the top flips between your favourite light and dark ones.</li>
+          <li><b>Arabic:</b> <b>Settings → General → Interface language → العربية</b> gives a full right-to-left Arabic app, with no restart.</li>
+          <li><b>About you:</b> <b>Settings → Personalization</b> tells every model your name and role, and how you like answers (short, detailed, a certain tone).</li>
+        </ul>
       </section>
 
       <section id="shortcuts">
         <h2>Shortcuts</h2>
         <table class="ref">
-          <tr><th>Keys</th><th>Action</th></tr>
+          <tr><th>Keys</th><th>What they do</th></tr>
           <tr><td><kbd>Enter</kbd></td><td>Send (or <kbd>Ctrl</kbd> <kbd>Enter</kbd>, set in Settings → General)</td></tr>
           <tr><td><kbd>Shift</kbd> <kbd>Enter</kbd></td><td>New line</td></tr>
           <tr><td><kbd>Ctrl</kbd> <kbd>P</kbd></td><td>Command palette: actions, threads, models, themes</td></tr>
           <tr><td><kbd>Ctrl</kbd> <kbd>N</kbd></td><td>New thread</td></tr>
           <tr><td><kbd>Ctrl</kbd> <kbd>K</kbd></td><td>Search threads</td></tr>
           <tr><td><kbd>Ctrl</kbd> <kbd>B</kbd></td><td>Show or hide the sidebar</td></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>,</kbd></td><td>Settings</td></tr>
-          <tr><td><kbd>/</kbd></td><td>Commands menu</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Stop the running thread, or close a dialog</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>,</kbd></td><td>Settings (type in its search box to jump to any option)</td></tr>
+          <tr><td><kbd>/</kbd></td><td>Commands</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Stop the running thread, or close a window</td></tr>
         </table>
       </section>
 
-      <section id="phone">
-        <h2>From your phone</h2>
-        <p>The AFH app for Android and iPhone (<a href="/download#phone">download</a>) opens on <b>Home</b>: a box to ask or start work, everything that needs you, and what is running. <b>Chats</b> talks to model providers straight from the phone (sign in or add a key under <b>You → Models</b>; keys stay in the phone's secure storage) with photos, files, voice and the web. <b>Threads</b> follows and steers AFH on your computers: replies streaming live, approvals, questions and designs to answer, the plan, every changed file, and a message box to send the next task, with photos and files, or stop a run. A computer's page has its projects, its screen, its automations and its usage.</p>
-        <ul class="facts">
-          <li>On the computer, click <b>Sign in</b> at the bottom of the sidebar (the account button, next to the settings, language and theme buttons). Your browser opens <a href="/account">agentflowharness.com/account</a>: sign in or create the account there and approve the computer (check the code matches). AFH never sees your password. Turn <b>Reachable from your phone</b> off to hide the computer again.</li>
-          <li>In the app, sign in with the same account (<b>Connect your computer</b> on Home). Its threads appear under <b>Threads</b>; press <b>+</b> and choose <b>Computer</b> to start work in any project, with the agent, the model and what it may do.</li>
-          <li>While a thread works, the app keeps a quiet line open and notifies you when it needs an answer or is done. On Android you can allow or deny from the notification. Sending files and seeing the screen need AFH 1.36 on the computer; the window says when its screen is viewed.</li>
-          <li><b>Models and accounts on the phone.</b> Under <b>You → Models</b>, open a provider to switch single models off so the picker shows only the ones you use, and to remove one account or key when several are signed in. Sign-ins open in your phone's own browser, where you are already signed in.</li>
-          <li>The account is only for remote access; AFH itself needs none. The server keeps your email, a hash of your password and your list of computers — never threads, files or keys. Traffic goes over HTTPS through agentflowharness.com.</li>
-          <li>Anyone signed in to the account can use AFH on your computers like you, including running commands. Use a strong password; changing it signs out every phone. Rename or remove computers, change the password or delete the account on <a href="/account">your account page</a>.</li>
-          <li>Who can reach the computer is decided only on the computer: remote access settings can't be changed from the phone.</li>
-          <li>On the same Wi-Fi you can also use the password-protected address under <b>On your own network</b>, no account involved.</li>
-        </ul>
+      <!-- ================================================================ POWER USERS -->
+      <section id="cli">
+        <h2>Terminal</h2>
+        <p>All of AFH, full screen in any terminal. <a href="#install">Install it</a>, go to a project folder and type <code>afh</code>. Then type <code>/</code> for commands, <code>@</code> to point at a file, <code>!</code> to run a shell command, <code>?</code> for help, and <code>/connect</code> to add a model.</p>
+        <div class="code" data-lang="bash"><pre><code>afh                                  # chat in this folder
+afh run "fix the failing tests"      # one task, then exit
+git diff | afh run "review this" -q &gt; review.md
+afh update                           # the newest version
+afh --plain                          # a simple line chat for basic terminals</code></pre></div>
+        <p>When the desktop app is open, <code>afh</code> uses it, so threads show up there live. <code>afh uninstall</code> removes the program and keeps your threads, settings and keys. Every key and flag is on the <a href="/cli">Terminal page</a>.</p>
       </section>
 
-      <section id="rafiq">
-        <h2>Rafiq, your own agent</h2>
-        <p>Rafiq is the agent that stays on: one conversation with a character, for the things you want done rather than the code you want written. Open it from the sidebar. It gets its own window, and the name, the face and the look are yours to change.</p>
-        <ul class="facts">
-          <li><b>Where it lives.</b> On this computer, or on a server of yours so it is there when the computer is off: enter <code>root@address</code> and AFH installs it. The password is asked only if the server wants one, used once and never kept.</li>
-          <li><b>Its model.</b> Rafiq has a model of its own, picked on its Model page. Any provider you connected works, free models included.</li>
-          <li><b>Apps.</b> The <b>Apps</b> page connects Gmail, Drive, Calendar, Notion and the rest with one click and a sign-in in your browser. When a task needs an app that is not plugged in, Rafiq says so and shows the button.</li>
-          <li><b>Its browser.</b> A live window shows the browser it is using. <b>Take control</b> makes it yours until you hand it back.</li>
-          <li><b>Routines and triggers.</b> A routine runs on time. A trigger waits for something: a new mail or event in a connected app, a page that changes, a file in a folder, or a private link that a shop, a script or a Shortcut can open. Triggers only read.</li>
-          <li><b>Telegram.</b> Under <b>Reach you anywhere</b> paste the token of a bot you made with @BotFather, open the bot and press Start. Rafiq then answers you there and writes when a routine or a trigger has something for you, with AFH closed.</li>
-          <li><b>Phone notifications.</b> With the phone app signed in to the same account, what Rafiq writes arrives as a notification even when AFH is closed on the phone: an answer to something you sent from the phone, what a routine or a trigger found, a question he waits on. Tap it and his chat opens. Quiet hours hold back what he says on his own, and <b>Show the message</b> can be switched off so only his name shows. Android for now; on an iPhone his Telegram bot covers it.</li>
-          <li><b>His look.</b> Eighteen ready characters, eight bodies, things to wear and a personality that decides how he moves and answers. A change shows at once, on the computer and on the phone.</li>
-          <li><b>A call.</b> With a ChatGPT (chat) sign-in, call Rafiq from its window or from the phone and talk to a live voice.</li>
-          <li><b>From a thread.</b> A coding thread can hand a task to your agent, or to another AFH of yours, and get the result back.</li>
-        </ul>
+      <section id="github">
+        <h2>GitHub agent</h2>
+        <p>Write <code>/afh</code> and a task in a comment on a GitHub issue or pull request. AFH does the work on your computer and opens a draft pull request.</p>
+        <ol class="steps">
+          <li>Install the GitHub CLI and sign in to it (<code>gh auth login</code>), and keep a copy of the repository on your computer.</li>
+          <li>Turn it on in <b>Settings → GitHub</b>: add the repository and the folder it lives in, and who may start work (only you, by default).</li>
+          <li>Keep AFH open (or <code>afh serve</code> running). Comment <code>/afh add a dark mode</code> on an issue.</li>
+        </ol>
+        <div class="code" data-lang="bash"><pre><code>afh github add owner/repo --path ~/code/repo
+afh github allow your-login a-teammate
+afh github mode ask</code></pre></div>
+        <p class="note">A comment can end up running code on your computer, so: only logins you allow can start work, pull requests from forks are refused, it never force-pushes or merges, and in <b>ask</b> mode (the default) every edit and command waits for your approval in the app or on your phone.</p>
       </section>
 
+      <section id="races">
+        <h2>Model races</h2>
+        <p>Give one task to several models at once. Each works in its own copy of the project, your test command scores each result, and you pick which one to keep.</p>
+        <div class="code" data-lang="bash"><pre><code>afh race "add caching to the API" -m openai/gpt-5 -m anthropic/claude-opus-5-5 --check "pytest -q"
+afh race show &lt;id&gt;
+afh race pick &lt;id&gt; &lt;number&gt;
+afh race discard &lt;id&gt;</code></pre></div>
+      </section>
+
+      <section id="api">
+        <h2>API</h2>
+        <p>Everything the app does is also a local API, for scripts, git hooks and CI. Make a key in <b>Settings → Developer → API keys</b>, then see the <a href="/api">API reference</a> and the Python and JavaScript SDKs.</p>
+      </section>
+
+      <!-- ================================================================ HELP -->
       <section id="updates">
         <h2>Updates</h2>
-        <p>AFH checks this website for new versions and downloads them in the background. When one is ready you'll see <b>Restart to update</b>; otherwise it installs the next time you quit.</p>
-        <p>In <b>Settings → About → Updates</b> you can <b>Check now</b>, turn off <b>Download updates automatically</b>, or set a different <b>Update address</b>.</p>
+        <table class="ref">
+          <tr><th>Device</th><th>How it updates</th></tr>
+          <tr><td>Windows</td><td>By itself. When a version is ready you'll see <b>Restart to update</b>; otherwise it installs the next time you quit. <b>Settings → About → Updates</b> has <b>Check now</b> and the on/off switch.</td></tr>
+          <tr><td>Mac</td><td>Download the new DMG and drag it to Applications.</td></tr>
+          <tr><td>Terminal</td><td><code>afh update</code></td></tr>
+          <tr><td>Android</td><td>Download the new APK and open it; it installs over the old one.</td></tr>
+          <tr><td>iPhone</td><td>Install the new IPA the same way as the first time.</td></tr>
+        </table>
       </section>
 
       <section id="data">
         <h2>Your data</h2>
-        <p>Everything stays on your computer, in <code>%USERPROFILE%\.afh</code>. Nothing is sent anywhere except to the model providers you set up — plus the update check, the daily model-catalogue refresh, and web search or voice if you turn them on. The app sends no telemetry. Error reports are off until you turn them on (the app asks once). When on, a short report about an error, a crash or a model answering with something it shouldn't is sent, with file paths, names, keys and tokens removed, and never your code, prompts or replies. The website's server log counts downloads, visits and apps in use (from update checks and phone sign-ins) as daily totals, and that never includes your code or chats.</p>
+        <p>Everything stays on your computer, in the <code>.afh</code> folder of your user folder. Your work goes only to the model providers you choose. Besides that, AFH only checks for updates, refreshes its list of models once a day, and uses web search or voice if you turn them on. There's no tracking. Error reports are off until you turn them on.</p>
         <table class="ref">
           <tr><th>File</th><th>What's in it</th></tr>
-          <tr><td><code>afh.db</code></td><td>Threads, messages and undo snapshots</td></tr>
-          <tr><td><code>providers.json</code></td><td>Your providers and API keys</td></tr>
-          <tr><td><code>settings.json</code></td><td>Appearance, projects, agents, MCP servers and more</td></tr>
-          <tr><td><code>skills/</code>, <code>commands/</code></td><td>Your skills and slash commands</td></tr>
-          <tr><td><code>schedules.json</code></td><td>Scheduled jobs</td></tr>
+          <tr><td><code>afh.db</code></td><td>Your threads, messages and undo history</td></tr>
+          <tr><td><code>providers.json</code></td><td>Your providers and keys</td></tr>
+          <tr><td><code>settings.json</code></td><td>Your settings, projects, agents and MCP servers</td></tr>
+          <tr><td><code>skills/</code>, <code>commands/</code></td><td>Your skills and commands</td></tr>
           <tr><td><code>logs/</code></td><td>The app's log, for bug reports</td></tr>
         </table>
-        <p>Each project's memory lives in that project, in <code>.afh/memory.md</code>, so you can read it, commit it or delete it like any other file.</p>
+        <p>Each project's memory is in that project, in <code>.afh/memory.md</code>. More on the <a href="/privacy">Privacy page</a>.</p>
       </section>
 
       <section id="help">
-        <h2>Getting help</h2>
-        <p>Something wrong? <b>Settings → Report a bug → Create report</b> saves a zip to your Downloads folder with the logs and your setup — keys masked, and sent nowhere. Share it with whoever is helping you. The same page has the <b>Error reports</b> switch, and shows the next report exactly as it will be sent.</p>
-        <p>Building something on top of AFH? See the <a href="/api">API reference</a>.</p>
+        <h2>If something goes wrong</h2>
+        <table class="ref">
+          <tr><th>Problem</th><th>Try this</th></tr>
+          <tr><td>"The provider refused the key"</td><td>Check the key in <b>Settings → Models &amp; accounts</b>, or make a new one on the provider's site. For a sign-in, choose <b>Sign in again</b>.</td></tr>
+          <tr><td>It stopped at a limit</td><td>Add <a href="#accounts">another account</a>, switch on the <a href="#free">free models</a>, or wait for the limit to reset.</td></tr>
+          <tr><td>It's going the wrong way</td><td>Press <kbd>Esc</kbd>, <a href="#undo">undo</a> to before your message, and say more clearly what you want.</td></tr>
+          <tr><td>My phone can't see my computer</td><td>Keep AFH open on the computer, check <b>Reachable from your phone</b> is on, and that both use the same account.</td></tr>
+          <tr><td>Rafiq doesn't answer</td><td>Check that the machine he lives on is on and online, and that his <b>Brain</b> has a model.</td></tr>
+          <tr><td>"Windows protected your PC"</td><td><b>More info → Run anyway</b>.</td></tr>
+        </table>
+        <p>Still stuck? <b>Settings → Report a bug → Create report</b> saves a zip in your Downloads folder with the logs and your setup, keys hidden and sent nowhere. Share it with whoever is helping you, or open an issue on <a href="https://github.com/Lucifer-xD/agent-flow-harness/issues" rel="noopener">GitHub</a>.</p>
       </section>
 
       <section id="faq">
-        <h2>FAQ</h2>
+        <h2>Questions</h2>
         <h3>Is AFH free?</h3>
-        <p>Yes, with no account needed. You pay your model provider as usual — or nothing extra with a ChatGPT, Copilot or Grok plan you already have, or local models.</p>
+        <p>Yes, and it needs no account. You pay your model provider as usual, or nothing extra with a plan you already have, the free models, or a model on your own computer.</p>
+        <h3>Does AFH come with its own AI?</h3>
+        <p>No. AFH is the harness: it plans, does and checks the work, using the model you choose. That's why it works with ChatGPT, Gemini, Claude and the rest.</p>
+        <h3>Is it safe to let it run commands?</h3>
+        <p>You decide with <a href="#approvals">approvals</a>. Leave it on <b>Ask first</b> and nothing changes without your yes. Whatever happens, <a href="#undo">undo</a> puts your files back.</p>
         <h3>Can I use it offline?</h3>
-        <p>With a model running on your PC (Ollama, LM Studio and so on), yes.</p>
-        <h3>Can I bring my OpenCode or Zadloop threads?</h3>
-        <p>Yes. <b>Settings → Models &amp; accounts</b> offers a one-time <b>Import from OpenCode</b> (keys, endpoints, MCP servers and threads). For single threads, open the palette and choose <b>Import thread…</b>.</p>
+        <p>Yes, with a <a href="#local">model on your own computer</a>.</p>
+        <h3>Can I bring my threads from OpenCode or Zadloop?</h3>
+        <p>Yes. <b>Settings → Models &amp; accounts</b> offers a one-time <b>Import from OpenCode</b> (keys, endpoints, MCP servers and threads). For a single thread, open the palette (<kbd>Ctrl</kbd> <kbd>P</kbd>) and choose <b>Import thread…</b>.</p>
         <h3>Mac or Linux?</h3>
-        <p>The desktop app runs on Windows and Mac. The terminal app also runs on 64-bit Linux. Computer use is Windows only.</p>
-        <h3>Is there a command line?</h3>
-        <p>Yes: <code>afh</code> opens AFH full screen in your terminal, and <code>afh run</code> does one task from a script. No desktop app needed. See <a href="#cli">Terminal</a>.</p>
+        <p>The desktop app runs on Windows and Mac. The terminal app also runs on Linux. Using your screen (computer use) is Windows only.</p>
       </section>
     </main>
   </div>

@@ -5,7 +5,7 @@
 // reads), so the version, size, date and checksum shown anywhere are always the real ones.
 (() => {
   const page = document.body.dataset.page || "";
-  const LINKS = [["features", "Product"], ["rafiq", "Rafiq"], ["models", "Models"], ["plugins", "Plugins"], ["docs", "Docs"], ["changelog", "Changelog"]];
+  const LINKS = [["features", "Product"], ["rafiq", "Rafiq"], ["plugins", "Plugins"], ["docs", "Guide"], ["changelog", "Changelog"]];
   const MORE = [["cli", "Terminal"], ["api", "API"]]; // in the phone menu and the footer, not in the bar
   const link = ([id, label]) => `<a href="/${id}"${page === id ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
   // the app's own logo, at work (the animation is in styles.css, the same as AFH's)
@@ -99,9 +99,9 @@
           <a class="footer-release" href="/changelog"><span class="dot"></span>Version <span data-version>1.70.0</span> · <span data-date>Dec 8, 2026</span></a>
         </div>
         <nav class="footer-cols" aria-label="Footer">
-          <div><h4>Product</h4><a href="/features">Features</a><a href="/features#modes">Modes</a><a href="/models">Models</a><a href="/plugins">Plugins</a><a href="/plugins#connectors">Connectors</a><a href="/download">Download</a><a href="/changelog">Changelog</a></div>
+          <div><h4>Product</h4><a href="/features">Features</a><a href="/features#modes">Modes</a><a href="/plugins">Plugins</a><a href="/plugins#connectors">Connectors</a><a href="/download">Download</a><a href="/changelog">Changelog</a></div>
           <div><h4>Rafiq &amp; phone</h4><a href="/rafiq">Meet Rafiq</a><a href="/rafiq#apps">His apps</a><a href="/rafiq#reach">Notifications</a><a href="/download#phone">Phone app</a><a href="/chat">Web chat</a><a href="/computers">Your computers</a></div>
-          <div><h4>Use it</h4><a href="/docs">Getting started</a><a href="/docs#providers">Add a provider</a><a href="/models#free">Free models</a><a href="/cli">Terminal</a><a href="/docs#faq">FAQ</a><a href="/account?signup">Create account</a></div>
+          <div><h4>Use it</h4><a href="/docs">The guide</a><a href="/docs#providers">Add a provider</a><a href="/docs#free">Free models</a><a href="/docs#phone">Set up your phone</a><a href="/docs#rafiq">Set up Rafiq</a><a href="/cli">Terminal</a><a href="/docs#faq">FAQ</a><a href="/account?signup">Create account</a></div>
           <div><h4>Developers</h4><a href="/api">API reference</a><a href="/sdk/afh_sdk.py" download>Python SDK</a><a href="/sdk/afh.mjs" download>JavaScript SDK</a><a href="/api#events">Live events</a><a href="https://github.com/Lucifer-xD/agent-flow-harness" rel="noopener">GitHub</a><a href="/privacy">Privacy</a></div>
         </nav>
       </div>
@@ -247,7 +247,7 @@
   const mc = document.modelContext || navigator.modelContext;
   if (!mc || typeof mc.registerTool !== "function") return;
   const site = location.origin;
-  const PAGES = ["index", "features", "rafiq", "download", "cli", "models", "docs", "api", "changelog"];
+  const PAGES = ["index", "features", "rafiq", "download", "cli", "docs", "api", "changelog"];
   const get = async (path) => {
     const r = await fetch(path, { cache: "no-cache" });
     if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
@@ -282,7 +282,7 @@
     {
       name: "afh_search_providers",
       title: "Search AFH's model providers",
-      description: "Search the 230+ model providers Agent Flow Harness supports by name. Each result says how many models it has, whether you sign in instead of pasting a key, and whether it runs on your own PC. Use \"local\" to list providers that run on your PC, or \"sign in\" for the ones you sign in to.",
+      description: "Search the model providers Agent Flow Harness supports by name. Each result says how many models it has, whether you sign in instead of pasting a key, and whether it runs on your own PC. Use \"local\" to list providers that run on your PC, or \"sign in\" for the ones you sign in to.",
       inputSchema: { type: "object", properties: { query: { type: "string", description: "Part of a provider's name, like \"deepseek\" or \"openrouter\"; or \"local\" or \"sign in\"." } }, required: ["query"] },
       annotations: { readOnlyHint: true },
       async execute({ query = "" } = {}) {
@@ -299,7 +299,7 @@
     {
       name: "afh_read_page",
       title: "Read a page of this site",
-      description: "Read a page of agentflowharness.com as Markdown: the home page, features, download, the terminal app, models, the getting-started docs, the local API reference, or the changelog.",
+      description: "Read a page of agentflowharness.com as Markdown: the home page, features, Rafiq, download, the terminal app, the how-to guide, the local API reference, or the changelog.",
       inputSchema: { type: "object", properties: { page: { type: "string", enum: PAGES } }, required: ["page"] },
       annotations: { readOnlyHint: true },
       async execute({ page = "index" } = {}) {

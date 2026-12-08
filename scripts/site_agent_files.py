@@ -27,7 +27,7 @@ from pathlib import Path
 SITE = "https://agentflowharness.com"
 ROOT = Path(__file__).resolve().parents[1]
 # the public pages, in the order llms.txt lists them (nginx's Markdown rewrite names the same ones)
-PAGES = ["index", "features", "rafiq", "download", "cli", "models", "docs", "api", "changelog"]
+PAGES = ["index", "features", "rafiq", "download", "cli", "docs", "api", "changelog"]
 SKILL = "agents/afh/SKILL.md"
 AGENT_KEYS = ("endpoint", "method", "instructions", "documentation")  # the site search, as each page's <meta name="agent:...">
 
@@ -295,13 +295,6 @@ def build(website: Path, out: Path) -> list[str]:
         src = fill_release((website / f"{name}.html").read_text(encoding="utf-8"), release)
         url = SITE + "/" + ("" if name == "index" else name)
         title, desc, md = page_markdown(src, url)
-        if name == "models":  # the page draws this list in the browser from data/providers.json
-            providers = json.loads((website / "data" / "providers.json").read_text(encoding="utf-8"))["providers"]
-            rows = []
-            for p in sorted(providers, key=lambda p: p["name"].lower()):
-                notes = [f"{p['models']} models" if p.get("models") else "", "sign in" if p.get("login") else "", "runs on your PC" if p.get("local") else ""]
-                rows.append(f"- {p['name']}" + (f" ({', '.join(n for n in notes if n)})" if any(notes) else ""))
-            md += f"\n## All {len(providers)} providers\n\n" + "\n".join(rows) + "\n"
         put(f"md/{name}.md", md)
         index.append((name, title, desc, url))
 

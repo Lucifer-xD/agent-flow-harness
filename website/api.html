@@ -324,7 +324,7 @@ console.log(result.reply);</code></pre></div>
           <tr><td><code>diff(id)</code> · <code>usage(id)</code></td><td>What changed, what it cost.</td></tr>
           <tr><td><code>approvals(id)</code> · <code>approve(id, request_id, decision="once")</code></td><td>Answer approval requests.</td></tr>
           <tr><td><code>answer(id, request_id, answers)</code> · <code>skip_questions(id, request_id)</code></td><td>Answer the agent's question cards: one label, a list of labels, or <code>{"selected": [...], "other": "..."}</code> per question.</td></tr>
-          <tr><td><code>providers()</code> · <code>add_provider(catalog, api_key, *, params)</code> · <code>test_provider(id)</code></td><td>List the 230+ providers AFH can use, connect one with a key, check it works.</td></tr>
+          <tr><td><code>providers()</code> · <code>add_provider(catalog, api_key, *, params)</code> · <code>test_provider(id)</code></td><td>List the providers AFH can use, connect one with a key, check it works.</td></tr>
           <tr><td><code>schedules()</code> · <code>save_schedule(job)</code> · <code>run_schedule(id)</code> · <code>delete_schedule(id)</code></td><td>Scheduled jobs.</td></tr>
           <tr><td><code>models()</code></td><td>Available models.</td></tr>
           <tr><td><code>events(session_id=None)</code></td><td>Generator of live events, optionally for one thread.</td></tr>

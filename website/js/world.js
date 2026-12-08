@@ -290,7 +290,7 @@ const KEYS = [
 const VIEWS = {
   features: { at: [-0.5, 3.7, 30.2], rx: 5.7, ry: 4.3, from: [-0.22, 0, 1] }, docs: { at: [-4, 2, 9], rx: 4.2, ry: 1.9, from: [-0.2, 0.03, 1] }, cli: { at: [-4, 2, 9], rx: 4.2, ry: 1.9, from: [0.25, 0.05, 1] },
   download: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0.02, -0.03, 1], low: true }, changelog: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0.2, -0.04, 1] }, api: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [-0.24, -0.02, 1] },
-  models: { at: [-9.4, 4.7, 0], rx: 5.8, ry: 4.9, from: [0, 0, 1] }, plugins: { at: [-9.6, 0.9, 7], rx: 2.9, ry: 1.9, from: [0.5, 0.26, 1] }, lost: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0, -0.03, 1], low: true },
+  plugins: { at: [-9.6, 0.9, 7], rx: 2.9, ry: 1.9, from: [0.5, 0.26, 1] }, lost: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0, -0.03, 1], low: true },
 };
 const caps = [...document.querySelectorAll(".w-cap")].map((el) => ({ el, a: +el.dataset.a, b: +el.dataset.b, right: el.classList.contains("w-right") }));
 const rail = document.getElementById("rail"), count = document.getElementById("count"), hint = document.getElementById("hint");
@@ -408,7 +408,7 @@ function frame() {
   rises(button, 0.08 + Math.sin(t * 1.2) * 0.05, 2.4, here); btnHalo.material.opacity = (0.2 + wait * 0.16 + btn.flash * 0.6) * here;
   dome.position.y = 0.3 - Math.sin(btn.down * Math.PI) * 0.16; button.position.x = -9.6 + Math.sin(btn.shake * 22) * 0.12 * btn.shake;
   domeMat.emissiveIntensity = 0.32 + wait * 0.3 + btn.flash * 1.6; ringMat.color.set(btn.ok ? "#ffffff" : "#ffb11f").multiplyScalar(0.55 + wait * 0.45 + btn.flash);
-  const rise = banner ? (page === "models" ? 1 : 0) : bell(prog, 0.76, 0.92, 0.06);
+  const rise = banner ? 0 : bell(prog, 0.76, 0.92, 0.06);
   for (const m of models) {
     const r = smooth(clamp(rise * 1.5 - m.k * 0.22)); m.g.visible = r > 0.002; if (!m.g.visible) continue;
     m.g.scale.set(Math.max(0.001, r), 1, 1); m.tag.material.opacity = smooth((r - 0.5) / 0.5); m.tag.scale.set(TAG / Math.max(0.3, r) * (0.7 + 0.3 * r), TAG * 0.267 * (0.7 + 0.3 * r), 1);
