@@ -12,7 +12,7 @@ from typing import Any, Callable
 from textual import work
 from textual.app import App
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Center, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import Screen
 from textual.widgets import Static
@@ -24,16 +24,15 @@ from . import themes
 from .actions import Actions
 from .composer import Box, Composer, History
 from .dialogs import Approval, Question
-from .look import SPINE_X, Palette, Spine, keys, shimmer, unless_gone
-from .mark import STRANDS, Mark
+from .look import COLUMN, GLASS, Palette, keys, shimmer, unless_gone
+from .mark import Mark
 from .panels import RAIL_WIDTH, Dock, LivePane, Rail
 from .widgets import MARKDOWN_CSS, SPINNER, Row, Transcript, bar, gradient
 
 MODE_ORDER = ["ask", "full", "readonly"]
 MODE_LABEL = {"ask": "Ask first", "full": "Full access", "readonly": "Read only"}
 COMPACT_AT = 80
-STRAND_ENDS = [s[2] for s in STRANDS]
-TIGHT_HEIGHT = 20  # rows under which the deck gives up its mark
+TIGHT_HEIGHT = 20  # rows under which the island gives up its margins
 TIGHT_WIDTH = 56  # and columns
 TABS = [("Goal", "goal", 0), ("Memory", "memory", 92), ("Live", "live", 74), ("Changes", "diff", 0), ("Context", "cost", 84), ("Prompt", "prompt", 100)]
 
@@ -45,10 +44,9 @@ Toast { background: $panel; border-left: none; padding: 0 2; width: auto; max-wi
 Toast.-error { background: $error 22%; }
 Toast.-warning { background: $warning 18%; }
 #app { height: 1fr; }
-#center { width: 1fr; height: 1fr; }
-#top { height: 1; padding: 0 2 0 1; margin: 0 0 1 0; }
+#center { width: 1fr; height: 1fr; align-horizontal: center; }
+#top { height: 1; padding: 0 3; margin: 1 0 1 0; }
 #top-left { width: 1fr; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
-#flow { height: 1fr; }
 Main.-boot #rail, Main.-boot #top, Main.-boot #composer, Main.-boot #dock { display: none; }
 """
 
@@ -60,6 +58,7 @@ class Boot(Vertical):
     Boot { height: 100%; width: 100%; align: center middle; }
     Boot Mark { margin: 0 0 1 0; }
     Boot #boot-text { width: 39; text-align: center; color: $afh-text3; }
+    Boot { background: $background; }
     """
 
     def compose(self):
@@ -84,45 +83,44 @@ class Tab(Static):
         self.app.action_command(self.command)
 
     def show(self, count: int = 0) -> None:
-        self.update(Content.assemble(self.label, (f" {count}", "$primary bold") if count else ""))
+        self.update(Content.assemble(self.label, (f" {count}", "$foreground bold") if count else ""))
 
 
 class Fact(Vertical):
-    """Where one of the mark's strands leads on the start screen."""
+    """A card on the start screen: where you are, who answers, what's next. A click changes it."""
 
-    DEFAULT_CSS = """
-    Fact { height: 2; width: auto; }
-    Fact:hover .fact-top { background: $boost; }
-    Fact Static { height: 1; width: auto; max-width: 64; text-wrap: nowrap; text-overflow: ellipsis; }
+    DEFAULT_CSS = f"""
+    Fact {{ height: 4; width: 1fr; padding: 0 2; margin: 0 1; {GLASS} }}
+    Fact:hover {{ border: round $afh-text3; }}
+    Fact Static {{ height: 1; width: 1fr; text-wrap: nowrap; text-overflow: ellipsis; }}
     """
 
-    def __init__(self, strand: int, top: Any, sub: Any, fn: Any, lead: int = 6, **kw: Any):
+    def __init__(self, top: Any, sub: Any, fn: Any, **kw: Any):
         super().__init__(**kw)
-        self.strand, self.top, self.sub, self.fn, self.lead = strand, top, sub, fn, lead
+        self.top, self.sub, self.fn = top, sub, fn
 
     def compose(self):
-        colour = STRAND_ENDS[self.strand]
-        strand = Content.assemble(*[("━", themes.mix(colour, "#000000", i / self.lead * 0.25)) for i in range(self.lead)])
-        yield Static(Content.assemble(strand, "  ", self.top), classes="fact-top")
-        yield Static(Content.assemble(" " * (self.lead + 2), self.sub))
+        yield Static(Content.assemble(self.top))
+        yield Static(Content.assemble(self.sub))
 
     def on_click(self) -> None:
         self.fn()
 
 
 class Home(Vertical):
-    """The start screen: the mark, with its three strands running on to where you are, who's working and what's next."""
+    """The start screen: the mark, one question, and three cards for where you are, who answers and what's next."""
 
-    DEFAULT_CSS = """
-    Home { height: 100%; width: 100%; align: center middle; padding: 0 2; }
-    Home > * { width: auto; }
-    Home #hero { height: auto; width: auto; }
-    Home #facts { height: auto; width: auto; offset: -1 0; }
-    Home #slot-1 { margin: 2 0 0 0; }
-    Home #slot-2, Home #slot-3 { margin: 2 0 0 0; }
-    Home #greeting { height: auto; margin: 0 0 2 0; }
-    Home #tips { height: auto; margin: 2 0 0 0; }
-    Home.-small #slot-1, Home.-small #slot-2, Home.-small #slot-3 { margin: 1 0 0 0; }
+    DEFAULT_CSS = f"""
+    Home {{ height: 100%; width: 100%; align: center middle; }}
+    Home Center {{ height: auto; }}
+    Home #home-mark {{ margin: 0 0 1 0; }}
+    Home #greeting {{ height: 1; width: 100%; text-align: center; text-style: bold; }}
+    Home #where {{ height: 1; width: 100%; text-align: center; margin: 0 0 2 0; }}
+    Home #facts {{ height: auto; width: 100%; max-width: {COLUMN}; }}
+    Home #tips {{ height: auto; width: auto; margin: 2 0 0 0; }}
+    Home.-small #where, Home.-small #tips {{ margin: 1 0 0 0; }}
+    Home.-small #where {{ margin: 0 0 1 0; }}
+    Home.-tiny #home-mark {{ display: none; }}
     """
 
     def __init__(self, ui: "AFH"):
@@ -135,29 +133,33 @@ class Home(Vertical):
     def fit(self) -> None:
         small = self.small()
         self.set_class(small, "-small")
-        self.query_one("#home-mark", Mark).resize(8 if small else 13)
+        self.set_class(self.ui.size.height < 22, "-tiny")
+        self.query_one("#home-mark", Mark).resize(5 if small else 8)
 
     def compose(self):
         ui = self.ui
         small = self.small()
         self.set_class(small, "-small")
+        self.set_class(ui.size.height < 22, "-tiny")
         ref = ui.model_ref()
         model = ui.model_name(ref)
         folder = S.base_name(ui.dir) or ui.dir
         last = ui.recent[0] if ui.recent else None
-        yield Static(Content.assemble(gradient("Agent Flow Harness"), (f"   {__version__}", "$afh-text3")), id="greeting")
-        with Horizontal(id="hero"):
-            yield Mark(8 if small else 13, id="home-mark")
-            with Vertical(id="facts"):
-                yield Fact(0, (folder, "bold"), (ui.pretty_dir(), "$afh-text3"), lambda: ui.action_command("open"), id="slot-1")
-                who = f"{ui.agent_name(ui.agent_id())} · {MODE_LABEL.get(ui.mode_id(), ui.mode_id())}"
-                yield Fact(1, (model or "No model yet", "bold"), (who if ref else "/connect adds one", "$afh-text3"), lambda: ui.action_command("model" if ref else "connect"), id="slot-2")
-                if last:
-                    yield Fact(2, Content.assemble(("Continue  ", "$afh-text3"), (S.one_line(last.get("title") or "New thread", 70), "bold")),
-                               (f"{S.ago((last.get('time') or {}).get('updated'))} · Ctrl K for all of them", "$afh-text3"), lambda: ui.open_thread(last["id"]), id="slot-3")
-                else:
-                    yield Fact(2, ("Start something", "bold"), ("Say what you want done", "$afh-text3"), lambda: ui.composer.box.focus(), id="slot-3")
-        yield Static(keys("/ commands   @ files   ! shell   ? help"), id="tips")
+        with Center():
+            yield Mark(5 if small else 8, id="home-mark")
+        yield Static("What are we building?", id="greeting")
+        yield Static(Content.assemble(gradient("Agent Flow Harness", ""), (f"  {__version__}", "$afh-text3")), id="where")
+        with Horizontal(id="facts"):
+            yield Fact((folder, "bold"), (ui.pretty_dir(), "$afh-text3"), lambda: ui.action_command("open"), id="slot-1")
+            who = f"{ui.agent_name(ui.agent_id())} · {MODE_LABEL.get(ui.mode_id(), ui.mode_id())}"
+            yield Fact((model or "No model yet", "bold"), (who if ref else "/connect adds one", "$afh-text3"), lambda: ui.action_command("model" if ref else "connect"), id="slot-2")
+            if last:
+                yield Fact(Content.assemble(("Continue  ", "$afh-text3"), (S.one_line(last.get("title") or "New thread", 70), "bold")),
+                           (f"{S.ago((last.get('time') or {}).get('updated'))} · Ctrl K for all of them", "$afh-text3"), lambda: ui.open_thread(last["id"]), id="slot-3")
+            else:
+                yield Fact(("Start something", "bold"), ("Say what you want done", "$afh-text3"), lambda: ui.composer.box.focus(), id="slot-3")
+        with Center():
+            yield Static(keys("/ commands   @ files   ! shell   ? help"), id="tips")
 
 
 class Main(Screen):
@@ -204,9 +206,7 @@ class Main(Screen):
                 with Horizontal(id="top"):
                     yield Static(id="top-left")
                     yield from ui.tabs
-                with Horizontal(id="flow"):
-                    yield ui.spine
-                    yield ui.scroller
+                yield ui.scroller
                 yield ui.dock
                 yield ui.composer
             yield ui.live
@@ -239,7 +239,7 @@ class AFH(Actions, App):
         self.wanted = {"model": model, "thread": thread, "resume": resume}
         self.history = History(self.home_dir / "tui-history.json")
         self.scroller = Transcript(self, id="transcript")
-        self.spine = Spine(self.scroller, id="spine")
+        self.mark = Mark(3, id="rail-mark")  # the real mark, in the rail: it flows while a model works
         self.rail = Rail(self, id="rail")
         self.tabs = [Tab(*t) for t in TABS]
         self.composer = Composer(self, self.history, id="composer")
@@ -284,7 +284,7 @@ class AFH(Actions, App):
     def on_mount(self) -> None:
         for theme in themes.all_themes():
             self.register_theme(theme)
-        self.theme = "afh-sunset"
+        self.theme = "afh-one"
         self.push_screen(self.main_screen)
         self.main_screen.add_class("-boot")
         self.set_interval(1 / 30, self.pump)
@@ -294,7 +294,6 @@ class AFH(Actions, App):
     async def begin(self) -> None:
         with unless_gone(self.scroller):
             await self.scroller.mount(Boot())
-        self.strand(False)
         try:
             if self.client is None:
                 self.client = await asyncio.to_thread(self.opener)
@@ -432,25 +431,11 @@ class AFH(Actions, App):
     async def show_home(self) -> None:
         self.thread = None
         await self.scroller.show(None)
-        self.strand(False)
         with unless_gone(self.scroller):
             await self.scroller.mount(Home(self))
         self.dock.draw()
         self.draw_status()
         self.rail.reload()
-
-    def strand(self, on: bool) -> None:
-        """A thread has a strand, and it runs down into the deck."""
-        self.spine.set_class(not on, "-off")
-        self.land_strand()
-
-    def land_strand(self) -> None:
-        """The strand lands on the mark's top left point. With no mark, it meets the line."""
-        line = self.composer.line
-        join = SPINE_X if self.composer.has_class("-tight") and not self.spine.has_class("-off") else None
-        if join != line.join:
-            line.join = join
-            line.refresh()
 
     def fit(self) -> None:
         """What the terminal has room for."""
@@ -460,12 +445,20 @@ class AFH(Actions, App):
         self.rail.fit()
         middle = self.middle
         self.composer.set_class(self.size.height < TIGHT_HEIGHT or middle < TIGHT_WIDTH, "-tight")
-        self.land_strand()
         for tab in self.tabs:
             tab.set_class(middle < tab.needs, "-off")
         for home in self.scroller.query(Home):
             home.fit()
         self.draw_status()
+
+    def place_mark(self) -> None:
+        """The mark is in the rail; with the rail away it sits on the island. Only the one that shows flows."""
+        away = not self.rail.shown()
+        self.composer.set_class(away, "-mark")
+        flow = self.flowing and self.setting("logoAnim", True)
+        speed = float(self.setting("animSpeed", 1) or 1)
+        self.mark.flow(flow and not away, speed)
+        self.composer.mark.flow(flow and away, speed)
 
     @property
     def middle(self) -> int:
@@ -522,7 +515,6 @@ class AFH(Actions, App):
                 t.children.setdefault(s["id"], {"title": s.get("title"), "agent": s.get("agent"), "model": s.get("model")})
                 self.threads.setdefault(s["id"], S.Thread(s["id"], s))
             await self.scroller.show(t)
-            self.strand(True)
             self.dock.draw()
             self.draw_status()
             self.pump_permissions()
@@ -735,7 +727,6 @@ class AFH(Actions, App):
         self.thread = t
         self.draft = {"model": None, "agent": None, "mode": None, "goal": None, "worktree": False}
         await self.scroller.show(t)
-        self.strand(True)
         self.rail.reload()
         return t
 
@@ -747,17 +738,18 @@ class AFH(Actions, App):
         busy = bool(t and (t.busy or t.compacting or t.retry))
         if busy != self.flowing and self.main_screen.is_attached:
             self.flowing = busy
-            self.composer.mark.flow(busy and self.setting("logoAnim", True), float(self.setting("animSpeed", 1) or 1))
+            self.place_mark()
             self.composer.line.run(busy)
-            self.spine.run(busy)
+            self.composer.key.show(busy)
             if not busy:
                 self.live.rest()
                 self.fit()
         if busy:
             self.draw_activity()
+            self.scroller.pulse(self.tick)
 
     def draw_activity(self) -> None:
-        """What's happening, in the deck, with light going through the words."""
+        """What's happening, on the island, with light going through the words."""
         t = self.thread
         if not t:
             return
@@ -778,10 +770,10 @@ class AFH(Actions, App):
             label = f"{model} is working"
         rate = f"  {round(t.live_tps)} tok/s" if t.live_tps else ""
         p = Palette.of(self)
-        self.composer.right.update(Content.assemble(shimmer(label, p.ramp, self.tick / 26, p.text2), (f"  {secs}{rate}", "$afh-text3"), ("   Esc stops", "$afh-text3")))
+        self.composer.right.update(Content.assemble(shimmer(label, p.ramp, self.tick / 26, p.text2), (f"  {secs}{rate}", "$afh-text3")))
 
     def draw_line(self, shell: bool = False) -> None:
-        """The line over the deck: how much of the model's context this thread has used."""
+        """The line across the island: how much of the model's context this thread has used."""
         t = self.thread
         limit = (self.find_model(self.model_ref()) or {}).get("context")
         used = S.context_used(t.tokens) if t and t.tokens else 0
@@ -804,7 +796,7 @@ class AFH(Actions, App):
             left.append((self.pretty_dir(), "$afh-text3"))
         wt = ((t.session.get("metadata") or {}).get("afh") or {}).get("worktree") if t else None
         if wt:
-            left += ["   ", (f"⎇ {str(wt.get('branch')).replace('afh/', '')}", "$primary")]
+            left += ["   ", (f"⎇ {str(wt.get('branch')).replace('afh/', '')}", "$afh-text2")]
         screen.query_one("#top-left", Static).update(Content.assemble(*left))
         changed = len({x.get("file") for m in (t.messages if t else []) for p in m.get("content") or [] if p.get("type") == "tool" for x in S.tool_patches(p)})
         for tab in self.tabs:
@@ -816,8 +808,7 @@ class AFH(Actions, App):
         mode = self.mode_id()
         c.agent_chip.show(self.agent_name(self.agent_id()), "$foreground")
         c.mode_chip.show(MODE_LABEL.get(mode, mode), {"full": "$warning"}.get(mode, "$afh-text2"))
-        deck = 3 if c.has_class("-tight") else c.mark.cols + 4
-        room = self.middle - deck - len(self.agent_name(self.agent_id())) - len(MODE_LABEL.get(mode, mode)) - 16
+        room = min(self.middle, COLUMN) - len(self.agent_name(self.agent_id())) - len(MODE_LABEL.get(mode, mode)) - 24
         c.model_chip.show(S.one_line((self.model_name(ref) or "No model") + variant, max(8, room)), "$foreground" if ref else "$error")
         self.draw_line()
         if t and (t.busy or t.compacting or t.retry):

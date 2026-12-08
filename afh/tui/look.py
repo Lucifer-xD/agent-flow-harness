@@ -1,16 +1,18 @@
-"""AFH's own look in the terminal. One idea: the harness.
+"""AFH One in the terminal: the same company design as the Windows app, the phone and the site, in cells.
 
-Nothing is outlined. Surfaces are filled and meet with soft half-cell edges, lines are light, and every
-line connects: a strand runs down the conversation with each event a point on it, ends in the living mark
-at the message box, and a run is light moving along it. Colours come from the theme, so all 46 keep working.
+Seven things make it. A glass card is a hairline with light along its top edge. The main key is an
+ink pill (white on dark), never the accent. The accent says "this needs you" and nothing else. The
+conversation is one centred column: what you said sits right in a card, the answer is plain text on the
+left, each step is one quiet line. The box you write in is an island at the bottom, and the line across it
+is the model's context filling up; a run is light moving along that line. The real mark lives in the rail
+and on the start screen and only moves while a model works. Colours come from the theme, so all of them keep working.
 """
 from __future__ import annotations
 
 import colorsys
-from bisect import bisect_right
 from contextlib import contextmanager
 from functools import lru_cache
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 
 from rich.color import Color
 from rich.segment import Segment
@@ -18,7 +20,6 @@ from rich.style import Style
 from textual.color import Color as Parsed
 from pygments.token import Token
 from textual.content import Content
-from textual.geometry import Region
 from textual.highlight import HighlightTheme
 from textual.strip import Strip
 from textual.widget import MountError, Widget
@@ -27,7 +28,9 @@ from .mark import FPS
 
 Rgb = tuple[int, int, int]
 LIGHT_SECONDS = 2.6  # one pass of light along a line
-SPINE_X = 2  # the column the strand runs down, and the column of the mark's left points
+COLUMN = 104  # the widest the conversation and the island get: lines stay readable on a wide terminal
+GLASS = "background: $background; border: round $afh-border2; border-top: round $afh-text3 70%;"  # a hairline with light along its top: a terminal cannot fill up to a line, so the card is the line
+RAISED = "background: $panel; border: none;"  # what you said: the one filled thing in the column
 BAND = 3  # cells of a line of light that share a colour: the eye can't tell, and it's a third of the bytes
 
 
@@ -110,6 +113,11 @@ def chip(text: Any, fg: str = "$afh-text2", back: str = "$panel") -> Content:
     return Content.assemble(("▐", back), (text if isinstance(text, str) else str(text), f"{fg} on {back}"), ("▌", back))
 
 
+def pill(text: str, fg: str = "$background", back: str = "$foreground") -> Content:
+    """The main key: ink on dark, paper on light. One to a view."""
+    return chip(f" {text} ", f"{fg} bold", back)
+
+
 def keys(hint: str, back: str = "$panel") -> Content:
     """"Enter pick   Esc close" with each key as a small filled cap."""
     parts: list[Any] = []
@@ -131,18 +139,17 @@ def shimmer(text: str, ramp: tuple[Rgb, Rgb, Rgb], moment: float, base: Rgb) -> 
 
 
 class Flowline(Widget):
-    """The line of light along the top of the deck. Bright up to how full the context is; a run sends light along it."""
+    """The line across the island. Bright up to how full the context is; a run sends light along it."""
 
     DEFAULT_CSS = "Flowline { height: 1; width: 1fr; }"
     can_focus = False
 
-    def __init__(self, join: int | None = None, **kw: Any):
+    def __init__(self, **kw: Any):
         super().__init__(**kw)
         self.fill = 0.0
         self.tone = ""
         self.tick = 0
         self.timer: Any = None
-        self.join = join
 
     def set_fill(self, fill: float, tone: str = "") -> None:
         if (fill, tone) != (self.fill, self.tone):
@@ -182,12 +189,8 @@ class Flowline(Widget):
             if head is not None:
                 glow = max(0.0, 1 - abs(x - head) / 20)
                 c = mixed(c, (255, 255, 255) if p.dark else along(ramp, 0.5), glow * glow * 0.85)
-            cells = "".join("┷" if i == self.join else "━" for i in range(x, min(x + BAND, width)))
-            segments.append(Segment(cells, ink(c, behind)))
+            segments.append(Segment("─" * (min(x + BAND, width) - x), ink(c, behind)))
         return Strip(segments, width)
-
-
-STEPS = {"step": ("•", "text3"), "think": ("·", "text3"), "edit": ("•", "good"), "plan": ("•", "accent"), "fail": ("×", "bad"), "warn": ("•", "warn")}
 
 
 def code_colours() -> None:
@@ -203,122 +206,4 @@ def code_colours() -> None:
     styles[Token.Operator] = ""
 
 
-class Spine(Widget):
-    """The strand down the left of the conversation. Every row of the thread that has a `node` is a point on it."""
-
-    DEFAULT_CSS = "Spine { width: 4; height: 1fr; } Spine.-off { display: none; }"
-    can_focus = False
-
-    def __init__(self, view: Any, **kw: Any):
-        super().__init__(**kw)
-        self.view = view
-        self.map: list[tuple[int, str]] | None = None
-        self.turns: list[int] = []
-        self.seen: Any = None
-        self.tick = 0
-        self.timer: Any = None
-        self.running = False
-        self.lit = 0
-
-    def on_mount(self) -> None:
-        self.set_interval(1 / 10, self.check)
-
-    def check(self) -> None:
-        """Layout moves without telling anyone: a fold opening, a reply growing, the wheel."""
-        v = self.view
-        now = (v.scroll_y, v.virtual_size.height, v.size.height, len(v.rows), self.app.theme)
-        if now != self.seen:
-            self.seen = now
-            self.redraw()
-
-    def redraw(self) -> None:
-        self.map = None
-        self.refresh()
-
-    def run(self, on: bool) -> None:
-        if on == self.running:
-            return
-        self.running = on
-        if on:
-            self.timer = self.set_interval(1 / FPS, self.step)
-        elif self.timer is not None:
-            self.timer.stop()
-            self.timer = None
-        self.redraw()
-
-    def step(self) -> None:
-        """Only the rows the light is on: the working point blinks every fifth frame, and the rest stands still."""
-        self.tick += 1
-        if self.tick % 5 == 0 or not self.map:
-            self.refresh()
-            return
-        y = round(self.head())
-        top, bottom = max(0, min(y, self.lit) - 5), min(self.size.height, max(y, self.lit) + 6)
-        self.lit = y
-        if bottom > top:
-            self.refresh(Region(0, top, 4, bottom - top))
-
-    def head(self) -> float:
-        """Where the light is on the last turn's strand."""
-        start = self.turns[-1] if self.turns else 0
-        end = max(self.map[-1][0] if self.map else 0, self.size.height)
-        return start + (self.tick / FPS / LIGHT_SECONDS) % 1 * (end - start + 8) - 4
-
-    def build(self) -> None:
-        top = self.region.y
-        points: list[tuple[int, str]] = []
-        for row, kind in self.view.points():
-            region = row.region
-            if region.height:
-                points.append((region.y - top + getattr(row, "node_row", 0), kind))
-        points.sort(key=lambda p: p[0])
-        self.map = points
-        self.turns = [y for y, kind in points if kind == "you"]
-        if points and (not self.turns or points[0][0] < self.turns[0]):
-            self.turns.insert(0, points[0][0])
-
-    def strand(self, y: int, p: Palette) -> Rgb | None:
-        """The colour of the line on this row: each turn is one strand, from your colour to the reply's."""
-        if not self.map or y < self.map[0][0]:
-            return None
-        at = bisect_right(self.turns, y) - 1
-        start = self.turns[max(0, at)]
-        last = at >= len(self.turns) - 1
-        end = max(self.map[-1][0], self.size.height) if last else self.turns[at + 1]
-        t = (y - start) / max(1, end - start)
-        c = along(p.ramp, t)
-        c = mixed(p.back, c, 0.5 if p.dark else 0.62)
-        if self.running and last:
-            glow = max(0.0, 1 - abs(y - self.head()) / 4)
-            c = mixed(c, (255, 255, 255) if p.dark else along(p.ramp, 0.5), glow * 0.9)
-        return c
-
-    def render_line(self, y: int) -> Strip:
-        if self.map is None:
-            self.build()
-        p = Palette.of(self.app)
-        cells: list[tuple[str, Style]] = [(" ", ink(p.back, p.back))] * 4
-        line = self.strand(y, p)
-        if line:
-            cells[SPINE_X] = ("│", ink(line, p.back))
-        for kind in self.here(y):
-            if kind in ("you", "reply"):
-                cells[SPINE_X] = ("●", ink(p.ramp[0] if kind == "you" else p.ramp[2], p.back))
-            elif kind == "fork":
-                cells[SPINE_X], cells[3] = ("├", ink(p.accent, p.back)), ("─", ink(p.accent, p.back))
-            elif kind == "work":
-                cells[SPINE_X] = ("●" if (self.tick // 5) % 2 else "•", ink(p.accent, p.back))
-            elif kind in STEPS:
-                glyph, tone = STEPS[kind]
-                cells[SPINE_X] = (glyph, ink(getattr(p, tone), p.back))
-        return Strip([Segment(ch, style) for ch, style in cells], 4)
-
-    def here(self, y: int) -> Iterable[str]:
-        points = self.map or []
-        i = bisect_right(points, (y, "\uffff"))
-        while i > 0 and points[i - 1][0] == y:
-            i -= 1
-            yield points[i][1]
-
-
-__all__ = ["Flowline", "Spine", "Palette", "chip", "keys", "shimmer", "stops", "along", "hexed", "mixed", "parse"]
+__all__ = ["COLUMN", "GLASS", "RAISED", "Flowline", "Palette", "chip", "pill", "keys", "shimmer", "stops", "along", "hexed", "mixed", "parse"]

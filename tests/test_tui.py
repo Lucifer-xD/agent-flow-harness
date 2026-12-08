@@ -20,7 +20,8 @@ from afh import cli  # noqa: E402
 from afh.tui import mark, themes, widgets  # noqa: E402
 from afh.tui.app import AFH  # noqa: E402
 from afh.tui.commands import COMMANDS, LOCAL  # noqa: E402
-from afh.tui.look import unless_gone  # noqa: E402
+from afh.tui.look import COLUMN, unless_gone  # noqa: E402
+from afh.tui.widgets import SPINNER, TextPart, ToolRow, UserMsg  # noqa: E402
 from afh.tui.dialogs import Approval, Confirm, Form, Picker, Prompt, Question, Viewer, fuzzy  # noqa: E402
 from afh.tui.settings import TABS, Panes, SettingsScreen  # noqa: E402
 from textual.widget import MountError  # noqa: E402
@@ -219,6 +220,19 @@ def test_model_picker_changes_the_model(backend, tmp_path):
         await pilot.press("enter")
         await until(pilot, lambda: (app.model_ref() or {}).get("id") == "demo-two", what="the change")
         await shows(pilot, "Demo two")
+
+    play(backend, tmp_path, script)
+
+
+def test_a_click_beside_a_sheet_closes_it(backend, tmp_path):
+    async def script(app, pilot):
+        app.action_command("model")
+        await until(pilot, lambda: isinstance(app.screen, Picker), what="the picker")
+        await pilot.click(app.screen.query_one("#title"))  # on the sheet: it stays
+        await pilot.pause(0.2)
+        assert isinstance(app.screen, Picker)
+        await pilot.click(offset=(2, 1))  # on the dimmed page beside it
+        await until(pilot, lambda: not isinstance(app.screen, Picker), what="the picker to close")
 
     play(backend, tmp_path, script)
 
@@ -588,19 +602,27 @@ def test_motion_settings_reach_the_terminal(backend, tmp_path):
     play(backend, tmp_path, script)
 
 
-def test_the_strand_runs_into_the_deck(backend, tmp_path):
+def test_the_conversation_is_one_column_with_your_words_on_the_right(backend, tmp_path):
     async def script(app, pilot):
         await shows(pilot, "Demo model")
-        assert app.spine.has_class("-off") and "┷" not in screen_text(app)
-        await send(pilot, "say hello")
-        await until(pilot, lambda: not app.thread.busy, what="the reply")
-        await until(pilot, lambda: {"you", "reply"} <= {kind for _, kind in app.spine.map or []}, what="the points")
-        assert not app.spine.has_class("-off") and "●" in screen_text(app)
-        assert "┷" not in screen_text(app)  # it lands on the mark
-        await pilot.resize_terminal(62, 18)
-        await until(pilot, lambda: "┷" in screen_text(app), what="the strand to meet the line")  # no room for a mark
+        await send(pilot, "WRITE the file")
+        await until(pilot, lambda: isinstance(app.screen, Approval), what="the approval")
+        await pilot.press("y")
+        await shows(pilot, "All done.")
+        await until(pilot, lambda: not app.thread.busy, what="the run to end")
+        await pilot.pause(0.3)
+        said = app.scroller.query_one(UserMsg)
+        reply = app.scroller.query(TextPart).last()
+        deck = app.composer.query_one("#deck")
+        assert said.card.region.right == reply.region.right  # what you said ends where the column ends
+        assert said.card.region.x > reply.region.x + 40
+        assert reply.region.width <= COLUMN and deck.region.width <= COLUMN
+        assert abs((deck.region.x + deck.region.right) - (app.scroller.region.x + app.scroller.region.right)) <= 3  # the island sits under the column
+        step = app.scroller.query(ToolRow).first()
+        assert "✓" in str(step.sign.render())  # a finished step has its sign, and nothing spins once the run is over
+        assert not any(c in screen_text(app) for c in SPINNER)
 
-    play(backend, tmp_path, script)
+    play(backend, tmp_path, script, size=(160, 40))
 
 
 def test_the_mark_flows_during_a_run_unless_it_is_turned_off(backend, tmp_path):
@@ -667,10 +689,12 @@ def test_the_layout_follows_the_terminal(backend, tmp_path):
         await pilot.resize_terminal(62, 18)
         await until(pilot, lambda: app.composer.has_class("-tight"), what="the tight deck")
         assert not app.rail.shown() and open_tabs(app) == ["Goal", "Changes"]
+        assert app.composer.mark.display and app.composer.mark.region.height == 3  # no rail: the mark sits on the island
         await pilot.resize_terminal(200, 50)
         await until(pilot, lambda: not app.composer.has_class("-tight"), what="the full deck")
-        assert app.rail.shown() and len(open_tabs(app)) == 6 and app.composer.mark.rows == 4
-        await until(pilot, lambda: app.scroller.query_one("#home-mark").rows == 13, what="the big mark")
+        assert app.rail.shown() and len(open_tabs(app)) == 6
+        assert not app.composer.mark.display and app.mark.rows == 3 and app.mark.region.height == 3  # the mark is the rail's again
+        await until(pilot, lambda: app.scroller.query_one("#home-mark").rows == 8, what="the big mark")
 
     play(backend, tmp_path, script, size=(100, 32))
 
@@ -739,11 +763,11 @@ def test_the_deck_stays_small_and_grows_with_the_text(backend, tmp_path):
     async def script(app, pilot):
         await shows(pilot, "Demo model")
         deck = app.composer.query_one("#deck")
-        assert deck.size.height == 4 and app.composer.size.height == 4
+        assert deck.size.height == 3 and app.composer.size.height == 5  # a line to write on, the line, the chips, and the card's edge
         app.composer.set_text("one\ntwo\nthree\nfour")
-        await until(pilot, lambda: deck.size.height == 6, what="the deck to grow")
+        await until(pilot, lambda: deck.size.height == 6, what="the island to grow")
         app.composer.clear()
-        await until(pilot, lambda: deck.size.height == 4, what="the deck to shrink")
+        await until(pilot, lambda: deck.size.height == 3, what="the island to shrink")
 
     play(backend, tmp_path, script, size=(120, 40))
 

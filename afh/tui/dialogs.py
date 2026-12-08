@@ -1,4 +1,4 @@
-"""Sheets: everything that asks or shows rises from the deck under a line of light. Nothing floats mid-screen."""
+"""Sheets: everything that asks or shows is a glass card rising from the island. One that needs you has the accent along its top."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -18,8 +18,10 @@ from .widgets import diff_content, plain_block
 
 BASE_CSS = """
 Dialog, Approval, Question { align: center bottom; background: $background 62%; }
-#box { width: 100%; height: auto; max-height: 84%; background: $surface; padding: 0; }
-#inner { height: auto; padding: 1 3 1 3; }
+#box { width: 100%; max-width: 116; height: auto; max-height: 84%; margin: 0 2 1 2; padding: 0; background: $background; border: round $afh-border2; border-top: round $afh-text3 70%; }
+Approval #box, Question #box { border-top: round $primary; }
+#edge { display: none; }
+#inner { height: auto; padding: 0 2; }
 #title { text-style: bold; height: auto; padding: 0 0 1 0; }
 #sub { color: $afh-text2; height: auto; padding: 0 0 1 0; }
 #hint { height: auto; padding: 1 0 0 0; }
@@ -27,17 +29,17 @@ Dialog, Approval, Question { align: center bottom; background: $background 62%; 
 #box Input:focus { background: $boost; border: none; }
 #box OptionList { border: none; height: auto; max-height: 16; background: transparent; padding: 0; scrollbar-size-vertical: 1; text-wrap: nowrap; text-overflow: ellipsis; }
 #box OptionList:focus { border: none; background-tint: transparent; }
-#box OptionList > .option-list--option-highlighted { background: $primary 18%; color: $foreground; text-style: none; }
+#box OptionList > .option-list--option-highlighted { background: $panel; color: $foreground; text-style: none; }
 #box Button { min-width: 10; height: 1; border: none; margin: 0 1 0 0; padding: 0 2; background: $panel; color: $foreground; }
-#box Button:hover, #box Button:focus { background: $primary; color: $background; text-style: bold; }
-#box Button.primary { background: $primary; color: $background; text-style: bold; }
+#box Button:hover, #box Button:focus { background: $foreground; color: $background; text-style: bold; }
+#box Button.primary { background: $foreground; color: $background; text-style: bold; }
 #box Button.danger { background: $error; color: $background; text-style: bold; }
 #buttons { height: auto; padding: 1 0 0 0; }
 .field-label { color: $afh-text2; height: 1; }
 .field-help { color: $afh-text3; height: auto; padding: 0 0 1 0; }
 #box TextArea { height: 8; border: none; background: $panel; margin: 0 0 1 0; }
 #box Switch { border: none; height: 1; width: 2; padding: 0; margin: 0 1 0 0; background: transparent; }
-#box Switch:focus { background: $primary 18%; background-tint: transparent; }
+#box Switch:focus { background: $panel; background-tint: transparent; }
 #box Select { margin: 0 0 1 0; }
 """
 
@@ -46,7 +48,7 @@ class Toggle(Switch):
     """The same shape as the switches in Settings."""
 
     def render(self) -> Content:
-        return Content.styled("━●", "$primary") if self.value else Content.styled("●━", "$afh-text3")
+        return Content.styled("━●", "$foreground") if self.value else Content.styled("●━", "$afh-text3")
 
 
 def edge(tone: str = "") -> Flowline:
@@ -57,13 +59,18 @@ def edge(tone: str = "") -> Flowline:
 
 
 class Dialog(ModalScreen):
-    """A sheet over the conversation. Esc closes it."""
+    """A sheet over the conversation. Esc closes it, and so does a click beside it."""
 
     DEFAULT_CSS = BASE_CSS
     BINDINGS = [Binding("escape", "cancel", "Close", show=False)]
+    BESIDE = True  # a click on the dimmed page closes it; off where that would throw away what was typed
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+    def on_click(self, event: events.Click) -> None:
+        if self.BESIDE and event.widget is self:
+            self.action_cancel()
 
 
 @dataclass
@@ -157,7 +164,7 @@ class Picker(Dialog):
                 if group:
                     options.append(Option(Content.styled(group.upper(), "$afh-text3 bold"), disabled=True))
                     self.shown.append(None)
-            mark = ("✓ ", "$primary bold") if item.checked else ("  ", "")
+            mark = ("✓ ", "$foreground bold") if item.checked else ("  ", "")
             label = Content.assemble(mark, (item.label, item.style), (f"   {item.hint}", "$afh-text3") if item.hint else "")
             if first is None or item.checked:
                 first = len(options) if first is None or item.checked else first
@@ -255,6 +262,7 @@ class Confirm(Dialog):
 class Prompt(Dialog):
     """Ask for one line, a hidden key, or a block of text."""
 
+    BESIDE = False
     BINDINGS = [Binding("escape", "cancel", show=False), Binding("ctrl+s", "save", show=False, priority=True)]
 
     def __init__(self, title: str, *, value: str = "", placeholder: str = "", password: bool = False, multiline: bool = False, sub: str = "", save: str = "Save", tall: bool = False):
@@ -303,6 +311,7 @@ class Field:
 class Form(Dialog):
     """Several fields and a Save button. Tab moves between them."""
 
+    BESIDE = False
     BINDINGS = [Binding("escape", "cancel", show=False), Binding("ctrl+s", "save", show=False, priority=True)]
 
     def __init__(self, title: str, fields: list[Field], *, sub: str = "", save: str = "Save", width: int = 80):
@@ -545,7 +554,7 @@ class Question(ModalScreen):
         box.clear_options()
         for o in q.get("options") or []:
             on_ = o.get("label") in a["selected"]
-            box.add_option(Option(Content.assemble(("● " if on_ else "○ ", "$primary" if on_ else "$afh-text3"), o.get("label") or "", (f"   {o.get('description')}", "$afh-text3") if o.get("description") else "")))
+            box.add_option(Option(Content.assemble(("● " if on_ else "○ ", "$foreground" if on_ else "$afh-text3"), o.get("label") or "", (f"   {o.get('description')}", "$afh-text3") if o.get("description") else "")))
         box.highlighted = at if at is not None and at < box.option_count else (0 if box.option_count else None)
         other = self.query_one("#other", Input)
         other.value = a["other"]

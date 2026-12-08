@@ -95,18 +95,19 @@ class SettingsScreen(Screen):
     DEFAULT_CSS = """
     SettingsScreen { background: $background; }
     SettingsScreen #panes { height: 1fr; }
-    SettingsScreen #side { width: 30; height: 1fr; background: $afh-side; }
-    SettingsScreen #s-top { height: 1; padding: 0 2; margin: 1 0 1 0; }
+    SettingsScreen #side { width: 30; height: 1fr; margin: 1 0 1 1; background: $background; border: round $afh-border2; border-top: round $afh-text3 70%; }
+    SettingsScreen #s-top { height: 1; padding: 0 2; margin: 0 0 1 0; }
     SettingsScreen #nav { height: 1fr; border: none; background: transparent; padding: 0; scrollbar-size-vertical: 1; }
     SettingsScreen #nav:focus { background-tint: transparent; }
     SettingsScreen #nav > .option-list--option { padding: 0 2; color: $afh-text2; }
     SettingsScreen #nav > .option-list--option-highlighted { padding: 0 2; background: $panel; color: $foreground; text-style: bold; }
-    SettingsScreen #nav:focus > .option-list--option-highlighted { background: $primary 18%; }
+    SettingsScreen #nav:focus > .option-list--option-highlighted { background: $afh-border2; }
     SettingsScreen #right { width: 1fr; height: 1fr; padding: 1 3 0 3; }
     SettingsScreen #heading { height: auto; text-style: bold; padding: 0 0 1 0; }
     SettingsScreen #rows { height: 1fr; border: none; background: transparent; scrollbar-size-vertical: 1; }
     SettingsScreen #rows:focus { background-tint: transparent; }
-    SettingsScreen #rows > .option-list--option-highlighted { background: $primary 14%; color: $foreground; text-style: none; }
+    SettingsScreen #rows > .option-list--option-highlighted { background: $panel; color: $foreground; text-style: none; }
+    SettingsScreen #rows:focus > .option-list--option-highlighted { background: $afh-border2; }
     SettingsScreen #keys { height: 1; margin: 1 0 1 0; }
     """
     BINDINGS = [Binding("escape", "leave", show=False), Binding("tab", "swap", show=False, priority=True), Binding("shift+tab", "swap", show=False, priority=True),
@@ -192,17 +193,17 @@ class SettingsScreen(Screen):
         hint = Content.assemble("\n    ", (r.hint, "$afh-text3")) if r.hint else Content("")
         style = "$error" if r.danger else ""
         if r.kind == "toggle":
-            return Option(Content.assemble(("━● " if r.value else "●━ ", "$primary" if r.value else "$afh-text3"), " ", r.label, hint))
+            return Option(Content.assemble(("━● " if r.value else "●━ ", "$foreground" if r.value else "$afh-text3"), " ", r.label, hint))
         if r.kind in ("button", "item"):
             right = (f"  {r.value}", "$afh-text2") if r.value not in (None, "") else ""
-            return Option(Content.assemble(("›   " if r.kind == "button" else "    ", "$primary"), (r.label, style), right, hint))
+            return Option(Content.assemble(("›   " if r.kind == "button" else "    ", "$afh-text2"), (r.label, style), right, hint))
         value = r.value
         if r.kind == "choice":
             value = next((a for a, b in r.options if b == r.value), r.value)
         if r.kind == "secret":
             value = "set" if r.value else "not set"
         shown = S.one_line(str(value if value not in (None, "") else "not set"), 60)
-        return Option(Content.assemble("    ", r.label.ljust(30), ("  ", ""), (shown, "$primary" if value not in (None, "") else "$afh-text3"), hint))
+        return Option(Content.assemble("    ", r.label.ljust(30), ("  ", ""), (shown, "$afh-text2" if value not in (None, "") else "$afh-text3"), hint))
 
     async def activate(self, r: R) -> None:
         if self.busy or r.run is None:

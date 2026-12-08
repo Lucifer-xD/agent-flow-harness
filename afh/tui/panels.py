@@ -7,19 +7,19 @@ from typing import Any
 
 import time
 
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.widgets import Static
 
 from .. import __version__
 from ..cli import CliError
 from . import state as S
-from .look import chip, unless_gone
+from .look import COLUMN, GLASS, chip, pill, unless_gone
 from .widgets import TODO_MARK, Row, bar, gradient
 
 MAX_TODOS = 7
 LIVE_SHARE = 0.42
-RAIL_WIDTH = 30
+RAIL_WIDTH = 31  # the card and the cell between it and the window's edge
 RAIL_FROM = 112  # columns before the rail opens by itself
 MIDDLE_MIN = 72  # columns the conversation keeps: under this the rail gives way to the live panel
 
@@ -29,11 +29,11 @@ def all_done(todos: list[dict]) -> bool:
 
 
 class Dock(Static):
-    """A thread's goal and to-do list: a tray on the deck."""
+    """A thread's goal and to-do list: a card resting on the island."""
 
-    DEFAULT_CSS = """
-    Dock { height: auto; padding: 0 2 0 4; background: $afh-side; display: none; color: $foreground; }
-    Dock.-on { display: block; }
+    DEFAULT_CSS = f"""
+    Dock {{ height: auto; width: 1fr; max-width: {COLUMN}; margin: 0 2; padding: 0 2; {GLASS} display: none; color: $foreground; }}
+    Dock.-on {{ display: block; }}
     """
 
     def __init__(self, ui: Any, **kw: Any):
@@ -62,7 +62,7 @@ class Dock(Static):
         auto = ""
         if goal.get("autopilot") and st == "active":
             auto = "  autopilot paused" if goal.get("exhausted") else f"  autopilot {goal.get('turns') or 0}/{goal.get('maxTurns') or 3}"
-        return Content.assemble(chip(label, "$warning" if st == "blocked" else "$primary"), "  ", S.one_line(goal.get("text"), 160), (auto, "$afh-text3"))
+        return Content.assemble(chip(label, "$warning" if st == "blocked" else "$foreground"), "  ", S.one_line(goal.get("text"), 160), (auto, "$afh-text3"))
 
     def todo_lines(self, todos: list[dict], busy: bool) -> list[Content]:
         done = sum(1 for x in todos if x.get("status") == "completed")
@@ -70,7 +70,7 @@ class Dock(Static):
         now = next((x for x in todos if x.get("status") == "in_progress"), None)
         head: list[Any] = [("To-do ", "bold"), (f"{done}/{total}  ", "$afh-text2"), bar(done / total if total else 0, 12)]
         if self.folded and now:
-            head += ["  ", (S.one_line(now.get("activeForm") or now.get("content"), 80), "$primary")]
+            head += ["  ", (S.one_line(now.get("activeForm") or now.get("content"), 80), "$foreground")]
         lines = [Content.assemble(*head)]
         if self.folded:
             return lines
@@ -81,8 +81,8 @@ class Dock(Static):
         for x in todos[start:start + MAX_TODOS]:
             st = x.get("status") or "pending"
             text = x.get("activeForm") if st == "in_progress" and x.get("activeForm") else x.get("content")
-            style = {"completed": "$afh-text3", "cancelled": "$afh-text3 strike", "in_progress": "$primary" if busy else "$foreground"}.get(st, "$foreground")
-            lines.append(Content.assemble((f"{TODO_MARK.get(st, '○')} ", {"completed": "$success", "in_progress": "$primary"}.get(st, "$afh-text3")), (S.one_line(text, 200), style)))
+            style = {"completed": "$afh-text3", "cancelled": "$afh-text3 strike", "in_progress": "$foreground bold" if busy else "$foreground"}.get(st, "$afh-text2")
+            lines.append(Content.assemble((f"{TODO_MARK.get(st, '○')} ", {"completed": "$success", "in_progress": "$foreground"}.get(st, "$afh-text3")), (S.one_line(text, 200), style)))
         if len(todos) > MAX_TODOS:
             lines.append(Content.styled(f"  {len(todos)} steps in all. /todo edits them.", "$afh-text3"))
         return lines
@@ -112,11 +112,11 @@ def partial_field(raw: str, pattern: re.Pattern) -> str:
 class LivePane(VerticalScroll):
     """The file being written or the command being run, as it happens. Ctrl+B shows or hides it."""
 
-    DEFAULT_CSS = """
-    LivePane { width: 42%; height: 1fr; padding: 1 2; display: none; background: $afh-side; scrollbar-size-vertical: 1; }
-    LivePane.-on { display: block; }
-    LivePane #live-title { height: auto; color: $afh-text2; text-style: bold; margin: 0 0 1 0; }
-    LivePane #live-body { height: auto; color: $foreground; }
+    DEFAULT_CSS = f"""
+    LivePane {{ width: 42%; height: 1fr; margin: 1 1 1 0; padding: 0 2; display: none; {GLASS} scrollbar-size-vertical: 1; }}
+    LivePane.-on {{ display: block; }}
+    LivePane #live-title {{ height: auto; color: $afh-text2; text-style: bold; margin: 0 0 1 0; }}
+    LivePane #live-body {{ height: auto; color: $foreground; }}
     """
     can_focus = False
 
@@ -225,9 +225,9 @@ class RailRow(Row):
     """Something in the rail that does something when clicked."""
 
     DEFAULT_CSS = """
-    RailRow { padding: 0 2; }
+    RailRow { padding: 0 1; }
     RailRow:hover { background: $boost; }
-    RailRow.-here { background: $panel; }
+    RailRow.-here { background: $panel; text-style: bold; }
     """
 
     def __init__(self, content: Any, fn: Any, **kw: Any):
@@ -239,15 +239,16 @@ class RailRow(Row):
 
 
 class Rail(Vertical):
-    """Threads down the side, like the app. It opens on wide terminals; F3 shows or hides it."""
+    """Threads down the side, like the app: a glass card with the mark on top. It opens on wide terminals; F3 shows or hides it."""
 
-    DEFAULT_CSS = """
-    Rail { width: 30; height: 1fr; background: $afh-side; display: none; }
-    Rail.-on { display: block; }
-    Rail #rail-brand { height: 1; padding: 0 2; margin: 1 0 1 0; }
-    Rail #rail-list { height: 1fr; scrollbar-size-vertical: 1; background: transparent; }
-    Rail .rail-head { height: 1; padding: 0 2; margin: 1 0 0 0; color: $afh-text3; text-style: bold; }
-    Rail #rail-foot { height: 1; margin: 1 0; }
+    DEFAULT_CSS = f"""
+    Rail {{ width: 30; height: 1fr; margin: 1 0 1 1; {GLASS} display: none; }}
+    Rail.-on {{ display: block; }}
+    Rail #rail-brand {{ height: 3; padding: 0 1; margin: 0 0 1 0; }}
+    Rail #rail-name {{ width: 1fr; height: 3; padding: 0 0 0 2; content-align: left middle; }}
+    Rail #rail-list {{ height: 1fr; scrollbar-size-vertical: 1; background: transparent; }}
+    Rail .rail-head {{ height: 1; padding: 0 1; margin: 1 0 0 0; color: $afh-text3; }}
+    Rail #rail-foot {{ height: 1; margin: 1 0 0 0; }}
     """
 
     def __init__(self, ui: Any, **kw: Any):
@@ -257,18 +258,20 @@ class Rail(Vertical):
         self.sessions: list[dict] = []
         self.list = VerticalScroll(id="rail-list")
         self.list.can_focus = False
-        self.brand = Static(id="rail-brand")
+        self.brand = Static(id="rail-name")
         self.drawn: Any = None
 
     def compose(self):
-        yield self.brand
-        yield RailRow(Content.assemble(("+ ", "$primary bold"), "New thread", ("  Ctrl N", "$afh-text3")), lambda: self.app.action_command("new"))
-        yield RailRow(Content.assemble(("  ", ""), ("Find a thread", "$afh-text2"), ("  Ctrl K", "$afh-text3")), lambda: self.app.action_command("threads"))
+        with Horizontal(id="rail-brand"):
+            yield self.ui.mark
+            yield self.brand
+        yield RailRow(Content.assemble(pill("+ New thread"), ("  Ctrl N", "$afh-text3")), lambda: self.app.action_command("new"))
+        yield RailRow(Content.assemble(("Find a thread", "$afh-text2"), ("  Ctrl K", "$afh-text3")), lambda: self.app.action_command("threads"))
         yield self.list
         yield RailRow(Content.assemble(("Settings", "$afh-text2"), ("  F2", "$afh-text3")), lambda: self.app.action_command("settings"), id="rail-foot")
 
     def on_mount(self) -> None:
-        self.brand.update(Content.assemble(gradient("AFH"), (f"  {__version__}", "$afh-text3")))
+        self.brand.update(Content.assemble(gradient("AFH"), "\n", (__version__, "$afh-text3")))
         self.set_interval(20, self.reload)
 
     def shown(self) -> bool:
@@ -279,6 +282,7 @@ class Rail(Vertical):
         width = self.ui.size.width
         wanted = width >= RAIL_FROM and width - self.ui.live.taken() - RAIL_WIDTH >= MIDDLE_MIN if self.closed_by_hand is None else not self.closed_by_hand
         self.set_class(wanted, "-on")
+        self.ui.place_mark()
         if wanted:
             self.reload()
 
@@ -313,7 +317,7 @@ class Rail(Vertical):
                 group = heading
                 rows.append(Static(heading, classes="rail-head"))
             sid = s["id"]
-            mark = ("● ", "$primary") if sid in busy else ("  ", "")
+            mark = ("● ", "$success") if sid in busy else ("  ", "")
             title = S.one_line(s.get("title") or "New thread", 40)
             row = RailRow(Content.assemble(mark, (title, "$foreground" if sid == here else "$afh-text2")), lambda sid=sid: self.ui.open_thread(sid))
             row.set_class(sid == here, "-here")

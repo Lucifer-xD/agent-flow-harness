@@ -1,4 +1,5 @@
-"""The conversation on screen. Every row is a point on the strand: see look.py for what that means."""
+"""The conversation on screen: one centred column. What you said is a card on the right, the answer is plain
+text, and each step is one quiet line with a sign in front of it. See look.py for the whole idea."""
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +13,7 @@ from textual.highlight import highlight
 from textual.widgets import Markdown, Static
 
 from . import state as S
-from .look import chip, code_colours, unless_gone
+from .look import COLUMN, RAISED, chip, code_colours, unless_gone
 from .themes import gradient_text, mix
 
 code_colours()
@@ -24,6 +25,8 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 DIFF_WIDTH = 320  # diff rows are padded past any terminal, so their tint runs the full width
 VERB_WIDTH = 9  # verbs line up, so the files after them do
 VISIBLE = {"user", "assistant", "compaction", "model-switched", "agent-switched", "shell"}
+# the sign in front of a step: what kind of thing happened. A step still running spins instead.
+SIGN = {"step": ("✓", "$afh-text3"), "edit": ("✓", "$success"), "fail": ("×", "$error"), "plan": ("◆", "$afh-text2"), "think": ("·", "$afh-text3"), "fork": ("↳", "$afh-text2")}
 
 
 def gradient(text: str, style: str = "bold") -> Content:
@@ -98,19 +101,21 @@ class Foldable(Vertical):
     DEFAULT_CSS = """
     Foldable { height: auto; }
     Foldable > Horizontal { height: 1; }
+    Foldable .fold-sign { width: 2; height: 1; }
     Foldable .fold-left { width: 1fr; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
     Foldable .fold-right { width: auto; height: 1; padding-left: 1; }
-    Foldable .fold-body { height: auto; padding: 0 1; margin: 0 0 1 0; display: none; background: $afh-code; }
+    Foldable .fold-body { height: auto; padding: 0 1; margin: 0 0 1 2; display: none; background: $afh-code; }
     Foldable .fold-body.-diff { padding: 0; text-wrap: nowrap; text-overflow: clip; }
-    Foldable .fold-tail { height: auto; padding: 0 0 0 2; color: $afh-text3; display: none; }
+    Foldable .fold-tail { height: auto; padding: 0 0 0 4; color: $afh-text3; display: none; }
     Foldable.-open .fold-body { display: block; }
-    Foldable:hover .fold-left { color: $primary; }
+    Foldable:hover .fold-left { text-style: underline; }
     """
     node = "step"
 
     def __init__(self, opened: bool = False, **kw: Any):
         super().__init__(**kw)
         self.opened = opened
+        self.sign = Static(classes="fold-sign")
         self.head = Static(classes="fold-left")
         self.right = Static(classes="fold-right")
         self.body = Static(classes="fold-body")
@@ -119,6 +124,7 @@ class Foldable(Vertical):
 
     def compose(self):
         with Horizontal():
+            yield self.sign
             yield self.head
             yield self.right
         yield self.tail
@@ -127,6 +133,11 @@ class Foldable(Vertical):
     def on_click(self, event: events.Click) -> None:
         event.stop()
         self.set_open(not self.opened)
+
+    def paint_sign(self, tick: int = 0) -> None:
+        """What kind of step this is. One that's still going spins, and only then."""
+        glyph, tone = (SPINNER[tick % len(SPINNER)], "$foreground") if self.node == "work" else SIGN.get(self.node, SIGN["step"])
+        self.sign.update(Content.styled(glyph, tone))
 
     def set_open(self, opened: bool) -> None:
         self.opened = opened
@@ -195,6 +206,7 @@ class ToolRow(Foldable):
         self.tail.styles.display = "block" if tail else "none"
         if tail:
             self.tail.update(Content(tail))
+        self.paint_sign()
         if self.opened:
             self.body.set_class(bool(patches), "-diff")
             self.body.update(self.details(patches))
@@ -227,7 +239,7 @@ class ToolRow(Foldable):
 class PlanRow(ToolRow):
     """The agent's `todo` call: the list as it stands after the call."""
 
-    DEFAULT_CSS = "PlanRow .fold-body { background: transparent; padding: 0 0 0 1; margin: 0 0 1 0; }"
+    DEFAULT_CSS = "PlanRow .fold-body { background: transparent; padding: 0 0 0 2; margin: 0 0 1 0; }"
     node = "plan"
 
     def __init__(self, tool: dict, opened: bool = True):
@@ -250,15 +262,16 @@ class PlanRow(ToolRow):
         for x in todos:
             st = x.get("status") or "pending"
             text = x.get("activeForm") if st == "in_progress" and x.get("activeForm") else x.get("content")
-            style = {"completed": "$afh-text3 strike", "cancelled": "$afh-text3 strike", "in_progress": "$primary bold"}.get(st, "$foreground")
-            lines.append(Content.assemble((f"{TODO_MARK.get(st, '○')} ", {"completed": "$success", "in_progress": "$primary"}.get(st, "$afh-text3")), (text or "", style)))
+            style = {"completed": "$afh-text3 strike", "cancelled": "$afh-text3 strike", "in_progress": "$foreground bold"}.get(st, "$afh-text2")
+            lines.append(Content.assemble((f"{TODO_MARK.get(st, '○')} ", {"completed": "$success", "in_progress": "$foreground"}.get(st, "$afh-text3")), (text or "", style)))
+        self.paint_sign()
         self.body.update(Content("\n").join(lines) if lines else "")
 
 
 class ThinkRow(Foldable):
     """Thinking: one quiet line that opens to the text."""
 
-    DEFAULT_CSS = "ThinkRow .fold-body { color: $afh-text3; background: transparent; }"
+    DEFAULT_CSS = "ThinkRow .fold-body { color: $afh-text3; background: transparent; padding: 0 0 0 2; }"
     node = "think"
 
     def __init__(self, data: dict, opened: bool = False):
@@ -276,6 +289,8 @@ class ThinkRow(Foldable):
         secs = (end - start) / 1000 if start and end else None
         label = "Thinking" if live else (f"Thought for {secs:.1f}s" if secs < 10 else f"Thought for {round(secs)}s") if secs else "Thoughts"
         self.head.update(Content.assemble((label, "$afh-text3 italic"), (" ⌄" if self.opened else " ›", "$afh-text3")))
+        self.node = "work" if live else "think"
+        self.paint_sign()
         text = (p.get("text") or "").strip()
         if self.opened:
             self.body.update(Content(text or "…"))
@@ -286,9 +301,9 @@ class ThinkRow(Foldable):
 
 
 class DelegateRow(ToolRow):
-    """A `subagent` call: a strand of its own forking off the main one. Click for its brief and report."""
+    """A `subagent` call: someone else's work, one line here. Click for its brief and report."""
 
-    DEFAULT_CSS = "DelegateRow .fold-tail { padding: 0 0 0 1; }"
+    DEFAULT_CSS = "DelegateRow .fold-tail { padding: 0 0 0 2; }"
     node = "fork"
 
     def __init__(self, tool: dict, thread_of: Callable[[dict], "S.Thread | None"], agent_name: Callable[[str], str]):
@@ -302,13 +317,13 @@ class DelegateRow(ToolRow):
         status = self.status()
         live = status in ("streaming", "running")
         who = self.agent_name((state.get("metadata") or {}).get("agent") or given.get("role") or given.get("agent") or "coder")
-        self.node = "fork"
-        mark = ("● ", "$primary") if live else ("× ", "$error") if status == "error" else ("✓ ", "$success")
-        self.head.update(Content.assemble(("─", "$primary"), mark, (who, "bold"), "  ", (S.one_line(given.get("description") or "", 300), "$afh-text2")))
+        self.node = "work" if live else "fail" if status == "error" else "fork"
+        self.paint_sign()
+        self.head.update(Content.assemble((who, "bold"), "  ", (S.one_line(given.get("description") or "", 300), "$afh-text2")))
         child = self.thread_of(p)
         word = "working" if live else "failed" if status == "error" else "done"
         cost = (child.session.get("cost") if child else 0) or 0
-        self.right.update(Content.assemble(chip(word, "$primary" if live else "$afh-text2"), (f"  {S.fmt_cost(cost)}", "$afh-text3") if cost else ""))
+        self.right.update(Content.assemble(chip(word, "$foreground" if live else "$afh-text2"), (f"  {S.fmt_cost(cost)}", "$afh-text3") if cost else ""))
         steps = []
         if child and live:
             for m in child.messages[-6:]:
@@ -336,17 +351,17 @@ TextPart MarkdownParagraph { margin: 0 0 1 0; }
 TextPart MarkdownFence { margin: 0 0 1 0; padding: 0; background: $afh-code; color: $foreground; }
 TextPart MarkdownFence > Label { padding: 0 1; }
 TextPart MarkdownH1, TextPart MarkdownH2 { margin: 0 0 1 0; padding: 0; background: transparent; color: $foreground; text-style: bold; text-align: left; content-align: left top; border: none; }
-TextPart MarkdownH3, TextPart MarkdownH4, TextPart MarkdownH5, TextPart MarkdownH6 { margin: 0 0 1 0; padding: 0; background: transparent; color: $primary; text-style: bold; text-align: left; }
+TextPart MarkdownH3, TextPart MarkdownH4, TextPart MarkdownH5, TextPart MarkdownH6 { margin: 0 0 1 0; padding: 0; background: transparent; color: $afh-text2; text-style: bold; text-align: left; }
 TextPart MarkdownBlockQuote { background: $surface; border-left: none; padding: 0 1; margin: 0 0 1 0; color: $afh-text2; }
 TextPart MarkdownBulletList, TextPart MarkdownOrderedList { margin: 0 0 1 0; padding: 0; }
 TextPart MarkdownBulletList MarkdownParagraph, TextPart MarkdownOrderedList MarkdownParagraph { margin: 0; }
-TextPart MarkdownBullet { color: $primary; }
+TextPart MarkdownBullet { color: $afh-text3; }
 TextPart MarkdownTable { margin: 0 0 1 0; background: transparent; }
 TextPart MarkdownTableContent { keyline: none; grid-gutter: 0 2; }
 TextPart MarkdownTableContent > .header { color: $afh-text2; text-style: bold; padding: 0; }
 TextPart MarkdownTableContent > .cell { padding: 0; }
 TextPart MarkdownHorizontalRule { border-bottom: solid $afh-border; margin: 0 0 1 0; }
-TextPart MarkdownBlock:dark > .code_inline, TextPart MarkdownBlock:light > .code_inline { background: $primary 14%; color: $foreground; }
+TextPart MarkdownBlock:dark > .code_inline, TextPart MarkdownBlock:light > .code_inline { background: $panel; color: $foreground; }
 """
 
 
@@ -372,19 +387,23 @@ class TextPart(Markdown):
             await self.update(text)
 
 
-class UserMsg(Static):
-    """What you sent: a soft card, the first point of a turn."""
+class UserMsg(Horizontal):
+    """What you sent: a card on the right, as in the app."""
 
-    DEFAULT_CSS = """
-    UserMsg { margin: 1 0 0 0; padding: 0 1; border: inner $surface; background: $surface; color: $foreground; height: auto; }
-    UserMsg.-pending { color: $afh-text3; }
+    DEFAULT_CSS = f"""
+    UserMsg {{ margin: 1 0 0 0; height: auto; align-horizontal: right; }}
+    UserMsg > Static {{ width: auto; max-width: 86%; height: auto; padding: 0 2; {RAISED} color: $foreground; }}
+    UserMsg.-pending > Static {{ color: $afh-text3; }}
     """
     node = "you"
-    node_row = 1  # the soft edge takes a row
 
     def __init__(self, m: dict):
         super().__init__()
         self.m = m
+        self.card = Static()
+
+    def compose(self):
+        yield self.card
 
     def on_mount(self) -> None:
         self.draw()
@@ -404,7 +423,7 @@ class UserMsg(Static):
             pieces += ["\n"] + [(f"[{name}] ", "$afh-text3") for name in files]
         if m.get("pending"):
             pieces.append(("  queued", "$afh-text3 italic"))
-        self.update(Content.assemble(*pieces))
+        self.card.update(Content.assemble(*pieces))
 
 
 class Note(Static):
@@ -413,9 +432,8 @@ class Note(Static):
 
 
 class ErrorCard(Static):
-    DEFAULT_CSS = "ErrorCard { margin: 1 0 1 0; padding: 0 1; border: inner $error 12%; background: $error 12%; height: auto; }"
+    DEFAULT_CSS = "ErrorCard { margin: 1 0 1 0; padding: 0 2; border: round $error 60%; background: $background; height: auto; }"
     node = "fail"
-    node_row = 1
 
     def __init__(self, err: Any, model: str = ""):
         super().__init__()
@@ -431,11 +449,10 @@ class ErrorCard(Static):
 
 class GoalCard(Static):
     DEFAULT_CSS = """
-    GoalCard { margin: 1 0 1 0; padding: 0 1; height: auto; border: inner $success 12%; background: $success 12%; }
-    GoalCard.-blocked { border: inner $warning 12%; background: $warning 12%; }
+    GoalCard { margin: 1 0 1 0; padding: 0 2; height: auto; border: round $success 60%; background: $background; }
+    GoalCard.-blocked { border: round $warning 60%; }
     """
     node = "edit"
-    node_row = 1
 
 
 class AssistantMsg(Vertical):
@@ -443,6 +460,7 @@ class AssistantMsg(Vertical):
 
     DEFAULT_CSS = """
     AssistantMsg { height: auto; }
+    AssistantMsg.-gap { margin: 1 0 0 0; }
     AssistantMsg .meta { margin: 0 0 1 0; color: $afh-text3; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
     """
 
@@ -573,6 +591,8 @@ class AssistantMsg(Vertical):
             elif isinstance(row, ThinkRow):
                 row.data = p
                 row.draw()
+        first = next(iter(self.parts.values()), None)  # steps straight under what you said keep a row's distance from it
+        self.set_class(first is not None and not isinstance(first, TextPart) and self.view.after_user(m), "-gap")
         self.draw_retry()
         await self.draw_end()
 
@@ -628,11 +648,10 @@ class AssistantMsg(Vertical):
             bits.append(f"{round(m['tps'])} tok/s")
         return " · ".join(b for b in bits if b)
 
-    def points(self) -> Any:
+    def pulse(self, tick: int) -> None:
         for row in self.parts.values():
-            kind = getattr(row, "node", "")
-            if kind:
-                yield row, kind
+            if getattr(row, "node", "") == "work":
+                row.paint_sign(tick)
 
     def set_details(self, opened: bool) -> None:
         for row in self.parts.values():
@@ -655,12 +674,13 @@ class Compaction(Foldable):
         n = (self.m.get("metadata") or {}).get("compacted")
         label = f"Compacted {n} earlier message{'' if n == 1 else 's'}, summary" if n else "Earlier context was compacted, summary"
         self.head.update(Content.assemble((label, "$afh-text3"), (" ⌄" if self.opened else " ›", "$afh-text3")))
+        self.paint_sign()
         if self.opened:
             self.body.update(Content(self.m.get("text") or "No summary was kept for this compaction."))
 
 
 class ShowEarlier(Static):
-    DEFAULT_CSS = "ShowEarlier { color: $primary; margin: 0 0 1 0; text-align: center; height: 1; }"
+    DEFAULT_CSS = "ShowEarlier { color: $afh-text2; margin: 0 0 1 0; text-align: center; height: 1; } ShowEarlier:hover { color: $foreground; }"
 
     def on_click(self) -> None:
         self.screen.query_one(Transcript).show_more()
@@ -669,9 +689,9 @@ class ShowEarlier(Static):
 class Transcript(VerticalScroll):
     """The conversation. Follows the end unless you've scrolled up."""
 
-    DEFAULT_CSS = """
-    Transcript { height: 1fr; width: 1fr; padding: 0 2 0 0; scrollbar-size-vertical: 1; background: $background; }
-    Transcript > * { max-width: 124; }
+    DEFAULT_CSS = f"""
+    Transcript {{ height: 1fr; width: 1fr; padding: 0 2; scrollbar-size-vertical: 1; background: $background; align-horizontal: center; }}
+    Transcript > * {{ max-width: {COLUMN}; }}
     """
     can_focus = False
 
@@ -690,13 +710,13 @@ class Transcript(VerticalScroll):
         self.anchor()
         self.set_interval(1 / 12, self.flush)
 
-    def points(self) -> Any:
-        """What's on the strand, in order."""
-        for row in self.children:
+    def pulse(self, tick: int) -> None:
+        """The steps still going turn their sign. Called only while a model works."""
+        t = self.thread
+        for m in (t.messages[-6:] if t else []):
+            row = self.rows.get(m.get("id"))
             if isinstance(row, AssistantMsg):
-                yield from row.points()
-            elif getattr(row, "node", ""):
-                yield row, row.node
+                row.pulse(tick)
 
     # what the rows ask for
     def show_thinking(self) -> bool:
@@ -722,6 +742,15 @@ class Transcript(VerticalScroll):
             elif seen and x.get("type") in VISIBLE:
                 return x.get("type") != "assistant"
         return True
+
+    def after_user(self, m: dict) -> bool:
+        before = None
+        for x in self.thread.messages if self.thread else []:
+            if x is m:
+                break
+            if x.get("type") in VISIBLE:
+                before = x
+        return bool(before and before.get("type") == "user")
 
     def same_as_live_error(self, m: dict) -> bool:
         t = self.thread

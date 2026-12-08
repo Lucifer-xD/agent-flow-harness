@@ -71,7 +71,7 @@ PRESETS: dict[str, tuple] = {
     'one-day': ('AFH One Day', '#e8482a', False, ('#ffffff', '#f4f4f1', '#ffffff', '#f4f4f1', '#eaeae6', '#e6e6e2', '#d9d9d4', '#161618', '#5c5c64', '#8e8e97', '#f6f6f3')),
 }
 
-FALLBACK = "sunset"
+FALLBACK = "one"
 GOOD = {True: "#4ade80", False: "#15803d"}
 BAD = {True: "#f87171", False: "#c02626"}
 WARN = {True: "#fbbf24", False: "#b45309"}

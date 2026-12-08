@@ -1,4 +1,4 @@
-"""The deck: where the strand ends. The living mark, the message box, its chips, and the / and @ menus that rise from it."""
+"""The island: the box you write in, the line across it, its chips and its key, and the / and @ menus that rise from it."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
 from .dialogs import fuzzy
-from .look import SPINE_X, Flowline, chip
+from .look import COLUMN, GLASS, Flowline, chip, pill
 from .mark import Mark
 
 HISTORY_MAX = 300
@@ -92,7 +92,7 @@ class Box(TextArea):
     """The text area itself. Keys it doesn't want go on up to the app."""
 
     DEFAULT_CSS = """
-    Box { height: auto; max-height: 12; min-height: 2; border: none; padding: 0; background: transparent; width: 1fr; }
+    Box { height: auto; max-height: 12; min-height: 1; border: none; padding: 0; background: transparent; width: 1fr; }
     Box:focus { border: none; background-tint: transparent; }
     """
 
@@ -155,8 +155,30 @@ class Box(TextArea):
         await super()._on_paste(event)
 
 
+class Key(Static):
+    """The island's one key: sends what you wrote, or stops the model while it works."""
+
+    DEFAULT_CSS = "Key { width: auto; height: 1; margin: 0 0 0 1; }"
+
+    def __init__(self, composer: "Composer", **kw: Any):
+        super().__init__(**kw)
+        self.composer = composer
+        self.busy: bool | None = None
+
+    def show(self, busy: bool) -> None:
+        if busy != self.busy:
+            self.busy = busy
+            self.update(pill("esc") if busy else pill("↵"))
+
+    def on_click(self) -> None:
+        if self.busy:
+            self.app.action_escape()
+        elif self.composer.text.strip():
+            self.composer.submit()
+
+
 class Chip(Static):
-    """A filled pill in the deck. Clicking it opens what it names."""
+    """A filled pill on the island. Clicking it opens what it names."""
 
     DEFAULT_CSS = """
     Chip { width: auto; height: 1; margin: 0 1 0 0; }
@@ -176,25 +198,24 @@ class Chip(Static):
 
 
 class Composer(Vertical):
-    """The deck, with its menu above it."""
+    """The island, with its menu above it."""
 
-    DEFAULT_CSS = """
-    Composer { height: auto; background: $surface; }
-    Composer #menu { height: auto; max-height: 12; border: none; background: $afh-side; display: none; padding: 0 2 0 14; scrollbar-size-vertical: 1; text-wrap: nowrap; text-overflow: ellipsis; }
-    Composer #menu:focus { border: none; background-tint: transparent; }
-    Composer #menu > .option-list--option-highlighted { background: $primary 18%; color: $foreground; text-style: none; }
-    Composer.-menu #menu { display: block; }
-    Composer #deck { height: auto; padding: 0 0 0 1; }
-    Composer Box, Composer #bar, Composer #chips { margin: 0 2 0 1; }
-    Composer.-tight #deck-mark { display: none; }
-    Composer.-tight Box { min-height: 1; }
-    Composer.-tight #deck { padding: 0; }
-    Composer.-tight Box, Composer.-tight #bar, Composer.-tight #chips { margin: 0 2; }
-    Composer #field { height: auto; width: 1fr; }
-    Composer #chips { height: auto; color: $afh-text2; display: none; }
-    Composer.-chips #chips { display: block; }
-    Composer #bar { height: 1; width: 1fr; }
-    Composer #deck-right { width: 1fr; height: 1; text-align: right; text-wrap: nowrap; text-overflow: ellipsis; color: $afh-text3; }
+    DEFAULT_CSS = f"""
+    Composer {{ height: auto; width: 1fr; padding: 0 2; align-horizontal: center; }}
+    Composer #menu {{ height: auto; max-height: 12; width: 1fr; max-width: {COLUMN}; {GLASS} display: none; padding: 0 1; scrollbar-size-vertical: 1; text-wrap: nowrap; text-overflow: ellipsis; }}
+    Composer #menu:focus {{ {GLASS} background-tint: transparent; }}
+    Composer #menu > .option-list--option-highlighted {{ background: $panel; color: $foreground; text-style: none; }}
+    Composer.-menu #menu {{ display: block; }}
+    Composer #deck {{ height: auto; width: 1fr; max-width: {COLUMN}; padding: 0 1; {GLASS} }}
+    Composer.-tight {{ padding: 0; }}
+    Composer #chips {{ height: auto; color: $afh-text2; display: none; }}
+    Composer.-chips #chips {{ display: block; }}
+    Composer #bar {{ height: 1; width: 1fr; }}
+    Composer #deck-row {{ height: auto; width: 1fr; }}
+    Composer #deck-main {{ height: auto; width: 1fr; }}
+    Composer #deck-mark {{ margin: 0 1 0 0; display: none; }}
+    Composer.-mark #deck-mark {{ display: block; }}
+    Composer #deck-right {{ width: 1fr; height: 1; text-align: right; text-wrap: nowrap; text-overflow: ellipsis; color: $afh-text3; }}
     """
 
     def __init__(self, ui: Any, history: History, **kw: Any):
@@ -205,8 +226,9 @@ class Composer(Vertical):
         self.menu = OptionList(id="menu")
         self.menu.can_focus = False
         self.chips = Static(id="chips")
-        self.mark = Mark(4, id="deck-mark")
+        self.mark = Mark(3, id="deck-mark")  # the mark's seat when the rail is away: beside the three rows the island has anyway
         self.line = Flowline(id="line")
+        self.key = Key(self, id="deck-key")
         self.agent_chip = Chip("agent", id="chip-agent")
         self.mode_chip = Chip("mode", id="chip-mode")
         self.model_chip = Chip("model", id="chip-model")
@@ -221,21 +243,24 @@ class Composer(Vertical):
 
     def compose(self):
         yield self.menu
-        with Horizontal(id="deck"):
-            yield self.mark
-            with Vertical(id="field"):
-                yield self.line
-                yield self.chips
-                yield self.box
-                with Horizontal(id="bar"):
-                    yield self.shell_chip
-                    yield self.agent_chip
-                    yield self.mode_chip
-                    yield self.model_chip
-                    yield self.right
+        with Vertical(id="deck"):
+            yield self.chips
+            with Horizontal(id="deck-row"):
+                yield self.mark
+                with Vertical(id="deck-main"):
+                    yield self.box
+                    yield self.line
+                    with Horizontal(id="bar"):
+                        yield self.shell_chip
+                        yield self.agent_chip
+                        yield self.mode_chip
+                        yield self.model_chip
+                        yield self.right
+                        yield self.key
 
     def on_mount(self) -> None:
         self.shell_chip.show("shell", "$warning")
+        self.key.show(False)
         self.box.focus()
 
     # text
@@ -272,7 +297,7 @@ class Composer(Vertical):
     def draw_chips(self) -> None:
         self.set_class(bool(self.files), "-chips")
         if self.files:
-            self.chips.update(Content.assemble(*[piece for f in self.files for piece in (chip(os.path.basename(f), "$primary"), " ")], ("Ctrl+X removes", "$afh-text3")))
+            self.chips.update(Content.assemble(*[piece for f in self.files for piece in (chip(os.path.basename(f), "$foreground"), " ")], ("Ctrl+X removes", "$afh-text3")))
 
     def submit(self) -> None:
         self.menu_close()
@@ -307,7 +332,7 @@ class Composer(Vertical):
                 continue
             ranked.append((not name.startswith(q), c))
         ranked.sort(key=lambda r: r[0])
-        self.show_menu("slash", [c for _, c in ranked][:30], lambda c: Content.assemble((f"/{c['name']}".ljust(14), "$primary bold"), " ", (c.get("description") or "", "$afh-text2"), (f"  {c.get('args')}", "$afh-text3") if c.get("args") else ""))
+        self.show_menu("slash", [c for _, c in ranked][:30], lambda c: Content.assemble((f"/{c['name']}".ljust(14), "$foreground bold"), " ", (c.get("description") or "", "$afh-text2"), (f"  {c.get('args')}", "$afh-text3") if c.get("args") else ""))
 
     def fill_files(self, q: str) -> None:
         directory = self.ui.directory()

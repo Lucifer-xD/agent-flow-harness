@@ -265,11 +265,11 @@ class Actions:
     async def cmd_help(self, args: str) -> None:
         lines: list[Any] = [("Keys", "bold")]
         for key, what in HELP_KEYS:
-            lines += ["\n", (f"{key:<20}", "$primary"), what]
+            lines += ["\n", (f"{key:<20}", "$foreground bold"), what]
         lines += ["\n\n", ("Commands", "bold")]
         for c in self.command_list():
-            lines += ["\n", (f"/{c['name']:<14}", "$primary"), (c.get("description") or "", "$afh-text2")]
-        lines += ["\n\n", ("Typing", "bold"), "\n", ("@", "$primary"), " picks a file   ", ("!", "$primary"), " runs a shell command and adds it to the thread   ", ("/", "$primary"), " opens commands"]
+            lines += ["\n", (f"/{c['name']:<14}", "$foreground bold"), (c.get("description") or "", "$afh-text2")]
+        lines += ["\n\n", ("Typing", "bold"), "\n", ("@", "$foreground bold"), " picks a file   ", ("!", "$foreground bold"), " runs a shell command and adds it to the thread   ", ("/", "$primary"), " opens commands"]
         await self.push_screen_wait(Viewer("Help", Content.assemble(*lines)))
 
     async def cmd_exit(self, args: str) -> None:
