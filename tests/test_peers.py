@@ -835,6 +835,49 @@ def test_a_face_the_agent_draws_keeps_only_drawing():
     assert peers.clean_svg('```svg\n<svg><circle r="3"/></svg>\n```').startswith('<svg viewBox="0 0 120 120">')
 
 
+def test_a_real_picture_becomes_its_face(account, tmp_path):
+    """Asked to look like someone who exists, it takes a real picture as its face: a file here, or a name looked up."""
+    import base64
+    import io as _io
+
+    from PIL import Image, ImageDraw
+
+    e = make_engine(FakeProvider([]))
+    tool = peers.IdentityTool(e)
+    ctx = ToolContext(session_id="s", message_id="m", directory=str(tmp_path), settings={}, permissions=None, snapshots=None, emit=lambda *a, **k: None)
+    # a photo: cut square, round corners, the page takes its colour
+    photo = tmp_path / "photo.jpg"
+    Image.new("RGB", (900, 600), (30, 120, 220)).save(photo)
+    r = asyncio.run(tool.run(ctx, {"action": "change", "picture": str(photo), "character": "the sea"}))
+    assert not r.is_error and "real picture from photo.jpg" in r.text
+    look = peers.profile()["look"]
+    assert look["avatar"].startswith(peers.PICTURE) and look["preset"] == "" and look["character"] == "the sea"
+    im = Image.open(_io.BytesIO(base64.b64decode(look["avatar"][len(peers.PICTURE):])))
+    assert im.size == (peers.PICTURE_SIDE,) * 2 and im.convert("RGBA").getpixel((0, 0))[3] == 0  # the corner is cut away
+    red, green, blue = (int(look["body"][i:i + 2], 16) for i in (1, 3, 5))
+    assert blue > red and blue > green
+    # a tall cut-out figure: its head and shoulders, not a sliver
+    figure = Image.new("RGBA", (300, 900), (0, 0, 0, 0))
+    d = ImageDraw.Draw(figure)
+    d.ellipse((110, 20, 190, 100), fill=(240, 200, 170, 255))
+    d.rectangle((90, 100, 210, 500), fill=(40, 160, 200, 255))
+    d.polygon([(90, 500), (210, 500), (290, 880), (10, 880)], fill=(40, 160, 200, 255))
+    cut = tmp_path / "figure.png"
+    figure.save(cut)
+    face, _, _ = peers.make_picture(cut.read_bytes())
+    bust = Image.open(_io.BytesIO(base64.b64decode(face[len(peers.PICTURE):]))).convert("RGBA")
+    box = bust.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
+    assert box[2] - box[0] > peers.PICTURE_SIDE * .6  # it fills the square across
+    # what a client sends back is kept only if the engine made it
+    assert peers.clean_picture(face) == face
+    assert peers.clean_picture("data:image/png;base64,AAAA") == "" and peers.clean_picture(peers.PICTURE + "not-a-picture") == ""
+    assert peers.clean_look({"avatar": "data:image/svg+xml;base64,PHN2Zy8+"}, peers.LOOK)["avatar"] == ""
+    # a page instead of a picture, an address on this computer, a name nobody has a picture of: said, nothing changed
+    assert asyncio.run(tool.run(ctx, {"action": "change", "picture": "http://127.0.0.1:1/x.png"})).is_error
+    assert asyncio.run(tool.run(ctx, {"action": "change", "picture": str(tmp_path / "missing.png")})).is_error
+    assert peers.profile()["look"]["avatar"] == look["avatar"]
+
+
 def test_the_agent_changes_its_own_face_and_name_when_asked(account, tmp_path):
     e = make_engine(FakeProvider([]))
     tool = peers.IdentityTool(e)

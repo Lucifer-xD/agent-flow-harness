@@ -206,7 +206,11 @@ function ownFace(svg, n) {
     .replace(/^<svg\b/i, '<svg class="own" x="0" y="0" width="120" height="120"');
 }
 const VISOR = "#101214";
+/** A face that is a real picture (who it was asked to look like): only one the engine made. */
+const PICTURE = /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/;
 function avatarSvg(L) {
+  if (L.avatar && PICTURE.test(L.avatar))
+    return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole"><image class="own pic" href="${L.avatar}" x="3" y="3" width="114" height="114" preserveAspectRatio="xMidYMax meet"/>${BADGES}</g></svg>`;
   if (L.avatar) {
     const own = ownFace(L.avatar, ++avSeq);
     if (own) return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole">${own}${BADGES}</g></svg>`;

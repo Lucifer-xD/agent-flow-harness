@@ -3,6 +3,7 @@
 // with things to wear; it feels with its whole body (a laugh jumps, love pulses, sad shrinks), moves the way its
 // personality does when idle, and leans in to read along while you type.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,24 @@ Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
 /// A feeling to show: an emoji (or a mood name), how strongly (below 1 a hint, while you are still typing), and a number
 /// that changes each time it should play.
 typedef Feel = (String what, double strength, int n);
+
+final _pictures = <int, Uint8List?>{};
+
+/// One clear pixel: what shows for a picture that can't be read.
+final kTransparentImage = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+
+/// The bytes of a face that is a real picture (`data:image/…;base64,`), null when the face is a drawing.
+Uint8List? facePicture(String avatar) {
+  if (!avatar.startsWith('data:image/')) return null;
+  final key = Object.hash(avatar.length, avatar.hashCode);
+  if (_pictures.containsKey(key)) return _pictures[key];
+  if (_pictures.length > 6) _pictures.clear();
+  Uint8List? bytes;
+  try {
+    bytes = base64Decode(avatar.substring(avatar.indexOf(',') + 1));
+  } catch (_) {}
+  return _pictures[key] = bytes;
+}
 
 class RafiqFace extends StatefulWidget {
   const RafiqFace(
@@ -315,7 +334,10 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
               child: own
                   ? Padding(
                       padding: EdgeInsets.all(s * (.04 - .012 * talk)), // a face it drew itself has no mouth to move: it swells a little with each word
-                      child: SvgPicture.string(widget.look.avatar, width: s, height: s, fit: BoxFit.contain, placeholderBuilder: (_) => SizedBox(width: s, height: s)),
+                      // a real picture it took as its face (who it was asked to look like), or a face it drew
+                      child: widget.look.avatar.startsWith('data:image/')
+                          ? Image.memory(facePicture(widget.look.avatar) ?? kTransparentImage, width: s, height: s, fit: BoxFit.contain, alignment: Alignment.bottomCenter, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => SizedBox(width: s, height: s))
+                          : SvgPicture.string(widget.look.avatar, width: s, height: s, fit: BoxFit.contain, placeholderBuilder: (_) => SizedBox(width: s, height: s)),
                     )
                   : CustomPaint(
                       size: Size.square(s),

@@ -1685,10 +1685,8 @@ class _Mine extends StatelessWidget {
                   constraints: BoxConstraints(maxWidth: w * .78),
                   padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                   decoration: BoxDecoration(
-                    color: p.surface,
+                    color: p.fill2,
                     borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(7)),
-                    border: Border.all(color: p.line),
-                    boxShadow: p.dark ? null : const [BoxShadow(color: Color(0x0A0A0A0C), blurRadius: 2, offset: Offset(0, 1))],
                   ),
                   child: Stamped(
                     stamp: Row(
@@ -1953,9 +1951,15 @@ class _TheirsState extends State<_Theirs> {
                       constraints: BoxConstraints(maxWidth: w * .84),
                       padding: const EdgeInsets.fromLTRB(15, 9, 15, 10),
                       decoration: BoxDecoration(
-                        color: Color.alphaBlend(widget.accent.withValues(alpha: p.dark ? .12 : .1), p.surface),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color.alphaBlend(widget.accent.withValues(alpha: p.dark ? .24 : .2), p.surface),
+                            Color.alphaBlend(widget.accent.withValues(alpha: p.dark ? .15 : .13), p.surface),
+                          ],
+                        ),
                         borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(7), topEnd: Radius.circular(22), bottomEnd: Radius.circular(22), bottomStart: Radius.circular(22)),
-                        border: Border.all(color: widget.accent.withValues(alpha: p.dark ? .24 : .3)),
                       ),
                       child: live || m['at'] == null
                           ? Md(text, live: live, style: T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5))
@@ -1970,7 +1974,7 @@ class _TheirsState extends State<_Theirs> {
                     offset: const Offset(10, -7),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+                      decoration: BoxDecoration(color: p.fill2, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.bg, width: 2)),
                       child: Text('${m['felt']}', style: const TextStyle(fontSize: 13)),
                     ).animate().scale(begin: const Offset(.4, .4), duration: 380.ms, curve: Curves.elasticOut),
                   ),
@@ -2048,6 +2052,30 @@ class _TheirsState extends State<_Theirs> {
 }
 
 /// What it did on the way to its answer: a cable with a tick on every step.
+/// What a step is, as a small sign.
+IconData stepIcon(String tool) => switch (tool.toLowerCase()) {
+  'browser' => LucideIcons.globe,
+  'bash' || 'shell' => LucideIcons.squareTerminal,
+  'websearch' || 'web_search' => LucideIcons.search,
+  'webfetch' || 'web_fetch' => LucideIcons.bookOpen,
+  'memory' => LucideIcons.bookmark,
+  'read' => LucideIcons.fileText,
+  'write' => LucideIcons.filePen,
+  'edit' => LucideIcons.pencilLine,
+  'routine' => LucideIcons.alarmClock,
+  'trigger' => LucideIcons.zap,
+  'identity' => LucideIcons.smile,
+  'vault' => LucideIcons.keyRound,
+  'people' => LucideIcons.users,
+  'agent' => LucideIcons.send,
+  'computer' => LucideIcons.mousePointerClick,
+  'todo' || 'todowrite' => LucideIcons.listChecks,
+  'question' => LucideIcons.messageCircleQuestionMark,
+  _ => LucideIcons.sparkle,
+};
+
+/// What it did before it answered, as a trail: a small sign for each step, strung together on a soft pill. A touch
+/// unrolls the trail into the steps themselves, one under the other on their thread.
 class _Steps extends StatelessWidget {
   const _Steps({required this.steps, required this.did, required this.live, required this.open, required this.accent, required this.onTap});
   final List<String> steps, did;
@@ -2059,7 +2087,28 @@ class _Steps extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final n = steps.length;
+    final ink = rafiqInk(accent, p);
+    final tint = Color.alphaBlend(accent.withValues(alpha: p.dark ? .1 : .09), p.surface);
     final head = live ? stepWords(steps.last) : (n == 1 ? stepWords(steps.first) : t('{} steps', n));
+    final calm = calmOf(context);
+    // on the pill: the first signs, and a count of the rest
+    final shown = n > 4 ? 3 : n;
+    Widget bead(String s, double size, {bool now = false, String? more}) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(accent.withValues(alpha: p.dark ? .26 : .2), p.surface),
+        shape: BoxShape.circle,
+        border: Border.all(color: tint, width: 2),
+      ),
+      child: Center(
+        child: more != null
+            ? Text(more, style: T.tiny.copyWith(fontSize: size * .36, fontWeight: FontWeight.w700, color: ink, height: 1))
+            : now
+            ? Pulse(size: size * .44)
+            : Icon(stepIcon(s), size: size * .46, color: ink),
+      ),
+    );
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 6, top: 2),
       child: Column(
@@ -2070,30 +2119,33 @@ class _Steps extends StatelessWidget {
             scale: .96,
             dim: false,
             child: Container(
-              height: 32,
-              padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 11, 0),
-              decoration: GlassBox(p, r: 16),
+              height: 36,
+              padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 11, 0),
+              decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(18)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  live
-                      ? const Pulse(size: 13)
-                      : Container(
-                          width: 16,
-                          height: 16,
-                          decoration: BoxDecoration(color: p.text, shape: BoxShape.circle),
-                          child: Center(child: Duo('check', size: 10, color: p.bg, weight: 3.2)),
-                        ),
+                  SizedBox(
+                    width: 28 + (shown + (n > shown ? 1 : 0) - 1) * 19.0,
+                    height: 28,
+                    child: Stack(
+                      children: [
+                        for (var i = 0; i < shown; i++) PositionedDirectional(start: i * 19.0, child: bead(steps[i], 28, now: live && i == n - 1)),
+                        if (n > shown) PositionedDirectional(start: shown * 19.0, child: bead('', 28, more: '+${n - shown}')),
+                      ],
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Flexible(
                     child: live
                         ? Shine(head, style: T.label.copyWith(color: p.text2, fontSize: 12.5))
-                        : Text(head, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text2, fontSize: 12.5)),
+                        : Text(head, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text2, fontSize: 12.5, fontWeight: FontWeight.w600)),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   AnimatedRotation(
                     turns: open ? .5 : 0,
                     duration: med,
+                    curve: Curves.easeOutBack,
                     child: Duo('down', size: 12, color: p.text3),
                   ),
                 ],
@@ -2103,42 +2155,64 @@ class _Steps extends StatelessWidget {
           Fold(
             open: open,
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(top: 9, start: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (i, s) in steps.indexed)
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            width: 15,
-                            child: Column(
-                              children: [
-                                live && i == n - 1 ? const Padding(padding: EdgeInsets.only(top: 1), child: Pulse(size: 12)) : _Tick(accent: accent, size: 13),
-                                if (i < n - 1) Expanded(child: Container(width: 1.6, margin: const EdgeInsets.symmetric(vertical: 2), decoration: BoxDecoration(color: accent.withValues(alpha: .45), borderRadius: BorderRadius.circular(1)))),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          Flexible(
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 9),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(stepWords(s), style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w500, height: 1.2)),
-                                  if (i < did.length && did[i].isNotEmpty)
-                                    Text(did[i], maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
-                                ],
+              padding: const EdgeInsets.only(top: 7),
+              child: Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 16, 0),
+                decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(20)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, s) in steps.indexed)
+                      () {
+                        final row = IntrinsicHeight(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: 30,
+                                child: Column(
+                                  children: [
+                                    bead(s, 30, now: live && i == n - 1),
+                                    // the thread the signs hang on
+                                    if (i < n - 1)
+                                      Expanded(
+                                        child: Container(
+                                          width: 2,
+                                          margin: const EdgeInsets.symmetric(vertical: 1),
+                                          decoration: BoxDecoration(color: accent.withValues(alpha: p.dark ? .34 : .4), borderRadius: BorderRadius.circular(1)),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 5, bottom: 12),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(stepWords(s), style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w600, height: 1.3)),
+                                      if (i < did.length && did[i].isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 2),
+                                          child: Text(did[i], maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: T.code.copyWith(fontSize: 11, height: 1.3, color: p.text3)),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                ],
+                        );
+                        // they drop in one after the other as the trail unrolls
+                        return calm
+                            ? row
+                            : row.animate(target: open ? 1 : 0).fadeIn(delay: (55 * i).ms, duration: 220.ms).slideY(begin: -.25, end: 0, delay: (55 * i).ms, duration: 420.ms, curve: Curves.easeOutBack);
+                      }(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2148,20 +2222,6 @@ class _Steps extends StatelessWidget {
   }
 }
 
-class _Tick extends StatelessWidget {
-  const _Tick({required this.accent, required this.size});
-  final Color accent;
-  final double size;
-  @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-    child: Icon(LucideIcons.check, size: size * .68, color: onRafiq(accent)),
-  );
-}
-
-/// It is on it: three dots that take turns, and what it is doing in a few words.
 /// His dots while he writes to you, in a small bubble beside him where he sits; what he is doing comes after them.
 class _Say extends StatefulWidget {
   const _Say({super.key, required this.accent, required this.doing});
@@ -2195,9 +2255,8 @@ class _SayState extends State<_Say> with SingleTickerProviderStateMixin {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: Color.alphaBlend(widget.accent.withValues(alpha: p.dark ? .18 : .14), p.surface),
+              color: Color.alphaBlend(widget.accent.withValues(alpha: p.dark ? .24 : .2), p.surface),
               borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(16), topEnd: Radius.circular(16), bottomEnd: Radius.circular(16), bottomStart: Radius.circular(4)),
-              border: Border.all(color: widget.accent.withValues(alpha: p.dark ? .24 : .3)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

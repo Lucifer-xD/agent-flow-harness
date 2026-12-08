@@ -28,6 +28,7 @@ import 'package:afh_app/screens/shell.dart';
 import 'package:afh_app/screens/thread.dart';
 import 'package:afh_app/screens/you.dart';
 import 'package:afh_app/ui/look.dart';
+import 'package:afh_app/ui/rafiq_face.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +46,7 @@ Future<void> _font(String family, List<String> files) async {
 final _out = Platform.environment['AFH_SHOTS'] ?? '';
 
 /// One screen on a phone-sized canvas, saved as `name-mode.png`.
-Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false}) async {
+Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false, Future<void> Function()? then}) async {
   debugDisableShadows = false;
   for (final mode in ['dark', 'light']) {
     Settings.i.put('look.mode', mode, quiet: true);
@@ -76,6 +77,12 @@ Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {d
     for (var i = 0; i < 14; i++) {
       await tester.pump(const Duration(milliseconds: 150)); // let what rises in settle
       if (i == 3) Rafiq.i.still(); // nothing to reach in a test: its error line goes
+    }
+    if (then != null) {
+      await then(); // a touch on the page before its picture
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
     }
     final wrong = tester.takeException();
     expect(wrong, isNull, reason: '$name in $mode: ${'$wrong'.split('\n').take(6).join(' / ')}');
@@ -251,6 +258,26 @@ void main() {
   testWidgets('rafiq-officepage', (tester) async {
     seed();
     await shot(tester, 'rafiq-officepage', () => const RafiqScreen(page: 8));
+  });
+
+  testWidgets('rafiq-steps', (tester) async {
+    seed();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    (Rafiq.i.view['messages'] as List).insert(0, {'id': 'm0', 'role': 'agent', 'text': 'لقيت 3 فواتير مستحقة الأسبوع ده.', 'at': now - 900000, 'steps': ['websearch', 'browser', 'read', 'memory', 'edit', 'bash'], 'did': ['فواتير ديسمبر', 'mail.google.com', 'invoices.xlsx', '', 'report.md', 'python sum.py']});
+    await shot(tester, 'rafiq-steps', () => const RafiqScreen(), then: () => tester.tap(find.text(t('{} steps', 6))));
+  });
+
+  // a real picture as its face (AFH_FACE = a file holding one the engine made), on the chat and on its cards
+  testWidgets('rafiq-face', (tester) async {
+    final face = Platform.environment['AFH_FACE'] ?? '';
+    if (face.isEmpty) return;
+    seed();
+    Rafiq.i.view['profile'] = {'name': 'رفيق', 'look': {'avatar': File(face).readAsStringSync().trim(), 'body': '#2e92a7', 'body2': '#166271'}};
+    // a picture is read off the test's clock: have it ready before the page is drawn
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => precacheImage(MemoryImage(facePicture(Rafiq.i.look.avatar)!), tester.element(find.byType(SizedBox))));
+    await shot(tester, 'rafiq-face', () => const RafiqScreen());
+    await shot(tester, 'rafiq-face-cards', () => const RafiqScreen(page: 9));
   });
 
   testWidgets('rafiq-typing', (tester) async {

@@ -991,7 +991,7 @@ LOOK = {
     "window": "right",                          # unused since 1.45 (its browser is on the desk); kept for older apps
     "motion": "full",                           # full | calm (no idle movement) | off
     "met": False,                               # the first-time Meet card was done or skipped
-    "avatar": "",                               # a face of its own: an SVG it drew (identity tool), "" = the built-in one
+    "avatar": "",                               # a face of its own: an SVG it drew, or a real picture (data:image/webp), "" = the built-in one
     "character": "",                            # a few words on who it is now ("a sleepy orange cat"), shown under its name
 }
 PERSONAS = ("cheerful", "lazy", "shy", "calm", "mischief", "kind", "robot", "jelly", "floaty", "dreamy", "curious", "wise", "groove", "proud",
@@ -1022,7 +1022,7 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
         elif k == "met" and isinstance(v, bool):
             out[k] = v
         elif k == "avatar" and isinstance(v, str):
-            out[k] = clean_svg(v) if v.strip() else ""
+            out[k] = (clean_picture(v) if is_picture(v) else clean_svg(v)) if v.strip() else ""
         elif k == "preset" and isinstance(v, str) and re.fullmatch(r"[a-z0-9-]{0,24}", v):
             out[k] = v
         elif k == "character" and isinstance(v, str):
@@ -1097,6 +1097,185 @@ def clean_svg(text: str) -> str:
     if "viewBox=" not in out[:300]:
         out = out.replace("<svg", '<svg viewBox="0 0 120 120"', 1)
     return out
+
+
+# ---- a real picture as its face: when it should look like someone or something that exists, a drawing is never them ----
+
+PICTURE = "data:image/webp;base64,"
+PICTURE_SIDE = 384
+PICTURE_MAX = 12_000_000  # bytes of the picture it is made from
+# Wikimedia answers 403 to a client that does not say who it is and where to read about it
+_FACE_AGENT = {"User-Agent": f"AgentFlowHarness/{__version__} (https://agentflowharness.com; the agent's face) httpx"}
+
+
+def is_picture(v: Any) -> bool:
+    return isinstance(v, str) and v.startswith("data:image/")
+
+
+def clean_picture(v: str) -> str:
+    """A face made by make_picture, kept as it is; "" for anything else (a client can only hand back what the engine made)."""
+    import base64
+    import io
+
+    if not v.startswith(PICTURE) or len(v) > 600_000:
+        return ""
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(base64.b64decode(v[len(PICTURE):], validate=True))) as im:
+            return v if im.format == "WEBP" and max(im.size) <= PICTURE_SIDE else ""
+    except Exception:  # noqa: BLE001 - not a picture
+        return ""
+
+
+def make_picture(data: bytes) -> tuple[str, str, str]:
+    """A picture as the agent's face: (the face, its main colour, the shade of it). A cut-out (a picture with nothing
+    behind the character) is kept whole, standing on the floor; a photo is cut square around its upper middle, where a
+    face is, with soft round corners."""
+    import base64
+    import colorsys
+    import io
+
+    from PIL import Image, ImageDraw, ImageOps
+
+    side = PICTURE_SIDE
+    with Image.open(io.BytesIO(data)) as im:
+        if getattr(im, "is_animated", False):
+            im.seek(0)
+        im = ImageOps.exif_transpose(im).convert("RGBA")
+    if min(im.size) < 48:
+        raise ValueError("That picture is too small to be a face")
+    if max(im.size) > 2400:
+        im.thumbnail((2400, 2400))
+    alpha = im.getchannel("A")
+    clear = sum(alpha.histogram()[:24]) / (im.width * im.height)
+    if clear > .08 and (box := alpha.point(lambda a: 255 if a > 24 else 0).getbbox()):
+        im = im.crop(box)
+        if im.height > im.width * 1.5:
+            # a whole standing figure would be a sliver at the size of a face: its head and shoulders, fading out below
+            im = im.crop((0, 0, im.width, int(im.height * .36)))
+            if box := im.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox():
+                # as wide as the head and shoulders are (not the skirt or the feet), and about as tall as that is wide
+                im = im.crop((box[0], 0, box[2], min(im.height, int((box[2] - box[0]) * 1.3))))
+            fade = Image.new("L", (1, im.height), 255)
+            start = int(im.height * .86)
+            for y in range(start, im.height):
+                fade.putpixel((0, y), int(255 * (im.height - 1 - y) / max(1, im.height - 1 - start)))
+            from PIL import ImageChops
+
+            im.putalpha(ImageChops.multiply(im.getchannel("A"), fade.resize(im.size)))
+        fit = side / max(im.size)  # as large as the square takes, a small one made larger too
+        im = im.resize((max(1, round(im.width * fit)), max(1, round(im.height * fit))), Image.LANCZOS)
+        out = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        out.paste(im, ((side - im.width) // 2, side - im.height))
+    else:
+        w, h = im.size
+        cut = min(w, h)
+        left, top = (w - cut) // 2, int((h - cut) * .14)
+        out = im.crop((left, top, left + cut, top + cut)).resize((side, side), Image.LANCZOS)
+        big = side * 4  # the corners are drawn large and brought down, so their edge is smooth
+        mask = Image.new("L", (big, big), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, big - 1, big - 1), radius=int(big * .3), fill=255)
+        out.putalpha(mask.resize((side, side), Image.LANCZOS))
+    # its colour, for the page around it: the one there is most of, the vivid ones counting for more
+    bins: dict[tuple[int, int, int], list[float]] = {}
+    raw = out.resize((40, 40)).tobytes()
+    for r, g, b, a in (raw[i:i + 4] for i in range(0, len(raw), 4)):
+        if a < 200:
+            continue
+        hue, sat, val = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if val < .2 or (sat < .12 and val > .9):
+            continue
+        k = bins.setdefault((r >> 5, g >> 5, b >> 5), [0.0, 0.0, 0.0, 0.0])
+        wgt = .25 + sat
+        k[0] += wgt
+        k[1] += r * wgt
+        k[2] += g * wgt
+        k[3] += b * wgt
+    if bins:
+        top_bin = max(bins.values(), key=lambda k: k[0])
+        rgb = tuple(int(top_bin[i] / top_bin[0]) for i in (1, 2, 3))
+    else:
+        rgb = (0x3f, 0xcf, 0x8e)
+    hue, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+    one = colorsys.hsv_to_rgb(hue, min(1, max(sat, .35)), min(.95, max(val, .62)))
+    two = colorsys.hsv_to_rgb(hue, min(1, max(sat, .35) + .08), min(.95, max(val, .62)) * .68)
+    as_hex = lambda c: "#" + "".join(f"{int(x * 255):02x}" for x in c)  # noqa: E731
+    for quality in (86, 76, 62):
+        buf = io.BytesIO()
+        out.save(buf, "WEBP", quality=quality, method=6)
+        if buf.tell() < 90_000:
+            break
+    return PICTURE + base64.b64encode(buf.getvalue()).decode(), as_hex(one), as_hex(two)
+
+
+async def _get_picture(url: str) -> bytes:
+    from urllib.parse import urlparse
+
+    from .share import _local_host
+
+    if urlparse(url).scheme not in ("http", "https") or _local_host(url):
+        raise ValueError("That is not a picture on the web")
+    async with httpx.AsyncClient(follow_redirects=True, timeout=25, headers=_FACE_AGENT) as http:
+        async with http.stream("GET", url) as r:
+            if r.status_code != 200:
+                raise ValueError(f"That address answered {r.status_code}")
+            kind = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if kind and not kind.startswith("image/") and kind != "application/octet-stream":
+                raise ValueError(f"That address is a page ({kind}), not a picture: give the picture's own address")
+            data = bytearray()
+            async for chunk in r.aiter_bytes():
+                data += chunk
+                if len(data) > PICTURE_MAX:
+                    raise ValueError("That picture is too large")
+    return bytes(data)
+
+
+async def find_pictures(name: str) -> list[tuple[str, str]]:
+    """Pictures of someone or something by name, from Wikipedia's articles: [(the article, its picture's address)]."""
+    langs = (["ar"] if re.search(r"[\u0600-\u06ff]", name) else []) + ["en"]
+    found: list[tuple[str, str]] = []
+    async with httpx.AsyncClient(timeout=20, headers=_FACE_AGENT) as http:
+        for lang in langs:
+            try:
+                r = await http.get(f"https://{lang}.wikipedia.org/w/api.php", params={
+                    "action": "query", "format": "json", "generator": "search", "gsrsearch": name, "gsrlimit": 5,
+                    "prop": "pageimages", "piprop": "thumbnail|original", "pithumbsize": 900, "pilicense": "any"})
+                pages = sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda x: x.get("index", 99))
+            except (httpx.HTTPError, ValueError):
+                continue
+            for x in pages:
+                title, small, whole = str(x.get("title") or ""), (x.get("thumbnail") or {}).get("source"), x.get("original") or {}
+                # the picture itself when it is one a face can be made from and not a giant, then the smaller copy of it
+                if re.search(r"\.(png|jpe?g|webp)$", str(whole.get("source") or ""), re.I) and max(whole.get("width") or 0, whole.get("height") or 0) <= 5000:
+                    found.append((title, whole["source"]))
+                if small:
+                    found.append((title, small))
+            if found:
+                break
+    return found
+
+
+async def picture_face(src: str) -> tuple[str, str, str, str]:
+    """A face from a picture: its address on the web, a picture file on this computer, or the name of who to look like
+    (looked up). Returns (the face, its colour, its shade, where the picture came from)."""
+    src = str(src or "").strip().strip('"')
+    if not src:
+        raise ValueError("Say which picture")
+    if re.match(r"https?://", src, re.I):
+        return (*make_picture(await _get_picture(src)), src)
+    path = Path(src).expanduser()
+    if len(src) < 400 and path.suffix.lower() in IMAGE_TYPES and path.is_file():
+        if path.stat().st_size > PICTURE_MAX:
+            raise ValueError("That picture is too large")
+        return (*make_picture(path.read_bytes()), path.name)
+    wrong = ""
+    for title, url in await find_pictures(src):
+        try:
+            return (*make_picture(await _get_picture(url)), f"Wikipedia: {title}")
+        except Exception as exc:  # noqa: BLE001 - the next one
+            wrong = str(exc)
+    raise ValueError(f"No picture of \"{src[:80]}\" was found by name{' (' + wrong + ')' if wrong else ''}")
 
 
 def _esc(v: str, body: bool = False) -> str:
@@ -2523,10 +2702,18 @@ class IdentityTool:
         description=(
             "Who you look like to the user: your name, the face they see (an animated character) and the page around it. Change it when "
             "the user asks you to (\"be a sleepy cat\", \"call yourself Nova\", \"make yourself green\", \"go back to how you were\").\n"
-            "Actions: `show` (your name and look now), `change` (any of: name; character, a few words on who you are now; avatar, an SVG "
-            "you draw; look, an object with any of " + ", ".join(k for k in LOOK if k not in ("met", "avatar", "character")) +
-            "), `reset` (the built-in face and colours, keeping your name unless you give one).\n" + IDENTITY_RULES +
-            " Only an original character: if the user names a famous copyrighted one, draw your own in that spirit and tell them so."
+            "Actions: `show` (your name and look now), `change` (any of: name; character, a few words on who you are now; picture, a "
+            "real picture that becomes your face; avatar, an SVG you draw; look, an object with any of " +
+            ", ".join(k for k in LOOK if k not in ("met", "avatar", "character")) +
+            "), `reset` (the built-in face and colours, keeping your name unless you give one).\n"
+            "To look like someone or something that really exists (a person, a character from a film, a game or a show, an animal, "
+            "a place, a thing), always use `picture`, never a drawing: a drawing is never really them. Give `picture` the best you "
+            "have: the path of a picture the user sent you; or the direct address of a picture you found (search the web or use "
+            "your browser, and pick a clear, official picture of them alone, the whole face or figure, on a plain or transparent "
+            "background); or just their full name, with where they are from (\"Elsa, Frozen (2013 film)\"), and it is looked up for "
+            "you. Then tell the user where the picture came from and offer to try another if it is not the one they meant. The "
+            "picture stays on the user's own devices as your face.\n"
+            "A drawing (`avatar`) is only for a character of your own that does not exist anywhere. " + IDENTITY_RULES
         ),
         parameters={
             "type": "object",
@@ -2534,7 +2721,8 @@ class IdentityTool:
                 "action": {"type": "string", "enum": ["show", "change", "reset"]},
                 "name": {"type": "string", "description": "change / reset: a new name, if the user gave one."},
                 "character": {"type": "string", "description": "change: who you are now in a few words, under 60 characters (\"a sleepy orange cat\")."},
-                "avatar": {"type": "string", "description": "change: the whole <svg viewBox=\"0 0 120 120\">…</svg> of your new face."},
+                "picture": {"type": "string", "description": "change: a real picture as your face: an https address of the picture itself, the path of a picture file, or the full name of who or what to look like."},
+                "avatar": {"type": "string", "description": "change: the whole <svg viewBox=\"0 0 120 120\">…</svg> of a face you draw yourself."},
                 "look": {"type": "object", "description": "change: look keys to set, e.g. {\"body\": \"#ff9a3d\", \"body2\": \"#ffd36e\", \"motion\": \"calm\"}."},
             },
             "required": ["action"],
@@ -2571,7 +2759,18 @@ class IdentityTool:
         if input.get("character") is not None:
             patch["character"] = str(input.get("character") or "")
         notes = []
-        if input.get("avatar") not in (None, ""):
+        if str(input.get("picture") or "").strip():
+            try:
+                face, one, two, source = await picture_face(str(input["picture"]))
+            except Exception as exc:  # noqa: BLE001 - said to the agent, which tries another picture
+                return ToolResult(f"That picture could not be used: {exc}. Try another: the direct address of a picture (it ends in "
+                                  ".png, .jpg or .webp, or opens as a picture alone), a picture file, or the full name.", is_error=True)
+            patch["avatar"] = face
+            patch.setdefault("body", one)
+            patch.setdefault("body2", two)
+            patch["preset"] = ""
+            notes.append(f"Your face is now the real picture from {source}.")
+        elif input.get("avatar") not in (None, ""):
             svg = clean_svg(str(input["avatar"]))
             if not svg:
                 return ToolResult("That drawing could not be used: send one complete <svg viewBox=\"0 0 120 120\"> with shapes only (no "
@@ -2580,7 +2779,7 @@ class IdentityTool:
                 notes.append("No part has class=\"eye\", so it will not blink or look around; mark its eyes next time.")
             patch["avatar"] = svg
         if not patch and not name:
-            return ToolResult("Nothing to change: give a name, character, avatar or look.", is_error=True)
+            return ToolResult("Nothing to change: give a name, character, picture, avatar or look.", is_error=True)
         dropped = [k for k in (raw_look or {}) if k not in LOOK or k in ("avatar", "met")] if isinstance(raw_look, dict) else []
         new = set_profile(name=name, look=patch)
         bad = [k for k, v in patch.items() if k in LOOK_CHOICES and new["look"].get(k) != v]
