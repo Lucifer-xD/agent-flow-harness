@@ -184,6 +184,13 @@ server {
             add_header Cache-Control "public, max-age=86400" always;
             add_header X-Content-Type-Options "nosniff" always;
         }
+        # the phone's browser hands the file to Android's installer only when it is named as an app
+        location ~ \.apk$ {
+            types { }
+            default_type application/vnd.android.package-archive;
+            add_header Cache-Control "public, max-age=86400" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
     }
 
     # AFH accounts and remote access for the phone apps: relay/app.py on 127.0.0.1:8840
