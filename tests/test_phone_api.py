@@ -55,3 +55,24 @@ def test_a_picture_of_the_screen(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(win, "capture", lambda rect: Image.new("RGB", (2400, 1200), "navy"))
     r = client.get("/api/screen?edge=800")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
+
+
+def test_what_is_at_work_in_every_project(client, tmp_path):  # noqa: F811
+    """The sidebar's "Working now": the threads at work in any project, without its helpers and without the agent's own."""
+    from afh.api import engine
+
+    a = engine.create_session(str(tmp_path / "shop"), title="Checkout")
+    b = engine.create_session(str(tmp_path / "notes"), title="Sync")
+    quiet = engine.create_session(str(tmp_path / "notes"), title="Quiet")
+    child = engine.store.create_session(str(tmp_path / "shop"), title="Helper", parent_id=a["id"])
+    own = engine.create_session(str(tmp_path / "agent"), title="Rafiq", origin="agent")
+    try:
+        for s in (a, b, child, own):
+            engine.runs[s["id"]] = object()
+        got = client.get("/api/sessions/working").json()
+        assert {s["id"] for s in got} == {a["id"], b["id"]} and quiet["id"] not in {s["id"] for s in got}
+        assert all(s["running"] for s in got) and {s["project"] for s in got} == {str(tmp_path / "shop"), str(tmp_path / "notes")}
+    finally:
+        for s in (a, b, child, own):
+            engine.runs.pop(s["id"], None)
+    assert client.get("/api/sessions/working").json() == []

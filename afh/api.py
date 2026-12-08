@@ -347,6 +347,19 @@ def list_sessions(directory: str = "", archived: bool = False, limit: int = 200)
     return [with_running(s) for s in engine.store.list_sessions(directory or None, archived=archived, limit=max(1, min(limit, 500)))]
 
 
+@app.get("/api/sessions/working")
+def working_sessions():
+    """The threads at work right now, in every project (the sidebar's "Working now"), the one that started last first.
+    The agent's own conversation is left out: it has its own place in the sidebar."""
+    out = []
+    for sid in list(engine.runs):
+        s = engine.store.get_session(sid)
+        if not s or s.get("parentID") or s.get("archived") or ((s.get("metadata") or {}).get("afh") or {}).get("origin") == "agent":
+            continue
+        out.append(with_running(s))
+    return sorted(out, key=lambda s: s["time"].get("updated") or 0, reverse=True)
+
+
 @app.post("/api/sessions")
 async def create_session(body: dict = Body(...)):
     kw = dict(title=body.get("title") or None, agent=body.get("agent"), model=model_ref(body.get("model")), mode=body.get("mode"))

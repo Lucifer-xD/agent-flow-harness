@@ -119,3 +119,77 @@
   .sb-agent::after, .ag-door > i::after { animation: none !important; }
   .ag-door, .ag-door > u { transition: background 0.18s, color 0.18s; }
 }
+
+/* ==== Working now (1.70): every thread at work, in any project, above the project and its threads =====
+   It is there only while something works, so nothing in it moves while AFH is idle. A row is one line: the
+   thread, and its project when that is not the one open; one click goes there. A thread that waits for your
+   answer says so on a second line, turns amber and comes first.
+   Each interface draws it its own way: Studio a tinted card, Pebble a row of soft pills, Onyx plain rows
+   under a quiet label. */
+.sb-now { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 32vh; margin: 0 10px 8px; padding: 4px; border-radius: 14px; --now: var(--accent);
+  background: color-mix(in srgb, var(--now) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--now) 18%, transparent);
+  animation: now-in 0.36s cubic-bezier(0.2, 1.2, 0.35, 1) both; }
+.sb-now[data-waiting="1"] { --now: var(--warn); }
+@keyframes now-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+.now-head { display: flex; align-items: center; gap: 7px; flex: none; padding: 6px 8px 5px; font: 650 11px/1 var(--font); letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-2); }
+.now-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--now); flex: none; }
+.now-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: sb-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+.now-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: color-mix(in srgb, var(--now) 20%, transparent); color: var(--text); font: 650 10.5px/18px var(--font); letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.now-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.now-item { position: relative; display: flex; align-items: center; gap: 9px; flex: none; width: 100%; min-height: 34px; padding: 5px 8px 5px 9px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer;
+  transition: background 0.14s, transform 0.2s cubic-bezier(0.2, 1.3, 0.35, 1); animation: now-row 0.34s cubic-bezier(0.2, 1.2, 0.35, 1) both; }
+@keyframes now-row { from { opacity: 0; transform: translateX(-8px); } }
+:root[dir="rtl"] .now-item { animation-name: now-row-rtl; }
+@keyframes now-row-rtl { from { opacity: 0; transform: translateX(8px); } }
+.now-item:hover { background: color-mix(in srgb, var(--now) 13%, transparent); }
+.now-item:active { transform: scale(0.985); }
+.now-item.active { background: color-mix(in srgb, var(--now) 17%, transparent); }
+.now-item:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
+.now-item .st-ring { width: 12px; height: 12px; }
+.now-item.waiting .st-ring { border-color: var(--warn); }
+.now-item.waiting .st-ring::before { background: var(--warn); }
+.now-item.waiting .st-ring::after { border-color: var(--warn); }
+.now-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.now-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.3 var(--font); }
+.now-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 550 11.5px/1.25 var(--font); color: var(--warn); }
+.now-proj { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 42%; min-width: 0; padding: 2px 7px 2px 5px; border-radius: 7px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); font: 500 11px/1.3 var(--font); }
+.now-proj .ico { display: grid; place-items: center; flex: none; width: auto; height: auto; }
+.now-proj svg { display: block; width: 11px; height: 11px; }
+.now-proj > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-go { display: none; }
+@media (prefers-reduced-motion: reduce) { .sb-now, .now-item { animation: none; } .now-dot::after { animation: none; } }
+body.no-anim :is(.sb-now, .now-item) { animation: none; }
+
+/* ---- Onyx (and AFH One over it): no card. A quiet label like "Projects", and rows like its threads ---- */
+:root[data-ui="onyx"] {
+  & .sb-now { margin: 10px 0 0; padding: 0; border-radius: 0; background: none; box-shadow: none; max-height: 30vh; }
+  & .now-head { padding: 0 10px 6px; gap: 8px; font: 400 13px/20px var(--font); letter-spacing: 0; text-transform: none; color: var(--text-3); }
+  & .now-dot { display: none; }
+  & .now-title { flex: none; }
+  & .now-n { order: 3; margin-inline-start: auto; min-width: 0; height: auto; padding: 0; background: none; font: 400 12px/20px var(--font); color: var(--text-3); }
+  & .now-list { gap: 0; }
+  & .now-item { min-height: 32px; gap: 9px; padding: 5px 10px 5px 8px; border-radius: 8px; transition: background 0.15s var(--ox-ease-2); }
+  & .now-item:hover, & .now-item.active { background: var(--ox-row); }
+  & .now-item:active { transform: none; }
+  & .now-item .st-ring { width: 20px; height: 20px; border: 0; background: none; }
+  & .now-item .st-ring::before { inset: 6px; }
+  & .now-item .st-ring::after { inset: 6px; border-width: 1px; }
+  & .now-name { font: 350 14px/20px var(--font); }
+  & .now-what { font: 400 12px/1.3 var(--font); }
+  & .now-proj { padding: 0; background: none; color: var(--text-3); font: 400 12px/20px var(--font); }
+  & .now-proj svg { width: 12px; height: 12px; }
+}
+
+/* ---- Pebble: each one a soft pill of its own, no box around them ---- */
+:root[data-ui="pebble"] {
+  & .sb-now { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  & .now-head { padding: 4px 8px 7px; }
+  & .now-list { gap: 5px; }
+  & .now-item { min-height: 38px; padding: 6px 10px 6px 11px; border-radius: 19px; background: color-mix(in srgb, var(--now) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--now) 20%, transparent); }
+  & .now-item.waiting { --now: var(--warn); }
+  & .now-item:not(.waiting) { --now: var(--accent); }
+  & .now-item:hover { background: color-mix(in srgb, var(--now) 17%, transparent); transform: translateY(-1px); }
+  & .now-item.active { background: color-mix(in srgb, var(--now) 22%, transparent); }
+  & .now-proj { border-radius: 99px; padding: 2px 8px 2px 6px; }
+}

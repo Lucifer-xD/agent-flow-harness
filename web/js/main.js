@@ -35,6 +35,7 @@ export const S = {
   defaultModel: null,
   agents: [],
   sessions: [],
+  working: [], // the threads at work right now, in every project (the sidebar's "Working now")
   threads: new Map(),
   busy: new Set(),
   current: null,
@@ -358,8 +359,10 @@ const project = () => S.settings.lastProject;
 async function loadSessions() {
   renderProjectPicker();
   checkGit();
+  const working = loadWorking();
   if (!project()) {
     S.sessions = [];
+    await working;
     return renderThreads();
   }
   try {
@@ -368,19 +371,30 @@ async function loadSessions() {
     S.sessions = [];
     toast(e.message, "err");
   }
+  await working;
   renderThreads();
+}
+
+/** What is at work right now in every project, for the top of the sidebar. An older AFH has no such list: none then. */
+async function loadWorking() {
+  try {
+    S.working = await api.get("/api/sessions/working");
+  } catch {
+    S.working = [];
+  }
 }
 
 let refreshTimer = 0;
 function refreshSessionsSoon() {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(async () => {
-    if (!project()) return;
+    const working = loadWorking();
     try {
-      S.sessions = await api.get(api.q("/api/sessions", { directory: project() }));
-      renderThreads();
-      renderTopbar();
+      if (project()) S.sessions = await api.get(api.q("/api/sessions", { directory: project() }));
     } catch {}
+    await working;
+    renderThreads();
+    renderTopbar();
   }, 350);
 }
 
@@ -673,8 +687,52 @@ async function removeProject() {
   showHome();
 }
 
+/** The threads at work right now: this project's (known the moment they start) and every other project's. */
+function workingNow() {
+  const here = S.sessions.filter((s) => !s.parentID && threadStatus(s) === "running");
+  const seen = new Set(here.map((s) => s.id));
+  const rest = S.working.filter((s) => !seen.has(s.id) && (S.busy.has(s.id) || !S.threads.get(s.id)?.loaded || S.threads.get(s.id)?.busy));
+  return [...here, ...rest].sort((a, b) => (threadState(b) === "waiting") - (threadState(a) === "waiting") || (b.time?.updated || 0) - (a.time?.updated || 0));
+}
+
+const shownNow = new Set();
+/** "Working now", above the threads: every thread at work, whatever project is open. A click goes to it, changing the
+    project when it lives in another one. It is there only while something works. */
+function renderNow() {
+  const box = $("sb-now");
+  const q = S.search.toLowerCase();
+  const list = workingNow().filter((s) => !q || (s.title || "").toLowerCase().includes(q));
+  box.hidden = !list.length;
+  if (!list.length) {
+    shownNow.clear();
+    return box.replaceChildren();
+  }
+  const waiting = list.filter((s) => threadState(s) === "waiting").length;
+  box.dataset.waiting = waiting ? "1" : "";
+  box.replaceChildren(
+    el("div.now-head", el("span.now-dot"), el("span.now-title", "Working now"), el("span.now-n", String(list.length))),
+    el("div.now-list", list.map((s, i) => {
+      const st = threadState(s);
+      const away = s.project && s.project !== project();
+      const seen = shownNow.has(s.id);
+      shownNow.add(s.id);
+      return el(`button.now-item${st === "waiting" ? ".waiting" : ""}${S.current?.id === s.id ? ".active" : ""}`, {
+        type: "button", title: `${s.title || "New thread"}${away ? `\n${s.project}` : ""}`, style: seen ? { animation: "none" } : { animationDelay: `${Math.min(i, 8) * 40}ms` },
+        on: { click: () => (away ? openThreadIn(s.id, s.project) : openThread(s.id)) },
+      },
+        statusRing("running"),
+        el("span.now-text",
+          el("span.now-name", s.title || "New thread"),
+          st === "waiting" ? el("span.now-what", "Needs your answer") : null),
+        away ? el("span.now-proj", { title: s.project }, ico("folder"), el("span", basename(s.project))) : null,
+        el("span.now-go", { html: icon("chev-down") }));
+    })));
+  for (const id of [...shownNow]) if (!list.some((s) => s.id === id)) shownNow.delete(id);
+}
+
 const shownThreads = new Set(); // rows already on screen don't replay their entrance animation
 function renderThreads() {
+  renderNow();
   const box = $("threads");
   box.replaceChildren();
   if (!project()) {

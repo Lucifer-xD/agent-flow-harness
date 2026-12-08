@@ -389,6 +389,7 @@ const AR = {
   "All": "الكل",
   "Auto": "تلقائي",
   "Working…": "يعمل…",
+  "Working now": "يعمل الآن",
   "Needs your answer": "ينتظر ردك",
   "Shell": "الطرفية",
   "File": "ملف",
