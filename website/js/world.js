@@ -1,7 +1,7 @@
-// The home as a place: a calm sea at sunset. The AFH mark stands in it as a sculpture, three glossy cables arching
-// between six spheres, the sun low behind it and its light lying on the water. Scrolling is a flight around it: a
+// The home as a place: a calm sea at night. The AFH mark stands in it as a sculpture, three glossy cables arching
+// between six spheres that glow in the dark, a full moon behind it and its light lying on the water. Scrolling is a flight around it: a
 // request is typed on a slab that comes up out of the sea, the real app rises beside it, a button waits for your
-// "Allow", the models are named beside the mark's own dots, and it ends face to face with the logo, the sun right behind it.
+// "Allow", the models are named beside the mark's own dots, and it ends face to face with the logo, the moon right behind it.
 // Inner pages show the same sea from one still angle. Everything is drawn in one plain pass: no post-processing, no
 // second render for the reflections (the sky is a formula the water evaluates, the mark's reflection is its own geometry).
 import * as THREE from "three";
@@ -27,30 +27,39 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.localClippingEnabled = true;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 0.1, 1200);
 
-// ---- the sky is a formula: dusk violet overhead, the brand's own amber and coral where the sun is going down
-const SUN = new THREE.Vector3(0, 0.1, -1).normalize();
+// ---- the sky is a formula: near black overhead, indigo where the moon hangs, stars above the haze
+const MOON = new THREE.Vector3(0, 0.17, -1).normalize();
 const tone = (hex) => ({ value: new THREE.Color(hex) });
-const air = { uSun: { value: SUN }, uWarm0: tone("#ffb24a"), uWarm1: tone("#d4306a"), uCool0: tone("#3a1648"), uCool1: tone("#1d0d38"), uZenith: tone("#0c0620"), uSunCol: tone("#ff9a3c"), uDeep: tone("#100719"), uDisc: { value: new THREE.Vector3(1.7, 1.55, 1.2) }, uT: { value: 0 } };
-const SKY = `uniform vec3 uSun, uWarm0, uWarm1, uCool0, uCool1, uZenith, uSunCol, uDisc;
+const air = { uMoon: { value: MOON }, uNear0: tone("#2f3384"), uNear1: tone("#14163f"), uFar0: tone("#090b20"), uFar1: tone("#050714"), uZenith: tone("#02030a"), uGlow: tone("#93a8ff"), uDeep: tone("#03040b"), uDisc: { value: new THREE.Vector3(1.12, 1.14, 1.22) }, uT: { value: 0 } };
+const SKY = `uniform vec3 uMoon, uNear0, uNear1, uFar0, uFar1, uZenith, uGlow, uDisc;
 vec3 sky(vec3 d) {
-  float h = clamp(d.y, 0.0, 1.0), w = pow(clamp(dot(normalize(d.xz + 1e-5), normalize(uSun.xz)) * 0.5 + 0.5, 0.0, 1.0), 7.0);
-  vec3 c = mix(mix(uCool0, uWarm0, w), mix(uCool1, uWarm1, w), smoothstep(0.0, 0.2, h));
-  c = mix(c, uZenith, smoothstep(0.05, 0.5, h));
-  float s = clamp(dot(d, uSun), 0.0, 1.0);
-  c += uSunCol * (pow(s, 48.0) * 0.55 + pow(s, 6.0) * 0.2);
-  return mix(c, uDisc, smoothstep(0.99925, 0.9996, s));
+  float h = clamp(d.y, 0.0, 1.0), w = pow(clamp(dot(normalize(d.xz + 1e-5), normalize(uMoon.xz)) * 0.5 + 0.5, 0.0, 1.0), 9.0);
+  vec3 c = mix(mix(uFar0, uNear0, w), mix(uFar1, uNear1, w), smoothstep(0.0, 0.22, h));
+  c = mix(c, uZenith, smoothstep(0.06, 0.55, h));
+  float s = clamp(dot(d, uMoon), 0.0, 1.0);
+  float s2 = s * s, s6 = s2 * s2 * s2, s24 = s6 * s6; s24 *= s24; float s192 = s24 * s24; s192 *= s192; s192 *= s192;
+  c += uGlow * (s192 * 0.5 + s24 * 0.22 + s6 * 0.06);
+  if (s > 0.9985) {     // the disc, with its seas and a darker limb; only the few pixels that look at it pay for it
+    vec3 rt = normalize(cross(vec3(0.0, 1.0, 0.0), uMoon)), up = cross(uMoon, rt); vec2 q = vec2(dot(d, rt), dot(d, up)) / 0.05;
+    float r = dot(q, q), seas = smoothstep(0.34, 0.0, length(q - vec2(-0.3, 0.28))) * 0.5 + smoothstep(0.26, 0.0, length(q - vec2(0.24, 0.36))) * 0.4 + smoothstep(0.3, 0.0, length(q - vec2(0.12, -0.3))) * 0.35 + smoothstep(0.16, 0.0, length(q - vec2(-0.46, -0.22))) * 0.3;
+    c = mix(c, uDisc * (1.0 - 0.5 * seas) * (0.72 + 0.28 * sqrt(clamp(1.0 - r, 0.0, 1.0))), smoothstep(1.0, 0.93, r));
+  }
+  return c;
 }`;
 const skyMat = new THREE.ShaderMaterial({ uniforms: air, side: THREE.BackSide, depthWrite: false, depthTest: false,
   vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `${SKY}
 varying vec3 vDir;
-void main() { gl_FragColor = vec4(sky(normalize(vDir)), 1.0);
+float star(vec3 d, float n) { vec3 p = d * n, i = floor(p), f = fract(p) - 0.5; float k = fract(sin(dot(i, vec3(127.1, 311.7, 74.7))) * 43758.5453); return smoothstep(0.2, 0.0, length(f)) * smoothstep(0.986, 1.0, k); }
+void main() { vec3 d = normalize(vDir); float clear = smoothstep(0.03, 0.4, d.y) * (1.0 - smoothstep(0.985, 0.999, dot(d, uMoon)));     // none in the haze, none beside the moon
+  vec3 c = sky(d); if (clear > 0.0) c += vec3(0.8, 0.86, 1.0) * (star(d, 150.0) * 1.5 + star(d, 90.0) * 2.4) * clear;
+  gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }` });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), skyMat); sky.renderOrder = -3; sky.frustumCulled = false; scene.add(sky);
 { const pm = new THREE.PMREMGenerator(renderer), box = new THREE.Scene(); box.add(new THREE.Mesh(sky.geometry, skyMat)); scene.environment = pm.fromScene(box, 0.02, 1, 1000).texture; pm.dispose(); }
 
-// ---- the sea: every point reflects the sky formula along its own rippled mirror direction, so the sun lays its path by itself
+// ---- the sea: every point reflects the sky formula along its own rippled mirror direction, so the moon lays its path by itself
 const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.ShaderMaterial({ uniforms: air, depthWrite: false,
   vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: `${SKY}
@@ -61,7 +70,8 @@ void main() {
     + (vec2(0.7, -0.7) * cos(dot(p, vec2(0.7, -0.7)) * 2.9 + uT * 1.9) * 0.022 + vec2(0.2, 0.9) * cos(dot(p, vec2(0.2, 0.9)) * 6.1 - uT * 2.7) * 0.014) * near;
   vec3 N = normalize(vec3(-n.x, 1.0, -n.y)), Rf = reflect(V, N); Rf.y = abs(Rf.y) + 0.002;
   float F = pow(1.0 - clamp(dot(-V, N), 0.0, 1.0), 3.0);
-  gl_FragColor = vec4(mix(uDeep, sky(normalize(Rf)), 0.2 + 0.8 * F), 1.0);
+  Rf = normalize(Rf); float lit = clamp(dot(Rf, uMoon), 0.0, 1.0), l4 = lit * lit * lit * lit, l12 = l4 * l4 * l4, l48 = l12 * l12; l48 *= l48; float l384 = l48 * l48; l384 *= l384; l384 *= l384;     // the moon's path: its light caught on every ripple that faces it
+  gl_FragColor = vec4(mix(uDeep, sky(Rf), 0.2 + 0.8 * F) + uGlow * (l384 * 1.3 + l48 * 0.4 + l12 * 0.08), 1.0);
   #include <colorspace_fragment>
 }` }));
 water.rotation.x = -Math.PI / 2; water.renderOrder = -2; water.frustumCulled = false; scene.add(water);
@@ -171,10 +181,10 @@ const models = NAMES.map((name, k) => {
 function relabel() { fileShown = -1; askShown = ""; models.forEach((m) => { const t = plate(NAMES[m.k], STRANDS[m.k].c[0]); m.tag.material.map.dispose(); m.tag.material.map = t.material.map; }); }
 document.fonts?.ready.then(() => { relabel(); resize(); });
 
-// ---- lights: the sun from where it stands in the sky, the sky itself, and a soft fill from the viewer's side
-scene.add(new THREE.HemisphereLight(0xff9fc0, 0x1a0b2a, 0.7));
-const sun = new THREE.DirectionalLight(0xffb070, 3.2); sun.position.copy(SUN).multiplyScalar(60); scene.add(sun);
-const fill = new THREE.DirectionalLight(0xffd9ec, 1.1); fill.position.set(-8, 9, 16); scene.add(fill);
+// ---- lights: the moon from where it hangs, the night sky itself, and a soft fill from the viewer's side so the mark keeps its colours
+scene.add(new THREE.HemisphereLight(0x7f8dff, 0x05060e, 0.55));
+const moon = new THREE.DirectionalLight(0xc3d2ff, 2.6); moon.position.copy(MOON).multiplyScalar(60); scene.add(moon);
+const fill = new THREE.DirectionalLight(0xffe4f0, 1.0); fill.position.set(-8, 9, 16); scene.add(fill);
 
 // ---- the flight: where the camera is for each part of the story (and on a tall screen), and where the subject sits
 const KEYS = [
@@ -193,7 +203,7 @@ const caps = [...document.querySelectorAll(".w-cap")].map((el) => ({ el, a: +el.
 const rail = document.getElementById("rail"), count = document.getElementById("count"), hint = document.getElementById("hint");
 const sec = document.getElementById("world-sec") || document.querySelector(".world.w-banner"), banner = sec.classList.contains("w-banner"), page = sec.dataset.view;
 const view = VIEWS[page] || VIEWS.changelog;
-if (banner) air.uDisc.value.set(1.0, 0.7, 0.34);     // a banner lays a shade over the scene: a white-hot disc would turn grey under it, an amber one stays a sun
+if (banner) air.uDisc.value.set(1.3, 1.32, 1.42);     // a banner lays a shade over the scene: a brighter disc stays a moon under it instead of a grey coin
 let target = 0, prog = 0, px = 0, py = 0, tx = 0, ty = 0, W = 1, H = 1, tall = false;
 const readScroll = () => { if (banner) return; const max = sec.offsetHeight - innerHeight; target = max > 0 ? clamp(-sec.getBoundingClientRect().top / max) : 0; };
 addEventListener("scroll", readScroll, { passive: true });
