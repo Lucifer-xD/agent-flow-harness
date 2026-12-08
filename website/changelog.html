@@ -56,8 +56,43 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.68.0">
-          <header class="cl-side"><h2><a href="#v1.68.0">1.68.0</a></h2><span>phone app 2.20.0</span><time datetime="2026-12-08">Dec 8, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.70.0">
+          <header class="cl-side"><h2><a href="#v1.70.0">1.70.0</a></h2><span>phone app 2.22.0</span><time datetime="2026-12-08">Dec 8, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">One set of providers and models on every device. Rafiq beside you. A new terminal app</p>
+            <ul>
+              <li><b>One set, by itself.</b> Sign in to the same AFH account on your computers and your phone, and Models &amp; accounts is the same on all of them: add a provider or a key on one and it is on the others; remove it, switch it off, hide a model, pick the model for AFH or the model for Rafiq, and that is so everywhere. No share codes, nothing to press.</li>
+              <li><b>Locked on your devices.</b> The set travels as one locked document (AES-256-GCM). Its key is made on your first device and handed to your others sealed for each of them, so AFH's server only stores what it cannot read. The official ChatGPT plan sign-in stays one per machine, and a provider at a local address (Ollama, LM Studio) stays on the computer it runs on.</li>
+              <li><b>Where you see it.</b> Windows: a strip at the top of Models &amp; accounts says how the set stands, with "Sync now". Phone: a card on the Models page, a switch on every provider, and "Off" on the ones switched off.</li>
+              <li><b>Rafiq beside you</b> (Windows and phone). His chat has the whole page. He sits on the box you write in, a small capsule over the chat says how he is, and his office and his pages (Brain, Apps, Abilities, Memory, People, Vault, Routines, Triggers, Tasks, Look, Settings) are live cards that grow into the page when you open one. He comes down only when you tap him.</li>
+              <li><b>His steps as a trail.</b> What Rafiq is doing shows as a short trail of signs under his message, one per step, instead of lines of text.</li>
+              <li><b>A real face.</b> When you ask Rafiq to look like someone who exists, he can wear a real picture as his face instead of a drawing.</li>
+              <li><b>Calmer chat colours</b> in Rafiq's chat: your messages and his no longer fight for attention.</li>
+              <li><b>Working now.</b> The sidebar on Windows opens with every thread that is at work, in any project, above the thread list. One click goes to it.</li>
+              <li><b>Google apps: the warning, said first.</b> Google has not reviewed AFH's sign-in yet, so its page opens on "Google hasn't verified this app". AFH now says so before it opens, with the two taps that get you through (Advanced, then Go to AFH), on Windows and on the phone.</li>
+              <li><b>The terminal app, rebuilt.</b> <code>afh</code> in a terminal has a new design, the same one as the app: one centred column for the conversation, what you said as a card on the right, the answer as plain text on the left, and every step one line with a sign. The rail, the live panel, the sheets and the box you write in are hairline cards; colour is kept for what needs you. The box is three rows with one key on it: Enter sends, Esc stops. The real mark sits in the rail, and on the box when the terminal is narrow, and it flows only while a model works. A click beside a sheet closes it.</li>
+              <li>One set needs 1.70.0 on every computer and phone app 2.22.0, signed in to the same AFH account. Rafiq on a server needs 1.70.0 there too.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.69.0">
+          <header class="cl-side"><h2><a href="#v1.69.0">1.69.0</a></h2><span>phone app 2.21.0</span><time datetime="2026-12-08">Dec 8, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Claude writes your voice notes, live as you talk. ChatGPT stays for Rafiq's calls</p>
+            <ul>
+              <li><b>Claude's own dictation in every message box.</b> The mic in your thread's box and in Rafiq's chat (Windows and phone) now uses the same live dictation as the mic on claude.ai, with your own Claude account: the words appear while you are still speaking, and Egyptian Arabic comes out word for word. Click the mic again and the last words land a moment later.</li>
+              <li><b>Sign in once.</b> Settings → Voice → Claude writes voice notes → Sign in (on the phone: You → Voice → Sign in to Claude). You sign in on claude.ai itself, in a window of its own; AFH never sees your password. With a Google account, use "Continue with email" and the code claude.ai sends.</li>
+              <li><b>How it works.</b> claude.ai only answers a real browser, so AFH keeps a hidden claude.ai page (the desktop's built-in browser profile, the phone's web view) and opens claude.ai's dictation from there, as the site itself does. It is not an official API: claude.ai can change it, and if it fails AFH falls back to ChatGPT's dictation or the phone's own, and says so.</li>
+              <li><b>ChatGPT only for calls.</b> The old "ChatGPT only for dictation" switch is now "ChatGPT only for calls": the ChatGPT (chat) sign-in serves Rafiq's live voice calls (and dictation only when Claude isn't signed in), and its models stay out of the model lists.</li>
+              <li><b>Your language.</b> Claude listens in the language set in Voice, or the app's own language (Arabic or English) when none is set.</li>
+              <li>Claude's dictation needs the desktop app (not AFH opened in a normal browser) or phone app 2.21.0.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.68.0">
+          <header class="cl-side"><h2><a href="#v1.68.0">1.68.0</a></h2><span>phone app 2.20.0</span><time datetime="2026-12-08">Dec 8, 2026</time></header>
           <div class="cl-body">
             <p class="title">Rafiq talks to other people's agents. Every project keeps a book of mistakes. A memory that keeps what matters, and briefs written the way a manager writes them</p>
             <ul>

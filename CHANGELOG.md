@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.70.0 and phone app 2.22.0 (2026-12-08)
+
+**One set of providers and models on every device. Rafiq beside you. A new terminal app**
+
+- **One set, by itself.** Sign in to the same AFH account on your computers and your phone, and Models & accounts is the same on all of them: add a provider or a key on one and it is on the others; remove it, switch it off, hide a model, pick the model for AFH or the model for Rafiq, and that is so everywhere. No share codes, nothing to press.
+- **Locked on your devices.** The set travels as one locked document (AES-256-GCM). Its key is made on your first device and handed to your others sealed for each of them, so AFH's server only stores what it cannot read. The official ChatGPT plan sign-in stays one per machine, and a provider at a local address (Ollama, LM Studio) stays on the computer it runs on.
+- **Where you see it.** Windows: a strip at the top of Models & accounts says how the set stands, with "Sync now". Phone: a card on the Models page, a switch on every provider, and "Off" on the ones switched off.
+- **Rafiq beside you** (Windows and phone). His chat has the whole page. He sits on the box you write in, a small capsule over the chat says how he is, and his office and his pages (Brain, Apps, Abilities, Memory, People, Vault, Routines, Triggers, Tasks, Look, Settings) are live cards that grow into the page when you open one. He comes down only when you tap him.
+- **His steps as a trail.** What Rafiq is doing shows as a short trail of signs under his message, one per step, instead of lines of text.
+- **A real face.** When you ask Rafiq to look like someone who exists, he can wear a real picture as his face instead of a drawing.
+- **Calmer chat colours** in Rafiq's chat: your messages and his no longer fight for attention.
+- **Working now.** The sidebar on Windows opens with every thread that is at work, in any project, above the thread list. One click goes to it.
+- **Google apps: the warning, said first.** Google has not reviewed AFH's sign-in yet, so its page opens on "Google hasn't verified this app". AFH now says so before it opens, with the two taps that get you through (Advanced, then Go to AFH), on Windows and on the phone.
+- **The terminal app, rebuilt.** `afh` in a terminal has a new design, the same one as the app: one centred column for the conversation, what you said as a card on the right, the answer as plain text on the left, and every step one line with a sign. The rail, the live panel, the sheets and the box you write in are hairline cards; colour is kept for what needs you. The box is three rows with one key on it: Enter sends, Esc stops. The real mark sits in the rail, and on the box when the terminal is narrow, and it flows only while a model works. A click beside a sheet closes it.
+- One set needs 1.70.0 on every computer and phone app 2.22.0, signed in to the same AFH account. Rafiq on a server needs 1.70.0 there too.
+
 ## 1.69.0 and phone app 2.21.0 (2026-12-08)
 
 **Claude writes your voice notes, live as you talk. ChatGPT stays for Rafiq's calls**
