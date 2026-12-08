@@ -23,6 +23,8 @@ const Map<String, String> _duo = {
       '<rect $_a x="3" y="6" width="18" height="3.4" rx="1.7"/><rect $_a x="3" y="14.6" width="18" height="3.4" rx="1.7"/><circle $_b cx="8.2" cy="7.7" r="3.3"/><circle $_b cx="15.8" cy="16.3" r="3.3"/>',
   'call':
       '<path $_b d="M6.7 3.4l2.5-.4c.6-.1 1.2.3 1.4.9l.9 2.9c.2.6 0 1.2-.5 1.5L9.6 9.5a11 11 0 0 0 4.9 4.9l1.2-1.4c.4-.5 1-.7 1.5-.5l2.9.9c.6.2 1 .8.9 1.4l-.4 2.5c-.1.8-.8 1.3-1.5 1.3C11 18.6 5.4 13 5.4 4.9c0-.7.5-1.4 1.3-1.5z"/>',
+  // his cards: one tall and two small, like the cards page itself
+  'cards': '<rect $_a x="3" y="3" width="8" height="18" rx="2.6"/><rect $_b x="13" y="3" width="8" height="8" rx="2.6"/><rect $_a x="13" y="13" width="8" height="8" rx="2.6"/>',
   'plus': '<path $_s d="M12 5.5v13M5.5 12h13"/>',
   'back': '<path $_s d="M9.5 6l6 6-6 6"/>',
   'down': '<path $_s d="M6 9.5l6 6 6-6"/>',

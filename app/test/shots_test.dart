@@ -243,6 +243,67 @@ void main() {
     await shot(tester, 'rafiq-mem', () => const RafiqScreen(page: 4));
   });
 
+  testWidgets('rafiq-cards', (tester) async {
+    seed();
+    await shot(tester, 'rafiq-cards', () => const RafiqScreen(page: 9));
+  });
+
+  testWidgets('rafiq-officepage', (tester) async {
+    seed();
+    await shot(tester, 'rafiq-officepage', () => const RafiqScreen(page: 8));
+  });
+
+  testWidgets('rafiq-typing', (tester) async {
+    seed();
+    Rafiq.i.view['state'] = 'working';
+    Rafiq.i.view['typing'] = true;
+    Rafiq.i.view['doing'] = 'websearch';
+    await shot(tester, 'rafiq-typing', () => const RafiqScreen());
+  });
+
+  // "beside you": the capsule opens his cards, a card opens its page, back goes to the cards, then to the chat
+  testWidgets('rafiq-cards-flow', (tester) async {
+    seed();
+    final sem = tester.ensureSemantics();
+    Settings.i.put('look.mode', 'dark', quiet: true);
+    final p = Pal.pick();
+    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: themeData(p),
+        builder: (context, child) => Look(pal: p, child: Directionality(textDirection: TextDirection.rtl, child: child!)),
+        home: const RafiqScreen(),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 120));
+      }
+    }
+
+    await settle();
+    Rafiq.i.still();
+    expect(find.text('ابعته'), findsOneWidget); // the chat, with its quick replies
+    await tester.tap(find.bySemanticsLabel(t('Everything of {}', 'رفيق')).first);
+    await settle();
+    expect(find.text(t('Routines')), findsOneWidget); // his cards
+    expect(find.text('ابعته'), findsNothing);
+    await tester.tap(find.bySemanticsLabel(t('Memory')).first);
+    await settle();
+    expect(find.textContaining('بيحب الرد قصير'), findsOneWidget); // his memory page
+    expect(find.text(t('Everything of {}', 'رفيق')), findsNothing);
+    expect(find.bySemanticsLabel(t('Back to the chat')), findsWidgets); // the chat key, and him in the corner
+    await tester.tap(find.bySemanticsLabel(t('Back')).first);
+    await settle();
+    expect(find.text(t('Routines')), findsOneWidget); // back on his cards
+    await tester.tap(find.bySemanticsLabel(t('Back to the chat')).first);
+    await settle();
+    expect(find.text('ابعته'), findsOneWidget);
+    sem.dispose();
+  });
+
   testWidgets('rafiq-new', (tester) async {
     seed();
     Rafiq.i.view['messages'] = [];
@@ -356,6 +417,8 @@ void main() {
     'rroutines': () => const RafiqScreen(page: 3),
     'rmemory': () => const RafiqScreen(page: 4),
     'rsettings': () => const RafiqScreen(page: 5),
+    'rvault': () => const RafiqScreen(page: 6),
+    'rpeople': () => const RafiqScreen(page: 7),
     'call': () => const RafiqCallScreen(),
     'account': () => const AccountScreen(),
     'signin': () => const SignInScreen(),
