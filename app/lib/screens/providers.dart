@@ -16,6 +16,7 @@ import '../core/rafiq.dart';
 import '../core/relay.dart';
 import '../core/signin.dart';
 import '../core/store.dart';
+import '../core/sync.dart';
 import '../ui/badge.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
@@ -50,7 +51,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
     subMax: 2,
     titleMax: 2,
     lead: LogoBox(p.id, name: p.name),
-    trail: p.ready ? Dot(context.p.good) : (p.free ? Pill(t('Free'), dense: true) : (p.login != null ? Pill(t('Sign in'), dense: true) : null)),
+    trail: p.ready ? (p.on ? Dot(context.p.good) : Pill(t('Off'), dense: true)) : (p.free ? Pill(t('Free'), dense: true) : (p.login != null ? Pill(t('Sign in'), dense: true) : null)),
     arrow: true,
     onTap: () => go(context, ProviderScreen(p)),
   );
@@ -75,9 +76,11 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
       final more = [for (final p in providers) if (!p.featured && !p.ready && !p.own) p];
       return AppPage(
         title: t('Models'),
-        sub: t('Sign in or paste a key. Keys stay on this phone and chats go straight to the provider.'),
+        sub: t('Sign in or paste a key. Keys stay on your devices and chats go straight to the provider.'),
         slivers: [
           pad([
+            const OneSetCard(),
+            const SizedBox(height: 14),
             Field(_q, hint: t('Search providers'), icon: LucideIcons.search, onChanged: (_) => setState(() {})),
             if (q.isNotEmpty) ...[
               if (found.isEmpty)
@@ -1029,6 +1032,8 @@ class _ProviderScreenState extends State<ProviderScreen> {
     await Settings.i.removeAccounts(p.id);
     if (p.free) Settings.i.put('free.on', Settings.i.strings('free.on').where((x) => x != p.id).toList(), quiet: true);
     Settings.i.put('sync.gone', {...Settings.i.strings('sync.gone'), p.id}.toList(), quiet: true); // not brought back from a computer by itself
+    Settings.i.put('set.gone', {...Settings.i.strings('set.gone'), p.id}.toList(), quiet: true); // and it goes from every device of the account
+    Settings.i.put('prov.off', Settings.i.strings('prov.off').where((x) => x != p.id).toList(), quiet: true);
     unawaited(Rafiq.i.shareProviders(force: true)); // and it goes from Rafiq's machine too: one set
     await Settings.i.setShared(p.id, null);
     if (p.needsAddress) Settings.i.setBaseUrl(p.id, null);
@@ -1301,6 +1306,25 @@ class _ProviderScreenState extends State<ProviderScreen> {
               const SizedBox(height: 14),
               Btn(t('Check the models again'), kind: Kind.soft, busy: _busy, onTap: _refresh),
             ],
+            if (p.ready && _signin == null) ...[
+              const SizedBox(height: 16),
+              Group(
+                children: [
+                  ToggleTile(
+                    t('Use {}', p.name),
+                    p.on,
+                    (v) {
+                      Tap.mid();
+                      final off = Settings.i.strings('prov.off').toSet();
+                      v ? off.remove(p.id) : off.add(p.id);
+                      Settings.i.put('prov.off', off.toList());
+                    },
+                    sub: p.on ? null : t('Off: its models are out of every list, on all your devices. The sign-in stays.'),
+                    icon: LucideIcons.power,
+                  ),
+                ],
+              ),
+            ],
             if (p.ready && _signin == null && (Settings.i.accounts[p.id] ?? const []).isNotEmpty) _accounts(),
             if (p.ready && models.isNotEmpty) _models(models),
             if (p.ready && _signin == null) ...[
@@ -1311,6 +1335,111 @@ class _ProviderScreenState extends State<ProviderScreen> {
             ],
           ]),
         ],
+      );
+    },
+  );
+}
+
+// ---- one set on every device ------------------------------------------------------------------
+
+/// What the phone says about the account's one set of providers and models: the devices it is on, and that
+/// nothing has to be shared by hand. A tap looks now.
+class OneSetCard extends StatelessWidget {
+  const OneSetCard({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([OneSet.i, Account.i]),
+    builder: (context, _) {
+      final p = context.p;
+      final o = OneSet.i;
+      final st = !Account.i.signedIn ? 'signedOut' : (o.status == 'signedOut' ? 'starting' : o.status);
+      final others = o.others;
+      final (IconData icon, Color color, String title, String text) = switch (st) {
+        'synced' when others.isEmpty => (
+          LucideIcons.circleCheck,
+          p.good,
+          t('Ready for your other devices'),
+          t('Sign in to the same AFH account on a computer or another phone: these providers and models are there by themselves.'),
+        ),
+        'synced' => (
+          LucideIcons.circleCheck,
+          p.good,
+          t('The same on {} of your devices', o.same),
+          t('Add, remove, switch off or sign in anywhere: every device follows in seconds. Keys travel locked; the AFH server never sees them.'),
+        ),
+        'waiting' => (
+          LucideIcons.clock,
+          p.warn,
+          t('Waiting for one of your devices'),
+          t('Your set is locked with a key only your devices hold. Open AFH once on a device that already has it, and everything arrives here.'),
+        ),
+        'off' => (LucideIcons.cloudOff, p.text2, t('Sync is off for your account'), t('Each device keeps its own providers. Turn Sync on in your AFH account to make them one set.')),
+        'error' => (LucideIcons.circleAlert, p.bad, t("Couldn't sync just now"), o.error.isEmpty ? t('AFH tries again by itself in a moment.') : o.error),
+        'starting' => (LucideIcons.refreshCw, p.accent, t('One set on all your devices'), t('Looking for your other devices…')),
+        _ => (
+          LucideIcons.refreshCw,
+          p.accent,
+          t('One set on all your devices'),
+          t('Sign in to your AFH account, and the providers, models and model choices you set here are on your computers by themselves. No codes.'),
+        ),
+      };
+      return Panel(
+        pad: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        onTap: st == 'signedOut'
+            ? () => go(context, const SignInScreen())
+            : st == 'off'
+            ? () => go(context, const AccountScreen())
+            : () {
+                Tap.mid();
+                unawaited(o.now());
+              },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AnimatedSwitcher(
+                  duration: med,
+                  child: Square(icon, key: ValueKey(st), color: color, size: 36),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: T.label.copyWith(color: p.text)),
+                      const SizedBox(height: 3),
+                      Text(text, style: T.small.copyWith(color: p.text2)),
+                    ],
+                  ),
+                ),
+                if (st == 'signedOut') ...[
+                  const SizedBox(width: 10),
+                  Pill(t('Sign in'), dense: true, on: true),
+                ],
+              ],
+            ),
+            if (o.devices.length > 1 && st != 'signedOut') ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final d in o.devices.take(8))
+                    Pill(
+                      d['me'] == true ? t('This phone') : '${d['name']}',
+                      icon: d['kind'] == 'phone' ? LucideIcons.smartphone : LucideIcons.monitor,
+                      dense: true,
+                      color: d['me'] == true || d['ready'] == true ? null : p.warn,
+                      max: 150,
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
       );
     },
   );

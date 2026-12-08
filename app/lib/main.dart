@@ -13,6 +13,7 @@ import 'core/l10n.dart';
 import 'core/native.dart';
 import 'core/rafiq.dart';
 import 'core/store.dart';
+import 'core/sync.dart';
 import 'screens/shell.dart';
 import 'screens/welcome.dart';
 import 'ui/badge.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
   pickLanguage();
   await Future.wait([loadProviders(), loadLogos(), Chats.i.load()]);
   Rafiq.i.start();
+  OneSet.i.start();
   runApp(const AfhApp());
 }
 
@@ -86,6 +88,7 @@ class _AfhAppState extends State<AfhApp> with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         Notify.inFront = true;
         Rafiq.i.front(true);
+        OneSet.i.front(true);
         unawaited(Notify.clear());
         unawaited(Hubs.i.resume());
         if (Settings.i.flag('lock') && _left != null && DateTime.now().difference(_left!).inSeconds > 20) setState(() => _locked = true);
@@ -93,6 +96,7 @@ class _AfhAppState extends State<AfhApp> with WidgetsBindingObserver {
       case AppLifecycleState.paused:
         Notify.inFront = false;
         Rafiq.i.front(false);
+        OneSet.i.front(false);
         _left = DateTime.now();
         Chats.i.flush();
         Hubs.i.pause();

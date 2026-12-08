@@ -506,6 +506,7 @@ const SVGS = {
   wand: `<svg ${STROKE}><path d="M5 19 16 8M14 4l.8 2.200L17 7l-2.2.8L14 10l-.8-2.200L11 7l2.2-.8L14 4zM19 13l.5 1.500L21 15l-1.5.5L19 17l-.5-1.500L17 15l1.5-.5L19 13z"/></svg>`,
   face: `<svg ${STROKE}><rect x="3.5" y="6" width="17" height="14.5" rx="6"/><path d="M9.5 12v2.200M14.5 12v2.200M11.5 6c0-1.6.9-2.7 2.6-2.9"/></svg>`,
   desk: `<svg ${STROKE}><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M14.5 4.500v15"/></svg>`,
+  cards: `<svg ${STROKE}><rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.500" width="7" height="7" rx="2.2"/></svg>`,
   wheel: `<svg ${STROKE}><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.200"/><path d="M12 3.500v6.300M4.600 16.200l5.500-3.100M19.400 16.200l-5.500-3.100"/></svg>`,
   lock: `<svg ${STROKE}><rect x="5" y="11" width="14" height="10" rx="3"/><path class="sh" d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
   tick: `<svg ${STROKE}><path d="M5 12.500l4.5 4.500L19 7.500"/></svg>`,
@@ -592,7 +593,14 @@ export function openAgent(ctx, opts = {}) {
   const sayEl = el("div.rq-say", { dir: "auto" });
   const meta = el("div.rq-meta");
   const dock = el("nav.rq-dock");
-  const stage = el("section.rq-stage", el("i.rq-spot"), el("i.rq-floor"), nameEl, bodyBox, sayEl, meta, dock);
+  // Beside you: the chat has the whole page; his office and his pages are live cards down the side; he himself
+  // sits on the box you write in, and a small capsule over the chat says how he is.
+  const cardsEl = el("div.rq-cards");
+  const rail = el("div.rq-rail", meta, cardsEl);
+  const stage = el("section.rq-stage", el("i.rq-spot"), nameEl, rail, dock,
+    el("button.rq-rail-x", { type: "button", title: "Close", html: icon("x"), on: { click: () => { root.dataset.rail = ""; } } }));
+  const perch = el("div.rq-perch", el("i.rq-glow"), bodyBox, sayEl);
+  const capsule = el("div.rq-capsule");
   const tools = el("div.rq-top");
   const intro = el("div.rq-intro");
   const thread = el("div.ac-thread");
@@ -609,10 +617,13 @@ export function openAgent(ctx, opts = {}) {
   const pageIn = el("div.ag-page-in");
   const pageBox = el("section.ag-page", pageIn);
   const meet = el("div.ac-meet");
-  const main = el("main.rq-main", el("section.rq-chat", scroll), pageBox, meet);
+  const main = el("main.rq-main", el("section.rq-chat", scroll, capsule), pageBox, meet);
   const desk = el("aside.rq-desk");
   const backBtn = el("button.rq-back", { type: "button", title: "Back to AFH (Esc)", on: { click: () => close() } }, vico("back"), el("span", "AFH"));
-  root.append(el("div.ag-drag"), stage, main, island, desk, backBtn, tools);
+  root.append(el("div.ag-drag"), stage, main, island, perch, desk, backBtn, tools);
+  // he sits on the box, however tall it grows (a long message, files on it)
+  const seat = new ResizeObserver(() => root.style.setProperty("--ih", island.offsetHeight + "px"));
+  seat.observe(island);
   const appEl = document.getElementById("app");
   const btn = btnEl();
   if (btn) { btn.dataset.unread = ""; paintButton(); }
@@ -759,7 +770,7 @@ export function openAgent(ctx, opts = {}) {
       if (!body3d) {
         const c = el("canvas.rq-3d");
         bodyBox.replaceChildren(c);
-        body3d = createRafiq(c, { floor: true, zoom: 1, max: 760 });
+        body3d = createRafiq(c, { floor: false, zoom: 1.06, max: 560 });
         own = null;
         if (!body3d) { glOff = true; drawBody(); return; }
         body3d.style(l, true);
@@ -790,6 +801,7 @@ export function openAgent(ctx, opts = {}) {
   };
   /** You poked him: a squash and a word; five quick pokes spin him round. */
   bodyBox.addEventListener("pointerdown", () => {
+    if (view !== "chat" && meetStep < 0) { setView("chat"); return; } // in the corner of a page: a tap goes back to the chat
     const now = Date.now();
     pokes = [...pokes.filter((t) => now - t < 1600), now];
     if (pokes.length >= 5) { pokes = []; R.spin(2); say(quip("dizzy")); } else { R.poke(); say(quip("poke")); }
@@ -860,6 +872,7 @@ export function openAgent(ctx, opts = {}) {
     closing = true;
     clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer); clearTimeout(idleTimer); clearTimeout(readTimer);
     window.removeEventListener("afh-rafiq-built", onBuilt);
+    seat.disconnect();
     dev.destroy();
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointermove", onMove);
@@ -887,6 +900,7 @@ export function openAgent(ctx, opts = {}) {
     if (root.querySelector(".ac-view")) root.querySelector(".ac-view").remove();
     else if (pv) closePv();
     else if (meetStep >= 0) finishMeet(false);
+    else if (root.dataset.rail === "1") root.dataset.rail = "";
     else if (view !== "chat") setView("chat");
     else if (deskOpen && innerWidth <= 1180) toggleDesk(false);
     else close();
@@ -910,12 +924,13 @@ export function openAgent(ctx, opts = {}) {
     timer = setTimeout(() => load(), busy() || running() ? (remote ? 1500 : 900) : 7000); // only while the app is open
     watchScreen();
   };
-  const markDock = () => { for (const b of dock.children) b.classList.toggle("on", b.dataset.v === view); };
+  const markDock = () => { for (const b of [...dock.children, ...cardsEl.children]) b.classList.toggle("on", b.dataset.v === view); };
   const setView = (v) => {
     if (!VIEWS.some(([k]) => k === v) || v === view) return;
     closePv(true);
     view = v;
     root.dataset.view = v;
+    root.dataset.rail = "";
     swapAt = Date.now();
     sigs.page = "";
     preview = "";
@@ -1446,6 +1461,14 @@ export function openAgent(ctx, opts = {}) {
       el("div.rq-stepb", el("i", "3"), el("span", el("b", "Paste the client here"), el("small", "On the consent screen, add yourself as a test user."))),
       id, secret, go);
   };
+  // Google has not reviewed AFH's sign-in yet, so its page opens on a warning with the way on tucked under "Advanced".
+  // Said before the window opens, with the two taps, so nobody thinks the sign-in is broken.
+  const googleHouse = (c) => c.auth === "google" && !!apps?.google?.house && !apps?.google?.own;
+  const googleNote = () => el("div.rq-gnote", { dir: "auto" }, ico("alert"),
+    el("span", el("b", "Google shows a warning first"),
+      el("small", "Google has not reviewed AFH yet, so its page says “Google hasn’t verified this app”. That is expected."),
+      el("ol", el("li", "Choose “Advanced”."), el("li", "Then “Go to AFH”, and approve what you want to share.")),
+      el("small", "AFH gets only what you approve there, and you can take it back any time in your Google account under Security → Third-party access.")));
   const apPlug = (c, note) => {
     if (!apWait?.inline) apWait = null;
     apShown = null;
@@ -1467,7 +1490,8 @@ export function openAgent(ctx, opts = {}) {
     } else {
       const go = el("button.rq-big.c", { type: "button" }, ico("user"), `Sign in to ${c.name}`);
       go.addEventListener("click", () => start(c, go));
-      way = el("div.rq-way", el("b", "Sign in"), el("small", { dir: "auto" }, `A window opens on ${c.name}'s own page. You sign in there: ${name()} never sees your password.`), go);
+      way = el("div.rq-way", el("b", "Sign in"), el("small", { dir: "auto" }, `A window opens on ${c.name}'s own page. You sign in there: ${name()} never sees your password.`),
+        googleHouse(c) ? googleNote() : null, go);
     }
     pvShell(...apHead(c),
       el(`p.rq-sub${note ? ".bad" : ""}.st`, { dir: "auto" }, note || (c.auth === "none" ? "One tap and it is in." : c.auth === "token" ? "One paste and it is in." : "One sign-in and it is yours to use.")),
@@ -1483,6 +1507,7 @@ export function openAgent(ctx, opts = {}) {
       el("div.rq-cable.st", appMark(c, 84), el("span.rq-wire.wait", el("i")), avatar(L(), "", ".rq-cable-me")),
       el("h1.st", "Waiting for ", el("b", "you")),
       el("p.rq-sub.st", { dir: "auto" }, `Finish signing in to ${c.name} in the browser window that opened. This page moves on by itself.`),
+      googleHouse(c) ? el("div.rq-gwait.st", googleNote()) : null,
       el("div.rq-row.st", url ? el("button.ac-ghost", { type: "button", on: { click: () => native.openExternal(url) } }, ico("external"), "Open the page again") : null,
         el("button.ac-ghost", { type: "button", on: { click: async () => { const id = c.id; apWait = null; try { await appsDo({ op: "cancel", id }); } catch { /* it is closing anyway */ } closePv(); } } }, "Cancel"))));
     clearTimeout(appsTimer);
@@ -1695,6 +1720,60 @@ export function openAgent(ctx, opts = {}) {
       vico(ic), el("span", label), c[k] ? el("em", String(c[k])) : null)));
     dockAt = null;
     markDock();
+  };
+  // ---- beside you: every page of his is a live card down the side; the one you open grows into the page ----
+  const cardsSig = () => JSON.stringify([counts(), modelLabel(), modelInfo().provider, (apps?.connectors || []).filter(liveApp).map((c) => c.id), people?.contacts?.length ?? -1,
+    vaultItems ? vaultItems.length : -1, shapeKey(L()), L().character || "", name()]);
+  const cardInner = (k) => {
+    const c = counts(), big = (v) => el("b.rq-cc-big", String(v));
+    if (k === "brain") {
+      const m = modelInfo();
+      return [el("span.rq-cc-model", m.id ? providerMark(m.provider, m.providerName || m.provider, 26) : el("i.rq-dot"), el("b", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model")),
+        el("small", m.id ? (m.variant ? effortLabel(m.variant) : "The model he thinks with") : "He needs one to think")];
+    }
+    if (k === "apps") {
+      const on = (apps?.connectors || []).filter(liveApp);
+      return on.length ? [el("span.rq-cc-marks", on.slice(0, 5).map((a) => appMark(a, 28)), on.length > 5 ? el("em", `+${on.length - 5}`) : null), el("small", "Connected, his to use")]
+        : [el("small", "Gmail, Drive, GitHub and more: one sign-in each")];
+    }
+    if (k === "can") return [el("small", "What he may do on his own")];
+    if (k === "memory") return [big(c.memory), el("small", "Things he remembers")];
+    if (k === "people") return [people?.contacts ? big(people.contacts.length) : null, el("small", "People, and their agents")];
+    if (k === "vault") return [vaultItems ? big(vaultItems.length) : null, el("small", "Accounts locked away")];
+    if (k === "routines") return [big(c.routines), el("small", "Routines switched on")];
+    if (k === "triggers") return [big(c.triggers), el("small", "Things he watches for")];
+    if (k === "tasks") return [big(c.tasks), el("small", c.tasks ? "Running right now" : "Nothing running")];
+    if (k === "look") return [avatar(L(), "awake", ".rq-cc-face"), el("small", { dir: "auto" }, L().character || "His face, colours and voice")];
+    return [el("small", "Who he is, and how he works")];
+  };
+  const openCard = (card, k) => {
+    if (k === view) { setView("chat"); return; } // the open card again: back to the chat
+    if (moving() && !narrow()) {
+      const a = card.getBoundingClientRect(), b = main.getBoundingClientRect(), g = el("i.rq-grow");
+      Object.assign(g.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+      root.append(g);
+      void g.offsetWidth;
+      Object.assign(g.style, { left: `${b.left + 1}px`, top: `${b.top + 13}px`, width: `${b.width - 16}px`, height: `${b.height - 13}px` });
+      g.classList.add("go");
+      setTimeout(() => g.remove(), 640);
+    }
+    setView(k);
+  };
+  const drawCards = () => {
+    const first = !cardsEl.childElementCount;
+    cardsEl.replaceChildren(...VIEWS.filter(([k]) => k !== "chat").map(([k, label, ic], i) =>
+      el(`button.rq-cc${first ? ".in" : ""}${k === "brain" || k === "settings" ? ".wide" : ""}`, { type: "button", dataset: { v: k }, style: { "--i": i }, on: { click: (e) => openCard(e.currentTarget, k) } },
+        el("span.rq-cch", vico(ic), el("b", label)), ...cardInner(k))));
+    markDock();
+  };
+  // the capsule over the chat: how he is, in a few words; the cards open from it when the window is narrow
+  const capSig = () => JSON.stringify([name(), statusText(), preview || baseState(), !!awayOn(), livesText(), deskOpen]);
+  const drawCapsule = () => {
+    const shown = preview || baseState();
+    capsule.replaceChildren(
+      el("button.rq-cap-more", { type: "button", title: `${name()}'s pages`, html: SVGS.cards, on: { click: () => { root.dataset.rail = root.dataset.rail === "1" ? "" : "1"; } } }),
+      el("button.rq-cap-who", { type: "button", title: livesText(), dataset: { k: awayOn() ? "out" : shown }, on: { click: () => toggleDesk() } },
+        el("i"), el("b", { dir: "auto" }, name()), el("span", { key: statusText() }, preview ? (STATES.find(([s]) => s === preview) || [, "Awake"])[1] : statusText())));
   };
   // the icons swell under the pointer
   dock.addEventListener("pointermove", (e) => {
@@ -2970,6 +3049,8 @@ export function openAgent(ctx, opts = {}) {
     once("meta", metaSig(), drawMeta);
     tickSince(); // the time he has been out, every second while he is
     once("dock", JSON.stringify(counts()), drawDock);
+    once("cards", cardsSig(), drawCards);
+    once("cap", capSig(), drawCapsule);
     once("tools", toolsSig(), drawTools);
     once("intro", JSON.stringify([name(), homeName()]), drawIntro);
     once("desk", deskSig(), drawDesk);

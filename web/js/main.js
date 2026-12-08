@@ -2343,6 +2343,11 @@ function onEvent(ev) {
     renderThreads();
     refreshSessionsSoon();
   }
+  if (type === "sync.applied") { // another device of the account changed a provider, a model or a choice: this window follows
+    api.get("/api/settings").then((s) => { S.settings = s; renderComposerState(); }).catch(() => {});
+    reloadCatalogSoon();
+    ctx.onSync?.(ev.data);
+  }
   if (type.startsWith("model.") || type.startsWith("agent.")) reloadCatalogSoon();
   if (type.startsWith("mcp.") || type.startsWith("plugin.") || type.startsWith("connectors.")) ctx.onCatalogEvent?.(type);
   if (type.startsWith("connectors.") || type === "mcp.status.changed") onAppsEvent();
@@ -2413,7 +2418,7 @@ async function openThreadIn(id, directory) {
   await openThread(id);
 }
 
-export const ctx = { S, saveSettings, reloadCatalog, project, modelName, invalidateCommands, setLanguage, setInput: (t) => { setInput(t); $("input").focus(); }, openThread: openThreadIn, onReady: null, onCatalogEvent: null };
+export const ctx = { S, saveSettings, reloadCatalog, project, modelName, invalidateCommands, setLanguage, setInput: (t) => { setInput(t); $("input").focus(); }, openThread: openThreadIn, onReady: null, onCatalogEvent: null, onSync: null };
 window.__afh = { S, D, ctx, view, live: liveState }; // for debugging from the devtools console
 
 // ---- sidebar: open, or hidden completely with a button in the top bar to bring it back ---------------

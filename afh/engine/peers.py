@@ -1322,6 +1322,13 @@ def set_profile(**fields: Any) -> dict:
         data["look"] = clean_look(fields["look"], old["look"])
     store.AFH_DIR.mkdir(parents=True, exist_ok=True)
     _agent_file().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    if data.get("model") != old.get("model"):  # the model it thinks with is the same on every device of the account
+        try:
+            from . import sync
+
+            sync.poke()
+        except Exception:  # noqa: BLE001 - never in the way of saving
+            pass
     return profile()
 
 

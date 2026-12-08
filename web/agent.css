@@ -1507,3 +1507,13 @@ button.tg-reach:hover { transform: translateX(4px); border-color: #29a9eb; }
 .rq-us-mini { display: inline-flex; flex-direction: column; gap: 3px; width: 22px; flex: none; margin-inline-end: 6px; }
 .rq-us-mini i { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 14%, transparent); overflow: hidden; }
 @media (max-width: 820px) { .rq-us-head small { display: none; } .rq-us-head b { flex: 1; } }
+
+/* Google's "hasn't verified this app" page, said before it opens (the Apps sign-in) */
+.rq-gnote { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border-radius: 14px; text-align: start;
+  background: color-mix(in srgb, #ffb11f 11%, transparent); border: 1px solid color-mix(in srgb, #ffb11f 30%, transparent); }
+.rq-gnote > svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: #e79a00; }
+.rq-gnote > span { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rq-gnote b { font-weight: 650; }
+.rq-gnote small { color: var(--text-2); line-height: 1.45; }
+.rq-gnote ol { margin: 0; padding-inline-start: 18px; font-size: 12.5px; line-height: 1.6; }
+.rq-gwait { max-width: 460px; margin: 4px auto 0; }

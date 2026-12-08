@@ -35,6 +35,7 @@ import errors
 import people
 import push
 import store
+import sync
 
 log = logging.getLogger("afh.relay")
 DB_PATH = Path(os.environ.get("AFH_RELAY_DB", "/var/lib/afh-relay/relay.db"))
@@ -329,6 +330,7 @@ async def delete_account(request: Request, body: dict = Body(...)):
     with db() as con:
         ids = [r["id"] for r in con.execute("SELECT id FROM computers WHERE user_id = ?", (user["id"],))]
         people.forget_user(con, user["id"])
+        sync.forget_user(con, user["id"])
         con.execute("DELETE FROM users WHERE id = ?", (user["id"],))
     for cid in ids:
         await drop_link(cid)
@@ -384,6 +386,7 @@ async def remove_computer(cid: str, request: Request):
         if not owned(con, user, cid):
             return err("No such computer", 404)
         con.execute("DELETE FROM computers WHERE id = ?", (cid,))
+        sync.forget_device(con, user["id"], cid)
     await drop_link(cid)
     return {"ok": True}
 
@@ -393,10 +396,11 @@ async def forget_computer(request: Request):
     """A computer signing out of its account takes itself off the list (it only has its own token)."""
     token = session_token(request)
     with db() as con:
-        comp = con.execute("SELECT id FROM computers WHERE token = ?", (digest(token),)).fetchone() if token else None
+        comp = con.execute("SELECT id, user_id FROM computers WHERE token = ?", (digest(token),)).fetchone() if token else None
         if not comp:
             return err("Unknown computer", 401)
         con.execute("DELETE FROM computers WHERE id = ?", (comp["id"],))
+        sync.forget_device(con, comp["user_id"], comp["id"])
     await drop_link(comp["id"])
     return {"ok": True}
 
@@ -1224,3 +1228,4 @@ errors.init_db()
 store.install(app, db=db, current_user=current_user, digest=digest, limited=limited, client_ip=client_ip, admins=ADMINS, data_dir=DB_PATH.parent)
 people.install(app, db=db, current_computer=current_computer, err=err, limited=limited, links=LINKS,
                base=lambda request: str(request.base_url).rstrip("/") if DEV else "https://" + (request.headers.get("host") or "agentflowharness.com"))
+sync.install(app, db=db, owner=_owner, current_computer=current_computer, err=err, limited=limited, links=LINKS, prefs=prefs_of)

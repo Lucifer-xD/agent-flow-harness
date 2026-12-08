@@ -2301,6 +2301,25 @@ def remote_disconnect_all():
 # ---- AFH account (remote access from the phone apps, through agentflowharness.com) ----------------
 
 
+@app.get("/api/sync")
+def sync_state():
+    """One set with the account's other devices: where it stands (engine/sync.py)."""
+    from .engine import sync
+
+    return sync.view()
+
+
+@app.post("/api/sync/now")
+async def sync_now():
+    from .engine import sync
+
+    try:
+        return await sync.sync_once()
+    except Exception as exc:  # noqa: BLE001 - said in the app
+        sync.state.update(status="error", error=str(exc)[:200] or type(exc).__name__)
+        return sync.view()
+
+
 @app.get("/api/cloud")
 def cloud_status():
     return cloud.status()

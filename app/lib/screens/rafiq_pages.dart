@@ -540,6 +540,14 @@ class _AppSheetState extends State<_AppSheet> {
                 if ('${tokenInfo['help'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${tokenInfo['help']}', style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400))),
                 const SizedBox(height: 12),
               ],
+              if (auth == 'google' && signsIn) ...[
+                Note(
+                  t('Google shows a warning first: it has not reviewed AFH yet. On its page choose Advanced, then "Go to AFH", and approve what you want to share. You can take it back any time in your Google account.'),
+                  icon: LucideIcons.triangleAlert,
+                  color: p.warn,
+                ),
+                const SizedBox(height: 12),
+              ],
               _ConnectBtn(
                 label: signsIn || auth == 'token' ? t('Connect') : t('Add to {}', r.name),
                 accent: a,
@@ -561,6 +569,10 @@ class _AppSheetState extends State<_AppSheet> {
             const Pulse(size: 22),
             const SizedBox(height: 12),
             Text(t('Waiting for you to approve on {}\'s page…', '${c['name']}'), textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text)),
+            if (auth == 'google' && signsIn) ...[
+              const SizedBox(height: 10),
+              Text(t('If Google says it hasn\'t verified this app: Advanced, then "Go to AFH".'), textAlign: TextAlign.center, style: T.small.copyWith(color: p.text2)),
+            ],
             const SizedBox(height: 14),
             Btn(t('Cancel'), kind: Kind.soft, busy: _busy, onTap: () => _run(() => widget.onDo({'op': 'cancel', 'id': c['id']}))),
           ] else ...[

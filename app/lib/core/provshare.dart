@@ -15,6 +15,7 @@ import 'sharecode.dart';
 import 'sharemap.dart';
 import 'signin.dart';
 import 'store.dart';
+import 'sync.dart';
 
 export 'sharecode.dart' show ShareError, NeedsPassword, looksLikeShare, shareIsLocked;
 
@@ -187,6 +188,7 @@ class Synced {
 Future<Synced> syncProviders(Pc pc) async {
   final out = Synced();
   if (!pc.computer.atLeast(1, 50)) return out;
+  if (await OneSet.i.keeps(pc)) return out; // one set with the account: that computer has everything by itself
   final s = Settings.i;
   final slot = 'sync.${pc.computer.id}';
   Map<String, dynamic> state;

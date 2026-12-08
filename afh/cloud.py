@@ -137,6 +137,7 @@ def _link_poll(base: str, poll: str, stop_ev: threading.Event) -> None:
         cfg.update(email=got["email"], computer=got["computer"], enabled=True)
         save(cfg)
         link["error"] = None
+        _sync().poke(0.5)  # on the account now: its providers and models come at once
         try:
             restart()
         except RuntimeError as exc:
@@ -155,6 +156,7 @@ def sign_out() -> dict:
             pass
     save({k: v for k, v in cfg.items() if k == "relay"})
     state.update(status="off", error=None, since=None)
+    _sync().forget()  # what this computer has stays; it is no longer one set with the account's devices
     return status()
 
 
@@ -177,9 +179,18 @@ def _loop():
     return engine.loop
 
 
+def _sync():
+    from .engine import sync
+
+    return sync
+
+
 def start() -> None:
     """Called at startup: connect if the user left it on."""
     cfg = load()
+    loop = _loop()
+    if loop is not None and state.get("sync") is None:  # one set with the account's other devices (engine/sync.py)
+        state["sync"] = asyncio.run_coroutine_threadsafe(_sync().keep(), loop)
     if cfg.get("enabled") and (cfg.get("computer") or {}).get("token"):
         restart()
 
@@ -321,6 +332,8 @@ async def _serve(ws) -> None:
                     t = tasks.pop(msg.get("id"), None)
                     if t:
                         t.cancel()
+                elif msg.get("t") == "sync":  # another device changed the account's providers or models, or waits for the key
+                    _sync().poke(0.2)
                 elif msg.get("t") == "people":  # another person's agent wrote to this account's Rafiq (engine/people.py)
                     from .engine import people
 

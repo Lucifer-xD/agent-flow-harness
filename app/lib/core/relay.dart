@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'l10n.dart';
 import 'native.dart' show Push;
 import 'store.dart';
+import 'sync.dart';
 
 typedef J = Map<String, dynamic>;
 J asMap(Object? v) => v is Map ? J.from(v) : <String, dynamic>{};
@@ -61,6 +62,9 @@ Future<dynamic> _request(String method, String path, {Object? body, Duration tim
   }
   return answer(req, path, timeout);
 }
+
+/// A request to the AFH server as this account (sync.dart).
+Future<dynamic> relayCall(String method, String path, {Object? body, Duration timeout = const Duration(seconds: 40)}) => _request(method, path, body: body, timeout: timeout);
 
 Future<dynamic> answer(http.Request req, String path, Duration timeout) async {
   final http.Response res;
@@ -134,6 +138,7 @@ class Account extends ChangeNotifier {
 
   Future<void> signOut() async {
     await Push.forget(); // this phone stops ringing for the account
+    await OneSet.i.bye(); // and leaves the account's set: what it has stays on it
     try {
       await _request('POST', '/relay/api/signout', body: {}, timeout: const Duration(seconds: 8));
     } catch (_) {}

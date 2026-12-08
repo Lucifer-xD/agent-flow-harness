@@ -93,8 +93,13 @@ class Settings extends ChangeNotifier {
   /// "provider/model" picked last, used for new chats.
   String? get lastModel => _p.getString('lastModel');
   set lastModel(String? v) {
+    if (v == lastModel) return;
     v == null ? _p.remove('lastModel') : _p.setString('lastModel', v);
+    onModelPicked?.call(); // the account's other devices follow (sync.dart)
   }
+
+  /// Called when the model for new chats changes.
+  void Function()? onModelPicked;
 
   String get system => _p.getString('system') ?? '';
   set system(String v) {
@@ -330,6 +335,46 @@ class Settings extends ChangeNotifier {
     }
     await _saveAccounts(provider);
   }
+
+  /// One set (sync.dart): a provider's accounts become exactly [list], as the account's other devices have
+  /// them. An account that stays keeps what is this phone's own (its rest after a limit), and the one in use
+  /// stays in use when it is still there and on.
+  Future<void> setAccounts(String provider, List<Map<String, dynamic>> list) async {
+    final had = {for (final a in accounts[provider] ?? const <Map<String, dynamic>>[]) '${a['id']}': a};
+    accounts[provider] = [
+      for (final a in list)
+        {
+          ...a,
+          if (had['${a['id']}']?['rest'] != null) 'rest': had['${a['id']}']!['rest'],
+        },
+    ];
+    final inUse = _p.getString('acct.$provider');
+    final now = accounts[provider]!;
+    if (!now.any((a) => a['id'] == inUse && accountOn(a))) {
+      final next = now.where(accountOn).firstOrNull ?? now.firstOrNull;
+      next == null ? await _p.remove('acct.$provider') : await _p.setString('acct.$provider', '${next['id']}');
+    }
+    await _saveAccounts(provider);
+    notifyListeners();
+  }
+
+  /// One set: the models switched off for a provider become exactly [off].
+  Future<void> setModelsOff(String provider, Set<String> off) async {
+    off.isEmpty ? modelsOff.remove(provider) : modelsOff[provider] = {...off};
+    await _p.setString('models.off', jsonEncode({for (final e in modelsOff.entries) e.key: e.value.toList()}));
+    notifyListeners();
+  }
+
+  /// A secret of the app's own (the key of the account's set), kept where the keys are kept; null forgets it.
+  Future<String?> secret(String name) async {
+    try {
+      return await _secure.read(key: 'own.$name');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setSecret(String name, String? value) => value == null ? _secure.delete(key: 'own.$name') : _secure.write(key: 'own.$name', value: value);
 
   /// Adds accounts that came with a shared provider (the same key or sign-in again is updated). [use] is the
   /// id of the one its owner had in use: it becomes the one in use here when this phone had none.

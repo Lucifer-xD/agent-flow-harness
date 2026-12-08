@@ -165,8 +165,11 @@ class Provider {
     return needsAddress && (Settings.i.baseUrl(id) ?? '').isNotEmpty;
   }
 
+  /// Switched on. One that is off stays set up, with its keys, but offers no model (the same on every device of the account).
+  bool get on => !Settings.i.strings('prov.off').contains(id);
+
   /// Set up, and its models are on offer. ChatGPT (chat) kept only for dictation (You → Voice) is set up but offers none.
-  bool get offers => ready && !(login == 'chatgpt-web' && Settings.i.flag('voice.chatgptOnly'));
+  bool get offers => ready && on && !(login == 'chatgpt-web' && Settings.i.flag('voice.chatgptOnly'));
 
   /// Connected for its free models only: no key, so only what the gateway gives away is listed.
   bool get keyless => free && !signedIn && (Settings.i.keys[id] ?? '').isEmpty;

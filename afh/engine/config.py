@@ -206,6 +206,12 @@ def save(data: dict) -> None:
         tmp = PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(PATH)
+    try:  # the account's other devices get the change (engine/sync.py); nothing when there is no account
+        from . import sync
+
+        sync.poke()
+    except Exception:  # noqa: BLE001 - saving never fails because of it
+        pass
 
 
 def entry(pid: str) -> dict | None:
@@ -257,6 +263,12 @@ def replace_entry(pid: str, p: dict) -> None:
 
 
 def remove(pid: str) -> None:
+    try:  # the user removed it: it goes from the account's other devices too (engine/sync.py)
+        from . import sync
+
+        sync.removed(pid)
+    except Exception:  # noqa: BLE001 - removing never fails because of it
+        pass
     with _lock:
         data = load()
         data["providers"].pop(pid, None)

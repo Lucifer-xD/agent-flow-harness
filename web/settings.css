@@ -810,3 +810,25 @@ button.conn-step:hover { background: var(--panel-2); border-color: var(--border-
   .conn-row .plug-row-side .plug-state { margin-right: auto; }
 }
 @media (max-width: 560px) { .conn-2 { grid-template-columns: 1fr; } }
+
+/* ---- one set: the same providers and models on every device of the account (1.70) ---- */
+.sync-strip { display: flex; align-items: flex-start; gap: 14px; margin: 0 0 18px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); --sy: var(--text-3);
+  transition: border-color 0.25s, background 0.25s; }
+.sync-strip[data-state="synced"] { --sy: var(--ok, #3fb950); border-color: color-mix(in srgb, var(--sy) 30%, var(--line)); background: color-mix(in srgb, var(--sy) 5%, var(--panel)); }
+.sync-strip[data-state="waiting"] { --sy: var(--warn, #d29922); border-color: color-mix(in srgb, var(--sy) 34%, var(--line)); }
+.sync-strip[data-state="error"] { --sy: var(--err, #f85149); border-color: color-mix(in srgb, var(--sy) 34%, var(--line)); }
+.sync-strip[data-state="signedOut"] { --sy: var(--accent); }
+.sync-ico { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: color-mix(in srgb, var(--sy) 15%, transparent); color: var(--sy); }
+.sync-ico svg { width: 17px; height: 17px; }
+.sync-strip[data-state="loading"] .sync-ico svg { animation: sync-turn 0.9s linear infinite; }
+@keyframes sync-turn { to { transform: rotate(360deg); } }
+.sync-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.sync-text b { font-size: 14px; font-weight: 600; }
+.sync-text small { font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.sync-devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sync-dev { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 3px 10px 3px 7px; border-radius: 99px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: 12px; color: var(--text-2); }
+.sync-dev svg { width: 13px; height: 13px; flex: none; }
+.sync-dev > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-dev.me { background: color-mix(in srgb, var(--sy) 14%, transparent); color: var(--text); }
+.sync-dev.wait { opacity: 0.6; }
+.sync-strip > .btn { flex: none; align-self: center; }

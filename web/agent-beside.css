@@ -1,0 +1,133 @@
+/* ---- Beside you (جنبك): Rafiq's page on the computer, as on the phone ----
+   The chat has the whole page. His office and his pages are live cards down the side, and the one you open grows
+   into the page. He himself sits on the box you write in and looks at what you type; a small capsule over the
+   chat says how he is. Laid over agent.css (the parts are the same ones; only where they stand changed). */
+.ag-app, .ag-app[data-hero="small"] { --rail: 348px; --deskw: 0px; grid-template-columns: var(--rail) minmax(0, 1fr) 0px; }
+.ag-app[data-desk="1"], .ag-app[data-desk="1"][data-hero="small"] { --deskw: 340px; grid-template-columns: var(--rail) minmax(0, 1fr) 340px; }
+
+/* the side: his office up top, then every page as a card */
+.rq-stage { overflow: hidden; }
+.rq-name, .rq-dock { display: none; }
+.rq-spot { inset: 30% -40% -10% -40%; opacity: 0.4; }
+.ag-app[data-tint="strong"] .rq-spot { opacity: 0.6; }
+.rq-rail { position: absolute; inset: calc(var(--top) + 66px) 0 0 0; display: flex; flex-direction: column; gap: 12px; padding: 4px 10px 26px 18px; overflow: hidden auto;
+  scrollbar-width: thin; scrollbar-color: var(--line2) transparent; transition: opacity 0.3s, visibility 0s; }
+.rq-meta { position: static; align-items: stretch; gap: 8px; padding: 12px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); pointer-events: auto; }
+.rq-stage:has(.rq-dock button:hover) .rq-meta { opacity: 1; transform: none; }
+.rq-meta .rq-status { align-self: flex-start; background: none; border: 0; padding: 2px 4px 4px; }
+.rq-meta .rq-desk { grid-template-columns: 1fr; width: 100%; margin-top: 0; gap: 6px; }
+.rq-meta .rq-tile { padding: 8px 10px; }
+.rq-meta .rq-act { max-width: 100%; padding: 0 4px; }
+.rq-meta .rq-act:empty, .rq-meta .rq-char:empty { display: none; }
+.rq-meta .rq-char { max-width: 100%; text-align: start; padding: 0 4px; }
+.rq-meta .rq-out, .rq-meta .rq-check { width: 100%; }
+.ag-app.in .rq-meta { animation: rq-up 0.6s var(--out) both 0.34s; }
+
+.rq-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rq-cc { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-height: 108px; min-width: 0; padding: 12px 13px 12px; border-radius: 20px; overflow: hidden;
+  text-align: start; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); cursor: pointer;
+  transition: transform 0.3s var(--spring), border-color 0.2s, background 0.2s; }
+.rq-cc::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.25s;
+  background: radial-gradient(120% 90% at 100% 0, color-mix(in srgb, var(--ac) 26%, transparent), transparent 62%); }
+.rq-cc:hover { transform: translateY(-3px); border-color: var(--line2); }
+.rq-cc:hover::after, .rq-cc.on::after { opacity: 1; }
+.rq-cc:active { transform: scale(0.97); }
+.rq-cc.on { border-color: var(--ac); }
+.rq-cc.wide { grid-column: 1 / -1; min-height: 0; }
+.rq-cc.in { animation: rq-up 0.6s var(--out) both; animation-delay: calc(var(--i) * 45ms + 420ms); }
+.rq-cc > * { position: relative; z-index: 1; max-width: 100%; }
+.rq-cc > :nth-child(2) { margin-top: auto; }
+.rq-cch { display: flex; align-items: center; gap: 7px; color: var(--mut); font-size: 12.5px; font-weight: 620; letter-spacing: 0.01em; }
+.rq-cch .ico, .rq-cch svg { width: 16px; height: 16px; flex: none; }
+.rq-cc.on .rq-cch { color: var(--fg); }
+.rq-cc-big { font: 760 30px/1 var(--disp); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.rq-cc small { color: var(--mut); font-size: 12px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.rq-cc-model { display: flex; align-items: center; gap: 9px; min-width: 0; padding-top: 6px; }
+.rq-cc-model b { font: 680 15.5px/1.2 var(--disp); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-cc-model .rq-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); flex: none; }
+.rq-cc-marks { display: flex; align-items: center; gap: 6px; }
+.rq-cc-marks em { font: 600 12px var(--code); font-style: normal; color: var(--mut); }
+.rq-cc-face { position: static; display: block; width: 46px; height: 46px; inset: auto; filter: none; }
+.rq-rail-x { display: none; }
+
+/* a card grows into its page */
+.rq-grow { position: absolute; z-index: 8; pointer-events: none; border-radius: 20px; background: color-mix(in srgb, var(--ac) 12%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ac) 60%, transparent);
+  transition: left 0.46s var(--out), top 0.46s var(--out), width 0.46s var(--out), height 0.46s var(--out), border-radius 0.46s, opacity 0.24s 0.36s; }
+.rq-grow.go { border-radius: 29px 29px 0 0; opacity: 0; }
+
+/* the capsule over the chat */
+.rq-capsule { position: absolute; z-index: 10; top: 14px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 360px); }
+.rq-cap-who, .rq-cap-more { height: 36px; border-radius: 18px; color: var(--fg); font: inherit; cursor: pointer; background: color-mix(in srgb, var(--fg) 7%, var(--bg)); border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: transform 0.25s var(--spring), background 0.2s; }
+.rq-cap-who { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 15px 0 12px; font-size: 13.5px; }
+.rq-cap-who:hover, .rq-cap-more:hover { transform: translateY(-2px); background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }
+.rq-cap-who i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ok); transition: background 0.3s; }
+.rq-cap-who[data-k="asleep"] i { background: var(--mut); }
+.rq-cap-who[data-k="waiting"] i, .rq-cap-who[data-k="out"] i { background: #f4a23b; }
+.rq-cap-who[data-k="working"] i, .rq-cap-who[data-k="thinking"] i { background: var(--c1); }
+.rq-cap-who b { font-weight: 700; white-space: nowrap; }
+.rq-cap-who span { color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: rqSay 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.rq-cap-more { display: none; width: 36px; place-items: center; padding: 0; }
+.rq-cap-more svg { width: 17px; height: 17px; }
+.ag-app.in .rq-capsule { animation: rq-up 0.6s var(--out) both 0.7s; }
+
+/* he sits on the box you write in */
+.ac-col { padding-bottom: 118px; }
+/* what scrolls up under the capsule fades out before it reaches it */
+.rq-chat > .ac-scroll { -webkit-mask-image: linear-gradient(to bottom, transparent 16px, #000 76px); mask-image: linear-gradient(to bottom, transparent 16px, #000 76px); }
+.rq-perch { position: absolute; z-index: 2; pointer-events: none; width: 136px; height: 136px;
+  left: calc(var(--rail) + max(40px, (100vw - var(--rail) - var(--deskw)) / 2 - 385px) + 4px); bottom: calc(24px + var(--ih, 58px) - 36px);
+  transition: left 0.6s var(--out), bottom 0.6s var(--out), width 0.6s var(--out), height 0.6s var(--out), opacity 0.3s; }
+.rq-perch .rq-body { position: absolute; inset: 0; left: 0; top: 0; width: auto; aspect-ratio: auto; translate: none; pointer-events: auto; cursor: pointer; }
+.ag-app.in .rq-perch .rq-body { animation: none; }
+.ag-app.in .rq-perch { animation: rq-rise 1s var(--spring) both 0.3s; }
+.rq-perch .rq-own { inset: 4% 6% 0; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.4)); }
+.rq-glow { position: absolute; inset: 6% -34% -14%; pointer-events: none; opacity: 0.75; transition: opacity 0.6s;
+  background: radial-gradient(50% 50% at 50% 62%, color-mix(in srgb, var(--c1) 32%, transparent), transparent 70%); }
+.ag-app[data-tint="none"] .rq-glow { opacity: 0.3; }
+.ag-app[data-state="asleep"] .rq-glow { opacity: 0.15; }
+.rq-perch .rq-say { left: 94%; top: 6%; width: max-content; max-width: 280px; padding: 9px 14px; border-radius: 18px 18px 18px 6px; background: var(--say); color: var(--say-ink); align-self: auto; }
+/* on a page he waits in the corner: a tap goes back to the chat */
+.ag-app:not([data-view="chat"]) .rq-perch { z-index: 6; width: 92px; height: 92px; left: calc(100vw - var(--deskw) - 122px); bottom: 12px; }
+.ag-app:not([data-view="chat"]) .rq-perch .rq-say { left: auto; right: 96%; border-radius: 18px 18px 6px 18px; }
+/* the welcome: he stands where the cards will be, his name behind him */
+.ag-app[data-meet="1"] .rq-perch { width: 300px; height: 300px; left: calc(var(--rail) / 2 - 150px); bottom: calc(50% - 170px); }
+.ag-app[data-meet="1"] .rq-rail { opacity: 0; visibility: hidden; }
+.ag-app[data-meet="1"] .rq-name { display: block; top: calc(var(--top) + 16%); }
+.ag-app[data-meet="1"] .rq-spot { inset: -6% -38% -6% -24%; opacity: 0.8; }
+
+@media (max-width: 1180px) {
+  .ag-app, .ag-app[data-hero="small"], .ag-app[data-desk="1"], .ag-app[data-desk="1"][data-hero="small"] { --rail: 300px; --deskw: 0px; grid-template-columns: var(--rail) minmax(0, 1fr) 0px; }
+  .rq-capsule { max-width: calc(100% - 300px); }
+}
+@media (max-width: 900px) {
+  .ag-app, .ag-app[data-hero="small"], .ag-app[data-desk="1"], .ag-app[data-desk="1"][data-hero="small"] { --rail: 0px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .rq-main { grid-column: 1; grid-row: 1; margin-top: var(--top); }
+  .ag-app:not([data-view="chat"]) .rq-main { grid-row: 1 / 3; }
+  .rq-island { grid-column: 1; grid-row: 2; }
+  .rq-chat, .ag-page, .ac-meet { inset: 62px 9px 0 9px; }
+  .rq-main::before { inset: 61px 8px 0 8px; }
+  .rq-capsule { top: 8px; max-width: calc(100% - 20px); }
+  .rq-cap-more { display: grid; }
+  .ac-col { padding: 60px 16px 98px; }
+  /* the cards: a sheet over the chat, opened from the capsule */
+  .rq-stage { position: absolute; inset: 0; z-index: 12; grid-column: auto; grid-row: auto; background: color-mix(in srgb, var(--bg) 94%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    opacity: 0; visibility: hidden; transform: translateY(26px); transition: opacity 0.25s, transform 0.4s var(--out), visibility 0s 0.4s; }
+  .ag-app[data-rail="1"] .rq-stage { opacity: 1; visibility: visible; transform: none; transition: opacity 0.25s, transform 0.4s var(--out); }
+  .rq-rail { inset: calc(var(--top) + 60px) 0 0 0; padding: 4px 14px 26px; }
+  .rq-meta { display: flex; }
+  .rq-spot { display: none; }
+  .rq-rail-x { display: grid; position: absolute; z-index: 2; top: calc(var(--top) + 14px); right: 14px; width: 38px; height: 38px; place-items: center; border-radius: 19px; color: var(--fg); cursor: pointer;
+    background: color-mix(in srgb, var(--fg) 7%, var(--bg)); border: 1px solid var(--line); }
+  .rq-rail-x svg { width: 17px; height: 17px; }
+  .rq-perch { width: 108px; height: 108px; left: 16px; bottom: calc(12px + var(--ih, 58px) - 30px); }
+  .ag-app:not([data-view="chat"]) .rq-perch { width: 76px; height: 76px; left: calc(100vw - 92px); bottom: 10px; }
+  .ag-app[data-meet="1"] .rq-perch { width: 150px; height: 150px; left: calc(50% - 75px); bottom: auto; top: calc(var(--top) + 6px); }
+  .ag-app[data-meet="1"] .rq-name { display: none; }
+  .ag-app[data-rail="1"] .rq-perch { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-cc.in, .ag-app.in .rq-perch, .ag-app.in .rq-capsule, .ag-app.in .rq-meta, .rq-cap-who span { animation: none; }
+  .rq-perch, .rq-grow, .rq-cc { transition: none; }
+}
+.ag-app[data-motion="off"] .rq-grow { display: none; }

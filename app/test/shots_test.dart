@@ -9,6 +9,7 @@ import 'package:afh_app/core/l10n.dart';
 import 'package:afh_app/core/rafiq.dart';
 import 'package:afh_app/core/relay.dart';
 import 'package:afh_app/core/store.dart';
+import 'package:afh_app/core/sync.dart';
 import 'package:afh_app/screens/account.dart';
 import 'package:afh_app/screens/assistants.dart';
 import 'package:afh_app/screens/chat.dart';
@@ -458,6 +459,29 @@ void main() {
     'ytools': () => const ToolsScreen(),
     'welcome': () => const Welcome(),
   };
+  testWidgets('oneset', (tester) async {
+    seed();
+    OneSet.i
+      ..status = 'synced'
+      ..devices = [
+        {'name': 'Phone', 'kind': 'phone', 'me': true, 'ready': true},
+        {'name': 'Studio PC', 'kind': 'computer', 'me': false, 'ready': true},
+        {'name': 'Rafiq server', 'kind': 'computer', 'me': false, 'ready': true},
+        {'name': 'Laptop', 'kind': 'computer', 'me': false, 'ready': false},
+      ];
+    await shot(tester, 'oneset', () => const ProvidersScreen(), pushed: true);
+    OneSet.i
+      ..status = 'waiting'
+      ..devices = [
+        {'name': 'Phone', 'kind': 'phone', 'me': true, 'ready': false},
+        {'name': 'Studio PC', 'kind': 'computer', 'me': false, 'ready': true},
+      ];
+    await shot(tester, 'oneset-waiting', () => const ProvidersScreen(), pushed: true);
+    OneSet.i
+      ..status = 'signedOut'
+      ..devices = [];
+  });
+
   for (final e in more.entries) {
     testWidgets(e.key, (tester) async {
       seed();

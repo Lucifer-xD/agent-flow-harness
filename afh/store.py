@@ -402,7 +402,8 @@ def save_settings(patch: dict) -> dict:
         merged = _merge_defaults(patch, current)
         _write_json(SETTINGS_PATH, merged)
         write_personalization(merged["personalization"])
-        return merged
+    _sync_soon(patch)
+    return merged
 
 
 def replace_setting(key: str, value: Any) -> dict:
@@ -411,7 +412,19 @@ def replace_setting(key: str, value: Any) -> dict:
         current = load_settings()
         current[key] = value
         _write_json(SETTINGS_PATH, current)
-        return current
+    _sync_soon({key: value})
+    return current
+
+
+def _sync_soon(patch: dict) -> None:
+    """A choice about models changed: the account's other devices get it (engine/sync.py)."""
+    try:
+        from .engine import sync
+
+        if any(k in patch for k in sync.CHOICES):
+            sync.poke()
+    except Exception:  # noqa: BLE001 - saving a setting never fails because of it
+        pass
 
 
 
