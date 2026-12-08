@@ -5,14 +5,14 @@
   --w-ink: #f6f3f0; --w-ink-2: #ded8e2; --w-ink-3: #a79fae; --w-glow: #ff6a3d; --w-mono: "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace; }
 .world-pin { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
 .world #world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* no loading screen: the words are there at once on the night's own colours, and the place fades in behind them when it is drawn */
+.world #world, .world.w-banner > #world { opacity: 0; transition: opacity 0.9s ease; }
+.world #world.w-in, .world.w-banner > #world.w-in { opacity: 1; }
+.world-pin, .world.w-banner { background: radial-gradient(80% 70% at 64% 34%, #3b1524 0%, #1a101f 44%, #0b0810 100%); }
+.world .w-cap[data-first] { opacity: 1; transform: none; }
 /* a soft shade under the words, so they read against anything the camera passes */
 .world-pin::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background: linear-gradient(0deg, rgba(8, 6, 12, 0.82) 0%, rgba(8, 6, 12, 0.42) 30%, transparent 58%), linear-gradient(90deg, rgba(8, 6, 12, 0.5), transparent 52%); }
-.world .w-veil { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; gap: 14px; justify-items: center; background: #0b0810; transition: opacity 1.1s ease 0.15s, visibility 0s linear 1.3s; }
-.world .w-veil.w-gone { opacity: 0; visibility: hidden; }
-.world .w-veil-mark { width: 54px; height: 2px; background: linear-gradient(90deg, #ffb11f, #ff4a68, #e0169a); border-radius: 2px; animation: w-veil 1.2s ease-in-out infinite alternate; transform-origin: left; }
-.world .w-veil-t { font: 500 11px var(--w-mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--w-ink-3); }
-@keyframes w-veil { from { transform: scaleX(0.25); opacity: 0.5; } to { transform: scaleX(1); opacity: 1; } }
 
 /* the words: each block belongs to a stretch of the journey. They sit on dark glass, so they are readable
    whatever is behind them. */
@@ -111,12 +111,12 @@
   .world .w-lead { font-size: 20px; }
   .world .w-points { font-size: 17.5px; }
 }
-@media (prefers-reduced-motion: reduce) { .world .w-scroll-hint i, .world .w-veil-mark { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .world .w-scroll-hint i { animation: none; } }
 
 /* no 3D here (WebGL is off or failed, or scripts are off): the same words as an ordinary dark section */
 .no3d .world { height: auto; background: radial-gradient(120% 80% at 70% 0%, #3a1626 0%, #161022 45%, #0b0810 100%); }
 .no3d .world-pin { position: static; height: auto; padding: 96px 0 72px; display: grid; gap: 40px; }
-.no3d .world-pin::after, .no3d .world #world, .no3d .world .w-hud-bottom, .no3d .world .w-veil { display: none; }
+.no3d .world-pin::after, .no3d .world #world, .no3d .world .w-hud-bottom { display: none; }
 .no3d .world .w-cap, .no3d .world .w-cap.w-right, .no3d .world .w-cap.w-end { position: static; opacity: 1 !important; transform: none !important; margin: 0 auto; width: min(680px, calc(100% - 32px)); pointer-events: auto; }
 
 /* ---- the inner pages: the page's own hero on a banner of the same place ---- */

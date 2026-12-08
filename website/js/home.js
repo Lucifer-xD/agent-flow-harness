@@ -128,8 +128,8 @@ const say = (el, text) => {
 (async () => {
   // he waits for the tour's own scene to be up: two things asking the graphics card to build at once slow both
   await new Promise((go) => {
-    const veil = $("#veil");
-    const check = () => (!veil || veil.classList.contains("w-gone") || document.documentElement.classList.contains("no3d") ? setTimeout(go, 600) : setTimeout(check, 200));
+    const place = $("#world"), t0 = Date.now();
+    const check = () => (!place || place.classList.contains("w-in") || Date.now() - t0 > 6000 || document.documentElement.classList.contains("no3d") ? setTimeout(go, 600) : setTimeout(check, 200));
     check();
   });
   let mod, cast;
