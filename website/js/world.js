@@ -189,6 +189,89 @@ const shoot = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opa
 shoot.visible = false; camera.add(shoot); scene.add(camera);
 const star = { next: 3.2, t0: -9, x: 0, y: 0, dx: 0, dy: 0 };
 
+// ---- Rafiq, the guide: he lives in the sea too. His own small canvas is the picture on a card that stands on a raft, with its
+// rippled reflection under it. He keeps his corner of the view by riding the water while the camera flies, leans into the ride and
+// leaves a wake, dives and comes up again when he has to cross to the other side, and jumps when he has something to say.
+const FOOT = 0.184, TALLNESS = 0.666;     // where his feet are in his own picture (from its bottom), and how much of its height he fills
+let rq = null;
+function guide(cv, pin) {
+  if (banner || rq) return rq;
+  const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;     // taken as it is (no flip, no colour conversion): the copy stays on the graphics card
+  const his = cv.getContext("webgl");
+  if (his) { const d = his.drawArrays.bind(his); his.drawArrays = (...a) => { d(...a); tex.needsUpdate = true; }; }     // the card is repainted only when he really redraws
+  const card = new THREE.PlaneGeometry(1, 1), rider = new THREE.Group(), raft = new THREE.Group(), GREEN = "#3fcf8e";
+  const body = new THREE.Mesh(card, new THREE.ShaderMaterial({ uniforms: { map: { value: tex } }, transparent: true, depthWrite: false,
+    vertexShader: "varying vec2 vUv; varying float vY; void main() { vUv = vec2(uv.x, 1.0 - uv.y); vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: "uniform sampler2D map; varying vec2 vUv; varying float vY; void main() { if (vY < 0.0) discard; vec4 c = texture2D(map, vUv); gl_FragColor = vec4(c.rgb * 1.22, c.a); }" })); body.position.y = 0.5 - FOOT; body.renderOrder = 3; rider.add(body);     // drawn a little over full: the page lays a shade over the bottom of the picture
+  const refl = new THREE.Mesh(card, new THREE.ShaderMaterial({ uniforms: { map: { value: tex }, uT: air.uT, uK: { value: 0 } }, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    vertexShader: "varying vec2 vUv; void main() { vUv = vec2(uv.x, 1.0 - uv.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `uniform sampler2D map; uniform float uT, uK; varying vec2 vUv;
+void main() { float h = max(0.0, 1.0 - vUv.y - ${FOOT}); vec2 u = vUv; u.x += sin(vUv.y * 44.0 + uT * 2.6) * (0.005 + h * 0.035);
+  vec4 c = texture2D(map, u); gl_FragColor = vec4(c.rgb * vec3(0.55, 0.7, 0.86), c.a * uK * 0.6 * exp(-h * 2.4));
+}` })); refl.renderOrder = -1; refl.frustumCulled = false;
+  const ringMat2 = new THREE.MeshBasicMaterial({ color: GREEN }), puck = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.36, 0.07, 48), dark()), rim = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.016, 8, 64), ringMat2);
+  puck.position.y = 0.035; rim.rotation.x = Math.PI / 2; rim.position.y = 0.072; raft.add(puck, rim); wet(raft);
+  const pool = new THREE.Mesh(card, new THREE.MeshBasicMaterial({ map: glowTex, color: GREEN, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.02; pool.renderOrder = -1;
+  scene.add(rider, raft, refl, pool); rider.visible = raft.visible = refl.visible = pool.visible = false;
+  const P = new THREE.Vector3(), V = new THREE.Vector3(), T = new THREE.Vector3(), q = new THREE.Vector3(), rightV = new THREE.Vector3();
+  const st = { mode: "wait", go: false, u: 0, y: 0, size: 1, to: 1, right: false, wantRight: false, moving: false, wake: 0, roll: 0, j0: -9, jh: 0, jd: 0.6, landed: true, dip: -9, side: "" };
+  const box = { x: 0, y: 0, h: 0, on: false }, on = {};
+  /** Where he should stand: the water under his corner of the picture, read from the camera before it sways. */
+  function aim() {
+    const c = caps[chapterNow]; let sx, sy, tallpx;
+    if (tall) { sx = 0.84; sy = free - 0.058; tallpx = clamp(W * 0.25, 76, 112); }
+    else { st.wantRight = !!(c && c.right); tallpx = clamp(Math.min(H * 0.21, W * 0.125), 104, 190); sx = Math.max(0.1, (tallpx * 0.62 + 18) / W); if (!st.wantRight) sx = 1 - sx; sy = 0.85; }
+    ndc.set(sx * 2 - 1, 1 - sy * 2); ray.setFromCamera(ndc, camera);
+    const o = ray.ray.origin, d = ray.ray.direction, far = Math.min(d.y < -0.004 ? -o.y / d.y : 1e9, camera.position.distanceTo(look) * 0.9);
+    T.copy(o).addScaledVector(d, far); T.y = 0;
+    camera.getWorldDirection(q); st.to = tallpx / TALLNESS * 2 * Math.max(1, q.dot(T.clone().sub(o))) * Math.tan(camera.fov * Math.PI / 360) / H;
+  }
+  /** Every frame, with the camera where it will be drawn from. */
+  function ride(dt, t) {
+    if (st.mode === "wait") { if (!st.go || (intro < 0.86 && !reduced)) return; P.copy(T); st.size = st.to; st.right = st.wantRight; st.mode = reduced ? "ride" : "rise"; st.u = 0; drop(P.x, P.z, 0.15, t); on.rise?.(); }
+    rider.visible = raft.visible = refl.visible = pool.visible = true;
+    const far = P.distanceTo(T) > st.size * 7;
+    if (st.mode === "ride" && !reduced && (st.right !== st.wantRight || far)) { st.mode = "dive"; st.u = 0; drop(P.x, P.z, 0.13, t); on.dive?.(); }
+    if (st.mode === "dive") { st.u += dt / 0.34; st.y = -smooth(st.u) * 1.12; if (st.u >= 1) { P.copy(T); V.set(0, 0, 0); st.size = st.to; st.right = st.wantRight; st.mode = "rise"; st.u = 0; drop(P.x, P.z, 0.15, t); } }
+    else if (st.mode === "rise") { st.u += dt / 0.8; st.y = -(1 - pop(st.u)) * 1.12; P.copy(T); if (st.u >= 1) { st.y = 0; st.mode = "ride"; st.dip = t; on.land?.(); } }
+    else if (reduced) { P.copy(T); st.size = st.to; }
+    else {     // a spring holds him to his spot: he lags a little behind the camera and swings back in
+      V.x += ((T.x - P.x) * 38 - V.x * 9.5) * dt; V.z += ((T.z - P.z) * 38 - V.z * 9.5) * dt; P.x += V.x * dt; P.z += V.z * dt;
+      st.size += (st.to - st.size) * (1 - Math.exp(-dt * 6));
+    }
+    const S = st.size, speed = V.length() / S; rightV.set(1, 0, 0).applyQuaternion(camera.quaternion); const across = V.dot(rightV) / S;
+    if (speed > 1 && !st.moving) { st.moving = true; on.move?.(Math.sign(across) || 1); } else if (speed < 0.25 && st.moving) { st.moving = false; on.stop?.(); }
+    if (speed > 1.5 && t - st.wake > 0.3 && st.mode === "ride") { st.wake = t; drop(P.x, P.z, 0.055, t); }
+    st.roll += (clamp(-across * 0.1, -0.42, 0.42) - st.roll) * (1 - Math.exp(-dt * 9));
+    // the jump: up and down again, the raft dips as he lands and the sea answers
+    const ju = (t - st.j0) / st.jd, jy = ju > 0 && ju < 1 ? 4 * ju * (1 - ju) * st.jh : 0;
+    if (ju >= 1 && !st.landed) { st.landed = true; st.dip = t; drop(P.x, P.z, 0.1, t); on.land?.(); }
+    const a = t - st.dip, dip = a < 2 ? -0.07 * Math.exp(-a * 3.2) * Math.cos(a * 13) : 0, bob = reduced ? 0 : Math.sin(t * 1.25) * 0.022, tilt = reduced ? 0 : Math.sin(t * 0.9 + 1) * 0.03;
+    const yaw = Math.atan2(camera.position.x - P.x, camera.position.z - P.z), feet = (0.075 + bob + dip + st.y + jy) * S, under = clamp(1 + st.y * 2.2);
+    raft.position.set(P.x, (bob + dip + Math.min(0, st.y)) * S, P.z); raft.scale.setScalar(S); raft.rotation.set(tilt * 0.6, yaw, tilt + st.roll * 0.5, "YXZ");
+    rider.position.set(P.x, feet, P.z); rider.scale.setScalar(S); rider.rotation.set(0, yaw, tilt + st.roll, "YXZ");
+    refl.position.set(P.x, -(feet + (0.5 - FOOT) * S), P.z); refl.scale.set(S, -S, 1); refl.rotation.set(0, yaw, -(tilt + st.roll), "YXZ"); refl.material.uniforms.uK.value = under;
+    pool.position.x = P.x; pool.position.z = P.z; pool.scale.setScalar(S * 2.6); pool.material.opacity = 0.3 * under;
+    // where he is on the page: his words hang beside him, and the page knows where to find him
+    camera.updateMatrixWorld(); q.set(P.x, feet, P.z).project(camera); box.x = (q.x * 0.5 + 0.5) * W; box.y = (0.5 - q.y * 0.5) * H;
+    q.set(P.x, feet + TALLNESS * S, P.z).project(camera); box.h = Math.max(1, box.y - (0.5 - q.y * 0.5) * H); box.on = st.mode === "ride" || st.mode === "rise" && st.u > 0.5;
+    if (pin) {
+      const side = tall ? "t" : box.x > W / 2 ? "r" : "l"; if (side !== st.side) { st.side = side; pin.dataset.side = side; }
+      const ax = side === "l" ? box.x + box.h * 0.46 : box.x - box.h * 0.46, ay = box.y - box.h * 0.46;
+      pin.style.transform = `translate3d(${ax.toFixed(1)}px,${ay.toFixed(1)}px,0)`; pin.classList.toggle("off", !box.on);
+    }
+  }
+  rq = {
+    aim, ride, on, box, start: () => { st.go = true; },
+    /** He jumps: `h` in his own heights. */
+    jump: (h = 0.5, d = 0.6) => { if (reduced || st.mode !== "ride") return; st.j0 = clock.elapsedTime; st.jh = h; st.jd = d; st.landed = false; },
+    /** Whether a point of the page (client x, y) is on him. */
+    hit: (x, y) => { if (!box.on) return false; const b = canvas.getBoundingClientRect(), dx = (x - b.left - box.x) / (box.h * 0.5), dy = (y - b.top - (box.y - box.h * 0.5)) / (box.h * 0.62); return dx * dx + dy * dy < 1; },
+    get riding() { return st.mode === "ride"; }, get tall() { return tall; },
+  };
+  return rq;
+}
+
 // ---- lights: the moon from where it hangs, the night sky itself, and a soft fill from the viewer's side so the mark keeps its colours
 scene.add(new THREE.HemisphereLight(0x7f8dff, 0x05060e, 0.55));
 const moon = new THREE.DirectionalLight(0xc3d2ff, 2.6); moon.position.copy(MOON).multiplyScalar(60); scene.add(moon);
@@ -209,7 +292,7 @@ const VIEWS = {
   download: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0.02, -0.03, 1], low: true }, changelog: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0.2, -0.04, 1] }, api: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [-0.24, -0.02, 1] },
   models: { at: [-9.4, 4.7, 0], rx: 5.8, ry: 4.9, from: [0, 0, 1] }, plugins: { at: [-9.6, 0.9, 7], rx: 2.9, ry: 1.9, from: [0.5, 0.26, 1] }, lost: { at: [0, 4.8, 0], rx: 7.7, ry: 6.3, from: [0, -0.03, 1], low: true },
 };
-const caps = [...document.querySelectorAll(".w-cap")].map((el) => ({ el, a: +el.dataset.a, b: +el.dataset.b }));
+const caps = [...document.querySelectorAll(".w-cap")].map((el) => ({ el, a: +el.dataset.a, b: +el.dataset.b, right: el.classList.contains("w-right") }));
 const rail = document.getElementById("rail"), count = document.getElementById("count"), hint = document.getElementById("hint");
 const sec = document.getElementById("world-sec") || document.querySelector(".world.w-banner"), banner = sec.classList.contains("w-banner"), page = sec.dataset.view;
 if (banner && page === "features") { panel.position.set(0, 0, 30); panel.rotation.y = -0.18; }     // on its own page the window stands in front of the mark, so nothing lies behind the words
@@ -287,7 +370,7 @@ function frame() {
     ptr.moved = false; const b = canvas.getBoundingClientRect(); ndc.set((ptr.x - b.left) / b.width * 2 - 1, -(ptr.y - b.top) / b.height * 2 + 1);
     if (Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1) { camera.updateMatrixWorld(); ray.setFromCamera(ndc, camera); const o = ray.ray.origin, d = ray.ray.direction, far = d.y < -0.01 ? -o.y / d.y : 1e9; if (far < 70) { drop(o.x + d.x * far, o.z + d.z * far, 0.07, t); ptr.last = t; } }
   }
-  if (!reduced && t > star.next) { const left = Math.random() < 0.5 ? -1 : 1; star.t0 = t; star.next = t + 7 + Math.random() * 8; star.x = (Math.random() * 1.2 - 0.6) * W / H; star.y = 0.55 + Math.random() * 0.35; star.dx = left * (0.55 + Math.random() * 0.25); star.dy = -0.2 - Math.random() * 0.12; shoot.material.rotation = Math.atan2(star.dy, star.dx); }
+  if (!reduced && t > star.next) { const left = Math.random() < 0.5 ? -1 : 1; star.t0 = t; star.next = t + 7 + Math.random() * 8; star.x = (Math.random() * 1.2 - 0.6) * W / H; star.y = 0.55 + Math.random() * 0.35; star.dx = left * (0.55 + Math.random() * 0.25); star.dy = -0.2 - Math.random() * 0.12; shoot.material.rotation = Math.atan2(star.dy, star.dx); rq?.on.star?.(star.x); }
   { const u = (t - star.t0) / 0.75; shoot.visible = u >= 0 && u < 1; if (shoot.visible) { const hh = 300 * Math.tan(camera.fov * Math.PI / 360); shoot.position.set((star.x + star.dx * u) * hh, (star.y + star.dy * u) * hh, -300); shoot.scale.set(hh * 0.5 * Math.sin(u * Math.PI), hh * 0.012, 1); shoot.material.opacity = Math.sin(u * Math.PI) * 0.9; } }
 
   if (banner) {
@@ -296,6 +379,7 @@ function frame() {
     if (view.low) camera.position.y = 0.9;     // from just over the water, so the moon stands behind the mark however far the camera is
     camera.position.x += drift; camera.position.y += s * 1.6; shiftX = fit.sx; shiftY = fit.sy;
   } else pose(prog);
+  if (rq) { camera.lookAt(look); camera.setViewOffset(W, H, -shiftX * W, shiftY * H, W, H); camera.updateMatrixWorld(); rq.aim(); }
   if (arrive < 1) { const e = 1 - Math.pow(1 - arrive, 3); away.subVectors(camera.position, look).multiplyScalar(0.22 * (1 - e)); camera.position.add(away); camera.position.y += 1.6 * (1 - e); }
   const sway = banner ? clamp(fit.d / 30, 0.2, 1) : 1 - 0.7 * smooth((prog - 0.9) / 0.08);
   camera.position.x += (Math.sin(t * 0.21) * 0.12 + px * 0.9) * sway; camera.position.y = Math.max(0.5, camera.position.y + (Math.sin(t * 0.17 + 1.3) * 0.06 - py * 0.4) * sway);
@@ -332,6 +416,7 @@ function frame() {
 
   [[asking, bubble], [working, panel], [here, button]].forEach(([k, g], i) => { if (k > 0.25 && was[i] <= 0.25 && !banner) drop(g.position.x, g.position.z, 0.11, t); was[i] = k; });     // what comes up out of the sea leaves a ring on it
 
+  if (rq) rq.ride(dt, t);
   renderer.render(scene, camera);
   if (!drawn) { drawn = true; canvas.classList.add("w-in"); }
 
@@ -344,7 +429,7 @@ function frame() {
   });
   chapterNow = chapter;
   if (!banner) {
-    if (chapter !== shown) { shown = chapter; if (count) count.textContent = String(chapter + 1).padStart(2, "0"); }
+    if (chapter !== shown) { shown = chapter; canvas.parentElement.classList.toggle("cap-right", !!caps[chapter].right); if (count) count.textContent = String(chapter + 1).padStart(2, "0"); }
     if (rail) rail.style.transform = `scaleX(${prog.toFixed(4)})`;
     hint?.classList.toggle("w-off", prog > 0.03);
   }
@@ -372,7 +457,7 @@ window.afhWorld = {
   bench: (n = 30) => { const gl = renderer.getContext(), t0 = performance.now(); for (let i = 0; i < n; i++) { renderer.render(scene, camera); gl.finish(); } return +((performance.now() - t0) / n).toFixed(2); },
   /** Frames the browser really shows a second, counted over ms of real time. */
   fps: (ms = 2000) => new Promise((done) => { let n = 0; const t0 = performance.now(), tick = () => { n++; performance.now() - t0 < ms ? requestAnimationFrame(tick) : done(Math.round(n * 1000 / (performance.now() - t0))); }; requestAnimationFrame(tick); }),
-  ratio: () => renderer.getPixelRatio(), keys: KEYS, views: VIEWS, fit, camera, air, renderer, scene,
+  ratio: () => renderer.getPixelRatio(), guide, keys: KEYS, views: VIEWS, fit, camera, air, renderer, scene,
 };
 // the version on the last screen comes from the installer the site is serving, like every other page
 fetch("/downloads/latest.yml", { cache: "no-cache" }).then((r) => (r.ok ? r.text() : "")).then((t) => {

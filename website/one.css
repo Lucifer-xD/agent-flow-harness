@@ -175,18 +175,6 @@ a.link, .prose a, .doc a:not(.btn) { text-decoration-color: color-mix(in srgb, v
 .world .w-try .oh-ask code { padding: 0; border-radius: 0; background: none; box-shadow: none; font: 13px var(--mono); color: var(--ink-2); }
 .world .w-try .oh-btns .wbtn { flex: 1; height: 44px; padding: 0 14px; font-size: 15px; }
 .world .w-try .oh-btns #oh-yes { flex: 2.2; }
-/* the guide steps to the other side when a chapter stands on his */
-.guide { transition: opacity 0.26s var(--ease-out), transform 0.5s var(--ease-out); }
-.guide.on.away { opacity: 0; transform: translateY(14px) scale(0.92); }
-@media (min-width: 1101px) {
-  .guide.left { right: auto; left: clamp(8px, 3.4vw, 56px); }
-  .guide.left .guide-say { right: auto; left: 62%; border-radius: 18px 18px 18px 4px; transform-origin: 0 100%; }
-}
-/* on a tablet or a narrow window he stands at the top, as on a phone, clear of the words and the keys */
-@media (min-width: 701px) and (max-width: 1100px) {
-  .guide { top: 84px; bottom: auto; right: 16px; width: 128px; }
-  .guide-say { right: 94%; top: 34%; bottom: auto; max-width: 300px; border-radius: 16px 4px 16px 16px; transform-origin: 100% 0; }
-}
 @media (max-width: 700px) {
   .world .w-meta { display: none; }
   .world .w-try { width: auto; }

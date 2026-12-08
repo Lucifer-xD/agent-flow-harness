@@ -11,8 +11,12 @@
 .world-pin, .world.w-banner { background: linear-gradient(180deg, #02030a 0%, #050714 32%, #14163f 48%, #232768 54%, #090b20 62%, #03040b 100%); }
 .world .w-cap[data-first] { opacity: 1; transform: none; }
 /* a soft shade under the words, so they read against anything the camera passes */
+/* the shade under the words lies on the left; when a chapter stands on the right it lifts, so what is on the left (Rafiq, then) keeps its light */
+@property --shade { syntax: "<number>"; inherits: true; initial-value: 1; }
+.world-pin { transition: --shade 0.7s ease; }
+.world-pin.cap-right { --shade: 0.2; }
 .world-pin::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: linear-gradient(0deg, rgba(8, 6, 12, 0.6) 0%, rgba(8, 6, 12, 0.2) 26%, transparent 46%), linear-gradient(90deg, rgba(8, 6, 12, 0.66), rgba(8, 6, 12, 0.3) 36%, transparent 60%); }
+  background: linear-gradient(0deg, rgba(8, 6, 12, 0.6) 0%, rgba(8, 6, 12, 0.2) 26%, transparent 46%), linear-gradient(90deg, rgba(8, 6, 12, calc(0.66 * var(--shade))), rgba(8, 6, 12, calc(0.3 * var(--shade))) 36%, transparent 60%); }
 
 /* the words: each block belongs to a stretch of the journey. They sit on dark glass, so they are readable
    whatever is behind them. */

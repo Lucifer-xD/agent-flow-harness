@@ -140,55 +140,95 @@ const say = (el, text) => {
     if (r.width) R.look((e.clientX - r.left - r.width / 2) / reach, (e.clientY - r.top - r.height / 2) / reach);
   };
 
-  // the guide: he says each chapter's line as the tour reaches it, steps aside when a chapter stands on his side,
-  // and when you allow the command in "Stay in control" the session runs, ends, and he tells you.
-  const guide = $("#guide"), gcan = $("#guide-canvas"), gsay = $("#guide-say");
-  const G = guide && createRafiq(gcan, { floor: false, zoom: 1, max: 320 });
+  // the guide: he lives in the tour's own sea (js/world.js stands him on the water). He comes up out of it when the mark is
+  // drawn, rides beside you as you scroll, says each chapter's line as the tour reaches it, dives across when a chapter
+  // stands on his side, and when you allow the command in "Stay in control" the session runs, ends, and he tells you.
+  const guide = $("#guide"), gcan = $("#guide-canvas"), gsay = $("#guide-say"), gpin = $("#guide-pin");
+  const sea = guide && !document.documentElement.classList.contains("no3d") && window.afhWorld?.guide;
+  const G = sea && createRafiq(gcan, { floor: false, zoom: 1, max: 320 });
   if (G) {
-    G.style(asLook(CHARACTERS[0]));
-    guide.classList.add("on");
+    const me = asLook(CHARACTERS[0]);
+    G.style(me);
+    const ride = window.afhWorld.guide(gcan, gpin);
     const caps = $$(".world .w-cap[data-say]");
-    let now = null, side = false;
-    const FEEL = ["wave", "think", "agree", "wink", "hype", "love"];
+    let now = null, typing = 0, hiding = 0, line = "";
+    // his words: the bubble springs out of him and the line types itself while his mouth moves
+    const speak = (text) => {
+      if (text === line && gpin.classList.contains("show")) return;
+      line = text; clearInterval(typing); clearTimeout(hiding);
+      gpin.classList.remove("show");
+      setTimeout(() => {
+        if (line !== text) return;
+        let n = reduced ? text.length : 0;
+        gsay.textContent = text.slice(0, n); gpin.classList.add("show");
+        const end = () => { clearInterval(typing); G.talk(false); if (ride.tall) hiding = setTimeout(() => gpin.classList.remove("show"), 3000); };
+        if (n) return end();
+        G.talk(true);
+        typing = setInterval(() => { n++; gsay.textContent = text.slice(0, n); if (n >= text.length) end(); }, 26);
+      }, reduced ? 0 : 190);
+    };
+    // what he does as each chapter arrives: [how he feels, how high he jumps]
+    const ACTS = [["wave", 0.2], ["agree", 0.24], ["think", 0.18], ["wink", 0.32], ["hype", 0.42], ["love", 0.36]];
+    const act = (i) => {
+      const [what, high] = ACTS[i] || ACTS[1];
+      if (what === "wave") G.idle("wave"); else G.feel(what, 1700);
+      G.hop(0.5); ride.jump(high);
+    };
     const tick = () => {
       const cap = caps.find((c) => c.classList.contains("w-on"));
-      if (cap && cap !== now) {
-        now = cap;
-        const left = cap.classList.contains("w-right");
-        if (left !== side) {
-          side = left;
-          guide.classList.add("away");
-          setTimeout(() => { guide.classList.toggle("left", left); guide.classList.remove("away"); }, reduced ? 0 : 260);
-        }
-        say(gsay, cap.dataset.say);
-        const what = FEEL[caps.indexOf(cap)] || "agree";
-        if (what === "wave") G.idle("wave"); else G.feel(what, 1600);
-        G.hop(0.5);
-      }
+      if (!cap || cap === now || !ride.box.on) return;
+      now = cap;
+      speak(ride.tall && cap.dataset.sayShort || cap.dataset.say);
+      if (ride.riding) act(caps.indexOf(cap));
     };
+    ride.on.rise = () => { gpin.classList.remove("show"); line = ""; if (reduced) setTimeout(tick, 80); };
+    ride.on.dive = () => { gpin.classList.remove("show"); line = ""; G.feel("surprise", 500); now = null; };
+    ride.on.land = () => { G.hop(0.45); G.poke(); setTimeout(tick, 120); };
+    ride.on.move = (dir) => G.watch(true, dir * 0.9, 0.1);
+    ride.on.stop = () => { G.watch(false); G.hop(0.3); };
+    // a shooting star: he looks up at it. And now and then, left alone, he does a little something of his own
+    ride.on.star = (x) => { if (!ride.riding || document.hidden) return; G.look(x > 0 ? 0.7 : -0.7, -1); setTimeout(() => G.look(0, 0), 1300); };
+    const mine = PERSONAS.cheerful.idle;
+    setInterval(() => {
+      if (!ride.riding || document.hidden || reduced || $("#world-sec").getBoundingClientRect().bottom < 0) return;
+      const move = mine[Math.floor(Math.random() * mine.length)];
+      G.idle(move); if (move === "bounce") ride.jump(0.14, 0.4);
+    }, 7000);
     new MutationObserver(tick).observe($(".world-pin"), { attributes: true, attributeFilter: ["class"], subtree: true });
-    tick();
-    if (!gsay.textContent) say(gsay, caps[0]?.dataset.say || "Hi, I'm Rafiq.");
-    addEventListener("pointermove", (e) => { if (scrollY < innerHeight * 7) lookAt(G, gcan, e, 700); }, { passive: true });
-    gcan.addEventListener("click", () => { G.feel("laugh"); say(gsay, "Hey! That tickles."); setTimeout(() => { now = null; tick(); }, 2400); });
+    G.ready(me).then(() => { G.draw(); ride.start(); });
+    // he watches the pointer, perks up when it comes close, and laughs when you touch him
+    let near = false;
+    addEventListener("pointermove", (e) => {
+      const b = ride.box; if (!b.on || scrollY > innerHeight * 7) return;
+      if (!ride.riding) return;
+      G.look((e.clientX - b.x) / 620, (e.clientY - (b.y - b.h * 0.5)) / 620);
+      const close = ride.hit(e.clientX, e.clientY);
+      if (close !== near) { near = close; guide.parentElement.classList.toggle("rq-near", close); if (close) { G.idle("wiggle"); ride.jump(0.16, 0.34); } }
+    }, { passive: true });
+    addEventListener("click", (e) => {
+      if (!ride.hit(e.clientX, e.clientY) || e.target.closest("a, button, input, .w-cap.w-on")) return;
+      G.feel("laugh"); G.spin(1); ride.jump(0.55, 0.7);
+      speak("Hey! That tickles.");
+      setTimeout(() => { if (now) speak(now.dataset.say); }, 2600);
+    });
     const live = $("#oh-live"), ask = $("#oh-ask"), sub = $("#oh-live-sub"), title = $("#oh-ask-t");
     let ran = false;
     const answer = (yes) => {
       if (ran || !ask) return;
       ran = true;
       ask.classList.add("done");
-      if (!yes) { title.textContent = "Rejected. It will find another way."; sub.textContent = "This PC \u00b7 thinking again"; G.feel("think", 1600); say(gsay, "No problem. Your call."); return; }
+      if (!yes) { title.textContent = "Rejected. It will find another way."; sub.textContent = "This PC \u00b7 thinking again"; G.feel("think", 1600); speak("No problem. Your call."); return; }
       title.textContent = "Allowed";
       sub.textContent = "This PC \u00b7 running npm run build";
       live.classList.add("run");
-      G.feel("think", 2400);
-      say(gsay, "On it.");
+      G.feel("think", 2400); ride.jump(0.3);
+      speak("On it.");
       setTimeout(() => {
         live.classList.remove("run");
         live.classList.add("ok");
         sub.textContent = "This PC \u00b7 build passed, 42 tests";
-        G.feel("hype", 1800); G.hop(0.6);
-        say(gsay, "Done. I told you I finish the job.");
+        G.feel("hype", 1800); G.hop(0.6); ride.jump(0.6, 0.75);
+        speak("Done. I told you I finish the job.");
       }, reduced ? 300 : 3200);
     };
     $("#oh-yes")?.addEventListener("click", () => answer(true));
