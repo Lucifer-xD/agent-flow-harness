@@ -173,7 +173,13 @@ class _Unseen:
     card, on every screen that mirrors it) names each item, never its value."""
 
     def __init__(self, gate: Any, secrets: dict):
-        self._gate, self._secrets = gate, secrets
+        object.__setattr__(self, "_gate", gate)
+        object.__setattr__(self, "_secrets", secrets)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # A tool that changes the gate (a rule added for this thread) changes the thread's real gate, not this
+        # stand-in: set here, the rule was never seen and the step it was meant to ask about ran unasked.
+        setattr(self._gate, name, value)
 
     async def require(self, action: str, resources: list[str], metadata: dict | None = None) -> None:
         if self._secrets:

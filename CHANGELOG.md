@@ -2,6 +2,24 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.71.0 and phone app 2.22.1 (2026-12-10)
+
+**The engine, gone over end to end: safer approvals, an undo that covers commands, long conversations that lose less, and runs that survive a bad moment**
+
+- **"Always allow" means what it says.** On a command it now remembers only how the command starts (`npm test`, `git status`), says so on the button, and judges every command of a chained line on its own. It is never offered for commands that delete, send or cannot be read (Windows, terminal, phone, Rafiq's card).
+- **Secrets stay out of the conversation, in every thread.** A key or password you hand over goes into the vault and is used by reference; AFH also moves one it finds in a project's memory. An item saved in one project asks you before another project's thread uses it, and approval cards never show a vault value.
+- **Goals are checked, not taken on trust.** Before a goal counts as achieved, a second look goes over what really ran. A goal the check could not confirm says "Not confirmed", and autopilot waits when the agent asked you something.
+- **Background jobs report back.** A build or a server the agent started that ends on its own is told to it, and wakes the thread if it was waiting.
+- **Undo covers commands.** Files changed by a formatter, a generator or a git command run in the shell go back with Undo, like files the agent edited itself. Each command row says how many files it changed.
+- **No blind writes.** The agent cannot overwrite a file it has not read in that thread, or change one that changed since it read it (by you, a formatter, an undo). It reads again first.
+- **Folder instructions.** An AGENTS.md inside a subfolder now reaches the agent the first time it works in that folder.
+- **Long conversations lose less.** The summary a long thread folds into has a fixed shape (what failed and why, the state of the work, the next step), everything you wrote stays word for word after it, the newest messages are kept by size, and it is written in the background before the limit so the run does not stop for it. A cheaper model can be chosen to write it. Old tool output is shortened in a way that keeps the provider's cache, and Arabic text is counted for what it really costs.
+- **Runs that survive.** A reply that gets stuck repeating itself is cut and asked for again instead of running to the limit. With no connection, the run waits up to 30 minutes and carries on by itself. A fallback model can take a run over when the thread's model fails for good or declines. Asking the same thing again and getting something new no longer counts as a loop.
+- **Addresses from outside.** A command that names an address you never gave, one that came from a web page or a connected app, is put to you even in a thread that runs commands without asking, with the reason on the card.
+- **Better tools.** A failed edit shows the closest lines and why it missed. The agent can look at picture files. A web address that redirects to another site is put to your rules. With many connected apps, only the tools a thread uses are described to the model, and it finds the rest by what they do.
+- **A message after a long break** tells the agent when it was written, so a thread picked up the next morning is not read as one sitting.
+- New switches are in Settings, Agent (Windows and the terminal app).
+
 ## 1.70.0 and phone app 2.22.0 (2026-12-08)
 
 **One set of providers and models on every device. Rafiq beside you. A new terminal app**

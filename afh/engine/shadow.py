@@ -136,7 +136,16 @@ async def _ready(project: str) -> bool:
     if code != 0:
         return False
     (d / "info").mkdir(exist_ok=True)
-    (d / "info" / "exclude").write_text("\n".join(EXCLUDE) + "\n", encoding="utf-8")
+    own: list[str] = []
+    try:
+        # AFH's own folder inside the project (a portable setup, a test): never photographed. Its stores change all
+        # the time, and this very store would be photographed into itself.
+        inside = os.path.relpath(os.path.abspath(str(store.AFH_DIR)), os.path.abspath(project)).replace("\\", "/")
+        if not inside.startswith(".."):
+            own = ["/" + inside.strip("/") + "/"] if inside != "." else ["/shadow/"]
+    except ValueError:  # another drive
+        pass
+    (d / "info" / "exclude").write_text("\n".join([*EXCLUDE, *own]) + "\n", encoding="utf-8")
     (d / "project.txt").write_text(_key(project), encoding="utf-8")
     return True
 
