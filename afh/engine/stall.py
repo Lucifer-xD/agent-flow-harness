@@ -55,6 +55,8 @@ class Stalls:
         text, thoughts = _said(msg, "text"), _said(msg, "reasoning")
         broken_call = any(p.get("type") == "tool" for p in msg.get("content", []))
         why = label = ""
+        if ending == "repeating":  # asked again once already, inside the step (runner: Repeating)
+            return Stall("Stopped: the model got stuck writing the same thing over and over, twice. Send a message to continue, or try another model.", "")
         if ending == "refusal":
             return None if text else Stall("The model declined to answer. Rephrase the request, or try another model.", "")
         if ending == "length":

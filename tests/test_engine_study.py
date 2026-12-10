@@ -386,3 +386,101 @@ def test_old_outputs_stay_shortened_the_same_way_and_arabic_counts_for_more():
     arabic = [ChatMessage("user", "مرحبا بالعالم " * 1000)]
     english = [ChatMessage("user", "hello to world " * 1000)]
     assert runmod.estimate_tokens(arabic) > 1.4 * runmod.estimate_tokens(english)
+
+
+# ---- a reply stuck on itself, a call that really repeats, no connection, the clock ---------------------------
+
+
+def test_stuck_text_is_told_from_text_that_only_looks_alike():
+    from afh.engine import repeats
+
+    good = "Here is the plan.\n" + "\n".join(f"{i}. Step number {i} does a different thing each time, see file_{i}.py" for i in range(120))
+    assert repeats.stuck(good) is None
+    table = "| name | ok |\n| --- | --- |\n" + "\n".join(f"| item {i} | yes |" for i in range(200))
+    assert repeats.stuck(table) is None
+    start, unit = repeats.stuck("The answer is below.\n" + "I will now check the file again.\n" * 200)
+    assert unit.strip() == "I will now check the file again." and start < 60
+    assert repeats.stuck("Done." + " \n" * 3000) is not None  # blank space over and over is the same failure
+    assert repeats.stuck("short " * 20) is None
+
+
+class Chunked(FakeProvider):
+    """Text replies arrive in pieces, as from a real model."""
+
+    async def stream(self, req):
+        async for ev in super().stream(req):
+            if ev["type"] == "text.delta" and len(ev["text"]) > 500:
+                for i in range(0, len(ev["text"]), 500):
+                    yield {"type": "text.delta", "text": ev["text"][i:i + 500]}
+            else:
+                yield ev
+
+
+def test_a_reply_stuck_on_itself_is_cut_and_asked_again_once(home, tmp_path):  # noqa: F811
+    loop = "Let me look at that once more.\n" * 2000
+    p = Chunked(["Starting. " + loop, "Here is the real answer."])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "explain it"))
+    msgs = e.store.list_messages(s["id"])
+    asst = [m for m in msgs if m["type"] == "assistant"]
+    assert len(asst) == 1 and asst[0]["content"][0]["text"] == "Here is the real answer."
+    assert asst[0]["retries"][0]["error"]["type"] == "repeating"
+    assert "got stuck writing the same thing" in p.requests[1].messages[-1].text and "Let me look at that once more." in p.requests[1].messages[-1].text
+    assert len(p.requests) == 2
+
+    p2 = Chunked(["Starting. " + loop, "Again: " + loop])  # twice: what came before is kept, and the run stops with the reason
+    e2 = make_engine(p2)
+    s2 = asyncio.run(run_prompt(e2, tmp_path, "explain it"))
+    a2 = [m for m in e2.store.list_messages(s2["id"]) if m["type"] == "assistant"][0]
+    assert a2["ending"] == "repeating" and len(a2["content"][0]["text"]) < 200 and a2["content"][0]["text"].startswith("Again:")
+    assert any("stuck writing the same thing" in (n.get("metadata") or {}).get("label", "") for n in notices(e2, s2["id"]))
+    assert len(p2.requests) == 2
+
+
+def test_the_same_call_is_a_loop_only_when_the_same_thing_comes_back():
+    from afh.engine.loopguard import LoopGuard
+
+    watching = LoopGuard()
+    for i in range(8):  # asking again and getting something new each time: watching, not a loop
+        assert watching.step("", [("shell", {"command": "curl -s localhost/status"})], [f"stage {['build', 'test', 'pack', 'ship'][i % 4]} of run {i}"]) is None
+    stuck = LoopGuard()
+    out = [stuck.step("", [("shell", {"command": "npm test"})], [f"1 failed in {i}.4s at 12:0{i}:11"]) for i in range(6)]
+    assert out[2] and out[2][0] == "note" and out[5] and out[5][0] == "stop"  # only the time differs: the same result
+
+
+def test_a_run_waits_for_the_connection_instead_of_failing(home, tmp_path, monkeypatch):  # noqa: F811
+    from afh.engine import repeats
+
+    asked = []
+
+    async def reachable(url):
+        asked.append(url)
+        return len(asked) > 2  # offline at first, back at the third look
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr(repeats, "reachable", reachable)
+    monkeypatch.setattr(repeats, "POLL", 0)
+    monkeypatch.setattr(runmod.asyncio, "sleep", no_sleep)
+    down = {"type": "error", "kind": "network", "message": "Connection failed"}
+    p = FakeProvider([down, down, "Back and done."])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "hello"))
+    labels = [(n.get("metadata") or {}).get("label", "") for n in notices(e, s["id"])]
+    assert any(l.startswith("No connection to Fake") for l in labels) and "The connection is back. Carrying on" in labels
+    asst = [m for m in e.store.list_messages(s["id"]) if m["type"] == "assistant"][-1]
+    assert asst["content"][0]["text"] == "Back and done." and len(asked) == 3
+
+
+def test_a_message_after_a_long_gap_says_when_it_was_written():
+    t0 = 1_800_000_000_000
+    msgs = [{"type": "user", "text": "first", "time": {"created": t0}},
+            {"type": "assistant", "content": [{"type": "text", "text": "ok"}], "time": {"created": t0 + 5_000}},
+            {"type": "user", "text": "soon after", "time": {"created": t0 + 60_000}},
+            {"type": "assistant", "content": [{"type": "text", "text": "ok"}], "time": {"created": t0 + 65_000}},
+            {"type": "user", "text": "the next day", "time": {"created": t0 + 20 * 3600_000}}]
+    chat = [m.text for m in runmod.to_chat(msgs) if m.role == "user"]
+    assert chat[0] == "first" and chat[1] == "soon after"
+    assert chat[2].startswith("the next day\n\n[AFH: the user wrote this on ") and "19 h 58 min after the previous message" in chat[2]
+    assert chat == [m.text for m in runmod.to_chat(msgs) if m.role == "user"]  # the same every time

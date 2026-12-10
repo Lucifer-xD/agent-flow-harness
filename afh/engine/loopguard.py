@@ -4,7 +4,10 @@ the same thing after that, the run stops so it doesn't burn the user's plan for 
 
 Waiting on a background job (only the jobs, todo or goal tools in a step) never counts: checking the
 same job again is how waiting looks. A step that changes a file starts the count again, so the usual
-"edit, run the tests, edit, run the tests" is never taken for a loop."""
+"edit, run the tests, edit, run the tests" is never taken for a loop.
+
+A call counts as the same only when what came back is the same too (times and durations aside): asking the same
+question again and getting a different answer is how watching something looks, not a loop."""
 
 from __future__ import annotations
 
@@ -27,6 +30,14 @@ NOTE = ("[AFH: you have now done the same thing {n} times in your last few steps
         "user plainly what is blocking you and what you need from them.]")
 
 
+_TIMES = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?|\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?|\d+(?:\.\d+)?\s?(?:ms|µs|ns|s|sec|secs|seconds|m|min|mins|minutes)\b", re.I)
+
+
+def _result(text: str) -> str:
+    """What a call returned, as it is compared: clock times and durations differ on every run and mean nothing."""
+    return str(hash(_TIMES.sub("#", (text or "").strip())))
+
+
 def _words(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower()).rstrip(" .:!")
 
@@ -44,7 +55,7 @@ class LoopGuard:
         self.noted: str | None = None  # what the note was about
         self.after_note = 0  # repeats of it since the note
 
-    def step(self, text: str, calls: list[tuple[str, object]]) -> tuple[str, str] | None:
+    def step(self, text: str, calls: list[tuple[str, object]], results: list[str] | None = None) -> tuple[str, str] | None:
         """Record one finished step. Returns ("note", text for the model), ("stop", what) or None."""
         if calls and all(name in WAITING for name, _ in calls):
             return None
@@ -58,7 +69,7 @@ class LoopGuard:
             keys["t:" + words] = text.strip().splitlines()[0][:120]
         if calls and not all(n in SCREEN and isinstance(i, dict) and i.get("action") in MOVES for n, i in calls):
             sig = " | ".join(_call(n, i) for n, i in calls)
-            keys["c:" + sig] = sig[:120]
+            keys["c:" + sig + (" => " + " | ".join(_result(r) for r in results) if results else "")] = sig[:120]
         if not keys:
             return None
         if self.noted is not None:

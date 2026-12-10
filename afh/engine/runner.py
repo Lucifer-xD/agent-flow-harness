@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import datetime as dt
 import json
 import logging
 import os
@@ -20,6 +22,7 @@ from . import limits as limitsmod
 from . import state as statemod
 from . import toolfix
 from . import people as peoplemod
+from . import repeats as repeatsmod
 from . import vault as vaultmod
 from .loopguard import LoopGuard
 from .plugins import HOST as PLUGINS
@@ -201,6 +204,14 @@ class ContextOverflow(Exception):
         self.ev = ev or {}
 
 
+class Repeating(Exception):
+    """The reply being streamed is one piece written over and over (engine/repeats.py)."""
+
+    def __init__(self, part: dict, start: int, unit: str):
+        super().__init__("the reply is repeating itself")
+        self.part, self.start, self.unit = part, start, unit
+
+
 class ProviderError(Exception):
     def __init__(self, ev: dict):
         super().__init__(ev.get("message", "provider error"))
@@ -220,6 +231,17 @@ MAX_STEPS_NOTE = ("[AFH: this run has reached its step limit, so this is your la
 
 STEER_NOTE = ("[The user sent this note while you were working. You were not stopped. Take it into account now: change your approach, "
               "your plan or the to-do list if it asks for that, then carry on from where you are. Don't start over, and don't stop just to reply to it.]\n\n")
+
+
+CLOCK_GAP = 30 * 60 * 1000  # a user message this long after the one before it says when it was written
+
+
+def clock_note(at: int, gap: int) -> str:
+    when = dt.datetime.fromtimestamp(at / 1000)
+    minutes = gap // 60000
+    days, hours, mins = minutes // 1440, (minutes % 1440) // 60, minutes % 60
+    took = f"{days} d {hours} h" if days else f"{hours} h {mins} min" if hours else f"{mins} min"
+    return f"[AFH: the user wrote this on {when.strftime('%A %Y-%m-%d')} at {when.strftime('%H:%M')} (their local time), {took} after the previous message.]"
 
 
 def live_start(messages: list[dict]) -> int:
@@ -252,10 +274,17 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
         ids = [p["id"] for m in live if m.get("type") == "assistant" for p in m.get("content", [])
                if p.get("type") == "tool" and any(c.get("type") == "image" for c in p.get("state", {}).get("content", []))]
         recent_shots = set(ids[-2:])
+    before = 0  # when the message before this one was written (ms)
     for m in live:
         t = m.get("type")
+        at = (m.get("time") or {}).get("created") or 0
+        gap, before = (at - before if at and before else 0), (at or before)
         if t == "user":
             text = m.get("text", "")
+            if gap >= CLOCK_GAP and not m.get("steer"):
+                # The system prompt has the date the run started, nothing more: a thread picked up the next morning
+                # read as one sitting. Derived from the stored times, so the same text goes out every time (cache).
+                text += "\n\n" + clock_note(at, gap)
             if m.get("steer"):  # a note the user sent mid-run: say so, or a model may treat it as a brand-new task
                 text = STEER_NOTE + text
             # a picture is shown to the model; any other file (and a picture kept on disk) is named by where it is,
@@ -410,11 +439,16 @@ class Run:
             self._notice("model", freemodels.label(pid, model, new))
         return freemodels.ref_for(ref, new), new
 
+    def _waits_offline(self) -> bool:
+        return ((self.engine.settings().get("agent") or {}).get("waitOffline", True)) is not False
+
     def _check_loop(self, msg: dict, calls: list[ToolCall]) -> bool:
         """After a step: tell a model that keeps repeating itself to change course, and stop it if it still does.
         True = stop the run."""
         text = "\n\n".join(p.get("text", "") for p in msg.get("content", []) if p.get("type") == "text")
-        verdict = self.loops.step(text, [(c.name, c.input) for c in calls])
+        got = {p["id"]: "\n".join(c.get("text", "") for c in (p.get("state") or {}).get("content") or [] if c.get("type") == "text")
+               for p in msg.get("content", []) if p.get("type") == "tool"}
+        verdict = self.loops.step(text, [(c.name, c.input) for c in calls], [got.get(c.id, "") for c in calls])
         if not verdict:
             return False
         if verdict[0] == "note":
@@ -618,6 +652,8 @@ class Run:
         """One model call with retries. Fills msg.content in place and persists it. Returns tool calls to run."""
         store = self.engine.store
         attempt = 0
+        repeated = 0  # times this step's reply was cut for repeating itself
+        waited = False  # this step has already waited for the connection to come back
         while True:
             attempt += 1
             parts_by_tool: dict[str, dict] = {}
@@ -631,8 +667,10 @@ class Run:
             msg.pop("replay", None)
             first = True
             began = time.monotonic()
+            looked: dict[int, int] = {}  # part -> its length when it was last checked for repetition
+            stream = provider.stream(req)
             try:
-                async for ev in provider.stream(req):
+                async for ev in stream:
                     if self.abort.is_set():
                         raise Interrupted()
                     t = ev["type"]
@@ -709,6 +747,39 @@ class Run:
                         self.answered = bool(ev.get("answer"))
                     elif t == "error":
                         raise ProviderError(ev)
+                    if t in ("text.delta", "reasoning.delta"):
+                        part = text_part if t == "text.delta" else reasoning_part
+                        if part is not None and not part.get("_closed") and len(part["text"]) - looked.get(id(part), 0) >= repeatsmod.CHECK_EVERY:
+                            looked[id(part)] = len(part["text"])
+                            hit = repeatsmod.stuck(part["text"])
+                            if hit:
+                                raise Repeating(part, *hit)
+                break
+            except Repeating as rep:
+                # The reply is stuck on itself (engine/repeats.py): the stream is cut here rather than left to run
+                # into the output limit. Once per step the model is told and asked again; a second time, what came
+                # before the repetition is kept and the run stops with the reason.
+                closer = getattr(stream, "aclose", None)
+                if closer:
+                    try:
+                        await closer()
+                    except Exception as err:  # the stream is being thrown away anyway
+                        log.info("closing a stuck stream: %s", err)
+                what = repeatsmod.shown(rep.unit)
+                if repeated == 0:
+                    repeated = 1
+                    attempt -= 1
+                    error = {"type": "repeating", "message": f"The model got stuck repeating itself (\"{what}\"). AFH cut the reply and asked again"}
+                    msg.setdefault("retries", []).append({"attempt": attempt + 1, "error": error, "time": now_ms()})
+                    msg["content"] = []
+                    store.save_message(self.sid, msg)
+                    req = dataclasses.replace(req, messages=[*req.messages, ChatMessage("user", repeatsmod.NOTE.format(unit=what))])
+                    self.emit("session.retry.scheduled", assistantMessageID=msg["id"], attempt=attempt + 1, error=error, delay=0)
+                    continue
+                rep.part["text"] = rep.part["text"][: rep.start + len(rep.unit)].rstrip()
+                msg["content"] = [p for p in msg["content"] if p.get("type") != "tool"]  # a call it was writing meanwhile is not run
+                tool_calls = []
+                finish = "repeating"
                 break
             except ProviderError as err:
                 status = err.ev.get("status")
@@ -761,6 +832,20 @@ class Run:
                 # A dropped connection (Wi-Fi, DNS, a VPN reconnecting) usually comes back within a minute or two: keep
                 # trying for about 2.5 minutes instead of letting a long task die. Server errors get a shorter window.
                 limit = NETWORK_ATTEMPTS if network else HTTP_ATTEMPTS
+                if network and attempt >= 2 and not waited and not self.abort.is_set() and self._waits_offline():
+                    # The provider cannot be reached at all (the computer is offline, the Wi-Fi is coming back): retrying
+                    # every few seconds runs out in two and a half minutes. Wait for the connection itself, once per step.
+                    url = getattr(provider.config, "base_url", "") or ""
+                    if not await repeatsmod.reachable(url):
+                        waited = True
+                        msg["content"] = []
+                        store.save_message(self.sid, msg)
+                        self._notice("offline", f"No connection to {provider.config.name}. AFH is waiting for it to come back "
+                                                f"(up to {repeatsmod.OFFLINE_WAIT // 60} minutes) and will carry on by itself")
+                        if await repeatsmod.wait_for(url):
+                            self._notice("offline", "The connection is back. Carrying on")
+                            attempt = 0
+                            continue
                 will_retry = retryable and attempt < limit and not self.abort.is_set()
                 if not self.abort.is_set():  # only if the user turned reports on, and never the usual limits and sign-ins
                     reports.provider_error(provider, model, err.ev, attempt=attempt, final=not will_retry,
@@ -796,7 +881,7 @@ class Run:
             if p.get("type") == "tool" and p["state"].get("status") == "streaming":  # the reply ended in the middle of the call
                 p["state"] = {"status": "error", "input": {}, "error": {"type": "ToolError", "message": CUT_CALL}, "content": []}
                 self.emit("session.tool.failed", assistantMessageID=msg["id"], id=p["id"], error=p["state"]["error"], content=[], metadata={}, executed=False)
-        if finish in ("length", "cut", "malformed", "refusal"):
+        if finish in ("length", "cut", "malformed", "refusal", "repeating"):
             msg["ending"] = finish
         msg["tokens"] = tokens
         msg["finish"] = "tool-calls" if tool_calls else finish
