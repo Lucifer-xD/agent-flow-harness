@@ -2404,6 +2404,25 @@ async def agent_chat():
         return {"error": str(exc), "home": peers.home(), "messages": [], "waiting": [], "state": "idle", "profile": {"name": peers.DEFAULT_NAME}}
 
 
+@app.post("/api/vault")
+async def vault_do(body: dict = Body(default={})):
+    """The user's vault, from the composer's lock and the Vault page of the settings: values go in and never come out.
+    A secret added from a thread belongs to that thread's project, so its threads use it without asking again."""
+    from .engine import vault
+
+    body = dict(body)
+    sid, directory = body.pop("sessionID", None), body.pop("directory", None)
+    body.pop("project", None)
+    project = (engine.memory_project(str(sid)) if sid else "") or str(directory or "")
+    if body.get("action") == "save" and not body.get("was"):
+        body["by"] = "you"
+        if project:
+            body["project"] = project
+    before = {i["name"] for i in vault.items()}
+    out = vault.change(body)
+    return {**out, "here": vault.names_of(project), "saved": next((i["name"] for i in out["items"] if i["name"] not in before), vault.slug(body.get("was")) or "")}
+
+
 @app.post("/api/agent/chat/{what}")
 async def agent_chat_do(what: str, request: Request, body: dict = Body(default={})):
     from .engine import peers

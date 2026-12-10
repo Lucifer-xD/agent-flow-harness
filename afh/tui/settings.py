@@ -25,7 +25,7 @@ from .look import keys
 from .widgets import bar, gradient
 
 SPEEDS = (0.5, 1.0, 1.5, 2.0)
-TABS = [("general", "General"), ("appearance", "Appearance"), ("personalization", "Personalization"), ("models", "Models & accounts"), ("usage", "Usage & cost"), ("plugins", "Plugins"),
+TABS = [("general", "General"), ("appearance", "Appearance"), ("personalization", "Personalization"), ("vault", "Vault"), ("models", "Models & accounts"), ("usage", "Usage & cost"), ("plugins", "Plugins"),
         ("connectors", "Connectors"), ("agent", "Agent"), ("delegation", "Delegation"), ("prompts", "Prompts & agents"), ("skills", "Skills"), ("mcp", "MCP servers"), ("commands", "Commands"), ("hooks", "Hooks"),
         ("schedules", "Schedules"), ("github", "GitHub"), ("remote", "Remote control"), ("developer", "Developer"), ("bug", "Report a bug"), ("about", "About")]
 HOOK_EVENTS = [("Before a tool runs", "pre_tool"), ("After a tool ran", "post_tool"), ("When a run ends", "stop")]
@@ -334,6 +334,41 @@ class Panes:
         return save
 
     # personalization
+
+    async def pane_vault(self) -> list[R]:
+        """Accounts, passwords and keys the agent works with by name. A value goes in and is never shown again."""
+        items = (await self.ui.api("POST", "/api/vault", {"action": "list"})).get("items") or []
+        rows = [note("Accounts, passwords and keys the agent may work with. Encrypted on this computer; the agent uses them by name and no model ever sees one."),
+                self.toggle("agent", "vaultCatch", "Keep what I type out of the model's sight", "A password in your message goes into the vault first; the message keeps only its name"),
+                head("Your secrets"), R("button", "Add a secret", "", "", self.vault_form(None))]
+        for it in items:
+            where = it.get("project") or "any project, asks first"
+            rows.append(R("item", it["label"], it["kind"], f"{{{{vault:{it['name']}}}}}  ·  {where}" + (f"  ·  {it['site']}" if it.get("site") else ""), self.vault_form(it)))
+        if not items:
+            rows.append(note("Nothing here yet. Add an account, or just write one in a message."))
+        return rows
+
+    def vault_form(self, it: dict | None) -> Callable[[], Awaitable[None]]:
+        async def run() -> None:
+            kinds = [("Account", "login"), ("Password", "password"), ("Key or token", "key"), ("Card", "card"), ("Note", "note")]
+            saved = "Saved. Type to change it"
+            fields = [Field("label", "Name", value=(it or {}).get("label") or "", placeholder="My shop account"), Field("kind", "What is it", "select", (it or {}).get("kind") or "login", options=kinds),
+                      Field("site", "Site or service", value=(it or {}).get("site") or "", placeholder="example.com"),
+                      Field("user", "User name", placeholder=saved if (it or {}).get("hasUser") else "E-mail or user name"),
+                      Field("value", "The secret", "password", placeholder=saved if (it or {}).get("hasValue") else "Password or key"),
+                      Field("otp", "Two-step key", "password", placeholder=saved if (it or {}).get("hasOtp") else "Only if the account has one"),
+                      Field("ask", "Ask me before each use", "switch", bool((it or {}).get("ask", False)))]
+            if it:
+                fields.append(Field("remove", "Remove it from the vault", "switch", False))
+            out = await self.wait(Form("Vault", fields))
+            if not out:
+                return
+            if it and out.pop("remove", False):
+                await self.ui.api("POST", "/api/vault", {"action": "remove", "name": it["name"]})
+            else:
+                out.pop("remove", None)
+                await self.ui.api("POST", "/api/vault", {"action": "save", **out, "name": (it or {}).get("name") or out.get("label"), **({"was": it["name"]} if it else {})})
+        return run
 
     async def pane_personalization(self) -> list[R]:
         p = self.s.get("personalization") or {}

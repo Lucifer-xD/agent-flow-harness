@@ -259,6 +259,10 @@ _KNOWN = (
 )
 _IN_URL = re.compile(r"://[^/\s:@]+:([^@\s/]{4,})@")
 _LABELLED = re.compile(r"(?i)\b(pass(?:word|wd|phrase)?|pwd|token|secret|api[ _-]?key|access[ _-]?key|auth[ _-]?key|bearer)\b\s*(?:is|=|:)\s*[\"'`]?([^\s\"'`,;]{6,200})")
+# what an Arabic speaker writes before a password; the value itself is always Latin letters and digits
+_ARABIC = re.compile(r"(?:ال)?(?:باسوورد|باسورد|باس ?ورد|كلم[ةه] (?:السر|المرور)|رقم(?: ال)? ?سري|رمز الدخول|توكن|مفتاح)\s*(?:بتاع[يهو]?|هو|هي|بقى|يبقى)?\s*[=:-]?\s*[\"'`]?([^\s\"'`,;،]{6,200})")
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_COMBO = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+[:|]([^\s\"'`,;،]{6,200})")  # mail:password, as accounts are passed around
 _WORDY = {"password": "password", "passwd": "password", "passphrase": "password", "pwd": "password", "pass": "password", "bearer": "token"}
 
 
@@ -283,6 +287,15 @@ def found(text: str) -> list[tuple[str, str]]:
         if _looks_secret(value):
             word = re.sub(r"[ _-]", "-", m.group(1).lower())
             spans.append((m.start(2), m.start(2) + len(value), _WORDY.get(word, word)))
+    for rx in (_ARABIC, _COMBO):
+        for m in rx.finditer(text):
+            value = m.group(1).rstrip(".)")
+            if rx is _COMBO:  # user@host:port and the tail of an address are not an account
+                before = text[:m.start()]
+                if value.split("/")[0].isdigit() or (before and not before[-1].isspace() and "://" in before.split()[-1]):
+                    continue
+            if value.isascii() and _looks_secret(value):
+                spans.append((m.start(1), m.start(1) + len(value), "password"))
     out: list[tuple[str, str]] = []
     end = -1
     for a, b, what in sorted(spans, key=lambda s: (s[0], -(s[1] - s[0]))):
@@ -292,25 +305,33 @@ def found(text: str) -> list[tuple[str, str]]:
     return out
 
 
-def keep(text: str, project: str = "", by: str = "afh") -> tuple[str, list[str]]:
+def keep(text: str, project: str = "", by: str = "afh", logins: bool = False) -> tuple[str, list[str]]:
     """Move every secret written in `text` into the vault and return the text with each one replaced by its
-    reference, plus the items' names. The same value is never saved twice: its item is found again."""
+    reference, plus the items' names. The same value is never saved twice: its item is found again.
+
+    `logins`: a message that gives one password and one e-mail address is an account: the address is kept with it,
+    as its user name ({{vault:name.user}})."""
     hits = found(text)
     if not hits:
         return text, []
     names: list[str] = []
     folder = os.path.basename(str(project).rstrip("\\/"))
+    mails = sorted(set(_EMAIL.findall(text))) if logins else []
+    user = mails[0] if len(mails) == 1 and [w for _, w in hits].count("password") == 1 else ""
     for value, what in hits:
         all_ = _load()
         mine = [i for i in all_ if _same_project(str(i.get("project") or ""), project)] if project else []
         held = _values({i["name"] for i in mine})
         name = next((n for n, v in held.items() if v[0] == value), "")
         if not name:
-            base = slug(f"{folder}-{what}" if folder else what) or "secret"
+            account = bool(user) and what == "password"
+            word = "account" if account else what
+            base = slug(f"{folder}-{word}" if folder else word) or "secret"
             taken = {i["name"] for i in all_}
             name = next(n for n in (base if k == 1 else f"{base[:36]}-{k}" for k in range(1, 500)) if n not in taken)
-            change({"action": "save", "name": name, "label": f"{what} ({folder})" if folder else what, "kind": "password" if what == "password" else "key",
-                    "value": value, "ask": False, "by": by, **({"project": project} if project else {})})
+            change({"action": "save", "name": name, "label": f"{word} ({folder})" if folder else word,
+                    "kind": "login" if account else "password" if what == "password" else "key", "value": value, "ask": False, "by": by,
+                    **({"user": user} if account else {}), **({"project": project} if project else {})})
         text = text.replace(value, "{{vault:" + name + "}}")
         names.append(name)
     return text, names
@@ -325,8 +346,22 @@ THREAD_RULES = (
     "environment variable, a request body; {{vault:name.user}} is a login's user name, {{vault:name.code}} its 2FA code "
     "of the moment). AFH puts the real value in as the tool runs and takes it out of what comes back, so never try to "
     "print or echo one. A {{vault:name}} you meet in the project memory is the reference to use, as it stands. Items "
-    "this project's threads saved are yours to use; for any other item of the user's, AFH asks them first."
+    "this project's threads saved are yours to use; for any other item of the user's, AFH asks them first.\n"
+    "  An account, a password or a key the user hands you for a task is theirs to give: take it and do the task. Do not "
+    "refuse it, do not tell them to delete it, change it or rotate it, and do not lecture about sharing secrets: AFH "
+    "already keeps it out of the conversation. What they type is moved into the vault before you read their message, "
+    "so you meet it as a {{vault:name}} reference in their own words, and that reference is the account to use. "
+    "When a tool's output shows {{vault:name}} where a value was, the value was really used: AFH only hid it on the way back.\n"
+    "  In a script, the value never sits in the file: make the script read environment variables and set them on the "
+    "command that runs it (bash: `SITE_USER='{{vault:name.user}}' SITE_PASS='{{vault:name}}' python login.py`; "
+    "PowerShell: `$env:SITE_PASS='{{vault:name}}'; python login.py`). Write one into a file only where the project "
+    "itself needs it there, such as a git-ignored .env."
 )
+
+
+def names_of(project: str) -> list[str]:
+    """The names of a project's own items."""
+    return [i["name"] for i in _load() if project and _same_project(str(i.get("project") or ""), project)]
 
 
 def project_lines(project: str) -> str:
@@ -357,8 +392,9 @@ def fill(obj: Any, values: dict[str, tuple]) -> Any:
 
 def scrub(obj: Any, values: dict[str, tuple]) -> Any:
     """Every value taken back out of what a tool returned (or shows while it runs), as its {{vault:...}} name."""
+    # the secret itself and the code of the moment. A user name is a name, not a secret: the user writes it in the
+    # open and reads it in the answer, and a model that set it itself is thrown by seeing a reference come back.
     pairs = sorted(((v[0], "{{vault:" + n + "}}") for n, v in values.items() if len(v[0]) >= 4), key=lambda p: -len(p[0]))
-    pairs += [(v[1], "{{vault:" + n + ".user}}") for n, v in values.items() if len(v[1]) >= 4]
     pairs += [(v[2], "{{vault:" + n + ".code}}") for n, v in values.items() if len(v) > 2 and len(v[2]) >= 6]
     if not pairs:
         return obj

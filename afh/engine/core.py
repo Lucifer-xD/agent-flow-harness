@@ -929,7 +929,10 @@ class Engine:
             changed = await PLUGINS.chain("message", text, {"session": session, "directory": session["location"]["directory"], "command": command, "engine": self})
             if isinstance(changed, str):
                 text = changed
+        text, kept = self.keep_typed_secrets(sid, text)
         msg = {"id": new_id("msg"), "type": "user", "text": text, "time": {"created": now_ms()}}
+        if kept:
+            msg["metadata"] = {"vault": kept}
         if command:
             msg["command"] = command
         if files:
@@ -940,7 +943,7 @@ class Engine:
         if steer:
             msg["steer"] = True
         self.store.add_message(sid, msg)
-        self.publish(event("session.inbox.enqueued", sid, inboxID=msg["id"], item={"type": "user", "payload": {"text": text, "files": files or [], **({"command": command} if command else {})},
+        self.publish(event("session.inbox.enqueued", sid, inboxID=msg["id"], item={"type": "user", "payload": {"text": text, "files": files or [], **({"command": command} if command else {}), **({"vault": kept} if kept else {})},
                                                                                     "delivery": "steer", "steer": steer}))
         self.publish(event("session.inbox.delivered", sid, inboxID=msg["id"]))
         for sk in loaded:
@@ -1129,6 +1132,21 @@ class Engine:
         """The project a thread's memory belongs to: the original folder, also for worktree threads."""
         s = self.store.get_session(sid) or {}
         return s.get("project") or (s.get("location") or {}).get("directory") or ""
+
+    def keep_typed_secrets(self, sid: str, text: str) -> tuple[str, list[str]]:
+        """A password or key the user typed goes into the vault before any model reads the message, and the message
+        keeps its reference. The model works with the account without seeing it, so there is nothing for it to
+        refuse or to tell the user to delete. Rafiq's own chat is left to Rafiq, who files accounts by what they are."""
+        if not text or (self.settings().get("agent") or {}).get("vaultCatch", True) is False or self._afh(sid).get("origin") == "agent":
+            return text, []
+        from . import vault as vaultmod
+
+        try:
+            clean, names = vaultmod.keep(text, self.memory_project(sid), by="you", logins=True)
+        except Exception as err:  # the vault cannot be written: the message goes as it was typed
+            log.info("typed secrets: %s", err)
+            return text, []
+        return clean, names
 
     def read_memory(self, project: str) -> str:
         return appstore.read_text(memmod.path_for(project)) if project else ""

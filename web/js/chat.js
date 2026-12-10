@@ -4,6 +4,7 @@
 import { api, native } from "./api.js";
 import { designCard, renderDesignTool } from "./design.js";
 import { el, ico, icon, markdown, markdownDone, diffView, patchFromStrings, copyText, fmtDur, fmtTokens, basename, toast, progressRing } from "./ui.js";
+import { withVaultChips } from "./settings-vault.js";
 import { fileIcon } from "./fileicons.js";
 import { tidyOutput, shortCommand, commandKind } from "./tidy.js";
 import { effortLabel } from "./model-picker.js";
@@ -100,7 +101,7 @@ export function applyEvent(t, ev) {
     case "session.inbox.enqueued": {
       const item = d.item || {};
       if (item.type === "user" && !t.byId.has(d.inboxID)) {
-        addMessage(t, { id: d.inboxID, type: "user", text: item.payload?.text || "", files: item.payload?.files, command: item.payload?.command, time: { created: ev.created || Date.now() }, pending: true, steer: !!item.steer });
+        addMessage(t, { id: d.inboxID, type: "user", text: item.payload?.text || "", files: item.payload?.files, command: item.payload?.command, vault: item.payload?.vault, time: { created: ev.created || Date.now() }, pending: true, steer: !!item.steer });
         return { msg: d.inboxID };
       }
       return null;
@@ -1215,13 +1216,15 @@ export class ChatView {
           el("button.icon-btn.undo-btn", { title: "Rewind or undo from here", html: icon("undo"), on: { click: (e) => this.opts.onRevert(m.id, e.currentTarget) } }),
           el("button.icon-btn", { title: "Copy", html: icon("copy"), on: { click: async () => { await copyText(m.text || ""); toast("Copied", "ok", 1200); } } })) : null;
         const cmd = m.command;
-        const content = !cmd ? [m.text || ""]
+        const content = !cmd ? withVaultChips(m.text || "")
           : cmd.name === "goal" ? [el("span.cmd-chip.goal", ico("target"), "Goal"), " ", cmd.args]
             : [el("span.cmd-chip", `/${cmd.name}`), cmd.args ? ` ${cmd.args}` : "", el("details.cmd-full", el("summary", "prompt"), el("div", m.text || ""))];
         // a note sent while the model was working: it says whether the model has read it yet
         const note = m.steer ? el(`div.note-state${m.read ? ".read" : ""}`, ico(m.read ? "check" : "clock"),
           m.read ? "Note read. The model carried on with it." : "Note sent. The model reads it after its current step, without stopping.") : null;
-        return el(`div.msg.user${m.steer ? ".is-note" : ""}`, anim, el("div.bubble", { style: m.pending ? { opacity: 0.7 } : null }, content, files.length ? el("div.att", files) : null), note, actions);
+        // a password or key that was typed: it is in the vault now, and the model reads only its name
+        const kept = (m.vault || m.metadata?.vault || []).length ? el("div.note-state.read", ico("lock"), "Kept in your vault. The model works with it and never reads it.") : null;
+        return el(`div.msg.user${m.steer ? ".is-note" : ""}`, anim, el("div.bubble", { style: m.pending ? { opacity: 0.7 } : null }, content, files.length ? el("div.att", files) : null), kept, note, actions);
       }
       case "synthetic": {
         const n = m.metadata?.notice;

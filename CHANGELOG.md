@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.71.1 (2026-12-10)
+
+**The vault, for every thread: hand the agent an account and it works with it without ever reading it**
+
+- **Just write the account in your message.** A password or key you type goes into the vault before any model reads the message; the message keeps only its name, shown as a lock. It understands "password: …", the Arabic words for it, and a pasted `mail:password` pair, and keeps the address with the password as one account. The switch is on the new Vault page.
+- **A lock under the message box.** Pick a secret this thread may use, or add an account, a password, a key or a two-step key on the spot. Its name is written into your message; the value never is.
+- **A Vault page in Settings**, and in the terminal app: every secret with what it holds, where it belongs and how often it was used. Values go in and are never shown again.
+- **The agent takes the account and does the job.** It is told not to refuse it or to tell you to delete it, since it never sees it, and how to use it in a script: the script reads environment variables and the command that runs it sets them from the vault, so the value is in no file.
+- A user name is no longer hidden in a command's output: it is a name, not a secret, and hiding it made models think the vault had not worked.
+
 ## 1.71.0 and phone app 2.22.1 (2026-12-10)
 
 **The engine, gone over end to end: safer approvals, an undo that covers commands, long conversations that lose less, and runs that survive a bad moment**

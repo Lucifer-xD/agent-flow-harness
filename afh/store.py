@@ -101,6 +101,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # compactAt: % of the context window. jobNotices: a background job that ends on its own is told to the model
     # (and wakes an idle thread, a few times at most until you write again).
     "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80, "jobNotices": True,
+              "vaultCatch": True,  # a password or key the user types goes into the vault before any model reads the message
               "outsideCheck": True,  # a command naming an address only a web page or an app gave is put to the user (engine/outside.py)
               "fallbackModel": None,  # takes a run over when the thread's model fails for good or declines
               "toolShelf": True,  # many connected-app tools: only the ones a thread uses are sent (engine/toolshelf.py)

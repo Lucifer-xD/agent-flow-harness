@@ -17,6 +17,7 @@ import { effortLabel, modelPicker, modelsChanged, providerMark } from "./model-p
 import { modelLogo } from "./provider-logos.js";
 import { fileIcon } from "./fileicons.js";
 import { openAccount, refreshAccountButton } from "./settings-remote.js";
+import { vaultDialog } from "./settings-vault.js";
 import { onAgentEvent, onAppsEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { initUpdates } from "./updates.js";
@@ -170,7 +171,7 @@ async function boot() {
     if (window.afh?.platform === "darwin") document.body.classList.add("mac");
     else mountWindowControls();
   }
-  for (const [id, name] of [["btn-collapse", "sidebar"], ["btn-expand", "sidebar"], ["btn-thread-menu", "more"], ["btn-attach", "paperclip"], ["btn-mic", "mic"], ["btn-drawer-close", "x"]]) $(id).innerHTML = icon(name);
+  for (const [id, name] of [["btn-collapse", "sidebar"], ["btn-expand", "sidebar"], ["btn-thread-menu", "more"], ["btn-attach", "paperclip"], ["btn-mic", "mic"], ["btn-vault", "lock"], ["btn-drawer-close", "x"]]) $(id).innerHTML = icon(name);
   let data;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -2515,6 +2516,12 @@ function wire() {
   });
   $("btn-attach").addEventListener("click", attach);
   $("btn-mic").addEventListener("click", toggleMic);
+  // the lock: an account, a password or a key for this thread goes into the vault and the message gets its name
+  $("btn-vault").addEventListener("click", () => vaultDialog({ sessionID: S.current?.session.id, directory: project(), onPick: (ref) => {
+    const ta = $("input"), at = ta.selectionStart ?? ta.value.length, before = ta.value.slice(0, at), after = ta.value.slice(ta.selectionEnd ?? at);
+    setInput(before + (before && !/\s$/.test(before) ? " " : "") + ref + (after && !/^\s/.test(after) ? " " : "") + after);
+    ta.focus();
+  } }));
   $("ctx-meter").addEventListener("click", contextPopover);
   $("pick-model").addEventListener("click", () => modelMenu());
   $("pick-agent").addEventListener("click", agentMenu);
