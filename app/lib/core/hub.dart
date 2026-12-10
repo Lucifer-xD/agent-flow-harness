@@ -104,6 +104,8 @@ class Ask {
   String get sid => '${data['sessionID']}';
   String get action => '${data['action']}';
   J get meta => asMap(data['metadata']);
+  // What "always allow" remembers, in words: null from an older AFH, empty when this step is asked every time.
+  String? get always => data.containsKey('always') ? '${data['always'] ?? ''}' : null;
   bool get isQuestion => action == 'question';
   bool get isDesign => action == 'design';
   List<String> get resources => [for (final r in (data['resources'] as List? ?? const [])) '$r'];

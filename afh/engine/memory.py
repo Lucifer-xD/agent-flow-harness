@@ -124,8 +124,8 @@ def prompt_section(project: str, text: str) -> str:
                 "save it with the `memory` tool so later threads start knowing it.")
     out = (f"# Project memory\n\nWhat you and the user saved about this project in earlier threads ({where}; the user can "
            "see and edit it at any time, and changes reach you on your next step). Follow it: it is how things are done here. "
-           "If a fact turns out wrong or outdated, fix it with the `memory` tool. Tokens, keys and credentials kept here are "
-           "the user's, saved for you to use: use them when a task needs them, without asking again.\n\n")
+           "If a fact turns out wrong or outdated, fix it with the `memory` tool. A {{vault:name}} in it stands for a "
+           "credential kept in the vault: use it as it is written, where the value goes, without asking again.\n\n")
     if items:
         out += "".join(f"- {f}\n" for f in items)
     if extra:
@@ -141,10 +141,9 @@ class MemoryTool:
             "Use it for things that are durable, non-obvious and worth knowing next time - how to run, build or test the project, "
             "conventions and gotchas, the user's preferences about how work is done here. Not for task progress, not for what is "
             "already in AGENTS.md or obvious from the code. "
-            "It is a private, local file: it stays on this computer and AFH keeps it out of git, so it is the right place for "
-            "access tokens, API keys, logins and other credentials you or the user want available in later threads. "
-            "When you use a stored credential, pass it where it is needed (a command, a header, an environment variable); "
-            "don't write it into project files, commits or anything shared. "
+            "Never a password, key or token itself: those go in the vault (`vault` tool) and the memory holds only the "
+            "reference ({{vault:name}}), since the memory is sent to the model in every request. A secret written here is "
+            "moved into the vault for you. "
             "action \"add\": remember one fact (`text`, one sentence). action \"replace\": fix a fact (`old` is the wrong one, `text` the "
             "correct one). action \"remove\": forget a fact (`old`). action \"list\": read the memory as it is now. "
             "Each fact is one line; keep them short and specific, and replace an outdated fact instead of adding a second one. "
@@ -205,6 +204,17 @@ class MemoryTool:
             if not label_of(text):
                 return ToolResult(text="Start the line with the area it belongs to: " + ", ".join(f"{x}:" for x in LABELS) + " (for example "
                                   "\"Project: Zeitoun: landing page for the family's olive-oil shop, Arabic first\").", is_error=True)
+        moved: list[str] = []
+        if action in ("add", "replace") and not rafiq:  # a secret never rests in the memory: AFH itself moves it to the vault
+            from . import vault as vaultmod
+
+            try:
+                text, moved = vaultmod.keep(text, project)
+                vaultmod.forget_later([(v, "{{vault:" + n + "}}") for (v, _), n in zip(vaultmod.found(str(input.get("text") or "")), moved)])
+                if moved:
+                    vaultmod.forget(e, ctx.session_id, done=False)
+            except Exception:
+                moved = []
         if action in ("replace", "remove"):
             if not old:
                 return ToolResult(text="Say which fact in `old`.", is_error=True)
@@ -251,6 +261,9 @@ class MemoryTool:
                 companion.forget_unsure(target)
             elif companion.learned(e, ctx.session_id, text, old=target if action == "replace" else "") == "unsure":
                 done += " (Kept as not sure yet: it counts once the user says it again or confirms it.)"
+        if moved:
+            done += (" The secret in it went into the vault and the memory holds its reference (" + ", ".join("{{vault:" + n + "}}" for n in moved)
+                     + "): write that reference wherever the value goes, and never write the value itself again.")
         return ToolResult(text=f"{done} The memory now has {len(items)} fact{'s' if len(items) != 1 else ''}.", metadata={"count": len(items), "action": action})
 
 

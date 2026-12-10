@@ -1063,15 +1063,20 @@ def test_project_memory_is_kept_out_of_git_and_may_hold_credentials(home, tmp_pa
     # a file committed before is still tracked: the app says so
     g("add", "-f", ".afh/memory.md")
     assert memmod.keep_out_of_git(str(repo)) is True
-    # outside git nothing happens, and the model is told credentials are fine to keep and use
+    # outside git nothing happens; a secret written into the memory is moved into the vault before any model sees it
+    from afh.engine import vault
+
     plain = tmp_path / "plain"
     plain.mkdir()
-    e.set_memory_facts(str(plain), ["API key: k-1"])
+    e.set_memory_facts(str(plain), ["API key: k-1234567", "Tests run with pnpm test"])
     assert memmod.keep_out_of_git(str(plain)) is False
     s = e.create_session(str(plain), model={"providerID": "fake", "id": "m"}, mode="full")
     prompt = e.system_prompt_for(s, e.agent_for(s))
-    assert "- API key: k-1" in prompt and "saved for you to use" in prompt and "safe for access tokens" in prompt
-    assert "never secrets" not in prompt
+    assert "k-1234567" not in prompt and "- API key: {{vault:plain-api-key}}" in prompt and "- Tests run with pnpm test" in prompt
+    assert "k-1234567" not in e.read_memory(str(plain))  # the file itself holds the reference now
+    assert vault._values({"plain-api-key"})["plain-api-key"][0] == "k-1234567"
+    assert "{{vault:plain-api-key}}: api-key (plain)" in prompt and "where passwords, API keys, tokens and logins live" in prompt
+    assert "safe for access tokens" not in prompt
 
 
 # ---- stop ----------------------------------------------------------------------------------------

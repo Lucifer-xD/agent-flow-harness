@@ -134,6 +134,22 @@ def _norm(path: str) -> str:
     return os.path.normcase(path).replace("\\", "/")
 
 
+class _Unseen:
+    """The thread's gate for one tool call that uses vault items: what it shows the user (the command on the approval
+    card, on every screen that mirrors it) names each item, never its value."""
+
+    def __init__(self, gate: Any, secrets: dict):
+        self._gate, self._secrets = gate, secrets
+
+    async def require(self, action: str, resources: list[str], metadata: dict | None = None) -> None:
+        if self._secrets:
+            resources, metadata = vaultmod.scrub(resources, self._secrets), vaultmod.scrub(metadata, self._secrets)
+        await self._gate.require(action, resources, metadata)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._gate, name)
+
+
 class AccountSwitch(Exception):
     """The step was refused for this account's limit; run it again on another account."""
 
@@ -541,6 +557,11 @@ class Run:
         finally:
             store.touch(self.sid, idle=True)
             e.runs.pop(self.sid, None)
+            if vaultmod._FORGET:  # a secret went into the vault in this run: its value leaves the stored conversation
+                try:
+                    vaultmod.forget(e, self.sid)
+                except Exception:
+                    log.exception("vault forget")
             if getattr(e, "_computer", None):
                 e._computer.clear(self.sid)  # hide the computer-use overlay the moment the run ends
             from .tools.chrome import CHROME
@@ -833,8 +854,9 @@ class Run:
             else:
                 # Rafiq's vault: {{vault:name}} in the input becomes the value only for the tool, and the value never comes back
                 secrets: dict = {}
-                names = vaultmod.refs(call.input) if (self.session.get("metadata") or {}).get("afh", {}).get("origin") == "agent" else set()
-                ctx = ToolContext(session_id=self.sid, message_id=msg["id"], directory=directory, permissions=gate,
+                names = vaultmod.refs(call.input)
+                rafiq = (self.session.get("metadata") or {}).get("afh", {}).get("origin") == "agent"
+                ctx = ToolContext(session_id=self.sid, message_id=msg["id"], directory=directory, permissions=_Unseen(gate, secrets),
                                   snapshots=self.engine.snapshots_for(self.sid, msg["id"]),
                                   emit=lambda t, d: self.emit(t, assistantMessageID=msg["id"], id=call.id, **(vaultmod.scrub(d, secrets) if secrets else d)),
                                   settings=settings, read_only=self.engine.is_read_only(self.session, agent), jobs=self.engine.jobs, engine=self.engine)
@@ -860,9 +882,12 @@ class Run:
                             from .tools import browser as _br
 
                             page = _br.LAST_URL.get(self.sid) or ""
-                        for item in vaultmod.asks(names, page):
+                        mine = None if rafiq else (self.session.get("project") or directory)  # an ordinary thread: its project's items only
+                        for item in vaultmod.asks(names, page, mine, self.sid):
                             where = (f" on {item['page']}, which is not its own site ({item['site']})" if item.get("page")
                                      else f" on {item['site']}" if item["site"] else "")
+                            if item.get("thread"):
+                                where += " in this thread (it is not one of this project's own items)"
                             decision, _, answers = await gate.ask_user("question", {"title": "Use a vault item?", "questions": [{
                                 "question": f"Use “{item['label']}” from your vault{where} ({call.name})?",
                                 "header": "Vault", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
@@ -873,7 +898,8 @@ class Run:
                         secrets.update(vaultmod._values(names))
                         missing = names - set(secrets)
                         if missing:
-                            raise ValueError(f"Not in the vault: {', '.join(sorted(missing))}. Ask the user to add it on your Vault page.")
+                            raise ValueError(f"Not in the vault: {', '.join(sorted(missing))}. " + ("Ask the user to add it on your Vault page." if rafiq
+                                             else "Save it with the vault tool first, or ask the user for it."))
                         run_input = vaultmod.fill(call.input, secrets)
                         vaultmod.used(names)
                     result = await tool.run(ctx, run_input)

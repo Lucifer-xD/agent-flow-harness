@@ -7,6 +7,11 @@ Just before the tool runs, the harness puts the real value in; when the tool is 
 what comes back, so it is not in the conversation either. An item marked "ask" asks the user every time it is used;
 in the browser, any item asks when the page open is not the item's own site.
 
+Every thread can use it, not only Rafiq's (since 1.71). An item a project's thread saved belongs to that project and its
+threads use it freely; any other item (the user's own, Rafiq's) asks the user the first time a thread wants it. A
+secret written into a project's memory is moved here by AFH itself (`keep`), so the memory, which is sent to the model
+in every request, holds only its reference.
+
 The user fills it on Rafiq's Vault page (the values go straight in, no model sees them), or hands Rafiq an account
 in the chat: Rafiq saves it with its ``vault`` tool and the values are then taken out of the conversation (forget).
 
@@ -110,7 +115,8 @@ def _public(i: dict) -> dict:
     """An item as the page shows it: everything but the values."""
     return {"name": i["name"], "label": i.get("label") or i["name"], "kind": i.get("kind") or "password", "site": i.get("site") or "",
             "hasUser": bool(i.get("user")), "hasValue": bool(i.get("value")), "hasOtp": bool(i.get("otp")), "ask": bool(i.get("ask", True)),
-            "by": i.get("by") or "", "added": i.get("added"), "used": i.get("used"), "uses": i.get("uses") or 0}
+            "by": i.get("by") or "", "added": i.get("added"), "used": i.get("used"), "uses": i.get("uses") or 0,
+            "project": os.path.basename(str(i.get("project") or "").rstrip("\\/"))}
 
 
 def items() -> list[dict]:
@@ -136,6 +142,8 @@ def change(body: dict) -> dict:
             raise ValueError("That is too long for the vault")
         f = _fernet()
         item = dict(old or {"added": int(time.time() * 1000), "uses": 0, **({"by": str(body["by"])[:40]} if body.get("by") else {})})
+        if body.get("project"):
+            item["project"] = str(body["project"])
         item.update(name=name, label=" ".join(str(body.get("label") or name).split())[:60], site=str(body.get("site") or "").strip()[:200],
                     kind=body.get("kind") if body.get("kind") in KINDS else item.get("kind", "password"), ask=bool(body.get("ask", item.get("ask", True))))
         if value:
@@ -200,22 +208,134 @@ def refs(obj: Any) -> set[str]:
     return set()
 
 
-def asks(names: set[str], page: str = "") -> list[dict]:
+def _same_project(a: str, b: str) -> bool:
+    return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def asks(names: set[str], page: str = "", project: str | None = None, sid: str = "") -> list[dict]:
     """The named items that ask the user first: those marked so, and, with the address of the page a browser has open,
-    any item whose own site is another one (a value typed into the wrong page is how a login is stolen)."""
+    any item whose own site is another one (a value typed into the wrong page is how a login is stolen).
+
+    `project` is given for an ordinary thread (not Rafiq): an item that is not this project's own asks the first time
+    this thread uses it, so a model working on one project cannot quietly spend the user's other accounts."""
     out = []
     for i in _load():
         if i["name"] not in names:
             continue
         away = bool(page and i.get("site") and not _same_site(i["site"], page) and (i["name"], _host(page)) not in _ELSEWHERE)
-        if i.get("ask", True) or away:
-            out.append({**_public(i), **({"page": _host(page)} if away else {})})
+        other = project is not None and not _same_project(str(i.get("project") or ""), project) and (sid, i["name"]) not in _THREADS
+        if i.get("ask", True) or away or other:
+            out.append({**_public(i), **({"page": _host(page)} if away else {}), **({"thread": sid} if other else {})})
     return out
 
 
 def allowed_elsewhere(item: dict) -> None:
     if item.get("page"):
         _ELSEWHERE.add((item["name"], item["page"]))
+    if item.get("thread"):
+        _THREADS.add((item["thread"], item["name"]))
+
+
+# ---- secrets found in plain text go into the vault -----------------------------------------------------------
+
+_THREADS: set[tuple[str, str]] = set()  # (thread, item) the user allowed: an item of another project, or their own
+_KNOWN = (
+    (re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}"), "anthropic"),
+    (re.compile(r"sk-or-[A-Za-z0-9_-]{20,}"), "openrouter"),
+    (re.compile(r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}"), "api-key"),
+    (re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"), "github"),
+    (re.compile(r"glpat-[A-Za-z0-9_-]{18,}"), "gitlab"),
+    (re.compile(r"xox[abprs]-[A-Za-z0-9-]{10,}"), "slack"),
+    (re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"), "aws"),
+    (re.compile(r"AIza[0-9A-Za-z_-]{35}"), "google"),
+    (re.compile(r"hf_[A-Za-z0-9]{30,}"), "huggingface"),
+    (re.compile(r"xai-[A-Za-z0-9]{30,}"), "xai"),
+    (re.compile(r"gsk_[A-Za-z0-9]{30,}"), "groq"),
+    (re.compile(r"npm_[A-Za-z0-9]{30,}"), "npm"),
+    (re.compile(r"(?:sk|rk)_live_[A-Za-z0-9]{20,}"), "stripe"),
+    (re.compile(r"dop_v1_[a-f0-9]{40,}"), "digitalocean"),
+    (re.compile(r"(?<![0-9])[0-9]{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"), "telegram-bot"),
+    (re.compile("e" r"yJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "token"),
+)
+_IN_URL = re.compile(r"://[^/\s:@]+:([^@\s/]{4,})@")
+_LABELLED = re.compile(r"(?i)\b(pass(?:word|wd|phrase)?|pwd|token|secret|api[ _-]?key|access[ _-]?key|auth[ _-]?key|bearer)\b\s*(?:is|=|:)\s*[\"'`]?([^\s\"'`,;]{6,200})")
+_WORDY = {"password": "password", "passwd": "password", "passphrase": "password", "pwd": "password", "pass": "password", "bearer": "token"}
+
+
+def _looks_secret(value: str) -> bool:
+    """A value after "password:" or "token =" that is a secret itself, not a word about one ("stored in .env")."""
+    if value.startswith(("{{", "$", "<", "%", "http", "process.", "os.", "env.", "[")) or value.endswith(("()", "]")):
+        return False
+    if ("/" in value or "\\" in value) and "." in value:  # a path
+        return False
+    return len(value) >= 20 or (any(c.isdigit() for c in value) and any(c.isalpha() for c in value))
+
+
+def found(text: str) -> list[tuple[str, str]]:
+    """The secrets written in a text, each with a word for what it is: [(value, "github"), …]. Careful on purpose: a
+    known kind of key, a password inside an address, or a value right after "password:", "token =", "api key is"."""
+    spans: list[tuple[int, int, str]] = []
+    for rx, what in _KNOWN:
+        spans += [(m.start(), m.end(), what) for m in rx.finditer(text)]
+    spans += [(m.start(1), m.end(1), "password") for m in _IN_URL.finditer(text)]
+    for m in _LABELLED.finditer(text):
+        value = m.group(2).rstrip(".)")
+        if _looks_secret(value):
+            word = re.sub(r"[ _-]", "-", m.group(1).lower())
+            spans.append((m.start(2), m.start(2) + len(value), _WORDY.get(word, word)))
+    out: list[tuple[str, str]] = []
+    end = -1
+    for a, b, what in sorted(spans, key=lambda s: (s[0], -(s[1] - s[0]))):
+        if a >= end and "{{" not in text[a:b]:
+            out.append((text[a:b], what))
+            end = b
+    return out
+
+
+def keep(text: str, project: str = "", by: str = "afh") -> tuple[str, list[str]]:
+    """Move every secret written in `text` into the vault and return the text with each one replaced by its
+    reference, plus the items' names. The same value is never saved twice: its item is found again."""
+    hits = found(text)
+    if not hits:
+        return text, []
+    names: list[str] = []
+    folder = os.path.basename(str(project).rstrip("\\/"))
+    for value, what in hits:
+        all_ = _load()
+        mine = [i for i in all_ if _same_project(str(i.get("project") or ""), project)] if project else []
+        held = _values({i["name"] for i in mine})
+        name = next((n for n, v in held.items() if v[0] == value), "")
+        if not name:
+            base = slug(f"{folder}-{what}" if folder else what) or "secret"
+            taken = {i["name"] for i in all_}
+            name = next(n for n in (base if k == 1 else f"{base[:36]}-{k}" for k in range(1, 500)) if n not in taken)
+            change({"action": "save", "name": name, "label": f"{what} ({folder})" if folder else what, "kind": "password" if what == "password" else "key",
+                    "value": value, "ask": False, "by": by, **({"project": project} if project else {})})
+        text = text.replace(value, "{{vault:" + name + "}}")
+        names.append(name)
+    return text, names
+
+
+THREAD_RULES = (
+    "- **Vault** (`vault` tool): where passwords, API keys, tokens and logins live. It is encrypted on this computer and "
+    "you use it by reference, so no model ever sees a value and nothing secret sits in the memory or the conversation. "
+    "When the user gives you a credential, or you create or come across one a later thread will need, save it with the "
+    "vault tool at once (never in the project memory, a file, a commit or a message): its value is then taken out of "
+    "this conversation. From then on write {{vault:name}} exactly where the value goes (a command, a header, an "
+    "environment variable, a request body; {{vault:name.user}} is a login's user name, {{vault:name.code}} its 2FA code "
+    "of the moment). AFH puts the real value in as the tool runs and takes it out of what comes back, so never try to "
+    "print or echo one. A {{vault:name}} you meet in the project memory is the reference to use, as it stands. Items "
+    "this project's threads saved are yours to use; for any other item of the user's, AFH asks them first."
+)
+
+
+def project_lines(project: str) -> str:
+    """The vault items of a project, as its threads are told: names and what they are for, never a value."""
+    mine = [_public(i) for i in _load() if _same_project(str(i.get("project") or ""), project)]
+    if not mine:
+        return ""
+    return "# Vault\n\nThis project's items in the vault (use them by reference, see the vault rule):\n" + "\n".join(
+        f"- {{{{vault:{i['name']}}}}}: {i['label']} ({i['kind']}{', ' + i['site'] if i['site'] else ''})" for i in mine)
 
 
 def fill(obj: Any, values: dict[str, tuple]) -> Any:
@@ -386,8 +506,18 @@ class VaultTool:
     def __init__(self, engine: "Engine"):
         self.engine = engine
 
+    def _project(self, ctx: ToolContext) -> str | None:
+        """The project an ordinary thread works in; None for Rafiq, whose vault is the whole of it."""
+        try:
+            if self.engine._afh(ctx.session_id).get("origin") == "agent":
+                return None
+            return self.engine.memory_project(ctx.session_id) or ctx.directory
+        except Exception:
+            return ctx.directory
+
     async def run(self, ctx: ToolContext, input: dict) -> ToolResult:
         action = str(input.get("action") or "list").strip().lower()
+        project = self._project(ctx)
         try:
             if action == "save":
                 name = slug(input.get("name"))
@@ -399,7 +529,7 @@ class VaultTool:
                     body = {"label": old.get("label"), "site": old.get("site"), "kind": old.get("kind"), **body, "was": name, "name": name,
                             "ask": bool(input.get("ask", old.get("ask", False)))}
                 else:
-                    body |= {"ask": bool(input.get("ask", False)), "by": "rafiq",
+                    body |= {"ask": bool(input.get("ask", False)), "by": "rafiq" if project is None else "afh", **({"project": project} if project else {}),
                              "kind": body.get("kind") or ("login" if body.get("user") else "key" if not body.get("otp") else "login")}
                     if name:
                         body["name"] = name
@@ -421,13 +551,17 @@ class VaultTool:
                                   "them. Use it by reference: " + ", ".join(refs_) + ".", metadata={"vault": saved})
             if action == "remove":
                 name = slug(input.get("name"))
-                if not any(i["name"] == name for i in _load()):
+                it = next((i for i in _load() if i["name"] == name), None)
+                if it is None:
                     return ToolResult(f"Nothing called {name} in the vault.", is_error=True)
+                if project is not None and not _same_project(str(it.get("project") or ""), project):
+                    return ToolResult(f"{name} is not one of this project's items: only the user removes it, on the Vault page.", is_error=True)
                 change({"action": "remove", "name": name})
                 return ToolResult(f"Removed {name} from the vault.")
-            its = items()
+            its = items() if project is None else [_public(i) for i in _load() if _same_project(str(i.get("project") or ""), project)]
             if not its:
-                return ToolResult("The vault is empty.")
+                return ToolResult("The vault is empty." if project is None else "The vault holds nothing for this project yet. (The user's other "
+                                  "items are theirs: use one only when they name it, and AFH asks them first.)")
             return ToolResult("In the vault:\n" + "\n".join(
                 f"- {i['name']}: {i['label']} ({i['kind']}{', ' + i['site'] if i['site'] else ''})"
                 + "; holds: " + ", ".join(x for x, on in (("password/key", i["hasValue"]), ("user", i["hasUser"]), ("2FA key", i["hasOtp"])) if on)

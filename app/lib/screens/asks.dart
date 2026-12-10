@@ -206,7 +206,10 @@ class _AskCardState extends State<AskCard> {
             fill: p.fill,
             tip: t('More'),
             onTap: () => actions(context, [
-              Act(t('Allow for the rest of this thread'), LucideIcons.checkCheck, () => _reply('always'), sub: t('Never asks for this kind of step again here')),
+              if (a.always == null)
+                Act(t('Allow for the rest of this thread'), LucideIcons.checkCheck, () => _reply('always'), sub: t('Never asks for this kind of step again here'))
+              else if (a.always!.isNotEmpty)
+                Act(t('Always allow this here'), LucideIcons.checkCheck, () => _reply('always'), sub: a.action == 'edit' ? t('file changes') : a.always),
               Act(t('Deny and say why'), LucideIcons.messageSquareX, () async {
                 final m = await askText(context, t('What should it do instead?'), lines: 3, action: t('Deny'));
                 if (m != null) _reply('reject', message: m);

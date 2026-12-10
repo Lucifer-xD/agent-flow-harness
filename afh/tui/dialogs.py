@@ -492,10 +492,20 @@ class Approval(ModalScreen):
                     with VerticalScroll(id="scroll"):
                         yield Static(Content("\n").join(sections), classes="-diff" if files else "")
                 yield Input(placeholder="Tell the agent what to do instead (optional), Enter to send", id="why")
-                always = "A always for this site" if action == "chrome" else "A always in this thread"
-                yield Static(keys(f"Y allow once   {always}   N no   D decide later"), id="hint")
+                what = p.get("always")  # what "always" remembers; "" = this is asked every time
+                if action == "chrome":
+                    always = "A always for this site   "
+                elif what is None or action == "edit":
+                    always = "A always in this thread   "
+                elif what:
+                    always = f"A always: {what[:40]}   "
+                else:
+                    always = ""
+                yield Static(keys(f"Y allow once   {always}N no   D decide later"), id="hint")
 
     def action_reply(self, decision: str) -> None:
+        if decision == "always" and self.request.get("always") == "":
+            return  # nothing to remember for this step: Y allows it this once
         self.dismiss((decision, None))
 
     def action_reason(self) -> None:

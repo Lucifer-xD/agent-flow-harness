@@ -1794,10 +1794,19 @@ export function permissionCard(p, sid, onDone) {
     files.map((f) => el("div", el("div.tool-section-label", { style: { paddingBottom: "6px" } }, `${f.status || "change"} · ${f.file}`), diffView(f.patch))),
     el("div.approval-actions.ap-ask",
       el("button.btn.primary.sm", { on: { click: (e) => reply("once", e.currentTarget) } }, ico("check"), "Approve"),
-      el("button.btn.sm", { title: "Don't ask again for this in this thread", on: { click: (e) => reply("always", e.currentTarget) } }, "Always allow"),
+      alwaysButton(p, (e) => reply("always", e.currentTarget)),
       el("span.spacer"),
       feedback,
       el("button.btn.danger.sm", { on: { click: (e) => reply("reject", e.currentTarget) } }, "Reject")));
+}
+
+/** "Always allow" says exactly what it remembers (a command's start, this app tool, file changes), and is not there
+ *  at all for steps that are asked every time: deleting, sending out, a line AFH cannot see into. */
+function alwaysButton(p, onClick) {
+  if (p.always === undefined) return el("button.btn.sm", { title: "Don't ask again for this in this thread", on: { click: onClick } }, "Always allow");
+  if (!p.always) return el("span.approval-everytime", { title: "This kind of step deletes, sends something out, or cannot be checked ahead of time, so AFH asks every time." }, "Asked every time");
+  const what = p.action === "edit" ? "file changes" : p.always;
+  return el("button.btn.sm.approval-always", { title: `Don't ask again in this thread for: ${what}`, on: { click: onClick } }, "Always allow ", el("code", what));
 }
 
 /** The agent wants to use desktop apps with the mouse and keyboard; the user allows them (once/always) or not. */

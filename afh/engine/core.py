@@ -569,7 +569,12 @@ class Engine:
         if self._afh(session["id"]).get("origin") != "agent":  # Rafiq's own chat reads its memory in its own words (companion.memory_prompt)
             from . import lessons
 
-            extra += "\n\n" + memmod.prompt_section(mem_project, self.read_memory(mem_project))
+            extra += "\n\n" + memmod.prompt_section(mem_project, self.memory_without_secrets(mem_project))
+            from . import vault as vaultmod
+
+            held = vaultmod.project_lines(mem_project)
+            if held:
+                extra += "\n\n" + held
             extra += "\n\n" + lessons.prompt_section(mem_project)  # the book of mistakes belongs to projects
         if self._afh(session["id"]).get("origin") == "agent":  # the user's personal agent: one conversation, a character (peers.py)
             from . import peers
@@ -642,6 +647,10 @@ class Engine:
                 tools.append(VaultTool(self))  # what the user hands it in the chat goes into its vault, and out of the conversation
                 tools.append(AfhTool(self))  # AFH itself is its to run: settings, providers, sign-ins, here and on the user's computers
                 tools.append(PeopleTool(self))  # other people's agents the user connected it with (people.py)
+            if origin != "agent":  # every thread keeps secrets in the vault and uses them by reference (Rafiq's is added above)
+                from .vault import VaultTool
+
+                tools.append(VaultTool(self))
             tools.append(statemod.GoalTool(self))
             tools.append(QuestionTool())  # delegates report to their lead instead of asking the user
             tools.append(DesignTool())
@@ -1082,6 +1091,24 @@ class Engine:
 
     def read_memory(self, project: str) -> str:
         return appstore.read_text(memmod.path_for(project)) if project else ""
+
+    def memory_without_secrets(self, project: str) -> str:
+        """The project memory as it goes to a model: a secret someone wrote into it is first moved into the vault,
+        and the file is rewritten with its reference. The memory travels in every request, the vault never does."""
+        text = self.read_memory(project)
+        if not text:
+            return text
+        from . import vault as vaultmod
+
+        try:
+            clean, names = vaultmod.keep(text, project)
+        except Exception as err:  # the vault cannot be written: better the memory as it is than no memory
+            log.info("memory secrets: %s", err)
+            return text
+        if names and clean != text:
+            self.save_memory(project, clean, by="agent")
+            log.info("moved %d secret(s) from the project memory into the vault", len(names))
+        return clean
 
     def save_memory(self, project: str, text: str, by: str = "user") -> str:
         """The whole file, as the user edited it."""

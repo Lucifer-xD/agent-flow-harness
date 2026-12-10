@@ -2096,7 +2096,7 @@ export function openAgent(ctx, opts = {}) {
     const card = el("div.ac-ask.rq-perm");
     const go = (label, body, cls) => el(`button.${cls}`, { type: "button", on: { click: () => { if (body.decision !== "reject") card.classList.add("ok"); answer(body); } } }, label);
     card.append(el("span.rq-lock", { html: SVGS.lock }), el("b", /vault/i.test(what) ? "Use this from the vault?" : "Allow this step?"), el("small", { dir: "ltr" }, what),
-      el("div.ac-ask-foot", go("Allow once", { decision: "once" }, "ac-go"), go("Always", { decision: "always" }, "ac-ghost"), go("No", { decision: "reject", message: "The user said no." }, "ac-ghost")));
+      el("div.ac-ask-foot", go("Allow once", { decision: "once" }, "ac-go"), w.always === "" ? null : go(w.always && w.always.length <= 28 ? `Always: ${w.always}` : "Always", { decision: "always" }, "ac-ghost"), go("No", { decision: "reject", message: "The user said no." }, "ac-ghost")));
     return card;
   };
   const drawTail = () => {
@@ -2295,7 +2295,8 @@ export function openAgent(ctx, opts = {}) {
           el("p", "Works on ", el("b", { dir: "auto" }, i.site || "anywhere")),
           el("p", "Used ", el("b", i.uses ? `${i.uses} time${i.uses === 1 ? "" : "s"}${i.used ? " · " + ago(i.used) : ""}` : "never")),
           el("p", "Holds ", el("b", [i.hasUser ? "e-mail" : "", i.hasValue !== false ? (i.kind === "key" ? "key" : "password") : "", i.hasOtp ? "2FA key" : ""].filter(Boolean).join(" · ") || "a secret")),
-          el("p", "Asks you first ", el("b", i.ask ? "every time" : "only off its own site")),
+          el("p", "Asks you first ", el("b", i.ask ? "every time" : i.by === "afh" ? "outside its project" : "only off its own site")),
+          i.by === "afh" ? el("p", "Saved by ", el("b", { dir: "auto" }, i.project ? `a thread in ${i.project}` : "a thread")) : null,
           el("div.rq-safe-acts",
             el("button.ac-iconbtn.sm", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`, html: icon("copy"),
               on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }),

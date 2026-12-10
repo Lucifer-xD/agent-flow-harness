@@ -506,6 +506,8 @@ kbd { font: 500 10.5px var(--mono); color: var(--text-3); border: 1px solid var(
 .approval .diff { border-top: 1px solid var(--border); max-height: 300px; }
 .approval-actions { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--border); flex-wrap: wrap; align-items: center; }
 .approval-actions .spacer { flex: 1; }
+.approval-always code { font: 500 11.5px/1 var(--mono, ui-monospace, Consolas, monospace); opacity: .85; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.approval-everytime { font-size: 12px; color: var(--text3, var(--muted)); padding: 0 4px; }
 
 /* The agent's question card (one question at a time, Back / Next / Submit). */
 .qcard .approval-head { justify-content: space-between; }

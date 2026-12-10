@@ -172,7 +172,7 @@ class _VaultCard extends StatelessWidget {
                 Text('${it['label'] ?? it['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 2),
                 Text(
-                  [if (site.isNotEmpty) site, uses > 0 ? t('used {}', _ago(it['used'])) : t('not used yet'), if (it['by'] == 'rafiq') t('saved from the chat')].join(' · '),
+                  [if (site.isNotEmpty) site, uses > 0 ? t('used {}', _ago(it['used'])) : t('not used yet'), if (it['by'] == 'rafiq') t('saved from the chat'), if (it['by'] == 'afh') t('saved by a thread in {}', '${it['project'] ?? ''}')].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w500),
