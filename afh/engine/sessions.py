@@ -246,15 +246,19 @@ class Store:
 
     # ---- snapshots (undo) -------------------------------------------------------------
 
-    def record_snapshot(self, sid: str, mid: str, path: str) -> None:
-        """Remember a file's content before the tool changes it — once per file per message."""
+    def record_snapshot(self, sid: str, mid: str, path: str, before: tuple[bool, bytes | None] | None = None) -> None:
+        """Remember a file's content before the tool changes it — once per file per message.
+
+        `before` = (it existed, its content): for a file a command already changed, as it was just before the command
+        (engine/shadow.py); without it the file is read now, which is right for a tool about to change it."""
         seq = self.message_seq(sid, mid) or 0
         with self.lock:
             if self.db.execute("SELECT 1 FROM snapshot WHERE session_id=? AND message_id=? AND path=?", (sid, mid, path)).fetchone():
                 return
             p = Path(path)
-            existed = p.is_file()
-            content = p.read_bytes() if existed else None
+            existed, content = before if before is not None else (p.is_file(), None)
+            if before is None:
+                content = p.read_bytes() if existed else None
             self.db.execute("INSERT INTO snapshot(session_id, message_id, seq, path, existed, content, created) VALUES (?,?,?,?,?,?,?)",
                             (sid, mid, seq, path, 1 if existed else 0, content, now_ms()))
 

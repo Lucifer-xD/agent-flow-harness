@@ -100,7 +100,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # The agent loop: steps per run, and whether an out-of-date to-do list sends it back to work once.
     # compactAt: % of the context window. jobNotices: a background job that ends on its own is told to the model
     # (and wakes an idle thread, a few times at most until you write again).
-    "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80, "jobNotices": True},
+    "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80, "jobNotices": True,
+              "commandUndo": True},  # commandUndo: undo also puts back the files a shell command changed (engine/shadow.py)
     # Installed skills reach the model only when you run one (/name or @name). modelPicks: also list them in the
     # system prompt and give the model the `skill` tool, so it loads one by itself when a task matches.
     "skills": {"modelPicks": False},

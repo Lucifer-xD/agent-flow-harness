@@ -130,7 +130,15 @@ def truncate_output(text: str, limit: int = MAX_OUTPUT) -> tuple[str, bool]:
     if len(text) <= limit:
         return text, False
     half = (limit - len(TRUNCATION_MARKER)) // 2
-    return text[:half] + TRUNCATION_MARKER + text[-half:], True
+    head, tail = text[:half], text[-half:]
+    # Whole lines on both sides of the cut where a line break is near: half a line reads as a different line.
+    cut = head.rfind("\n")
+    if cut > half - 400:
+        head = head[:cut]
+    cut = tail.find("\n")
+    if 0 <= cut < 400:
+        tail = tail[cut + 1:]
+    return head + TRUNCATION_MARKER + tail, True
 
 
 LIVE_EVERY = 0.25  # seconds between live output updates of a running command
@@ -240,6 +248,13 @@ class ShellTool(BaseTool):
             return await start_background(ctx, command, description, START_WAIT)
 
         shell_pref = (ctx.settings or {}).get("shell")
+        # The folder as it is before the command, so undo can put back what the command changes (engine/shadow.py)
+        before = None
+        if ((ctx.settings or {}).get("agent") or {}).get("commandUndo", True) is not False and hasattr(ctx.snapshots, "record_before"):
+            from .. import shadow
+
+            if not shadow.only_looks(command):
+                before = await shadow.photograph(ctx.directory)
         started = time.monotonic()
         try:
             proc = await spawn(command, ctx.directory, shell_pref)
@@ -289,6 +304,13 @@ class ShellTool(BaseTool):
             pump_task.cancel()
 
         elapsed = time.monotonic() - started
+        touched: list[dict] = []
+        if before:
+            from .. import shadow
+
+            for path, status, content in await shadow.changed(ctx.directory, before, await shadow.photograph(ctx.directory) or ""):
+                ctx.snapshots.record_before(path, status != "added", content)
+                touched.append({"file": path, "status": status})
         output = clean_clixml(buf.decode("utf-8", errors="replace")).replace("\r\n", "\n").strip()
         full = output
         output, truncated = truncate_output(output)
@@ -310,7 +332,8 @@ class ShellTool(BaseTool):
         if tip:
             text += "\n" + tip
         return ToolResult(text=text, is_error=timed_out, truncated=truncated,
-                          metadata={"command": command, "description": description, "exit_code": code, "timed_out": timed_out, "duration_ms": int(elapsed * 1000)})
+                          metadata={"command": command, "description": description, "exit_code": code, "timed_out": timed_out, "duration_ms": int(elapsed * 1000),
+                                    **({"changed": touched[:60]} if touched else {})})
 
     @staticmethod
     def _moved(command: str, description: str, raw: bytes, timeout: int, job_id: str, elapsed: float) -> ToolResult:

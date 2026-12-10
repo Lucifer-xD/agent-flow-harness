@@ -4,6 +4,7 @@ of what the study of other engines turned up. Driven by the scripted fake model 
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -180,3 +181,41 @@ def test_finished_jobs_stop_waking_a_thread_after_a_few_times(home, tmp_path):  
         e.job_ended(J())
     assert len(started) == e.JOB_WAKES == 3
     assert len([n for n in notices(e, s["id"]) if n["metadata"]["notice"] == "job"]) == 5  # every end is still in the thread
+
+
+# ---- undo puts back what a command changed ---------------------------------------------------------------------
+
+
+def test_undo_restores_files_a_command_changed(home, tmp_path):  # noqa: F811
+    from afh.engine import shadow
+
+    if not shadow.git():
+        pytest.skip("git is not installed")
+    project = tmp_path / "proj"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "a.txt").write_text("one", encoding="utf-8")
+    (project / "keep.txt").write_text("mine", encoding="utf-8")
+    code = "open('src/a.txt','w').write('two'); open('b.txt','w').write('new'); import os; os.remove('keep.txt')"
+    p = FakeProvider([[("shell", {"command": _py(code)})], [("shell", {"command": "git status"})], "Done."])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, project, "change things"))
+    sid = s["id"]
+    assert (project / "src" / "a.txt").read_text() == "two" and (project / "b.txt").exists() and not (project / "keep.txt").exists()
+    changed = tool_results(e, sid)[0]["state"]["metadata"]["changed"]
+    assert sorted((Path(c["file"]).name, c["status"]) for c in changed) == [("a.txt", "modified"), ("b.txt", "added"), ("keep.txt", "deleted")]
+    assert not (project / ".git").exists()  # the project's own folder gets no git store of AFH's
+    first = next(m for m in e.store.list_messages(sid) if m.get("type") == "user")
+    (project / "other.txt").write_text("the user's own, made meanwhile", encoding="utf-8")
+    e.revert_stage(sid, first["id"], files=True, messages=False)
+    assert (project / "src" / "a.txt").read_text() == "one" and not (project / "b.txt").exists()
+    assert (project / "keep.txt").read_text() == "mine"
+    assert (project / "other.txt").exists()  # only what the command changed is touched
+
+
+def test_looking_commands_are_not_photographed():
+    from afh.engine import shadow
+
+    for cmd in ("git status", "ls -la | grep x", "Get-ChildItem -Recurse", "git log --oneline -3; git diff", "node --version", "cat a.txt"):
+        assert shadow.only_looks(cmd), cmd
+    for cmd in ("npm install", "git checkout main", "echo x > a.txt", "python make.py", "prettier --write .", "ls $(x)"):
+        assert not shadow.only_looks(cmd), cmd

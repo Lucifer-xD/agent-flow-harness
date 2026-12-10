@@ -193,6 +193,7 @@ export async function agentPane(pane, ctx) {
     row("Compact the conversation at", "When this much of the model's context window is used, older messages are summarised in place (they stay readable in the thread). Lower = cheaper, faster turns; higher = the model sees more detail",
       select([["40", "40% of the context window"], ["60", "60% of the context window"], ["80", "80% of the context window (default)"]], String(ag.compactAt ?? 80), (v) => save({ agent: { compactAt: Number(v) } }, "Saved"), "260px")),
     row("Check the to-do list before finishing", "If the agent ends its turn with open to-do items, it is asked once to finish them or update the list", toggle(ag.todoNudge !== false, (v) => save({ agent: { todoNudge: v } }))),
+    row("Undo what commands change", "Before a command that may write, AFH photographs the project folder into its own store, so Undo also puts back files a formatter, a generator or a git command changed. Very large folders are skipped", toggle(ag.commandUndo !== false, (v) => save({ agent: { commandUndo: v } }))),
     row("Tell the agent when a background job ends", "A build or server it started in the background that ends on its own is reported to it, and wakes the thread if it was waiting (three times at most until you write again)", toggle(ag.jobNotices !== false, (v) => save({ agent: { jobNotices: v } })))));
 
   const br = s.browser || {};

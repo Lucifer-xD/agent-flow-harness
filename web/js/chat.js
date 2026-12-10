@@ -784,6 +784,8 @@ function renderTool(p, openSet, thread, t0) {
   else if (meta.rejected) stat = el("span.tool-stat", "you said no");
   else if (status === "error") stat = el("span.tool-stat", { style: { color: "var(--bad)" } }, "failed");
   else if (kind === "run" && (meta.timed_out || (meta.exit_code ?? 0) !== 0)) stat = el("span.tool-stat.bad", meta.timed_out ? "timed out" : `exit ${meta.exit_code}`);
+  else if (kind === "run" && meta.changed?.length) stat = el("span.tool-stat", { title: "Files this command changed (Undo puts them back):" + String.fromCharCode(10) + meta.changed.map((c) => `${c.status} · ${c.file}`).join(String.fromCharCode(10)) },
+    `changed ${meta.changed.length} file${meta.changed.length === 1 ? "" : "s"}`);
   else if (status === "streaming") stat = el("span.tool-stat", "preparing");
   else if (status === "running") stat = el("span.tool-stat", name === "jobs" && input0.wait ? `waiting up to ${input0.wait}s` : "running");
   else if (name === "threads" && meta.action === "read" && meta.total != null) stat = el("span.tool-stat", { title: `Characters ${meta.from.toLocaleString()} to ${meta.to.toLocaleString()} of ${meta.total.toLocaleString()}, word for word` },

@@ -707,6 +707,10 @@ class Engine:
             def record(self, path: str) -> None:
                 store.record_snapshot(sid, mid, str(Path(path)))
 
+            def record_before(self, path: str, existed: bool, content: bytes | None) -> None:
+                """A file a command changed, as it was before the command (shadow.changed)."""
+                store.record_snapshot(sid, mid, str(Path(path)), (existed, content))
+
         return _Snap()
 
     # ---- MCP -------------------------------------------------------------------------------
