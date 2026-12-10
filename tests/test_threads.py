@@ -56,8 +56,8 @@ def test_a_compacted_thread_is_read_from_its_first_message_exactly_as_it_was(hom
     old = old_thread(e, tmp_path)
     stored = e.store.list_messages(old)
     assert sum(1 for m in stored if m["type"] == "compaction") == 2
-    # the model working in the old thread no longer sees its beginning
-    assert not any("Make index.html" in m.text for m in runmod.to_chat(stored))
+    # the model working in the old thread no longer sees what was done at its beginning (only what the user asked, kept word for word)
+    assert not any("The page is written" in m.text for m in runmod.to_chat(stored))
 
     # a new thread, another model step: "read that session and carry on"
     p.replies = [[("threads", {"action": "read", "thread": "build a website"})], "Read it all. Carrying on from the checks."]
@@ -207,6 +207,6 @@ def test_who_gets_the_tool_and_what_is_shortened_last(home, tmp_path):
         msgs.append(ChatMessage("tool", big, tool_call_id=f"c{i}", tool_name="threads" if i < 2 else "shell"))
     assert runmod.prune_history(msgs, 300_000) == 10
     tools = [m for m in msgs if m.role == "tool"]
-    assert len(tools[0].text) == len(big) and len(tools[1].text) == len(big) and len(tools[2].text) < 1000
+    assert len(tools[0].text) == len(big) and len(tools[1].text) == len(big) and len(tools[2].text) < 1100
     # with nothing else left to shorten, a page goes too, and says how to get it back
     assert runmod.prune_history(msgs, 150_000) == 2 and "read that page again with the same offset" in tools[0].text

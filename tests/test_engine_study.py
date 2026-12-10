@@ -6,6 +6,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from afh.engine import runner as runmod
+from afh.engine.types import ChatMessage, ModelInfo
+
 import pytest
 
 from afh import store as appstore
@@ -279,3 +282,107 @@ def test_a_folders_own_instructions_come_with_the_first_file_read_there(home, tm
     assert "Packages rule: no default exports." in r[1] and "API rule: every route has a test." in r[1]
     assert r[1].index("Packages rule") < r[1].index("API rule") and 'applies_to="packages/api/"' in r[1] and "Root rule" not in r[1]
     assert "folder_instructions" not in r[2]  # once per thread
+
+
+# ---- the checkpoint a long conversation is folded into ---------------------------------------------------------
+
+
+def _long_thread(e, tmp_path, turns=6, size=9000):
+    sid = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+    for i in range(turns):
+        e.store.add_message(sid, {"type": "user", "text": f"requirement {i}: never use tabs ({i})"})
+        e.store.add_message(sid, {"type": "assistant", "content": [{"type": "text", "text": f"answer {i} " + "w " * size}], "model": {"providerID": "fake", "id": "m"}})
+    return sid
+
+
+def test_a_fold_keeps_the_users_messages_word_for_word_and_the_tail_by_size(home, tmp_path):  # noqa: F811
+    from afh.engine import checkpoint
+
+    p = FakeProvider([])
+    e = make_engine(p)
+    e.models = {"fake": [ModelInfo(id="m", name="M", context=100_000, output=4096)]}
+    sid = _long_thread(e, tmp_path)  # six answers of ~5k tokens each; the tail budget is 15k
+    p.replies = ["ANSWER:\n## Goal\nship it\n## Next step\nwrite the tests"]
+    assert asyncio.run(e.compact_now(sid)) is True
+    msgs = e.store.list_messages(sid)
+    at = next(i for i, m in enumerate(msgs) if m["type"] == "compaction")
+    comp = msgs[at]
+    kept = msgs[at + 1:]
+    assert 2 <= len(kept) <= 5 and sum(e.sizes_of(kept)) <= 15_000  # by size (the old rule kept six whatever their size)
+    asked = p.requests[-1]
+    assert "## Blocked or failed" in asked.system and "Bring that checkpoint up to date" not in asked.system
+    folded_users = [m["text"] for m in msgs[:at] if m["type"] == "user"]
+    assert folded_users and all(t in comp["text"] for t in folded_users)  # word for word, after the checkpoint
+    assert comp["text"].index("## Goal") < comp["text"].index(checkpoint.WORDS_TITLE)
+    assert comp["metadata"]["summary"].startswith("## Goal") and len(comp["metadata"]["userWords"]) == len(folded_users)
+
+    # a second fold: the first checkpoint is brought up to date, and the first fold's user messages are still carried
+    for i in range(6, 10):
+        e.store.add_message(sid, {"type": "user", "text": f"requirement {i}: keep the API stable"})
+        e.store.add_message(sid, {"type": "assistant", "content": [{"type": "text", "text": f"answer {i} " + "w " * 9000}], "model": {"providerID": "fake", "id": "m"}})
+    p.replies = ["ANSWER:\n## Goal\nship it, still\n## Done\nthe tests"]
+    assert asyncio.run(e.compact_now(sid)) is True
+    asked = p.requests[-1]
+    assert "Bring that checkpoint up to date" in asked.system
+    assert "[compaction] ## Goal\nship it\n## Next step\nwrite the tests" in asked.messages[0].text  # whole, and without the carried messages
+    assert checkpoint.WORDS_TITLE not in asked.messages[0].text
+    last = [m for m in e.store.list_messages(sid) if m["type"] == "compaction"][-1]
+    assert "requirement 0: never use tabs (0)" in last["text"] and "requirement 6: keep the API stable" in last["text"]
+    sent = runmod.to_chat(e.store.list_messages(sid))
+    assert "ship it, still" in sent[0].text and sent[0].text.count("requirement 0: never use tabs (0)") == 1
+
+
+def test_a_checkpoint_that_ignores_the_headings_is_asked_for_once_more(home, tmp_path):  # noqa: F811
+    p = FakeProvider([])
+    e = make_engine(p)
+    e.models = {"fake": [ModelInfo(id="m", name="M", context=100_000, output=4096)]}
+    sid = _long_thread(e, tmp_path)
+    p.replies = ["ANSWER:\n" + "The user and the assistant talked about many things. " * 12, "ANSWER:\n## Goal\nx\n## Done\ny\n## Files\nz\n## Next step\nq " + "detail " * 60]
+    assert asyncio.run(e.compact_now(sid)) is True
+    comp = next(m for m in e.store.list_messages(sid) if m["type"] == "compaction")
+    assert comp["metadata"]["summary"].startswith("## Goal") and "Your last answer did not use the headings" in p.requests[-1].system
+
+
+def test_the_checkpoint_is_written_ahead_and_used_when_the_limit_is_reached(home, tmp_path):  # noqa: F811
+    p = FakeProvider([])
+    e = make_engine(p)
+    e.models = {"fake": [ModelInfo(id="m", name="M", context=100_000, output=4096)]}
+    sid = _long_thread(e, tmp_path, turns=15)  # ~75k tokens: over 90% of the 80k limit, under the limit
+    session = e.store.get_session(sid)
+
+    async def go():
+        p.replies = ["ANSWER:\n## Goal\nwritten ahead"]
+        assert await e.maybe_compact(session, e.agent_for(session)) is False  # not folded yet...
+        assert sid in e._ahead and len(p.requests) == 0
+        await asyncio.sleep(0.05)
+        assert len(p.requests) == 1  # ...but the checkpoint is being written
+        assert await e.maybe_compact(session, e.agent_for(session)) is False and len(p.requests) == 1  # once per fold
+        e.store.add_message(sid, {"type": "user", "text": "one more thing"})
+        e.store.add_message(sid, {"type": "assistant", "content": [{"type": "text", "text": "ok " + "w " * 12000}], "model": {"providerID": "fake", "id": "m"}})
+        assert await e.maybe_compact(session, e.agent_for(session)) is True
+        assert len(p.requests) == 1  # no second call: the one written ahead was used
+
+    asyncio.run(go())
+    msgs = e.store.list_messages(sid)
+    at = next(i for i, m in enumerate(msgs) if m["type"] == "compaction")
+    assert "written ahead" in msgs[at]["text"] and msgs[-2]["text"] == "one more thing" and at < len(msgs) - 2
+
+
+def test_old_outputs_stay_shortened_the_same_way_and_arabic_counts_for_more():
+    big = "line of output\n" * 2700  # ~40k characters
+    def history(n):
+        out = [ChatMessage("user", "start")]
+        for i in range(n):
+            out.append(ChatMessage("tool", big + f"END {i}", tool_call_id=f"c{i}", tool_name="shell"))
+        return out
+    sticky: set[str] = set()
+    a = history(16)  # ~180k tokens of a 300k window: over the line, shortened down to 120k
+    assert runmod.prune_history(a, 300_000, "", sticky) > 0
+    cut = {m.tool_call_id for m in a if "removed to save context" in m.text}
+    assert cut == sticky and a[1].text.endswith("END 0") and a[1].text.startswith("line of output")  # its start and its end
+    b = history(17)  # one step later
+    runmod.prune_history(b, 300_000, "", sticky)
+    assert [m.text for m in b[:16]] == [m.text for m in a[:16]]  # what was sent before is sent again unchanged: the cache holds
+    arabic = [ChatMessage("user", "مرحبا بالعالم " * 1000)]
+    english = [ChatMessage("user", "hello to world " * 1000)]
+    assert runmod.estimate_tokens(arabic) > 1.4 * runmod.estimate_tokens(english)

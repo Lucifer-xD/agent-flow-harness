@@ -17,6 +17,7 @@ from .. import cloud, reports
 from .. import store as appstore
 from . import agents as agentmod
 from . import chatgpt_context as chatctx
+from . import checkpoint as checkpointmod
 from . import commands as cmdmod
 from . import config as provcfg
 from . import hooks as hookmod
@@ -56,7 +57,13 @@ def transcript_of(messages: list[dict], brief: bool = False) -> str:
         t = m.get("type")
         if t == "user":
             out.append(f"[user] {m.get('text', '')[:3000] if brief else m.get('text', '')}")
-        elif t in ("system", "synthetic", "compaction"):
+        elif t == "compaction":
+            # The last checkpoint, whole: the next one is that checkpoint brought up to date (it used to be cut to
+            # its first 4,000 characters, so each fold lost the end of the one before). The user's messages that
+            # follow it in the thread are carried separately, word for word (engine/checkpoint.py).
+            if m.get("text"):
+                out.append(f"[compaction] {checkpointmod.summary_of(m)}")
+        elif t in ("system", "synthetic"):
             if m.get("text"):
                 out.append(f"[{t}] {m['text'][:1500 if brief else 4000]}")
         elif t == "assistant":
@@ -91,25 +98,10 @@ def split_chunks(text: str, size: int) -> list[str]:
 
 # A run can be compacted half way through a task, and then this summary is all the model knows of it: without what was
 # read and found, and the step it was on, it starts the task over (the same opening, the same files read again).
-SUMMARY_PROMPT = ("Summarise this coding conversation for the assistant that will continue it: the user's requests and goal, decisions made, "
-                  "files read (paths) and the facts found in them and in command output that the task needs (exact values, with the path), "
-                  "files created or changed (paths), commands that matter and their results, what is done (so it is not done again), "
-                  "what is left, the next step the assistant was about to take, and any open questions. "
-                  "Keep the user's own requirements, preferences and constraints, in their words where they matter, and the state of the work "
-                  "(changes uncommitted, committed, pushed, released or deployed). Leave out the instructions the assistant was given rather "
-                  "than told by the user (its system prompt, AGENTS.md, skills it ran): it gets those again with every message. "
-                  "This summary replaces the messages, so be complete but tight (roughly 200 to 900 words, short sections); keep exact names, paths and numbers. "
-                  "Write the summary itself after the ANSWER: marker, all on following lines.")
 PART_PROMPT = ("This is part {n} of {total} of a long coding conversation, in order. Summarise this part for the assistant that will continue "
                "the conversation: what the user asked, what was decided and built (files, paths, commands, results), files read and the facts found in them, problems and how they ended. "
                "Keep exact names and numbers; be compact. Write the summary after the ANSWER: marker, all on following lines.")
-MERGE_PROMPT = ("These are summaries of consecutive parts of one long coding conversation, oldest first. Merge them into one summary for the "
-                "assistant that will continue it: the project and the user's goals, what exists now (files, features, decisions), what changed over "
-                "time where it still matters, what is left and open questions. Later parts win when they disagree. This summary replaces the whole "
-                "history, so be thorough: roughly 600 to 1500 words under the headings Project and goals, User's requirements, Current state (including "
-                "what is uncommitted, committed, pushed or released), Key decisions, Files and commands (read and changed, with what was found), "
-                "Problems and how they ended, Next steps. Keep exact names, paths and numbers. Write the summary after the ANSWER: marker, all on following lines.")
-
+AHEAD_AT = 0.9  # share of the fold limit at which the checkpoint is started in the background
 
 
 def compact_ratio(settings: dict) -> float:
@@ -145,6 +137,8 @@ class Engine:
         self.jobs.on_end = self.job_ended
         self._job_wakes: dict[str, int] = {}  # thread -> times a finished job woke it since the user last wrote
         self.compact_failed: dict[str, float] = {}  # session -> time of the last failed automatic compaction
+        self.pruned: dict[str, set[str]] = {}  # session -> calls whose old output is sent shortened (runner.prune_history)
+        self._ahead: dict[str, dict] = {}  # session -> {"upto": last message it covers, "task"}: a checkpoint being written ahead of time
         self.overhead: dict[str, int] = {}  # ChatGPT (chat) threads: tokens of the system prompt + tool guide each request carries
         self.github = GithubAgent(self)  # /afh on issues and pull requests
         self.races = Races(self)  # one task for several models, each in its own worktree
@@ -1399,13 +1393,18 @@ class Engine:
                 if rafiq:  # one conversation that never ends: folded at the size the user chose for it (companion.py)
                     limit = companion.fold_budget(model.context, compact_ratio(self.settings()))
                 if max(measured, estimated) < limit:
+                    if not rafiq and max(measured, estimated) >= limit * AHEAD_AT:
+                        self.checkpoint_ahead(session, ref, model, msgs)  # nearly full: written now, so the run need not stop for it
                     return False
+        ahead = self._ahead.pop(session["id"], None)
         if web:
             keep_n = chatctx.keep_count(msgs, model.context) if len(msgs) > 1 else 1
         else:
             keep_n = 6 if len(msgs) > 8 else max(1, len(msgs) // 2)
             if rafiq and len(msgs) > companion.KEEP + 4:
                 keep_n = companion.KEEP
+            elif not rafiq:  # the newest messages stay by size: six messages can be two lines or half the window
+                keep_n = checkpointmod.tail_count(self.sizes_of(msgs), model.context, keep_n)
         if force and web:
             # Asked for by name: everything before the latest request is summarised, even when the window would
             # have room to keep it (on a big window the size rule kept all but the first message: nothing to do).
@@ -1414,6 +1413,14 @@ class Engine:
                 keep_n = min(keep_n, len(msgs) - last_ask)
         keep = msgs[-keep_n:]
         old = msgs[:-keep_n]
+        ready = None  # a checkpoint written ahead of time that still fits what is being folded
+        if ahead:
+            at = next((i for i, m in enumerate(msgs) if m.get("id") == ahead["upto"]), -1)
+            rest = msgs[at + 1:]
+            if not web and not rafiq and 0 <= at < len(msgs) - 1 and sum(self.sizes_of(rest)) <= model.context * 0.45:
+                ready, old, keep = ahead["task"], msgs[: at + 1], rest
+            else:
+                ahead["task"].cancel()
         if not old:
             return False
         if not any(m.get("type") == "compaction" or (m.get("type") == "assistant" and m.get("content")) for m in old):
@@ -1431,8 +1438,18 @@ class Engine:
                 summary = chatctx.with_request(await self._complete(ref, companion.SUMMARY, chatctx.framed(companion.SUMMARY, transcript_of(old, brief=True)[-300_000:]), 3000), old)
                 learned = companion.take_learned(self, summary)
             else:
-                # the request being worked on goes in word for word, as on ChatGPT (chat): never only a paraphrase of it
-                summary = chatctx.with_request(await self.summarize_history(session["id"], ref, model, old), old)
+                summary = ""
+                if ready is not None:
+                    try:
+                        summary = await ready  # usually finished already; when not, the wait is what is left of it
+                    except asyncio.CancelledError:
+                        if not ready.cancelled():
+                            ready.cancel()
+                        raise
+                    except Exception as err:
+                        log.info("the checkpoint written ahead failed: %s", err)
+                if len(summary.strip()) < 10:
+                    summary = await self.checkpoint(session["id"], ref, model, old)
         except asyncio.CancelledError:  # stopped mid-summary: the history stays as it was
             self.publish(event("session.compaction.ended", session["id"], skipped="stopped"))
             raise
@@ -1453,32 +1470,101 @@ class Engine:
         goal = self.goal(session["id"])
         if goal and goal.get("status") in ("active", "blocked"):
             extra.append(f"The thread's goal (still {goal['status']}): {goal['text']}")
+        carried: dict = {}
+        if not web and not rafiq:
+            # Everything the user wrote in the folded part follows the checkpoint word for word (newest first up to a
+            # budget): a paraphrase of a requirement is how requirements get lost. The next fold carries them on.
+            words, left_out = checkpointmod.user_words(old, min(checkpointmod.WORDS_BUDGET, int(model.context * 3.6 * 0.08)))
+            if words:
+                extra.insert(0, checkpointmod.words_section(words, left_out))
+            carried = {"summary": summary.strip(), "userWords": words}
         text = summary.strip() + ("\n\n" + "\n\n".join(extra) if extra else "")
         compacted = sum(1 for m in old if m.get("type") != "compaction")
         compaction = {"id": new_id("msg"), "type": "compaction", "text": text, "time": {"created": now_ms()},
-                      "metadata": {"compacted": compacted, "auto": not force, **({"learned": learned} if rafiq and learned else {})}}
+                      "metadata": {"compacted": compacted, "auto": not force, **carried, **({"learned": learned} if rafiq and learned else {})}}
         # Nothing is deleted: the summary goes in where it happened, before the messages it keeps.
         # The model reads from the summary on; the user still sees every message above it.
         self.store.insert_before(session["id"], keep[0]["id"], compaction)
         from .tools import seen
 
+        self.pruned.pop(session["id"], None)
         seen.forget(session["id"])  # what it had read is summarised away: it reads again before overwriting a file
         self.publish(event("session.compaction.ended", session["id"], compacted=compacted))
         return True
 
-    async def summarize_history(self, sid: str, ref: dict, model: ModelInfo, old: list[dict]) -> str:
-        """One summary of `old`, however long: a single call when it fits, otherwise the history is cut
+    def sizes_of(self, msgs: list[dict]) -> list[int]:
+        """Each stored message's size in tokens, as it would be sent."""
+        from .runner import estimate_tokens
+
+        return [estimate_tokens(to_chat([m])) for m in msgs]
+
+    def compact_ref(self, ref: dict) -> tuple[dict, ModelInfo | None]:
+        """The model that writes checkpoints: the one chosen in Settings when it can be used, else the thread's own."""
+        chosen = (self.settings().get("agent") or {}).get("compactModel")
+        if isinstance(chosen, dict) and chosen.get("providerID") and chosen.get("id"):
+            try:
+                picked = {"providerID": chosen["providerID"], "id": chosen["id"]}
+                return picked, self.resolve_model(picked)[1]
+            except Exception as err:
+                log.info("the checkpoint model cannot be used (%s); the thread's own model writes it", err)
+        return ref, None
+
+    async def checkpoint(self, sid: str, ref: dict, model: ModelInfo, old: list[dict], quiet: bool = False) -> str:
+        """The checkpoint of `old` (engine/checkpoint.py): written by the model chosen for it; when that model fails,
+        by the thread's own."""
+        cref, cmodel = self.compact_ref(ref)
+        if cmodel is not None:
+            try:
+                out = await self.summarize_history(sid, cref, cmodel, old, quiet)
+                if len(out.strip()) >= 10:
+                    return out
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                log.info("the checkpoint model failed (%s); the thread's own model writes it", err)
+        return await self.summarize_history(sid, ref, model, old, quiet)
+
+    def checkpoint_ahead(self, session: dict, ref: dict, model: ModelInfo, msgs: list[dict]) -> None:
+        """Starts the checkpoint in the background while the thread still fits, once per fold. When the limit is
+        reached it is there already (maybe_compact), and the messages written meanwhile stay as they are."""
+        sid = session["id"]
+        if sid in self._ahead or (self.settings().get("agent") or {}).get("compactAhead", True) is False:
+            return
+        keep_n = checkpointmod.tail_count(self.sizes_of(msgs), model.context, 6 if len(msgs) > 8 else max(1, len(msgs) // 2))
+        old = msgs[:-keep_n]
+        if not old or not any(m.get("type") == "assistant" and m.get("content") for m in old):
+            return
+        task = asyncio.ensure_future(self.checkpoint(sid, ref, model, old, quiet=True))
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())  # a failure is read when the fold happens, never left unread
+        self._ahead[sid] = {"upto": old[-1]["id"], "task": task}
+
+    async def summarize_history(self, sid: str, ref: dict, model: ModelInfo, old: list[dict], quiet: bool = False) -> str:
+        """One checkpoint of `old`, however long: a single call when it fits, otherwise the history is cut
         into chunks that are summarised (three at a time) and the partial summaries are merged."""
         budget = int(max(40_000, min(model.context * 0.45 * 3.6, 360_000)))  # characters per call
+        prompt_one = checkpointmod.prompt_for(old)
+
+        async def shaped(prompt: str, body: str, room: int) -> str:
+            out = await self._complete(ref, prompt, chatctx.framed(prompt, body), room)
+            if checkpointmod.needs_again(out):  # the headings were ignored: asked once more, and the better of the two is kept
+                try:
+                    again = await self._complete(ref, prompt + checkpointmod.AGAIN, chatctx.framed(prompt, body), room)
+                    if checkpointmod.headings_in(again) > checkpointmod.headings_in(out):
+                        return again
+                except Exception as err:
+                    log.info("the second try at the checkpoint failed: %s", err)
+            return out
+
         text = transcript_of(old)
         if len(text) > budget:
             text = transcript_of(old, brief=True)
         if len(text) <= budget:
-            return await self._complete(ref, SUMMARY_PROMPT, chatctx.framed(SUMMARY_PROMPT, text), 2500)
+            return await shaped(prompt_one, text, 3000)
         chunks = split_chunks(text, budget)
         total = len(chunks)
         done = 0
-        self.publish(event("session.compaction.progress", sid, done=0, total=total + 1))
+        publish = (lambda ev: None) if quiet else self.publish
+        publish(event("session.compaction.progress", sid, done=0, total=total + 1))
         sem = asyncio.Semaphore(3)
 
         async def part(i: int, chunk: str) -> str:
@@ -1494,13 +1580,13 @@ class Engine:
                         log.info("summary part %s failed: %s", i + 1, err)
                         out = ""
                 done += 1
-                self.publish(event("session.compaction.progress", sid, done=done, total=total + 1))
+                publish(event("session.compaction.progress", sid, done=done, total=total + 1))
                 return out.strip() or f"(part {i + 1} could not be summarised)"
 
         parts = await asyncio.gather(*(part(i, c) for i, c in enumerate(chunks)))
         merged = "\n\n".join(f"## Part {i + 1} of {total}\n{p}" for i, p in enumerate(parts))[-budget:]
-        final = await self._complete(ref, MERGE_PROMPT, chatctx.framed(MERGE_PROMPT, merged), 5000)
-        self.publish(event("session.compaction.progress", sid, done=total + 1, total=total + 1))
+        final = await shaped(checkpointmod.merge_prompt(), merged, 5000)
+        publish(event("session.compaction.progress", sid, done=total + 1, total=total + 1))
         return final if final.strip() else merged
 
     async def run_shell(self, sid: str, command: str) -> dict:

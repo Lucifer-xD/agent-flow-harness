@@ -55,40 +55,71 @@ PRUNE_AT = 0.55  # share of the context window: above it, old tool outputs are s
 PRUNE_TO = 0.40
 PRUNE_KEEP = 8  # the newest tool results are never shortened
 PRUNE_HEAD = 600
+PRUNE_TAIL = 300  # the end of an output is where the error or the result usually is
 CUT_CALL = "Your reply was cut off in the middle of this call, so it was not run. Call it again; split very long content into smaller calls."
 
 
+def weight(text: str) -> float:
+    """The length of `text` in characters of plain English. Arabic, Cyrillic, Greek or Hebrew letters take about twice
+    the tokens of an English letter, and Chinese, Japanese or Korean characters more: counted as English, a long Arabic
+    conversation looked half its size and reached the window before it was folded."""
+    if not text or text.isascii():
+        return len(text)
+    extra = len(text.encode("utf-8", "replace")) - len(text)  # 1 for each letter of those scripts, 2 for each CJK character
+    return len(text) + extra * 0.72
+
+
 def estimate_tokens(messages: list[ChatMessage], system: str = "") -> int:
-    chars = len(system)
+    chars = weight(system)
     images = 0
     for m in messages:
-        chars += len(m.text) + len(m.reasoning)
+        chars += weight(m.text) + weight(m.reasoning)
         for c in m.tool_calls:
-            chars += len(c.name) + len(json.dumps(c.input, ensure_ascii=False))
+            chars += len(c.name) + weight(json.dumps(c.input, ensure_ascii=False))
         images += len(m.images)
     return int(chars / 3.6) + images * 1200
 
 
-def prune_history(messages: list[ChatMessage], context: int, system: str = "") -> int:
-    """Shorten old tool outputs in place when the prompt gets big. Stored messages are untouched:
-    only what is sent changes, and it is cut down to PRUNE_TO so the cache prefix stays stable for a while."""
+def _shorten(m: ChatMessage) -> int:
+    """One old tool output down to its start and its end; how many characters went."""
+    saved = len(m.text) - PRUNE_HEAD - PRUNE_TAIL
+    again = "read that page again with the same offset" if m.tool_name == "threads" else "run the tool again"
+    note = f"\n… [{saved:,} characters of this old output were removed to save context; {again} if you need it] …\n"
+    weighed = weight(m.text)
+    m.text = m.text[:PRUNE_HEAD] + note + m.text[-PRUNE_TAIL:]
+    return int((weighed - weight(m.text)) / 3.6)
+
+
+def prune_history(messages: list[ChatMessage], context: int, system: str = "", sticky: set[str] | None = None) -> int:
+    """Shorten old tool outputs in place when the prompt gets big. Stored messages are untouched: only what is sent
+    changes, and it is cut down to PRUNE_TO in one go.
+
+    `sticky`: the calls whose output this thread has already been sent shortened. They are shortened again first, the
+    same way, and more are shortened only when the prompt is over PRUNE_AT even so. Without it the size was measured
+    on the full history at every step, so the line between shortened and whole moved a little each step, and the
+    provider's cache of everything after that line was thrown away each time."""
+    if sticky is None:
+        sticky = set()
+    trimmed = 0
+    for m in messages:
+        if m.role == "tool" and m.tool_call_id and m.tool_call_id in sticky and len(m.text) > PRUNE_HEAD * 2:
+            _shorten(m)
+            trimmed += 1
     est = estimate_tokens(messages, system)
     if est < context * PRUNE_AT:
-        return 0
+        return trimmed
     tool_idx = [i for i, m in enumerate(messages) if m.role == "tool"]
-    candidates = tool_idx[:-PRUNE_KEEP] if len(tool_idx) > PRUNE_KEEP else []
+    candidates = [i for i in (tool_idx[:-PRUNE_KEEP] if len(tool_idx) > PRUNE_KEEP else []) if not (messages[i].tool_call_id and messages[i].tool_call_id in sticky)]
     # Pages of another thread (the `threads` tool) go last: the model asked for them word for word,
     # so everything else is shortened before them.
     candidates.sort(key=lambda i: messages[i].tool_name == "threads")
-    trimmed = 0
     for i in candidates:
         m = messages[i]
         if len(m.text) <= PRUNE_HEAD * 2:
             continue
-        saved = len(m.text) - PRUNE_HEAD
-        again = "read that page again with the same offset" if m.tool_name == "threads" else "run the tool again"
-        m.text = m.text[:PRUNE_HEAD] + f"\n… [{saved:,} characters of this old output were removed to save context; {again} if you need it]"
-        est -= int(saved / 3.6)
+        est -= _shorten(m)
+        if m.tool_call_id:
+            sticky.add(m.tool_call_id)
         trimmed += 1
         if est <= context * PRUNE_TO:
             break
@@ -446,7 +477,7 @@ class Run:
                     if fitted["leftOut"]:
                         msg["leftOut"] = fitted["leftOut"]
                 else:
-                    pruned = prune_history(history, model.context, system)
+                    pruned = prune_history(history, model.context, system, e.pruned.setdefault(self.sid, set()))
                     if pruned:
                         msg["pruned"] = pruned
                     left_out = fit_history(history, model.context, system)
