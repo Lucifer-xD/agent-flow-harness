@@ -182,6 +182,19 @@ def _looks_like_html(content_type: str, body: str) -> bool:
 
 # ---- webfetch -------------------------------------------------------------------------------
 
+_SCRIPT = re.compile(r"<script\b", re.I)
+THIN = 700  # characters of readable text under which a page that loads scripts is taken for one they fill in
+
+
+def thin_note(raw_html: str, text: str) -> str:
+    """A page whose words and links are added by its scripts comes back nearly empty, and reads as if the page had
+    nothing more on it. One line says what is going on and where to look instead ("" for an ordinary page)."""
+    if len(text.strip()) >= THIN or not _SCRIPT.search(raw_html or ""):
+        return ""
+    return ("\n\n[AFH: little text came back and this page loads scripts, so the rest of it (text, links) is probably added in the "
+            "browser. If what you are looking for is not above, open the page with the browser tool: action \"open\" with the url, "
+            "then action \"text\".]")
+
 
 def _other_branch(url: str) -> str | None:
     """raw.githubusercontent.com/<owner>/<repo>/main/… ↔ …/master/…: the usual wrong guess."""
@@ -262,7 +275,9 @@ class WebFetchTool(BaseTool):
                               metadata={"url": final_url, "status": response.status_code, "contentType": content_type})
 
         if fmt != "html" and _looks_like_html(content_type, body):
+            raw = body
             body, title = html_to_text(body, final_url, markdown=(fmt == "markdown"))
+            body += thin_note(raw, body)
         truncated = len(body) > MAX_TEXT
         if truncated:
             body = body[:MAX_TEXT] + f"\n\n… (truncated: the page has {len(response.text)} characters) …"

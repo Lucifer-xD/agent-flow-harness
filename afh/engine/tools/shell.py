@@ -234,6 +234,15 @@ class ShellTool(BaseTool):
     )
 
     async def _run(self, ctx: ToolContext, input: dict) -> ToolResult:
+        passed: list[str] = []
+        result = await self._go(ctx, input, passed)
+        if passed and isinstance(result, ToolResult):  # an address from outside that the user was asked about and allowed
+            from .. import outside
+
+            result.text = f"{result.text}\n\n{outside.allowed(passed)}"
+        return result
+
+    async def _go(self, ctx: ToolContext, input: dict, passed: list[str]) -> ToolResult:
         require_writable(ctx)
         command = str_arg(input, "command").strip()
         if not command:
@@ -250,6 +259,7 @@ class ShellTool(BaseTool):
                                                            **({"outside": strangers} if strangers else {})})
         if strangers:
             outside.passed(ctx.engine, ctx.session_id, strangers)
+            passed.extend(strangers)
         if background and ctx.jobs is not None:
             from afh.engine.jobs import START_WAIT, start_background
 

@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.71.3 (2026-12-10)
+
+**Three things a real test run showed the agent was left guessing about**
+
+- **Asked, and told.** When a command names an address that came from a web page and you allow it, the agent is now told you were asked and said yes. Before, it could not tell that command from one nobody had looked at.
+- **A page its scripts fill in.** Fetching a page that comes back nearly empty because the browser builds it now says so, and points the agent to the browser instead of leaving it to think the page had nothing more on it.
+- **A folder's instructions that arrive with a new file.** A file written into a folder before its own instructions were seen is sent back to them: the agent is told to check the file it just wrote and correct it.
+
 ## 1.71.2 and phone app 2.22.2 (2026-12-10)
 
 **The vault lives in the message box, on every AFH**

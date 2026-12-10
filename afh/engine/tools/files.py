@@ -343,7 +343,7 @@ class WriteTool(BaseTool):
         ctx.snapshots.record(str(path))
         await asyncio.to_thread(write_text, path, content)
         seen.saw(ctx, path)
-        return ToolResult(text=f"Wrote {count_lines(content)} lines to {display}" + seen.folder_instructions(ctx, path), files=[diff],
+        return ToolResult(text=f"Wrote {count_lines(content)} lines to {display}" + seen.folder_instructions(ctx, path, wrote=display), files=[diff],
                           metadata={"path": str(path), "file": display, "status": diff.status, "diff": diff.patch})
 
 
@@ -703,7 +703,7 @@ class PatchTool(BaseTool):
             else:
                 await asyncio.to_thread(write_text, path, new)
                 seen.saw(ctx, path)
-        house = "".join(seen.folder_instructions(ctx, p) for p, n, _ in plan if n is not None)
+        house = "".join(seen.folder_instructions(ctx, p, wrote=d.file) for p, n, d in plan if n is not None)
         summary = "\n".join(f"  {d.status:<8} {d.file} (+{d.additions} -{d.deletions})" for _, _, d in plan)
         return ToolResult(text=f"Applied patch to {len(plan)} file{'s' if len(plan) != 1 else ''}:\n{summary}" + house,
                           files=[d for _, _, d in plan], metadata={"files": [d.file for _, _, d in plan]})

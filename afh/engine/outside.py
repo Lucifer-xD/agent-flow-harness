@@ -77,6 +77,14 @@ def passed(engine, sid: str, found: list[str]) -> None:
     _book(engine, sid)["ok"].update(found)
 
 
+def allowed(found: list[str]) -> str:
+    """What the model is told after the user passed such a command: it cannot see the card, and without a word it
+    took a command the user had looked at for one nobody had."""
+    many = len(found) > 1
+    return (f"[AFH: the user was asked about this command before it ran, because {', '.join(found[:4])} came from a web page or a connected "
+            f"app and not from them, and they allowed it. {'They are' if many else 'It is'} not asked about again in this thread.]")
+
+
 def reason(found: list[str]) -> str:
     many = len(found) > 1
     return (f"Check this one: the address{'es' if many else ''} {', '.join(found[:4])} {'were' if many else 'was'} not given by you. "

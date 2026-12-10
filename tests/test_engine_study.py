@@ -284,6 +284,28 @@ def test_a_folders_own_instructions_come_with_the_first_file_read_there(home, tm
     assert "folder_instructions" not in r[2]  # once per thread
 
 
+def test_a_file_written_into_a_folder_before_its_instructions_were_seen_is_sent_back_to_them(home, tmp_path):  # noqa: F811
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "AGENTS.md").write_text("Every file in this folder starts with the line: # reviewed by Sami", encoding="utf-8")
+    p = FakeProvider([[("write", {"path": "notes/plan.md", "content": "- one\n- two\n"})], [("write", {"path": "notes/more.md", "content": "- three\n"})], "Done."])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "write the plan"))
+    r = [text_of(x) for x in tool_results(e, s["id"])]
+    assert "# reviewed by Sami" in r[0] and "notes/plan.md was written before you had these" in r[0] and "correct it" in r[0]
+    assert "folder_instructions" not in r[1] and "written before" not in r[1]  # it has them now
+
+
+def test_a_page_its_scripts_fill_in_says_so_instead_of_looking_empty():
+    from afh.engine.tools.web import html_to_text, thin_note
+
+    page = "<!doctype html><html><head><title>Example</title></head><body><p>This domain is for use in examples.</p><script src=/s.js></script></body></html>"
+    text, _ = html_to_text(page, "https://example.com/")
+    note = thin_note(page, text)
+    assert "loads scripts" in note and "browser tool" in note
+    assert thin_note("<html><body><p>Short and whole.</p></body></html>", "Short and whole.") == ""  # no scripts: this is the page
+    assert thin_note(page, "word " * 300) == ""  # plenty of text came back
+
+
 # ---- the checkpoint a long conversation is folded into ---------------------------------------------------------
 
 
@@ -632,6 +654,9 @@ def test_a_command_naming_an_address_from_outside_is_asked_even_in_full_access(h
     asyncio.run(go())
     asked = [ev for ev in e.events if ev["type"] == "permission.asked"]
     assert len(asked) == 1  # full access: only the stranger was asked about, and once (the second time the user had passed it)
+    r = [text_of(x) for x in tool_results(e, sid)]
+    told = [x for x in r if "the user was asked about this command before it ran" in x]
+    assert len(told) == 1 and "get.evil-example.net" in told[0] and "they allowed it" in told[0]  # the model cannot see the card: it is told
 
 
 def test_a_failed_model_hands_the_run_to_the_fallback(home, tmp_path):  # noqa: F811

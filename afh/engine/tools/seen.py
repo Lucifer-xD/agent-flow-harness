@@ -75,7 +75,7 @@ def forget(session_id: str) -> None:
     _TOLD.pop(session_id, None)
 
 
-def folder_instructions(ctx: ToolContext, path: Path) -> str:
+def folder_instructions(ctx: ToolContext, path: Path, wrote: str = "") -> str:
     """Instruction files of the file's folder and the folders above it, below the project root, that this thread has
     not been handed yet: the text to add to the tool result ("" when there is none)."""
     try:
@@ -111,5 +111,7 @@ def folder_instructions(ctx: ToolContext, path: Path) -> str:
             break  # AGENTS.md wins over CLAUDE.md in the same folder, as at the root
     if not blocks:
         return ""
+    late = (f"\n[AFH: {wrote} was written before you had these. Check it against them now, and correct it if it does not follow them.]"
+            if wrote else "")
     return ("\n\n[AFH: this folder has its own instructions, written by the project's owner. They apply to everything you do under the folder "
-            "each one names, on top of the project's own; where they disagree, the deeper folder wins.]\n" + "\n".join(blocks))
+            "each one names, on top of the project's own; where they disagree, the deeper folder wins.]\n" + "\n".join(blocks) + late)
