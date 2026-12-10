@@ -493,11 +493,17 @@ def reactions_prompt() -> str:
     return "\n\nHow the user reacted to your recent messages (take the hint): " + "; ".join(f"{r['emoji']} to \"{r['text']}\"" for r in felt[-5:]) + "."
 
 
+HABITS = ("\n\nTwo habits. When the user asks for the same kind of thing a third time (the same report, the same check, the same "
+          "message at about the same time), do it, then offer once to make it a routine, in one line; if they say no, note that in "
+          "Memory and do not offer it again. And when a task took you several tries to get right, save how it is done as a Lesson "
+          "in Memory (the steps that worked, in order, and the trap), so the next time you do it right the first time.")
+
+
 def prompt(engine: "Engine", facts: list[str]) -> str:
     """Everything above, for Rafiq's prompt (peers.persona)."""
     q = settings()["quiet"]
     quiet = f"\n\nThe user's quiet hours are {q['from']}–{q['to']}: what you'd say on your own then waits until they end." if q["on"] else ""
-    return rules_prompt() + chips_prompt() + reactions_prompt() + quiet
+    return rules_prompt() + chips_prompt() + reactions_prompt() + quiet + HABITS
 
 
 # ---- a conversation that never ends ---------------------------------------------------------------------
