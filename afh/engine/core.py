@@ -1460,6 +1460,9 @@ class Engine:
         # Nothing is deleted: the summary goes in where it happened, before the messages it keeps.
         # The model reads from the summary on; the user still sees every message above it.
         self.store.insert_before(session["id"], keep[0]["id"], compaction)
+        from .tools import seen
+
+        seen.forget(session["id"])  # what it had read is summarised away: it reads again before overwriting a file
         self.publish(event("session.compaction.ended", session["id"], compacted=compacted))
         return True
 

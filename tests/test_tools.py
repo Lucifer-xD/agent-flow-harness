@@ -129,6 +129,9 @@ def test_write_new_file_creates_dirs_and_reports_added(project):
 
 def test_write_overwrite_reports_modified_with_diff(project):
     ctx = make_ctx(project)
+    blind = run(WriteTool().run(ctx, {"path": "README.md", "content": "# Demo\n\nchanged\n"}))
+    assert blind.is_error and "have not read it in this thread" in blind.text  # never over a file the thread has not seen
+    run(ReadTool().run(ctx, {"path": "README.md"}))
     res = run(WriteTool().run(ctx, {"path": "README.md", "content": "# Demo\n\nchanged\n"}))
     assert res.files[0].status == "modified"
     assert "-hello world" in res.files[0].patch and "+changed" in res.files[0].patch
@@ -138,6 +141,7 @@ def test_write_overwrite_reports_modified_with_diff(project):
 def test_write_keeps_crlf_of_existing_file(project):
     path = project / "win.txt"
     path.write_bytes(b"a\r\nb\r\n")
+    run(ReadTool().run(make_ctx(project), {"path": "win.txt"}))
     res = run(WriteTool().run(make_ctx(project), {"path": "win.txt", "content": "a\nc\n"}))
     assert not res.is_error and path.read_bytes() == b"a\r\nc\r\n"
     assert res.files[0].additions == 1 and res.files[0].deletions == 1

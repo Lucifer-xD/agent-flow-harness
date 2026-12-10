@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from afh.engine.tools import seen
 from afh.engine.types import FileDiff, PermissionDenied, ToolContext, ToolResult, ToolSpec
 
 # Directories no search tool descends into unless a path points straight at them.
@@ -203,7 +204,8 @@ class ReadTool(BaseTool):
             "with their 1-based line number, like `12: text`. Use `offset` and `limit` to page through large "
             "files; by default the first 2000 lines are returned and the result says how many lines the file has "
             "and whether the end was reached. Reading a directory lists its entries. Prefer this over shell "
-            "`cat`/`type`, and read a file before editing it so your `edit` strings match exactly."
+            "`cat`/`type`, and read a file before editing it so your `edit` strings match exactly. A folder's own "
+            "AGENTS.md comes with the first file you read in it: follow it for work under that folder."
         ),
         parameters={
             "type": "object",
@@ -223,15 +225,19 @@ class ReadTool(BaseTool):
             entries = sorted(os.listdir(path), key=str.lower)
             lines = [f"{name}/" if (path / name).is_dir() else name for name in entries]
             text = f"Directory {display_path(ctx, path)} ({len(lines)} entries):\n" + "\n".join(f"  {l}" for l in lines)
-            return ToolResult(text=text, metadata={"path": str(path), "directory": True, "entries": len(lines)})
+            return ToolResult(text=text + seen.folder_instructions(ctx, path), metadata={"path": str(path), "directory": True, "entries": len(lines)})
         if not path.exists():
             raise ToolError(f"File not found: {path}")
 
         offset = max(1, int_arg(input, "offset", 1))
         limit = max(1, int_arg(input, "limit", READ_DEFAULT_LIMIT))
         text = await asyncio.to_thread(read_text_lenient, path)
+        seen.saw(ctx, path)  # the thread knows this file as it is now: a later write or edit is checked against it
+        house = seen.folder_instructions(ctx, path)
         lines = text.splitlines()
         total = len(lines)
+        if total == 0 and house:
+            return ToolResult(text="(Empty file)" + house, metadata={"path": str(path), "total_lines": 0, "end": True})
         if total == 0:
             return ToolResult(text="(Empty file)\n\n(End of file - 0 lines total)", metadata={"path": str(path), "total_lines": 0, "end": True})
         if offset > total:
@@ -245,7 +251,7 @@ class ReadTool(BaseTool):
             out.append(f"\n(End of file - {total} lines total)")
         else:
             out.append(f"\n(Showing lines {offset}-{last} of {total}. Call read again with offset={last + 1} to continue.)")
-        return ToolResult(text="\n".join(out), truncated=not end,
+        return ToolResult(text="\n".join(out) + house, truncated=not end,
                           metadata={"path": str(path), "total_lines": total, "offset": offset, "last": last, "end": end})
 
 
@@ -258,7 +264,8 @@ class WriteTool(BaseTool):
         description=(
             "Creates a file or replaces its whole content with `content`; parent folders are created as needed. "
             "Use it for new files or complete rewrites. For changes to an existing file prefer `edit`, which keeps "
-            "the rest of the file intact and produces a smaller diff. Read a file before overwriting it. The user "
+            "the rest of the file intact and produces a smaller diff. An existing file must have been read in this "
+            "thread first, and not changed since: otherwise the write is refused and you read it again. The user "
             "sees a diff and can refuse, and the previous content is snapshotted for undo."
         ),
         parameters={
@@ -277,15 +284,18 @@ class WriteTool(BaseTool):
         content = str_arg(input, "content", required=False)
         if path.is_dir():
             raise ToolError(f"{path} is a directory.")
+        display = display_path(ctx, path)
+        seen.check(ctx, path, display, whole=True)  # never over a file this thread has not read, or one changed since
         old = await asyncio.to_thread(read_text_exact_or_none, path)
         content = match_line_endings(old, content)
-        display = display_path(ctx, path)
         diff = make_diff(display, old, content)
 
         await ctx.permissions.require("edit", [str(path)], {"files": [diff.to_dict()]})
+        seen.check(ctx, path, display, whole=True)  # again: the user may have taken their time over the approval
         ctx.snapshots.record(str(path))
         await asyncio.to_thread(write_text, path, content)
-        return ToolResult(text=f"Wrote {count_lines(content)} lines to {display}", files=[diff],
+        seen.saw(ctx, path)
+        return ToolResult(text=f"Wrote {count_lines(content)} lines to {display}" + seen.folder_instructions(ctx, path), files=[diff],
                           metadata={"path": str(path), "file": display, "status": diff.status, "diff": diff.patch})
 
 
@@ -379,6 +389,7 @@ class EditTool(BaseTool):
         if not path.is_file():
             raise ToolError(f"File not found: {path}")
         display = display_path(ctx, path)
+        seen.check(ctx, path, display, whole=False)  # the file is no longer what this thread read: read it again first
 
         content = await asyncio.to_thread(read_text_exact, path)
         new = match_line_endings(content, new)
@@ -402,13 +413,16 @@ class EditTool(BaseTool):
         diff = make_diff(display, content, updated)
 
         await ctx.permissions.require("edit", [str(path)], {"files": [diff.to_dict()]})
+        if await asyncio.to_thread(read_text_exact, path) != content:  # it changed while the user looked at the approval
+            raise ToolError(f"{display} changed while this edit waited for approval; nothing was written. Read it again and redo the edit.")
         ctx.snapshots.record(str(path))
         await asyncio.to_thread(write_text, path, updated)
+        seen.saw(ctx, path)
 
         first = matches[0].start
         context = _context(updated, first, first + len(new))
         note = " (matched with normalised whitespace)" if loose else ""
-        text = f"Edited {display}: {len(matches)} replacement{'s' if len(matches) != 1 else ''}{note}.\n\n{context}"
+        text = f"Edited {display}: {len(matches)} replacement{'s' if len(matches) != 1 else ''}{note}.\n\n{context}" + seen.folder_instructions(ctx, path)
         return ToolResult(text=text, files=[diff],
                           metadata={"path": str(path), "file": display, "diff": diff.patch, "replacements": len(matches), "loose": loose})
 
@@ -569,6 +583,7 @@ class PatchTool(BaseTool):
             else:
                 if not path.is_file():
                     raise ToolError(f"File not found: {display}")
+                seen.check(ctx, path, display, whole=False)
                 old = await asyncio.to_thread(read_text_exact, path)
             new = None if fp.new_path is None else apply_file_patch(old, fp)
             if old is not None and new is not None and new == old:
@@ -585,8 +600,10 @@ class PatchTool(BaseTool):
                 path.unlink()
             else:
                 await asyncio.to_thread(write_text, path, new)
+                seen.saw(ctx, path)
+        house = "".join(seen.folder_instructions(ctx, p) for p, n, _ in plan if n is not None)
         summary = "\n".join(f"  {d.status:<8} {d.file} (+{d.additions} -{d.deletions})" for _, _, d in plan)
-        return ToolResult(text=f"Applied patch to {len(plan)} file{'s' if len(plan) != 1 else ''}:\n{summary}",
+        return ToolResult(text=f"Applied patch to {len(plan)} file{'s' if len(plan) != 1 else ''}:\n{summary}" + house,
                           files=[d for _, _, d in plan], metadata={"files": [d.file for _, _, d in plan]})
 
 

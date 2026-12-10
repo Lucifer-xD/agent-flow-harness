@@ -219,3 +219,63 @@ def test_looking_commands_are_not_photographed():
         assert shadow.only_looks(cmd), cmd
     for cmd in ("npm install", "git checkout main", "echo x > a.txt", "python make.py", "prettier --write .", "ls $(x)"):
         assert not shadow.only_looks(cmd), cmd
+
+
+# ---- no blind writes; a folder's own instructions ------------------------------------------------------------
+
+
+def test_write_and_edit_refuse_a_file_the_thread_does_not_know(home, tmp_path):  # noqa: F811
+    import os
+
+    (tmp_path / "a.txt").write_text("one two three", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("alpha beta", encoding="utf-8")
+
+    class Touch(FakeProvider):
+        """Before its 5th reply someone else edits b.txt, as a user would in their editor."""
+
+        async def stream(self, req):
+            if len(self.requests) == 4:
+                (tmp_path / "b.txt").write_text("alpha beta gamma", encoding="utf-8")
+                os.utime(tmp_path / "b.txt", ns=(10**18, 10**18))
+            async for ev in super().stream(req):
+                yield ev
+
+    p = Touch([
+        [("write", {"path": "a.txt", "content": "replaced blind"})],  # refused: never read
+        [("read", {"path": "a.txt"})],
+        [("write", {"path": "a.txt", "content": "replaced knowingly"})],
+        [("read", {"path": "b.txt"})],
+        [("edit", {"path": "b.txt", "oldString": "alpha", "newString": "ALPHA"})],  # refused: changed since the read
+        [("read", {"path": "b.txt"})],
+        [("edit", {"path": "b.txt", "oldString": "alpha", "newString": "ALPHA"})],
+        [("write", {"path": "new.txt", "content": "fresh"})],  # a new file needs no read
+        [("write", {"path": "new.txt", "content": "again"})],  # and its writer knows it
+        "Done.",
+    ])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "go"))
+    r = tool_results(e, s["id"])
+    assert r[0]["state"]["status"] == "error" and "have not read it in this thread" in text_of(r[0])
+    assert r[2]["state"]["status"] == "completed" and (tmp_path / "a.txt").read_text() == "replaced knowingly"
+    assert r[4]["state"]["status"] == "error" and "changed after you last read it" in text_of(r[4])
+    assert r[6]["state"]["status"] == "completed" and (tmp_path / "b.txt").read_text() == "ALPHA beta gamma"
+    assert r[7]["state"]["status"] == "completed" and r[8]["state"]["status"] == "completed" and (tmp_path / "new.txt").read_text() == "again"
+
+
+def test_a_folders_own_instructions_come_with_the_first_file_read_there(home, tmp_path):  # noqa: F811
+    api = tmp_path / "packages" / "api"
+    (api / "src").mkdir(parents=True)
+    (tmp_path / "AGENTS.md").write_text("Root rule: use pnpm.", encoding="utf-8")
+    (tmp_path / "packages" / "AGENTS.md").write_text("Packages rule: no default exports.", encoding="utf-8")
+    (api / "CLAUDE.md").write_text("API rule: every route has a test.", encoding="utf-8")
+    (api / "src" / "x.ts").write_text("export const x = 1", encoding="utf-8")
+    (api / "src" / "y.ts").write_text("export const y = 2", encoding="utf-8")
+    (tmp_path / "top.txt").write_text("top", encoding="utf-8")
+    p = FakeProvider([[("read", {"path": "top.txt"})], [("read", {"path": "packages/api/src/x.ts"})], [("read", {"path": "packages/api/src/y.ts"})], "Done."])
+    e = make_engine(p)
+    s = asyncio.run(run_prompt(e, tmp_path, "look"))
+    r = [text_of(x) for x in tool_results(e, s["id"])]
+    assert "folder_instructions" not in r[0] and "Root rule" in p.requests[0].system  # the root's file is in the system prompt already
+    assert "Packages rule: no default exports." in r[1] and "API rule: every route has a test." in r[1]
+    assert r[1].index("Packages rule") < r[1].index("API rule") and 'applies_to="packages/api/"' in r[1] and "Root rule" not in r[1]
+    assert "folder_instructions" not in r[2]  # once per thread
