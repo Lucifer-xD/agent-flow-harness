@@ -17,7 +17,7 @@ import { effortLabel, modelPicker, modelsChanged, providerMark } from "./model-p
 import { modelLogo } from "./provider-logos.js";
 import { fileIcon } from "./fileicons.js";
 import { openAccount, refreshAccountButton } from "./settings-remote.js";
-import { vaultDialog } from "./settings-vault.js";
+import { vaultDialog } from "./vault.js";
 import { onAgentEvent, onAppsEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { initUpdates } from "./updates.js";
@@ -1903,6 +1903,21 @@ function toggleMic() {
   return dictate($("btn-mic"), intoBox(() => $("input").value, (v) => { setInput(v); $("input").focus(); }));
 }
 
+// The vault, from the message box (its lock, or /vault): everything about your secrets is here, and the one you
+// pick is written into the message by name.
+function openVault() {
+  return vaultDialog({
+    sessionID: S.current?.session.id, directory: project(),
+    catchOn: () => S.settings?.agent?.vaultCatch !== false,
+    setCatch: (v) => saveSettings({ agent: { ...(S.settings?.agent || {}), vaultCatch: v } }),
+    onPick: (ref) => {
+      const ta = $("input"), at = ta.selectionStart ?? ta.value.length, before = ta.value.slice(0, at), after = ta.value.slice(ta.selectionEnd ?? at);
+      setInput(before + (before && !/\s$/.test(before) ? " " : "") + ref + (after && !/^\s/.test(after) ? " " : "") + after);
+      ta.focus();
+    },
+  });
+}
+
 function setInput(text) {
   const ta = $("input");
   ta.value = text;
@@ -2098,6 +2113,7 @@ function pickSlash(c) {
   if (RUN_NOW.has(c.name)) { setInput(`/${c.name}`); submit(); return; }
   if (c.name === "goal") { setInput(""); editGoal(); return; }
   if (c.name === "memory") { setInput(""); openMemory(); return; }
+  if (c.name === "vault") { setInput(""); openVault(); return; }
   setInput(`/${c.name} `);
   $("input").focus();
 }
@@ -2130,6 +2146,7 @@ async function localCommand(text) {
   if (name === "new") { clear(); showHome(); return true; }
   if (name === "goal" && !args) { clear(); editGoal(); return true; }
   if (name === "memory") { clear(); openMemory(); return true; }
+  if (name === "vault") { clear(); openVault(); return true; }
   if (name === "remember") {
     if (!args) { clear(); openMemory(); return true; }
     if (await rememberFacts(memoryLines(args))) clear();
@@ -2516,12 +2533,7 @@ function wire() {
   });
   $("btn-attach").addEventListener("click", attach);
   $("btn-mic").addEventListener("click", toggleMic);
-  // the lock: an account, a password or a key for this thread goes into the vault and the message gets its name
-  $("btn-vault").addEventListener("click", () => vaultDialog({ sessionID: S.current?.session.id, directory: project(), onPick: (ref) => {
-    const ta = $("input"), at = ta.selectionStart ?? ta.value.length, before = ta.value.slice(0, at), after = ta.value.slice(ta.selectionEnd ?? at);
-    setInput(before + (before && !/\s$/.test(before) ? " " : "") + ref + (after && !/^\s/.test(after) ? " " : "") + after);
-    ta.focus();
-  } }));
+  $("btn-vault").addEventListener("click", openVault);
   $("ctx-meter").addEventListener("click", contextPopover);
   $("pick-model").addEventListener("click", () => modelMenu());
   $("pick-agent").addEventListener("click", agentMenu);

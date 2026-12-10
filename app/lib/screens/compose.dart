@@ -23,6 +23,7 @@ import 'pick.dart';
 import 'providers.dart';
 import 'talk.dart';
 import 'thread.dart';
+import 'vault_sheet.dart';
 
 Future<void> compose(BuildContext context, {Hub? hub, String? dir, String? text, List<Att>? files, int? where}) =>
     go(context, ComposeScreen(hub: hub, dir: dir, text: text, files: files, where: where), over: true);
@@ -400,6 +401,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
         },
       ),
       if (v.isNotEmpty && v != 'default') CChip(effortName(v), icon: LucideIcons.brain),
+      CChip(
+        t('Vault'),
+        icon: LucideIcons.lock,
+        onTap: () async {
+          final ref = await openVault(context, h, dir: _dir);
+          if (ref != null && mounted) writeVaultRef(_text, ref);
+        },
+      ),
     ];
   }
 }

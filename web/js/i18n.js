@@ -610,7 +610,12 @@ const AR = {
   "Put it in the vault": "حطه في الخزنة", "Give it a name": "اديله اسم", "The secret itself is empty": "السر نفسه فاضي",
   "My shop account": "حساب المتجر بتاعي", "E-mail or user name": "الإيميل أو اسم المستخدم", "Password or key": "كلمة السر أو المفتاح", "Only if the account has one": "لو الحساب عليه واحد بس", "Saved. Type to change it": "محفوظ. اكتب عشان تغيّره",
   "Kept in your vault. The model works with it and never reads it.": "اتحفظ في خزنتك. النموذج بيشتغل بيه ومابيقراهوش.", "In your vault. The model works with it and never sees it.": "في خزنتك. النموذج بيشتغل بيه ومابيشوفوش.",
-  "Hand it an account, a password or a key. The model uses it and never sees it": "اديله حساب أو كلمة سر أو مفتاح. النموذج بيستخدمه ومابيشوفوش",
+  "Vault: hand it an account, a password or a key. The model uses it and never sees it": "الخزنة: اديله حساب أو كلمة سر أو مفتاح. النموذج بيستخدمه ومابيشوفوش",
+  "Accounts, passwords and keys for the agent. Encrypted on this computer; the model works with them by name and never reads one.": "حسابات وكلمات سر ومفاتيح للوكيل. متشفّرة على الجهاز ده؛ النموذج بيشتغل بيها بالاسم ومابيقراش واحدة منها.",
+  "Nothing here yet. Add an account, or just write one in your message.": "مفيش حاجة هنا لسه. أضف حساب، أو اكتبه في رسالتك وخلاص.",
+  "A password or key you write in a message goes in here first, and the message keeps only its name.": "كلمة السر أو المفتاح اللي تكتبه في رسالة بيدخل هنا الأول، والرسالة بيفضل فيها اسمه بس.",
+  "Write its name into your message": "اكتب اسمه في رسالتك", "Encrypted on this computer. No model ever reads it, and nothing shows it again.": "متشفّر على الجهاز ده. مفيش نموذج بيقراه، ومفيش حاجة بتعرضه تاني.",
+  "Open the vault: accounts, passwords and keys the agent works with without seeing them": "افتح الخزنة: حسابات وكلمات سر ومفاتيح الوكيل بيشتغل بيها من غير ما يشوفها",
   "Threads of this project use it without asking": "محادثات المشروع ده بتستخدمه من غير ما تسأل", "A thread asks you before it uses it": "المحادثة بتسألك قبل ما تستخدمه", "any project, asks first": "أي مشروع، بيسأل الأول", "asks every time": "بيسأل كل مرة",
 };
 

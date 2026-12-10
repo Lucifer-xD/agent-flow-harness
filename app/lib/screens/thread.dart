@@ -24,6 +24,7 @@ import 'files.dart';
 import 'pick.dart';
 import 'rafiq.dart';
 import 'turn.dart';
+import 'vault_sheet.dart';
 import 'work.dart';
 
 void openThread(BuildContext context, Hub h, String sid) {
@@ -130,6 +131,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   // ---- sending ----
+
+  /// The vault, from the message box: the secret picked there is written into the message by name.
+  Future<void> _vault() async {
+    final ref = await openVault(context, h, sid: s.sid);
+    if (ref != null && mounted) writeVaultRef(_text, ref);
+  }
 
   Future<bool> _send(String text, List<Att> files) async {
     try {
@@ -484,6 +491,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   suggest: _suggest,
                   chips: [
                     CChip(t(mode.$2), icon: mode.$1, onTap: _mode, on: modeOf(s.session) == 'full'),
+                    CChip(t('Vault'), icon: LucideIcons.lock, onTap: _vault),
                     CChip(
                       '${h.modelName(m)}${m['variant'] == null || m['variant'] == 'default' ? '' : ' · ${effortName('${m['variant']}')}'}',
                       lead: Logo('${m['providerID'] ?? ''}', name: h.providerNames['${m['providerID']}'] ?? '', model: '${m['id'] ?? ''}', size: 15, family: true),

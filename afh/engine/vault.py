@@ -329,7 +329,8 @@ def keep(text: str, project: str = "", by: str = "afh", logins: bool = False) ->
             base = slug(f"{folder}-{word}" if folder else word) or "secret"
             taken = {i["name"] for i in all_}
             name = next(n for n in (base if k == 1 else f"{base[:36]}-{k}" for k in range(1, 500)) if n not in taken)
-            change({"action": "save", "name": name, "label": f"{word} ({folder})" if folder else word,
+            label = user if account else (f"{word} ({folder})" if folder else word) + (f" {name.rsplit('-', 1)[-1]}" if name != base else "")
+            change({"action": "save", "name": name, "label": label,
                     "kind": "login" if account else "password" if what == "password" else "key", "value": value, "ask": False, "by": by,
                     **({"user": user} if account else {}), **({"project": project} if project else {})})
         text = text.replace(value, "{{vault:" + name + "}}")
@@ -591,7 +592,7 @@ class VaultTool:
                 if it is None:
                     return ToolResult(f"Nothing called {name} in the vault.", is_error=True)
                 if project is not None and not _same_project(str(it.get("project") or ""), project):
-                    return ToolResult(f"{name} is not one of this project's items: only the user removes it, on the Vault page.", is_error=True)
+                    return ToolResult(f"{name} is not one of this project's items: only the user removes it, from the lock under their message box.", is_error=True)
                 change({"action": "remove", "name": name})
                 return ToolResult(f"Removed {name} from the vault.")
             its = items() if project is None else [_public(i) for i in _load() if _same_project(str(i.get("project") or ""), project)]

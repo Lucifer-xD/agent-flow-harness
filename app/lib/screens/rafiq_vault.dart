@@ -61,7 +61,7 @@ class _RafiqVaultPageState extends State<RafiqVaultPage> {
   Future<void> _edit([J? item]) async {
     final done = await sheet<List<J>>(
       context,
-      (ctx) => Look(pal: ctx.p, child: _VaultForm(item: item)),
+      (ctx) => Look(pal: ctx.p, child: VaultForm(item: item)),
       title: item == null ? t('Keep something for {}', Rafiq.i.name) : '${item['label'] ?? ''}',
     );
     if (done != null && mounted) setState(() => _items = done);
@@ -118,7 +118,7 @@ class _RafiqVaultPageState extends State<RafiqVaultPage> {
           for (final (i, it) in items.indexed)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Rise(i + 1, child: _VaultCard(it, onTap: () => _edit(it), onRemove: () => _remove(it))),
+              child: Rise(i + 1, child: VaultCard(it, onTap: () => _edit(it), onRemove: () => _remove(it))),
             ),
           if (items.isEmpty && _error == null)
             Padding(
@@ -137,10 +137,11 @@ class _RafiqVaultPageState extends State<RafiqVaultPage> {
   }
 }
 
-class _VaultCard extends StatelessWidget {
-  const _VaultCard(this.it, {required this.onTap, required this.onRemove});
+class VaultCard extends StatelessWidget {
+  const VaultCard(this.it, {super.key, required this.onTap, required this.onRemove, this.onEdit});
   final J it;
   final VoidCallback onTap, onRemove;
+  final VoidCallback? onEdit; // a pencil beside the bin, where a tap means "use it" and not "open it"
   @override
   Widget build(BuildContext context) {
     final p = context.p;
@@ -199,6 +200,12 @@ class _VaultCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onEdit != null)
+            Press(
+              onTap: onEdit,
+              label: t('Change'),
+              child: Padding(padding: const EdgeInsets.fromLTRB(10, 10, 4, 10), child: Icon(LucideIcons.pencil, size: 17, color: p.text3)),
+            ),
           Press(
             onTap: onRemove,
             label: t('Delete'),
@@ -210,14 +217,18 @@ class _VaultCard extends StatelessWidget {
   }
 }
 
-class _VaultForm extends StatefulWidget {
-  const _VaultForm({this.item});
+class VaultForm extends StatefulWidget {
+  const VaultForm({super.key, this.item, this.send, this.who});
   final J? item;
+
+  /// Where it is saved and whose it is: Rafiq's own vault unless a thread's sheet passes its computer's.
+  final Future<List<J>> Function(J body)? send;
+  final String? who;
   @override
-  State<_VaultForm> createState() => _VaultFormState();
+  State<VaultForm> createState() => _VaultFormState();
 }
 
-class _VaultFormState extends State<_VaultForm> {
+class _VaultFormState extends State<VaultForm> {
   late final J? _was = widget.item;
   late int _kind = (() {
     final at = _kinds.indexOf('${_was?['kind'] ?? 'login'}');
@@ -247,7 +258,7 @@ class _VaultFormState extends State<_VaultForm> {
     }
     setState(() => _busy = true);
     try {
-      final got = await Rafiq.i.vault({
+      final got = await (widget.send ?? Rafiq.i.vault)({
         'action': 'save',
         if (_was != null) 'was': _was['name'],
         'name': _was?['name'] ?? label,
@@ -299,7 +310,7 @@ class _VaultFormState extends State<_VaultForm> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
                 child: Text(
-                  t('The key the site shows when you add an authenticator app. With it, {} types the six-digit code itself.', Rafiq.i.name),
+                  t('The key the site shows when you add an authenticator app. With it, {} types the six-digit code itself.', widget.who ?? Rafiq.i.name),
                   style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400, height: 1.4),
                 ),
               ),
@@ -309,7 +320,7 @@ class _VaultFormState extends State<_VaultForm> {
               t('Ask me every time'),
               _ask,
               (v) => setState(() => _ask = v),
-              sub: t('Off: {} uses it on its own site without asking. It always asks before typing it into another site.', Rafiq.i.name),
+              sub: t('Off: {} uses it on its own site without asking. It always asks before typing it into another site.', widget.who ?? Rafiq.i.name),
             ),
             const SizedBox(height: 12),
             Btn(was == null ? t('Lock it away') : t('Save'), icon: LucideIcons.lock, busy: _busy, onTap: _save),

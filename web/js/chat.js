@@ -4,7 +4,7 @@
 import { api, native } from "./api.js";
 import { designCard, renderDesignTool } from "./design.js";
 import { el, ico, icon, markdown, markdownDone, diffView, patchFromStrings, copyText, fmtDur, fmtTokens, basename, toast, progressRing } from "./ui.js";
-import { withVaultChips } from "./settings-vault.js";
+import { withVaultChips } from "./vault.js";
 import { fileIcon } from "./fileicons.js";
 import { tidyOutput, shortCommand, commandKind } from "./tidy.js";
 import { effortLabel } from "./model-picker.js";

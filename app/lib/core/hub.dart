@@ -613,6 +613,7 @@ class ThreadStore extends ChangeNotifier {
               'type': 'user',
               'text': p['text'],
               'files': p['files'],
+              'vault': ?p['vault'],
               'waiting': running,
               'time': {'created': DateTime.now().millisecondsSinceEpoch},
             }),

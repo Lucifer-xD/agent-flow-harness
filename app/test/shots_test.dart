@@ -27,6 +27,8 @@ import 'package:afh_app/screens/pick.dart';
 import 'package:afh_app/screens/rafiq.dart';
 import 'package:afh_app/screens/shell.dart';
 import 'package:afh_app/screens/thread.dart';
+import 'package:afh_app/screens/vault_sheet.dart';
+import 'package:afh_app/ui/convo.dart';
 import 'package:afh_app/screens/you.dart';
 import 'package:afh_app/ui/look.dart';
 import 'package:afh_app/ui/rafiq_face.dart';
@@ -205,6 +207,25 @@ void seed() {
 }
 
 /// Opens something over an empty page once it is on screen (a sheet, a picker).
+/// A computer whose vault answers from here, for the picture of the vault sheet.
+class _VaultPc extends Pc {
+  _VaultPc(super.computer);
+  @override
+  Future<dynamic> call(String method, String path, {Object? body, Duration timeout = const Duration(seconds: 40)}) async {
+    if (path != '/api/vault') return <String, dynamic>{};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return {
+      'items': [
+        {'name': 'shop-account', 'label': 'buyer@example.test', 'kind': 'login', 'site': 'shop.example.test', 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'you', 'project': 'shop', 'uses': 3, 'used': now - 600000},
+        {'name': 'shop-stripe', 'label': 'stripe (shop)', 'kind': 'key', 'site': '', 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'afh', 'project': 'shop', 'uses': 0},
+        {'name': 'bank', 'label': 'Bank', 'kind': 'login', 'site': 'bank.example', 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': true, 'uses': 1, 'used': now - 3 * 86400000},
+      ],
+      'here': ['shop-account', 'shop-stripe'],
+      'saved': '',
+    };
+  }
+}
+
 class _Opener extends StatefulWidget {
   const _Opener(this.open);
   final void Function(BuildContext context) open;
@@ -375,6 +396,32 @@ void main() {
       ],
     };
     await shot(tester, 'rafiq-office', () => _Opener((c) => rafiqOffice(c, const Color(0xFF3FCF8E))));
+  });
+
+  testWidgets('vault-sheet', (tester) async {
+    seed();
+    final pc = Computer('pc1', 'لابتوب الشغل', true, DateTime.now(), '1.71.2');
+    final h = Hub(pc, pc: _VaultPc(pc))
+      ..state = 'live'
+      ..loaded = true;
+    await shot(tester, 'vault-sheet', () => _Opener((c) => openVault(c, h, sid: 's2')));
+  });
+
+  testWidgets('vault-bubble', (tester) async {
+    seed();
+    await shot(
+      tester,
+      'vault-bubble',
+      () => Builder(
+        builder: (c) => Scaffold(
+          backgroundColor: c.p.bg,
+          body: Center(
+            child: Mine('سجّل دخول في الموقع بالحساب buyer@example.test والباسورد {{vault:shop-account}}', note: t('Kept in your vault. The model never reads it.')),
+          ),
+        ),
+      ),
+      height: 260,
+    );
   });
 
   testWidgets('chat', (tester) async {

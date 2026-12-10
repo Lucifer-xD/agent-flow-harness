@@ -214,6 +214,51 @@ class _FlowState extends State<FlowText> with SingleTickerProviderStateMixin {
 }
 
 /// What you wrote.
+final _vaultRef = RegExp(r'\{\{vault:([a-z0-9-]+)(?:\.(user|code))?\}\}', caseSensitive: false);
+
+/// A message of the user's was a password or a key when it was typed: it is in the vault now.
+bool keptInVault(Map d) {
+  final meta = d['metadata'];
+  final a = d['vault'], b = meta is Map ? meta['vault'] : null;
+  return (a is List && a.isNotEmpty) || (b is List && b.isNotEmpty);
+}
+
+/// What the user wrote, with each vault reference shown as what it is: a lock and the item's name.
+List<InlineSpan> vaultSpans(BuildContext context, String text) {
+  final p = context.p;
+  final out = <InlineSpan>[];
+  var at = 0;
+  for (final m in _vaultRef.allMatches(text)) {
+    if (m.start > at) out.add(TextSpan(text: text.substring(at, m.start)));
+    final part = m.group(2);
+    out.add(
+      WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          padding: const EdgeInsets.fromLTRB(7, 2, 9, 2),
+          decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(99), border: Border.all(color: p.line)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            textDirection: TextDirection.ltr,
+            children: [
+              Icon(LucideIcons.lock, size: 12, color: p.accent),
+              const SizedBox(width: 4),
+              Text(
+                '${m.group(1)}${part == 'user' ? ' · ${t('user name')}' : (part == 'code' ? ' · ${t('code')}' : '')}',
+                style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    at = m.end;
+  }
+  if (at < text.length) out.add(TextSpan(text: text.substring(at)));
+  return out;
+}
+
 class Mine extends StatelessWidget {
   const Mine(this.text, {super.key, this.shots = const [], this.onLong, this.waiting = false, this.note, this.pad});
   final String text;
@@ -252,11 +297,17 @@ class Mine extends StatelessWidget {
                       bottomEnd: Radius.circular(7),
                     ),
                   ),
-                  child: Text(
-                    text,
-                    textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
-                    style: T.body.copyWith(color: p.text, height: 1.45),
-                  ),
+                  child: text.contains('{{vault:')
+                      ? Text.rich(
+                          TextSpan(children: vaultSpans(context, text)),
+                          textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
+                          style: T.body.copyWith(color: p.text, height: 1.45),
+                        )
+                      : Text(
+                          text,
+                          textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
+                          style: T.body.copyWith(color: p.text, height: 1.45),
+                        ),
                 ),
               ),
             ),

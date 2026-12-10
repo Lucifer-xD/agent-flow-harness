@@ -501,7 +501,7 @@ class OtherMsg extends StatelessWidget {
           '${m.d['text'] ?? ''}',
           shots: [for (final f in asList(m.d['files'])) Shot.remote(f, s.pc)],
           onLong: onLong,
-          note: waiting ? t('It reads this at its next step') : null,
+          note: waiting ? t('It reads this at its next step') : (keptInVault(m.d) ? t('Kept in your vault. The model never reads it.') : null),
         );
       case 'shell':
         final code = m.d['exitCode'];

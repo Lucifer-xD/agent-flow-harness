@@ -24,6 +24,7 @@ BUILTINS = [
     {"name": "todo", "description": "Show the to-do list", "builtin": True},
     {"name": "memory", "description": "See and edit what the agent knows about this project", "builtin": True},
     {"name": "remember", "description": "Add something to the project memory", "args": "<fact>", "builtin": True},
+    {"name": "vault", "description": "Open the vault: accounts, passwords and keys the agent works with without seeing them", "builtin": True},
     {"name": "compact", "description": "Summarise older messages now to free up context", "builtin": True},
     {"name": "jobs", "description": "Show background jobs (servers, watchers)", "builtin": True},
     {"name": "new", "description": "Start a new thread", "builtin": True},

@@ -9,7 +9,6 @@ import { arabicFor } from "./i18n.js";
 import { logoNode } from "./logo.js";
 import { modelsPane } from "./settings-models.js";
 import { agentPane, commandsPane, hooksPane, usagePane } from "./settings-power.js";
-import { vaultPane } from "./settings-vault.js";
 import { bugPane, developerPane, githubPane, schedulesPane } from "./settings-dev.js";
 import { remotePane } from "./settings-remote.js";
 import { updatesCard } from "./updates.js";
@@ -19,7 +18,7 @@ import { connectorsPane } from "./settings-connectors.js";
 import { basename, confirmDialog, copyText, el, ico, icon, modal, slidePills, toast, toggle } from "./ui.js";
 
 const GROUPS = [
-  ["Basics", [["general", "General", "sliders"], ["appearance", "Appearance", "sparkle"], ["personalization", "Personalization", "user"], ["vault", "Vault", "lock"]]],
+  ["Basics", [["general", "General", "sliders"], ["appearance", "Appearance", "sparkle"], ["personalization", "Personalization", "user"]]],
   ["Models", [["models", "Models & accounts", "cpu"], ["usage", "Usage & cost", "coin"]]],
   ["Extend", [["plugins", "Plugins", "puzzle"], ["connectors", "Connectors", "plug"]]],
   ["How the agent works", [["agent", "Agent", "checklist"], ["delegation", "Delegation", "branch"], ["prompts", "Prompts & agents", "scroll"], ["skills", "Skills", "book"],
@@ -55,7 +54,6 @@ const FIND = {
   mcp: [["Servers", "mcp tools"], ["Popular servers", "playwright context7 github filesystem chrome devtools"]],
   commands: [["Your commands", "slash"], "From files", "Built in"],
   hooks: [["Your hooks", "before after tool"], "Templates"],
-  vault: [["Your secrets", "password account login key token api secret credentials 2fa two-step otp"], ["Keep what I type out of the model's sight", "password in chat message hide secret"]],
   schedules: [["Jobs", "cron schedule recurring"]],
   github: [["Agent", "github app /afh issues pull requests"], "Watch for /afh", "Who can start work", "Repositories", "Recent work"],
   remote: [["Remote control", "phone lan network"], ["Password", "remote"], "Reachable from outside your network", ["Connect a device", "qr phone"], ["AFH account", "phone app sign in"]],
@@ -318,7 +316,6 @@ const PANES = {
   remote: (pane, ctx) => remotePane(pane, ctx),
   agent: (pane, ctx) => agentPane(pane, ctx),
   hooks: (pane, ctx) => hooksPane(pane, ctx),
-  vault: (pane, ctx) => vaultPane(pane, ctx),
   commands: (pane, ctx) => commandsPane(pane, ctx),
   usage: (pane, ctx) => usagePane(pane, ctx),
   schedules: (pane, ctx) => schedulesPane(pane, ctx),

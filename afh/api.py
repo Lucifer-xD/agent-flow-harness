@@ -2406,7 +2406,7 @@ async def agent_chat():
 
 @app.post("/api/vault")
 async def vault_do(body: dict = Body(default={})):
-    """The user's vault, from the composer's lock and the Vault page of the settings: values go in and never come out.
+    """The user's vault, from the lock in the message box (Windows, terminal, phone): values go in and never come out.
     A secret added from a thread belongs to that thread's project, so its threads use it without asking again."""
     from .engine import vault
 
