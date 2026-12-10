@@ -252,7 +252,8 @@ class ShellTool(BaseTool):
         background = bool(input.get("background"))
         from .. import outside
 
-        strangers = outside.in_command(ctx.engine, ctx.session_id, command)
+        # a thread that is never asked (the bypass mode) is not asked about this either, and is not told it was
+        strangers = [] if getattr(ctx.permissions, "bypass", False) else outside.in_command(ctx.engine, ctx.session_id, command)
         if strangers:  # the card says why it is asked; the model's own description follows
             description = outside.reason(strangers) + (f" The agent's note: {description}" if description else "")
         await ctx.permissions.require("shell", [command], {"command": command, "description": description, **({"background": True} if background else {}),

@@ -612,6 +612,7 @@ kbd { font: 500 10.5px var(--mono); color: var(--text-3); border: 1px solid var(
 .pill .ico { width: 15px; height: 15px; }
 .pill .chev { width: 12px; height: 12px; opacity: 0.6; }
 .pill.mode-full { color: var(--warn); }
+.pill.mode-bypass { color: var(--bad, #ef4444); }
 .pill.mode-readonly { color: var(--ok); }
 .send { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); transition: transform 0.2s var(--spring), opacity 0.2s, background 0.2s, border-radius 0.3s var(--ease); }
 .send > svg { width: 17px; height: 17px; }
@@ -2712,6 +2713,7 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 #pick-agent.has-agent-color { --pill-c: var(--agent-color); }
 #pick-mode.mode-ask { --pill-c: #22a06b; }
 #pick-mode.mode-full { --pill-c: #f97316; }
+#pick-mode.mode-bypass { --pill-c: #ef4444; }
 #pick-mode.mode-readonly { --pill-c: #0ea5b7; }
 /* only the words and the icon take the colour: no tinted pill behind them */
 :root:not([data-ui="studio"]) .composer #pick-agent, :root:not([data-ui="studio"]) .composer #pick-mode { color: color-mix(in srgb, var(--pill-c) 82%, var(--text)); font-weight: 550; }

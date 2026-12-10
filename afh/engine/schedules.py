@@ -82,7 +82,7 @@ def clean(job: dict, old: dict | None = None) -> dict:
         "weekday": max(0, min(6, int(job.get("weekday") or 0))),  # Monday = 0
         "model": job.get("model") or None,
         "agent": job.get("agent") or None,
-        "mode": job.get("mode") if job.get("mode") in ("full", "build", "plan", "readonly", "ask") else "full",
+        "mode": job.get("mode") if job.get("mode") in ("full", "bypass", "build", "plan", "readonly", "ask") else "full",
         "enabled": job.get("enabled", True) is not False,
         "target": target,
         "at": at or None,

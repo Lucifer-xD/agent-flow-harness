@@ -9,8 +9,14 @@ from typing import Callable
 from . import shellrules
 from .types import PermissionDenied, event, new_id
 
+# Marks a thread that is never asked (the "bypass" mode). Full access still stops for the few things that are asked
+# whatever the rules say: an address only a web page gave, a secrets file, another project's vault item. A thread with
+# this rule does not: the user chose to be asked nothing. What a rule denies stays denied.
+BYPASS = {"action": "bypass", "resource": "*", "effect": "allow"}
+
 # Thread modes, as ordered rules: the last matching rule wins.
 MODE_RULES: dict[str, list[dict]] = {
+    "bypass": [{"action": "*", "resource": "*", "effect": "allow"}, BYPASS],
     "full": [{"action": "*", "resource": "*", "effect": "allow"}],
     "ask": [
         {"action": "*", "resource": "*", "effect": "allow"},
@@ -28,11 +34,20 @@ BASE_RULES = [{"action": "read", "resource": "*.env", "effect": "ask"}, {"action
 
 
 def rules_for_mode(mode: str) -> list[dict]:
+    if mode == "bypass":
+        return [dict(r) for r in MODE_RULES["bypass"]]  # nothing on top: not even the ask about secrets files
     return [*MODE_RULES.get(mode, MODE_RULES["ask"]), *BASE_RULES]
+
+
+def bypasses(rules: list[dict] | None) -> bool:
+    """These rules belong to a thread that is never asked."""
+    return any(r.get("action") == "bypass" and r.get("effect") == "allow" for r in rules or [])
 
 
 def mode_of(rules: list[dict]) -> str:
     """Best-effort inverse of rules_for_mode, for the UI's mode pill."""
+    if bypasses(rules):
+        return "bypass"
     effects = {(r.get("action"), r.get("resource")): r.get("effect") for r in rules}
     e = effects.get(("edit", "*"))
     return "readonly" if e == "deny" else "ask" if e == "ask" else "full"
@@ -152,8 +167,16 @@ class Gate:
         self.on_rules_changed = on_rules_changed
         self.why_denied: Callable[[str, list[str]], str] | None = None  # the personal agent's rules say it in their own words
 
+    @property
+    def bypass(self) -> bool:
+        """The thread is in the "bypass" mode: nothing is put to the user. Read from the rules, so it follows the thread
+        when its mode changes in the middle of a run."""
+        return bypasses(self.rules)
+
     async def require(self, action: str, resources: list[str], metadata: dict | None = None) -> None:
         effect = decide(self.rules, action, resources)
+        if self.bypass and effect != "deny":
+            return
         must_ask = bool((metadata or {}).get("outside"))  # an address only outside content gave (engine/outside.py): asked whatever the rules say
         if effect == "allow" and not must_ask:
             return

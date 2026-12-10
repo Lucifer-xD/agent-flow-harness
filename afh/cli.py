@@ -36,7 +36,7 @@ from typing import Any, Callable, Iterable
 from . import __version__
 
 HOME = Path(os.environ.get("AFH_HOME") or Path.home() / ".afh")
-MODES = {"ask": "ask", "full": "full", "read": "readonly", "readonly": "readonly"}
+MODES = {"ask": "ask", "full": "full", "bypass": "bypass", "read": "readonly", "readonly": "readonly"}
 OK, FAILED, USAGE, TIMED_OUT, INTERRUPTED = 0, 1, 2, 3, 130
 NO_APPROVER = "Nobody is at the terminal to approve this. Rerun with --mode full to allow it."
 HELP = """Commands:
@@ -411,7 +411,7 @@ def mode_of(name: str | None) -> str | None:
     if name is None:
         return None
     if name not in MODES:
-        raise CliError("--mode is ask, full or read", USAGE)
+        raise CliError("--mode is ask, full, bypass or read", USAGE)
     return MODES[name]
 
 

@@ -30,7 +30,7 @@ from .panels import RAIL_WIDTH, Dock, LivePane, Rail
 from .widgets import MARKDOWN_CSS, SPINNER, Row, Transcript, bar, gradient
 
 MODE_ORDER = ["ask", "full", "readonly"]
-MODE_LABEL = {"ask": "Ask first", "full": "Full access", "readonly": "Read only"}
+MODE_LABEL = {"ask": "Ask first", "full": "Full access", "bypass": "Bypass permissions", "readonly": "Read only"}  # bypass is picked, never cycled into
 COMPACT_AT = 80
 TIGHT_HEIGHT = 20  # rows under which the island gives up its margins
 TIGHT_WIDTH = 56  # and columns
@@ -807,7 +807,7 @@ class AFH(Actions, App):
         variant = f" · {ref['variant']}" if ref and ref.get("variant") and ref["variant"] != "default" else ""
         mode = self.mode_id()
         c.agent_chip.show(self.agent_name(self.agent_id()), "$foreground")
-        c.mode_chip.show(MODE_LABEL.get(mode, mode), {"full": "$warning"}.get(mode, "$afh-text2"))
+        c.mode_chip.show(MODE_LABEL.get(mode, mode), {"full": "$warning", "bypass": "$error"}.get(mode, "$afh-text2"))
         room = min(self.middle, COLUMN) - len(self.agent_name(self.agent_id())) - len(MODE_LABEL.get(mode, mode)) - 24
         c.model_chip.show(S.one_line((self.model_name(ref) or "No model") + variant, max(8, room)), "$foreground" if ref else "$error")
         self.draw_line()

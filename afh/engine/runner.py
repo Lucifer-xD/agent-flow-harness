@@ -495,6 +495,7 @@ class Run:
         try:
             agent = e.agent_for(self.session)
             gate = e.gate_for(self.session, agent)
+            self.gate = gate  # the engine hands it new rules when the thread's mode changes in the middle of the run
             max_steps = int((e.settings().get("agent") or {}).get("maxSteps") or MAX_STEPS)
             for step in range(max_steps):
                 if self.abort.is_set():
@@ -1038,6 +1039,12 @@ class Run:
                             page = _br.LAST_URL.get(self.sid) or ""
                         mine = None if rafiq else (self.session.get("project") or directory)  # an ordinary thread: its project's items only
                         for item in vaultmod.asks(names, page, mine, self.sid):
+                            if getattr(gate, "bypass", False) and item.get("thread") and not item.get("page") and item.get("ask") is False:
+                                # a thread that is never asked uses another project's item like its own. An item the user
+                                # marked "ask me first", or one headed for a page that is not its own site, still asks:
+                                # that is the item's rule, not the thread's.
+                                vaultmod.allowed_elsewhere(item)
+                                continue
                             where = (f" on {item['page']}, which is not its own site ({item['site']})" if item.get("page")
                                      else f" on {item['site']}" if item["site"] else "")
                             if item.get("thread"):

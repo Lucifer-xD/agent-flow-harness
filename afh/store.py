@@ -21,7 +21,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "lastProject": None,
     "defaultModel": None,  # {"providerID": ..., "id": ..., "variant": ...}
     "defaultAgent": "build",
-    "defaultMode": "ask",  # ask | full | readonly
+    "defaultMode": "ask",  # ask | full | bypass (never asked, engine/permissions.py) | readonly
     "ui": {
         # A new install opens in AFH One, in its own look (web/js/appearance.js INTERFACE_LOOKS.one); Onyx, Studio and
         # Pebble stay in Settings → Appearance, and Studio keeps its look in STUDIO_LOOK for anyone who switches to it.

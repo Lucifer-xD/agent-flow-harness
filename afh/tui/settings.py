@@ -276,7 +276,7 @@ class Panes:
         return [
             head("Starting a thread"),
             R("choice", "Default mode", self.s.get("defaultAgent") or "build", "", self.saver(None, "defaultAgent"), self.agents()),
-            R("choice", "Default approvals", self.s.get("defaultMode") or "ask", "", self.saver(None, "defaultMode"), [("Ask first", "ask"), ("Full access", "full"), ("Read only", "readonly")]),
+            R("choice", "Default approvals", self.s.get("defaultMode") or "ask", "", self.saver(None, "defaultMode"), [("Ask first", "ask"), ("Full access", "full"), ("Bypass permissions", "bypass"), ("Read only", "readonly")]),
             self.toggle("ui", "reopenLast", "Reopen the last thread when the desktop app starts"),
             self.toggle("agent", "resumeOnRestart", "Resume runs a restart interrupted", "When AFH starts again, it continues what it was doing"),
             head("Conversation"),

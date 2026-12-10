@@ -362,14 +362,15 @@ class Actions:
             await self.set_agent(picked)
 
     async def cmd_mode(self, args: str) -> None:
-        names = {"ask": "ask", "full": "full", "read": "readonly", "readonly": "readonly"}
+        names = {"ask": "ask", "full": "full", "bypass": "bypass", "read": "readonly", "readonly": "readonly"}
         if args:
             if args.lower() not in names:
-                self.fail("Approvals are ask, full or read")
+                self.fail("Approvals are ask, full, bypass or read")
                 return
             await self.set_mode(names[args.lower()])
             return
-        rows = [("Ask first", "ask", "Approve file edits and commands"), ("Full access", "full", "Edit files and run commands freely"), ("Read only", "readonly", "Can read and search, never edit or run")]
+        rows = [("Ask first", "ask", "Approve file edits and commands"), ("Full access", "full", "Edit files and run commands freely"),
+                ("Bypass permissions", "bypass", "Never asks you: no address check, no secrets-file check"), ("Read only", "readonly", "Can read and search, never edit or run")]
         picked = await self.push_screen_wait(Picker("Approvals", [Item(a, b, c, checked=b == self.mode_id()) for a, b, c in rows], search=False))
         if picked:
             await self.set_mode(picked)

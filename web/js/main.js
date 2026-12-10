@@ -48,6 +48,7 @@ export const S = {
 const MODES = {
   ask: { label: "Ask first", icon: "shield", sub: "Approve file edits and commands" },
   full: { label: "Full access", icon: "zap", sub: "Edit files and run commands freely" },
+  bypass: { label: "Bypass permissions", icon: "shield-off", sub: "Never asks you about anything" },
   readonly: { label: "Read only", icon: "eye", sub: "Can read and search, never edit or run" },
 };
 
@@ -2011,10 +2012,26 @@ function agentMenu() {
   popover($("pick-agent"), items, { width: 320 });
 }
 
+/** The first time someone picks the mode that never asks, it says once what Full access still asked about. */
+async function bypassUnderstood() {
+  try { if (localStorage.getItem("afh.bypassSeen")) return true; } catch { /* no storage: ask each time */ }
+  const ok = await confirmDialog({
+    title: "Never be asked?",
+    body: "Full access still stops for three things: a command that names an address only a web page gave, reading a secrets file (.env), and a vault item of another project. Bypass permissions stops for none of them. A vault item you marked “ask me first” still asks.",
+    confirm: "Bypass permissions", danger: true,
+  });
+  if (ok) { try { localStorage.setItem("afh.bypassSeen", "1"); } catch { /* fine */ } }
+  return ok;
+}
+
 function modeMenu() {
   popover($("pick-mode"), Object.entries(MODES).map(([id, m]) => ({
     title: m.label, sub: m.sub, icon: m.icon, checked: id === currentMode(),
-    onSelect: async () => { if (S.current) await patchSession({ mode: id }); else S.draft.mode = id; renderComposerState(); },
+    onSelect: async () => {
+      if (id === "bypass" && !(await bypassUnderstood())) return;
+      if (S.current) await patchSession({ mode: id }); else S.draft.mode = id;
+      renderComposerState();
+    },
   })), { width: 300 });
 }
 

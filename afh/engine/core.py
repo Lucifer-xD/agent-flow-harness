@@ -769,6 +769,7 @@ class Engine:
                 s = self.store.get_session(sid) or {}
                 fields["metadata"] = {**s.get("metadata", {}), "afh": {**s.get("metadata", {}).get("afh", {}), "mode": mode}}
                 s = self.store.update_session(sid, **fields)
+            self._mode_changed(sid, s)
         else:
             s = self.store.update_session(sid, **fields)
         if "title" in fields:
@@ -776,6 +777,23 @@ class Engine:
         if "archived" in fields:
             self.publish(event("session.archived" if fields["archived"] else "session.unarchived", sid))
         return s
+
+    def _mode_changed(self, sid: str, s: dict) -> None:
+        """A thread's mode changed while it works. The run kept the rules it started with, so the change only counted
+        from the next message, and a card already on the screen went on waiting for an answer the user had just given
+        by changing the mode. Now the run takes the new rules at once, and a waiting card they allow is answered."""
+        run = self.runs.get(sid)
+        gate = getattr(run, "gate", None)
+        if gate is None:
+            return
+        run.session["permissions"] = s.get("permissions", [])
+        run.session["metadata"] = s.get("metadata", {})
+        gate.rules = self.gate_for(run.session, self.agent_for(run.session)).rules
+        for req in list(self.pending.values()):
+            if req.session_id != sid or not req.resources or req.future.done():
+                continue  # a question (no resources) is not a permission: the user still answers it
+            if perm.decide(gate.rules, req.action, req.resources) == "allow" and (gate.bypass or not (req.metadata or {}).get("outside")):
+                req.reply("once", None)
 
     def delete_session(self, sid: str) -> dict:
         """Delete a thread (and its delegations). Its background jobs stop; a worktree with no

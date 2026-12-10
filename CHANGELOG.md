@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.71.4 and phone app 2.22.3 (2026-12-10)
+
+**Bypass permissions: a mode that never asks**
+
+- **A fourth mode, next to Full access.** Full access runs commands and edits without asking, but still stops for three things: a command that names an address only a web page gave, reading a secrets file (`.env`), and a vault item that belongs to another project. Bypass permissions stops for none of them. Pick it where you pick the mode, on Windows, in the terminal app (`/mode bypass`, `--mode bypass`) and on the phone; it can be your default for new threads in Settings.
+- **What it does not override.** Something a rule denies stays denied (a read-only agent stays read-only). A vault item you marked "ask me first" still asks, and so does one headed for a page that is not its own site. The agent's own questions to you are still questions.
+- **Said once.** The first time you pick it, AFH says what Full access was still asking about, and never again.
+- **A task that arrives** from another computer or from Rafiq runs in Full access even when Bypass is your default: that mode is for threads you start yourself.
+- **Changing the mode while a thread works now counts at once.** Before, the run kept the rules it started with until your next message, and a card already on the screen went on waiting. Now the new mode applies from the next step, and a card it allows is answered for you.
+
 ## 1.71.3 (2026-12-10)
 
 **Three things a real test run showed the agent was left guessing about**

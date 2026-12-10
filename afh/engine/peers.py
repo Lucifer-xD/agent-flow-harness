@@ -88,6 +88,8 @@ def task_mode() -> str:
         cfg["tasks"] = {k: v for k, v in cfg["tasks"].items() if k != "mode"}
         cloud.save(cfg)
     mode = store.load_settings().get("defaultMode")
+    if mode == "bypass":  # "never ask me" is for threads the user starts themselves; a task that arrives runs in Full access
+        return "full"
     return mode if mode in MODES else "ask"
 
 

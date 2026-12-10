@@ -332,7 +332,7 @@ const PANES = {
     pane.append(...header("General", "How Agent Flow Harness behaves. Looks are in Appearance."),
       card("New threads", null, null,
         row("Default mode", "Build, Plan, Delegate or one of your agents", agentSel),
-        row("Default approval mode", "Ask first shows every edit and command before it runs", seg([["ask", "Ask first"], ["full", "Full access"], ["readonly", "Read only"]], s.defaultMode, (v) => save({ defaultMode: v }))),
+        row("Default approval mode", "Ask first shows every edit and command before it runs", seg([["ask", "Ask first"], ["full", "Full access"], ["bypass", "Bypass permissions"], ["readonly", "Read only"]], s.defaultMode, (v) => save({ defaultMode: v }))),
         row("Reopen the last thread on start", null, toggle(s.ui.reopenLast !== false, ui("reopenLast"))),
         row("Pick up after a restart", "If AFH closes while a thread is working (an update, a crash), it continues that thread when it opens again", toggle(s.agent?.resumeOnRestart !== false, (v) => save({ agent: { resumeOnRestart: v } })))),
       card("Language & direction", null, null,

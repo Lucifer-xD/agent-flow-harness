@@ -398,6 +398,11 @@ void main() {
     await shot(tester, 'rafiq-office', () => _Opener((c) => rafiqOffice(c, const Color(0xFF3FCF8E))));
   });
 
+  testWidgets('modes', (tester) async {
+    seed();
+    await shot(tester, 'modes', () => _Opener((c) => pickMode(c, 'bypass')));
+  });
+
   testWidgets('vault-sheet', (tester) async {
     seed();
     final pc = Computer('pc1', 'لابتوب الشغل', true, DateTime.now(), '1.71.2');

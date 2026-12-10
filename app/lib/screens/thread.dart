@@ -490,7 +490,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   canSend: h.state != 'offline',
                   suggest: _suggest,
                   chips: [
-                    CChip(t(mode.$2), icon: mode.$1, onTap: _mode, on: modeOf(s.session) == 'full'),
+                    CChip(t(mode.$2), icon: mode.$1, onTap: _mode, on: const {'full', 'bypass'}.contains(modeOf(s.session))),
                     CChip(t('Vault'), icon: LucideIcons.lock, onTap: _vault),
                     CChip(
                       '${h.modelName(m)}${m['variant'] == null || m['variant'] == 'default' ? '' : ' · ${effortName('${m['variant']}')}'}',

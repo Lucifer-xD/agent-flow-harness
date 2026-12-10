@@ -401,6 +401,7 @@ class _ModelsState extends State<_Models> {
 const modes = <String, (IconData, String, String)>{
   'ask': (LucideIcons.shield, 'Ask first', 'You approve file edits and commands'),
   'full': (LucideIcons.zap, 'Full access', 'Edits files and runs commands freely'),
+  'bypass': (LucideIcons.shieldOff, 'Bypass permissions', 'Never asks you about anything'),
   'readonly': (LucideIcons.eye, 'Read only', 'Reads and searches, never edits or runs'),
 };
 
@@ -411,6 +412,18 @@ Future<String?> pickMode(BuildContext context, String current) async {
   await actions(context, title: t('What it may do'), [
     for (final e in modes.entries) Act(t(e.value.$2), e.value.$1, () => got = e.key, sub: t(e.value.$3), on: e.key == current),
   ]);
+  // the first time the mode that never asks is picked, it says once what Full access still asked about
+  if (got == 'bypass' && current != 'bypass' && !Settings.i.flag('seen.bypass') && context.mounted) {
+    final ok = await confirm(
+      context,
+      t('Never be asked?'),
+      t('Full access still stops for three things: a command that names an address only a web page gave, reading a secrets file (.env), and a vault item of another project. Bypass permissions stops for none of them. A vault item you marked “ask me first” still asks.'),
+      t('Bypass permissions'),
+      danger: true,
+    );
+    if (!ok) return null;
+    Settings.i.put('seen.bypass', true, quiet: true);
+  }
   return got;
 }
 
