@@ -98,12 +98,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Error reports to AFH's developer (afh/reports.py): None = not asked yet, then True / False.
     "reports": {"errors": None},
     # The agent loop: steps per run, and whether an out-of-date to-do list sends it back to work once.
-    "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80},  # compactAt: % of the context window
+    # compactAt: % of the context window. jobNotices: a background job that ends on its own is told to the model
+    # (and wakes an idle thread, a few times at most until you write again).
+    "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80, "jobNotices": True},
     # Installed skills reach the model only when you run one (/name or @name). modelPicks: also list them in the
     # system prompt and give the model the `skill` tool, so it loads one by itself when a task matches.
     "skills": {"modelPicks": False},
     # Goals: autopilot keeps the agent going until it reports the goal achieved or blocked.
-    "goals": {"autopilot": True, "maxTurns": 3},
+    # judge: a second, fresh model call checks "achieved" (and every stop with the goal open) against what really ran
+    "goals": {"autopilot": True, "maxTurns": 3, "judge": True},
     # Error checks after edits (see engine/diagnostics.py). commands: [{name, glob, command, timeout, enabled}]
     "diagnostics": {"enabled": True, "typescript": True, "ruff": True, "commands": []},
     # Hooks: [{id, name, event: pre_tool|post_tool|stop, matcher, command, timeout, enabled}]

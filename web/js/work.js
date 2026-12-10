@@ -150,9 +150,11 @@ export function renderPlan(box, t, opts = {}) {
 function goalCard(t, goal, opts) {
   const st = goal.status || "active";
   const auto = goal.autopilot && st === "active";
-  const label = st === "achieved" ? "Goal achieved" : st === "blocked" ? "Goal blocked" : st === "paused" ? "Goal paused" : "Goal";
+  const label = st === "achieved" ? (goal.unchecked ? "Goal reported achieved, not confirmed" : "Goal achieved") : st === "blocked" ? "Goal blocked" : st === "paused" ? "Goal paused" : "Goal";
   const by = goal.by === "agent" ? "set by the model" : "";
-  const chip = auto
+  const chip = st === "achieved" && goal.unchecked
+    ? el("span.goal-chip.unchecked", { title: `AFH's own check of what was really run could not confirm it: ${goal.unchecked}` }, "Not confirmed")
+    : auto
     ? el("button.goal-chip.auto", { type: "button", title: "Autopilot keeps the model working until it reports the goal achieved or blocked. Click to turn it off.", on: { click: () => patchGoal(t, { autopilot: false }, "Autopilot off") } },
       el("span.pulse-dot"), goal.exhausted ? "Autopilot paused" : `Autopilot ${goal.turns || 0}/${goal.maxTurns || 3}`)
     : st === "active" ? el("button.goal-chip", { type: "button", title: "Turn autopilot on: the model keeps going until the goal is achieved", on: { click: () => patchGoal(t, { autopilot: true }, "Autopilot on") } }, "Autopilot off")

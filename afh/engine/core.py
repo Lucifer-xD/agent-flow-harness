@@ -142,6 +142,8 @@ class Engine:
         self.error: str | None = None
         self.stashes: dict[str, dict] = {}  # staged undos per session
         self.jobs = JobManager(self.publish)  # background shell commands
+        self.jobs.on_end = self.job_ended
+        self._job_wakes: dict[str, int] = {}  # thread -> times a finished job woke it since the user last wrote
         self.compact_failed: dict[str, float] = {}  # session -> time of the last failed automatic compaction
         self.overhead: dict[str, int] = {}  # ChatGPT (chat) threads: tokens of the system prompt + tool guide each request carries
         self.github = GithubAgent(self)  # /afh on issues and pull requests
@@ -851,6 +853,7 @@ class Engine:
             raise KeyError(sid)
         if self.stashes.pop(sid, None) is not None:  # sending after an undo keeps the undo
             self.publish(event("session.revert.committed", sid))
+        self._job_wakes.pop(sid, None)  # the user is here again: finished jobs may wake the thread afresh
         from .tools.browser import PANEL
 
         PANEL.paused.discard(sid)  # a new message hands the browser tab you took over back to the agent
@@ -960,6 +963,41 @@ class Engine:
             extra += cmdmod.mcp_commands(self.mcp.status(), self.mcp.prompts())
         extra = PLUGINS.command_list() + extra + [dict(cmdmod.MAKE_PLUGIN)]
         return cmdmod.merge(cmdmod.all_commands(directory, self.settings()), extra)
+
+    JOB_WAKES = 3  # finished jobs that may wake an idle thread before the user writes again (a crash loop ends here)
+
+    def job_ended(self, job: Any) -> None:
+        """A background command ended on its own and no tool result has said so: tell the model that started it.
+
+        Mid-run it is a line the model reads at its next step. In an idle thread it wakes the model, so "the build is
+        running, I will check when it is done" really comes back; a few times at most until the user writes again."""
+        sid = job.session_id
+        session = self.store.get_session(sid)
+        if not session or (self.settings().get("agent") or {}).get("jobNotices", True) is False:
+            return
+        took = max(0, int((job.ended or time.time()) - job.started))
+        took_s = f"{took // 60} min {took % 60} s" if took >= 60 else f"{took} s"
+        tail = chr(10).join(job.tail(1600).strip().splitlines()[-24:])
+        failed = job.exit_code not in (0, None)
+        text = (f"[AFH: background job {job.id} ended on its own after {took_s} with exit code {job.exit_code} "
+                f"({'it failed' if failed else 'it finished'}). Command: {job.command[:300]}" + chr(10)
+                + (f"Its last lines:{chr(10)}{tail}{chr(10)}" if tail else "It printed nothing." + chr(10))
+                + f"The whole output is still there: jobs(action='output', id='{job.id}'). If you were waiting for this, carry on from here. "
+                "If it was meant to keep running, find out why it stopped before starting it again. If nothing follows from it, say so in one line.]")
+        what = job.description or job.command
+        note = {"id": new_id("msg"), "type": "synthetic", "text": text, "time": {"created": now_ms()},
+                "metadata": {"notice": "job", "label": f"Background job {'failed' if failed else 'finished'} (exit {job.exit_code}): {what[:80]}", "job": job.id}}
+        self.store.add_message(sid, note)
+        self.publish(event("session.notice", sid, kind="job", label=note["metadata"]["label"], message=note))
+        if sid in self.runs or sid in self.stashes:
+            return  # working: it reads the line at its next step. Undone: the user is deciding, nothing runs behind their back
+        if self._job_wakes.get(sid, 0) >= self.JOB_WAKES:
+            return  # it stays in the thread for the next turn
+        self._job_wakes[sid] = self._job_wakes.get(sid, 0) + 1
+        try:
+            self.start_run(session)
+        except Exception:
+            log.exception("waking a thread for a finished job")
 
     def start_run(self, session: dict) -> Run:
         run = Run(self, session)
@@ -1164,6 +1202,23 @@ class Engine:
             self.store.update_session(sid, metadata={**meta, "afh": afh}, updated=s["time"]["updated"])
         self.publish(event("session.goal.updated", sid, goal=None))
 
+    async def judge_goal(self, sid: str, said: str = "") -> tuple[str, str] | None:
+        """The goal's independent check (state.JUDGE_SYSTEM): ("done" | "continue" | "ask" | "blocked", reason) from a
+        fresh model call over the record of what really ran. None when it is switched off or could not be asked,
+        and then the goal works as it did before there was a check."""
+        goal = self.goal(sid)
+        session = self.store.get_session(sid)
+        if not goal or not session or (self.settings().get("goals") or {}).get("judge", True) is False:
+            return None
+        record = statemod.goal_record(self.store.list_messages(sid), int(goal.get("created") or 0))
+        try:
+            answer = await asyncio.wait_for(self._complete(session["model"], statemod.JUDGE_SYSTEM,
+                                                           statemod.judge_text(goal, record, said, self.todos(sid)), max_tokens=300), 90)
+        except Exception as err:
+            log.info("goal judge: %s", err)
+            return None
+        return statemod.judge_verdict(answer)
+
     async def on_agent_stop(self, run: Run, msg: dict | None = None) -> dict | None:
         """The model ended its turn without tool calls (`msg`: that last reply). Returns {kind, text} to make it continue:
         a stop hook that failed, goal autopilot, or (once per run) a to-do list with work still waiting."""
@@ -1195,9 +1250,22 @@ class Engine:
                 self.publish(event("session.notice", sid, kind="goal", label="Autopilot paused: no progress since the last nudge — reply to keep going"))
                 goal = self.goal(sid)
             if not goal.get("exhausted") and goal.get("turns", 0) < goal.get("maxTurns", statemod.DEFAULT_GOAL_TURNS):
+                last = "".join(p.get("text") or "" for p in (msg or {}).get("content") or [] if p.get("type") == "text").strip()
+                # A question to the user is not a reason to push on: the old autopilot answered it with "continue".
+                verdict = ("ask", "") if last.endswith(("?", "\u061f")) else await self.judge_goal(sid, last)
+                if verdict and verdict[0] in ("ask", "blocked"):
+                    self.update_goal(sid, exhausted=True)
+                    self.publish(event("session.notice", sid, kind="goal", label="Autopilot is waiting for your answer" if verdict[0] == "ask"
+                                       else f"Autopilot paused: {verdict[1] or 'nothing more can be done without you'}"))
+                    return None
                 run.goal_nudge_at = run.work_steps
                 goal = self.update_goal(sid, turns=goal.get("turns", 0) + 1)
-                return {"kind": "goal", "text": statemod.continuation_text(goal, self.todos(sid)),
+                if verdict and verdict[0] == "done":
+                    return {"kind": "goal", "label": "The goal looks reached — confirming",
+                            "text": (f"[Goal autopilot {goal['turns']}/{goal['maxTurns']}] AFH's independent check of what really ran finds the goal "
+                                     f"reached.\n\nGoal: {goal['text']}\n\nIf you agree, call `goal` with status \"achieved\", a summary and the evidence, "
+                                     "then give the user your final report. If something is in fact not done, do it first.")}
+                return {"kind": "goal", "text": statemod.continuation_text(goal, self.todos(sid), verdict[1] if verdict else ""),
                         "label": f"Goal not achieved yet — continuing ({goal['turns']}/{goal['maxTurns']})"}
             if not goal.get("exhausted"):
                 self.update_goal(sid, exhausted=True)

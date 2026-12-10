@@ -192,7 +192,8 @@ export async function agentPane(pane, ctx) {
     row("Steps per run", "The most model calls one message may trigger before AFH stops and waits for you", num(ag.maxSteps ?? 200, { min: 10, max: 1000, onChange: (v) => save({ agent: { maxSteps: v } }, "Saved") })),
     row("Compact the conversation at", "When this much of the model's context window is used, older messages are summarised in place (they stay readable in the thread). Lower = cheaper, faster turns; higher = the model sees more detail",
       select([["40", "40% of the context window"], ["60", "60% of the context window"], ["80", "80% of the context window (default)"]], String(ag.compactAt ?? 80), (v) => save({ agent: { compactAt: Number(v) } }, "Saved"), "260px")),
-    row("Check the to-do list before finishing", "If the agent ends its turn with open to-do items, it is asked once to finish them or update the list", toggle(ag.todoNudge !== false, (v) => save({ agent: { todoNudge: v } })))));
+    row("Check the to-do list before finishing", "If the agent ends its turn with open to-do items, it is asked once to finish them or update the list", toggle(ag.todoNudge !== false, (v) => save({ agent: { todoNudge: v } }))),
+    row("Tell the agent when a background job ends", "A build or server it started in the background that ends on its own is reported to it, and wakes the thread if it was waiting (three times at most until you write again)", toggle(ag.jobNotices !== false, (v) => save({ agent: { jobNotices: v } })))));
 
   const br = s.browser || {};
   const brPath = el("input.inp", { value: br.path || "", placeholder: "Found automatically (Chrome or Edge)", style: { width: "320px" } });
@@ -255,6 +256,7 @@ export async function agentPane(pane, ctx) {
 
   pane.append(card("Goals", "The agent sets a goal itself for multi-step work; you can also set one with the Goal button or /goal", null,
     row("Autopilot by default", "New goals keep the agent working until it reports them achieved or blocked", toggle(goals.autopilot !== false, (v) => save({ goals: { autopilot: v } }))),
+    row("Check goals independently", "A second, fresh model call decides whether a goal is really reached, from what was actually run in the thread and not from the agent's own word. One short extra call each time the agent stops or reports a goal done", toggle(goals.judge !== false, (v) => save({ goals: { judge: v } }))),
     row("Continuations per message", "How often autopilot may send the agent back to work before it waits for you", num(goals.maxTurns ?? 3, { min: 1, max: 100, onChange: (v) => save({ goals: { maxTurns: v } }, "Saved") }))));
 
   const cmds = [...(diag.commands || [])];

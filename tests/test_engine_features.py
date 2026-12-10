@@ -79,7 +79,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(appstore, "LEGACY_AGENTS_MD", h / "none" / "AGENTS.md")
     monkeypatch.setattr(provcfg, "PATH", h / "providers.json")
     monkeypatch.setattr(wtmod, "ROOT", h / "worktrees")
-    appstore.save_settings({"defaultMode": "full"})
+    # the goal's judge would take a scripted reply: it has its own tests (test_engine_study.py), where it is on
+    appstore.save_settings({"defaultMode": "full", "goals": {"autopilot": True, "maxTurns": 3, "judge": False}})
     return h
 
 

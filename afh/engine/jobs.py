@@ -21,6 +21,7 @@ BUFFER_LIMIT = 2_000_000  # bytes kept per job (the oldest output is dropped fir
 MAX_JOBS_PER_THREAD = 8
 READ_LIMIT = 20_000  # characters returned per read
 START_WAIT = 4.0  # seconds `shell background` waits for the first output
+END_GRACE = 1.5  # seconds a tool that is watching a job gets to report its end before AFH tells the model itself
 
 
 class Job:
@@ -40,6 +41,7 @@ class Job:
         self.stopped = False
         self.changed = asyncio.Event()
         self.pump: asyncio.Task | None = None
+        self.told = False  # the model has been told this job ended (by a tool result, or by AFH's own notice)
 
     @property
     def running(self) -> bool:
@@ -64,6 +66,10 @@ class Job:
 
 
 class JobManager:
+    # Set by the engine: called once for a job that ended on its own and whose end no tool result has reported, so the
+    # model that started it hears about it (Engine.job_ended) instead of waiting on a build that finished long ago.
+    on_end: Callable[["Job"], None] | None = None
+
     def __init__(self, publish: Callable[[dict], None]):
         self.publish = publish
         self.jobs: dict[str, Job] = {}
@@ -133,6 +139,20 @@ class JobManager:
             job.ended = time.time()
             job.changed.set()
             self._notify(job.session_id)
+            if self.on_end and not job.stopped:
+                try:
+                    asyncio.get_running_loop().call_later(END_GRACE, self._ended, job)
+                except RuntimeError:
+                    pass
+
+    def _ended(self, job: Job) -> None:
+        if job.told or job.stopped or job.id not in self.jobs or not self.on_end:
+            return
+        job.told = True
+        try:
+            self.on_end(job)
+        except Exception:  # telling the model must never take the job manager down
+            pass
 
     async def wait_output(self, job: Job, seconds: float, pattern: str | None = None) -> bool:
         """Wait until new output arrives (or `pattern` appears in unread output), the job ends, or time runs out."""
@@ -158,6 +178,8 @@ class JobManager:
     def read(self, job: Job) -> tuple[str, bool]:
         text = job.text(job.read_pos)
         job.read_pos = job.dropped + len(job.buf)
+        if not job.running:
+            job.told = True  # this tool result is how the model learns it ended
         if len(text) > READ_LIMIT:
             return "… (earlier output skipped) …\n" + text[-READ_LIMIT:], True
         return text, False
