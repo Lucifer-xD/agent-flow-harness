@@ -484,3 +484,115 @@ def test_a_message_after_a_long_gap_says_when_it_was_written():
     assert chat[0] == "first" and chat[1] == "soon after"
     assert chat[2].startswith("the next day\n\n[AFH: the user wrote this on ") and "19 h 58 min after the previous message" in chat[2]
     assert chat == [m.text for m in runmod.to_chat(msgs) if m.role == "user"]  # the same every time
+
+
+# ---- tools: a failed edit that helps, pictures, redirects, the shelf of connected apps' tools ----------------
+
+
+def _ctx(directory, gate=None):
+    from tests.test_tools import FakeGate, make_ctx
+
+    return make_ctx(directory, gate or FakeGate())
+
+
+def test_a_failed_edit_says_where_the_closest_text_is(tmp_path):
+    from afh.engine.tools.files import EditTool
+
+    (tmp_path / "app.py").write_text("import os\n\n\ndef main():\n    count = load(path)\n    print('hello', count)\n    return count\n", encoding="utf-8")
+    ctx = _ctx(tmp_path)
+    r = asyncio.run(EditTool().run(ctx, {"path": "app.py", "oldString": "def main():\n    count = load(file)\n    print('hello', count)", "newString": "x"}))
+    assert r.is_error and "closest text is at lines 4-6" in r.text and "first line that differs is line 5" in r.text
+    assert "5:     count = load(path)" in r.text and "you sent `count = load(file)`" in r.text
+    r = asyncio.run(EditTool().run(ctx, {"path": "app.py", "oldString": "    print('hi', count)", "newString": "    print('hello', count)"}))
+    assert r.is_error and "looks applied already" in r.text and "line 6" in r.text
+    r = asyncio.run(EditTool().run(ctx, {"path": "app.py", "oldString": "5:     count = load(path)\n6:     print('hello', count)", "newString": "5:     pass"}))
+    assert r.is_error and "line numbers that `read` puts" in r.text
+    r = asyncio.run(EditTool().run(ctx, {"path": "app.py", "oldString": "class Totally: unrelated = True", "newString": "y"}))
+    assert r.is_error and "nothing in the file looks like it" in r.text
+
+
+def test_read_shows_a_picture(tmp_path):
+    from PIL import Image
+
+    from afh.engine.tools.files import ReadTool
+
+    Image.new("RGB", (3000, 1000), (10, 120, 200)).save(tmp_path / "shot.png")
+    r = asyncio.run(ReadTool().run(_ctx(tmp_path), {"path": "shot.png"}))
+    assert not r.is_error and "3000x1000 pixels" in r.text and "Shown to you at 1568x523" in r.text
+    assert len(r.images) == 1 and r.images[0].startswith("data:image/jpeg;base64,") and r.metadata["picture"]
+    (tmp_path / "broken.png").write_bytes(b"not a picture")
+    assert asyncio.run(ReadTool().run(_ctx(tmp_path), {"path": "broken.png"})).is_error
+    stored = [{"type": "assistant", "content": [{"type": "tool", "id": "c1", "name": "read", "state": {"status": "completed", "input": {"path": "shot.png"},
+               "content": [{"type": "text", "text": r.text}, {"type": "image", "uri": r.images[0]}]}}]}]
+    sent = runmod.to_chat(stored, vision=True)
+    assert sent[-1].images == r.images and sent[-1].text == "(The picture from the read above.)"
+
+
+def test_a_redirect_to_another_site_is_put_to_the_rules(tmp_path, monkeypatch):
+    import httpx
+
+    from afh.engine.tools import web
+    from afh.engine.types import PermissionDenied
+    from tests.test_tools import FakeGate
+
+    def handler(request):
+        if request.url.host == "docs.example.com" and request.url.path == "/old":
+            return httpx.Response(302, headers={"location": "/new"})
+        if request.url.host == "docs.example.com":
+            return httpx.Response(301, headers={"location": "https://elsewhere.example.net/page"})
+        return httpx.Response(200, text="the page", headers={"content-type": "text/plain"})
+
+    monkeypatch.setattr(web, "make_client", lambda timeout: httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=timeout))
+    gate = FakeGate()
+    r = asyncio.run(web.WebFetchTool().run(_ctx(tmp_path, gate), {"url": "https://docs.example.com/old"}))
+    assert not r.is_error and r.text == "the page" and r.metadata["url"] == "https://elsewhere.example.net/page"
+    assert [c[1][0] for c in gate.calls] == ["https://docs.example.com/old", "https://elsewhere.example.net/page"]  # asked once per site, not per hop
+    assert gate.calls[1][2]["redirectedFrom"] == "https://docs.example.com/new"
+
+    class NotElsewhere(FakeGate):
+        async def require(self, action, resources, metadata=None):
+            await super().require(action, resources, metadata)
+            if "elsewhere" in resources[0]:
+                raise PermissionDenied("refused by a rule")
+
+    with pytest.raises(PermissionDenied):  # the site the first one sends to is refused: its page is never fetched
+        asyncio.run(web.WebFetchTool().run(_ctx(tmp_path, NotElsewhere()), {"url": "https://docs.example.com/old"}))
+
+
+def test_many_connected_apps_tools_go_on_a_shelf(home, tmp_path):  # noqa: F811
+    from afh.engine import toolshelf
+    from afh.engine.types import ToolResult, ToolSpec
+
+    class App:
+        def __init__(self, server, name, what):
+            self.server = server
+            self.spec = ToolSpec(name=f"{server}_{name}", description=what, parameters={"type": "object", "properties": {"id": {"type": "string"}}})
+
+        async def run(self, ctx, input):
+            return ToolResult(text="sent")
+
+    apps = [App("gmail", "send_message", "Send an email to someone"), App("gmail", "search_threads", "Search the mailbox"),
+            App("github", "list_pull_requests", "List the pull requests of a repository")]
+    apps += [App("crm", f"report_{i}", f"Build report number {i} of the sales pipeline") for i in range(40)]
+
+    class Mcp:
+        def tools(self):
+            return apps
+
+        def instructions(self):
+            return ""
+
+    p = FakeProvider([[("tools", {"query": "send email"})], [("gmail_send_message", {"id": "1"})], "Sent."])
+    e = make_engine(p)
+    e.mcp = Mcp()
+    s = asyncio.run(run_prompt(e, tmp_path, "email the report"))
+    first = [t.name for t in p.requests[0].tools]
+    assert "tools" in first and not any(n.startswith(("gmail_", "crm_", "github_")) for n in first)  # 43 tools: none described up front
+    second = [t.name for t in p.requests[1].tools]
+    assert "gmail_send_message" in second and "crm_report_3" not in second  # what the search found is there from the next step
+    r = tool_results(e, s["id"])
+    assert "Ready to call from your next step on" in text_of(r[0]) and r[0]["state"]["metadata"]["ready"][0] == "gmail_send_message"
+    assert r[1]["state"]["status"] == "completed"
+    e.shelf.clear()  # after a restart the thread itself says what it had taken
+    assert "gmail_send_message" in [t.spec.name for t in toolshelf.arrange(e, e.store.get_session(s["id"]), apps)]
+    assert toolshelf.arrange(e, e.store.get_session(s["id"]), apps[:3]) == apps[:3]  # a handful: nothing changes

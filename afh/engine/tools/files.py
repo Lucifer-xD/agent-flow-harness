@@ -205,7 +205,8 @@ class ReadTool(BaseTool):
             "files; by default the first 2000 lines are returned and the result says how many lines the file has "
             "and whether the end was reached. Reading a directory lists its entries. Prefer this over shell "
             "`cat`/`type`, and read a file before editing it so your `edit` strings match exactly. A folder's own "
-            "AGENTS.md comes with the first file you read in it: follow it for work under that folder."
+            "AGENTS.md comes with the first file you read in it: follow it for work under that folder. A picture "
+            "(png, jpg, gif, webp, bmp) is shown to you instead of read as text."
         ),
         parameters={
             "type": "object",
@@ -229,6 +230,8 @@ class ReadTool(BaseTool):
         if not path.exists():
             raise ToolError(f"File not found: {path}")
 
+        if path.suffix.lower() in PICTURES:
+            return await asyncio.to_thread(read_picture, ctx, path)
         offset = max(1, int_arg(input, "offset", 1))
         limit = max(1, int_arg(input, "limit", READ_DEFAULT_LIMIT))
         text = await asyncio.to_thread(read_text_lenient, path)
@@ -253,6 +256,51 @@ class ReadTool(BaseTool):
             out.append(f"\n(Showing lines {offset}-{last} of {total}. Call read again with offset={last + 1} to continue.)")
         return ToolResult(text="\n".join(out) + house, truncated=not end,
                           metadata={"path": str(path), "total_lines": total, "offset": offset, "last": last, "end": end})
+
+
+PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+PICTURE_SIDE = 1568  # the longest side a picture is handed over at
+PICTURE_BYTES = 40_000_000
+
+
+def read_picture(ctx: ToolContext, path: Path) -> ToolResult:
+    """A picture file, shown to the model (a design to copy, a screenshot of a bug, a chart): made smaller when it
+    is large, since a model sees no more in a huge picture and pays for every part of it."""
+    import base64
+    import io
+
+    size = path.stat().st_size
+    if size > PICTURE_BYTES:
+        raise ToolError(f"{display_path(ctx, path)} is {size // 1_000_000} MB: too large to show. Make a smaller copy and read that.")
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            im.load()
+            kind, w, h = (im.format or "").upper(), im.width, im.height
+            frames = getattr(im, "n_frames", 1)
+            if max(w, h) > PICTURE_SIDE:
+                im.thumbnail((PICTURE_SIDE, PICTURE_SIDE))
+            out = io.BytesIO()
+            if im.mode in ("RGBA", "LA", "P"):
+                im.convert("RGBA").save(out, "PNG", optimize=True)
+                mime = "image/png"
+            else:
+                im.convert("RGB").save(out, "JPEG", quality=88)
+                mime = "image/jpeg"
+            sent = (im.width, im.height)
+    except ToolError:
+        raise
+    except Exception as err:
+        raise ToolError(f"{display_path(ctx, path)} could not be opened as a picture ({type(err).__name__}: {err}).") from None
+    note = f"Picture {display_path(ctx, path)}: {kind or path.suffix[1:].upper()}, {w}x{h} pixels, {size:,} bytes."
+    if sent != (w, h):
+        note += f" Shown to you at {sent[0]}x{sent[1]}."
+    if frames > 1:
+        note += f" It has {frames} frames; you see the first."
+    note += " The picture follows this result if the model you are can see pictures; if you cannot see it, say so instead of guessing what is in it."
+    return ToolResult(text=note, images=[f"data:{mime};base64," + base64.b64encode(out.getvalue()).decode()],
+                      metadata={"path": str(path), "picture": True, "width": w, "height": h})
 
 
 # ---- write -----------------------------------------------------------------------------
@@ -347,6 +395,60 @@ def find_matches(content: str, old: str) -> tuple[list[_Match], bool]:
     return loose, True
 
 
+_NUMBERED = re.compile(r"^\s*\d+: ?")
+
+
+def why_not_found(content: str, old: str, new: str, display: str) -> str:
+    """What to tell a model whose oldString is not in the file: the usual reasons, each with what to do, and the
+    lines of the file closest to what it sent, so its next try starts from the real text instead of a guess."""
+    if new.strip() and new in content:
+        at = content.count("\n", 0, content.find(new)) + 1
+        return (f"oldString not found in {display}, and newString is already there (line {at}): this edit looks applied already. "
+                "Do not send it again; read the file if you need to check.")
+    want = [l for l in old.splitlines() if l.strip()]
+    if want and all(_NUMBERED.match(l) for l in want):
+        bare = "\n".join(_NUMBERED.sub("", l) for l in old.splitlines())
+        if find_matches(content, bare)[0]:
+            return (f"oldString not found in {display}: it has the line numbers that `read` puts before each line (`12: `). "
+                    "Send the text without them, in oldString and in newString.")
+    lines = content.splitlines()
+    if not want or not lines:
+        return f"oldString not found in {display} — read the file again and copy the exact text."
+    stripped = [l.strip() for l in lines]
+    best, best_score = -1, 0.0
+    anchors = [(i, l.strip()) for i, l in enumerate(want[:6]) if len(l.strip()) >= 6] or [(0, want[0].strip())]
+    for offset, anchor in anchors:  # a line of oldString that is in the file as it is places the block; the nearest look-alike otherwise
+        hits = [i for i, l in enumerate(stripped) if l == anchor]
+        if not hits and len(lines) <= 20_000:
+            close = difflib.get_close_matches(anchor, stripped, n=1, cutoff=0.72)
+            hits = [stripped.index(close[0])] if close else []
+        for hit in hits[:8]:
+            start = max(0, hit - offset)
+            window = stripped[start:start + len(want)]
+            score = sum(1 for a, b in zip([w.strip() for w in want], window) if a == b) + difflib.SequenceMatcher(None, anchor, stripped[hit]).ratio()
+            if score > best_score:
+                best, best_score = start, score
+        if best_score >= len(want):
+            break
+    if best < 0:
+        return (f"oldString not found in {display}, and nothing in the file looks like it: the text may have been changed or removed, "
+                "or it is in another file. Read the file again (or `grep` for a word of it) before the next try.")
+    end = min(len(lines), best + len(want))
+    lo, hi = max(0, best - 2), min(len(lines), end + 2, best + 40)
+    differs = ""
+    for a, i in zip(want, range(best, end)):
+        if a.strip() != stripped[i]:
+            differs = f" The first line that differs is line {i + 1}: the file has `{_clip(lines[i].strip())[:160]}`, you sent `{a.strip()[:160]}`."
+            break
+    if not differs and len(want) > end - best:
+        differs = " The file ends before your text does."
+    elif not differs:
+        differs = " The lines are the same apart from blank lines or line breaks: copy them exactly as shown."
+    shown = "\n".join(f"{i + 1}: {_clip(lines[i])}" for i in range(lo, hi))
+    return (f"oldString not found in {display}. The closest text is at lines {best + 1}-{end}.{differs} "
+            f"Build the next oldString from these lines (without the line numbers):\n\n{shown}")
+
+
 def _context(text: str, start: int, end: int, around: int = 3) -> str:
     first = text.count("\n", 0, start) + 1
     last = first + text.count("\n", start, end)
@@ -396,7 +498,7 @@ class EditTool(BaseTool):
         # the model sees plain newlines; on a CRLF file the exact text has CRLF
         matches, loose = find_matches(content, match_line_endings(content, old))
         if not matches:
-            raise ToolError(f"oldString not found in {display} — read the file again and copy the exact text.")
+            raise ToolError(why_not_found(content, match_line_endings(content, old), new, display))
         if len(matches) > 1 and not replace_all:
             raise ToolError(f"oldString matches {len(matches)} places in {display}; include more surrounding lines to make it unique, or set replaceAll=true.")
         if not replace_all:

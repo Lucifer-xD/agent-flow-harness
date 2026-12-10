@@ -215,6 +215,8 @@ const AR = {
   "Check the to-do list before finishing": "راجع قائمة المهام قبل الإنهاء", "If the agent ends its turn with open to-do items, it is asked once to finish them or update the list": "إذا أنهى الوكيل دوره والمهام مفتوحة يُطلب منه مرة واحدة إكمالها أو تحديث القائمة",
   "Goals": "الأهداف", "Goals for every multi-step task": "هدف لكل مهمة متعددة الخطوات", "Off: the agent sets a goal only when you ask for one. On: when it plans 3 or more steps, your request becomes the thread's goal": "إيقاف: لا يحدّد الوكيل هدفًا إلا إذا طلبتَ ذلك. تشغيل: عندما يخطط لثلاث خطوات أو أكثر، يصبح طلبك هدف المحادثة",
   "Autopilot by default": "الطيار الآلي افتراضيًا", "New goals keep the agent working until it reports them achieved or blocked": "الأهداف الجديدة تُبقي الوكيل يعمل حتى يبلغ عن تحققها أو توقفها",
+  "Connected apps' tools on demand": "أدوات التطبيقات المتصلة عند الحاجة",
+  "With many connected apps, only the tools a thread has used are described to the model in each request; it finds the others by what they do. Smaller, cheaper requests and better tool choices": "مع كثرة التطبيقات المتصلة، لا يوصف للنموذج في كل طلب إلا الأدوات التي استخدمتها المحادثة، ويجد الباقي بحسب وظيفته. طلبات أصغر وأرخص واختيار أدق للأدوات",
   "Wait when the connection drops": "الانتظار عند انقطاع الاتصال",
   "If the provider cannot be reached at all (no Wi-Fi, the laptop was asleep), the run waits up to 30 minutes for the connection and carries on by itself instead of failing": "إذا تعذّر الوصول إلى المزوّد تمامًا (لا يوجد واي فاي، أو كان الحاسوب نائمًا)، ينتظر العمل حتى 30 دقيقة لعودة الاتصال ثم يكمل وحده بدل أن يفشل",
   "Prepare the summary ahead of time": "تجهيز الملخّص مسبقًا",

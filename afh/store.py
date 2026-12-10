@@ -101,6 +101,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # compactAt: % of the context window. jobNotices: a background job that ends on its own is told to the model
     # (and wakes an idle thread, a few times at most until you write again).
     "agent": {"maxSteps": 200, "todoNudge": True, "resumeOnRestart": True, "compactAt": 80, "jobNotices": True,
+              "toolShelf": True,  # many connected-app tools: only the ones a thread uses are sent (engine/toolshelf.py)
               "waitOffline": True,  # a run whose provider cannot be reached waits for the connection instead of failing
               "compactAhead": True, "compactModel": None,  # the checkpoint: written in the background before the limit; by which model
               "commandUndo": True},  # commandUndo: undo also puts back the files a shell command changed (engine/shadow.py)

@@ -138,6 +138,7 @@ class Engine:
         self._job_wakes: dict[str, int] = {}  # thread -> times a finished job woke it since the user last wrote
         self.compact_failed: dict[str, float] = {}  # session -> time of the last failed automatic compaction
         self.pruned: dict[str, set[str]] = {}  # session -> calls whose old output is sent shortened (runner.prune_history)
+        self.shelf: dict[str, set[str]] = {}  # session -> connected-app tools it has taken off the shelf (toolshelf.py)
         self._ahead: dict[str, dict] = {}  # session -> {"upto": last message it covers, "task"}: a checkpoint being written ahead of time
         self.overhead: dict[str, int] = {}  # ChatGPT (chat) threads: tokens of the system prompt + tool guide each request carries
         self.github = GithubAgent(self)  # /afh on issues and pull requests
@@ -654,7 +655,10 @@ class Engine:
         if skills:
             tools.append(SkillTool(skills))
         if self.mcp:
-            tools.extend(self.mcp.tools())
+            from . import toolshelf
+
+            # many connected apps: only the tools this thread has used stay in the request, the rest are found by `tools`
+            tools.extend(toolshelf.arrange(self, session, self.mcp.tools()))
         # Delegate mode: the leader hands work to the models on the Delegation tab. Every other mode the user
         # talks to: subagents on the thread's own model (Explorer, Coder, Reviewer...). Subagents and delegates
         # never start more of their own.

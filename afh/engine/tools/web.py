@@ -21,6 +21,7 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 BLOCKED = {401, 403, 405, 406, 429, 451, 503}  # usually a site turning scripts away, not a missing page
 MAX_TEXT = 100_000  # characters of page text handed to the model
 DEFAULT_TIMEOUT = 30.0
+MAX_REDIRECTS = 8
 SEARCH_DEFAULT_LIMIT = 5
 SEARCH_MAX_LIMIT = 10
 
@@ -240,7 +241,7 @@ class WebFetchTool(BaseTool):
 
         try:
             async with make_client(timeout) as client:
-                response = await client.get(url)
+                response = await self._get(ctx, client, url)
                 other = _other_branch(url) if response.status_code == 404 else None
                 if other:  # a raw GitHub file guessed on the wrong default branch
                     retry = await client.get(other)
@@ -267,6 +268,27 @@ class WebFetchTool(BaseTool):
             body = body[:MAX_TEXT] + f"\n\n… (truncated: the page has {len(response.text)} characters) …"
         return ToolResult(text=body or "(empty response)", truncated=truncated,
                           metadata={"url": final_url, "status": response.status_code, "contentType": content_type, "title": title})
+
+
+    async def _get(self, ctx: ToolContext, client: httpx.AsyncClient, url: str) -> httpx.Response:
+        """GET that follows redirects itself. A redirect to another site is a request to that site: it was followed
+        without a word, so a page the user allowed could send AFH to one they had refused, or to an address on their
+        own network. Each new site on the way is put to the same rules (and to the user, where they ask)."""
+        seen_hosts = {urlsplit(url).netloc.lower()}
+        for _ in range(MAX_REDIRECTS):
+            response = await client.get(url, follow_redirects=False)
+            if response.status_code not in (301, 302, 303, 307, 308) or not response.headers.get("location"):
+                return response
+            target = str(response.url.join(response.headers["location"]))
+            parts = urlsplit(target)
+            if parts.scheme not in ("http", "https") or not parts.netloc:
+                raise ToolError(f"{url} redirects to {target!r}, which is not a web address; not followed.")
+            host = parts.netloc.lower()
+            if host not in seen_hosts:
+                seen_hosts.add(host)
+                await ctx.permissions.require("web", [target], {"url": target, "redirectedFrom": url})
+            url = target
+        raise ToolError(f"Too many redirects (more than {MAX_REDIRECTS}); the last one led to {url}.")
 
 
 # ---- websearch ------------------------------------------------------------------------------

@@ -173,7 +173,7 @@ def test_edit_whitespace_normalised_match_keeps_file_indentation_elsewhere(proje
 def test_edit_not_found(project):
     ctx = make_ctx(project)
     res = run(EditTool().run(ctx, {"path": "src/util.py", "oldString": "does not exist", "newString": "x"}))
-    assert res.is_error and "oldString not found in src/util.py" in res.text and "read the file again" in res.text
+    assert res.is_error and "oldString not found in src/util.py" in res.text and "Read the file again" in res.text
     assert ctx.permissions.calls == [] and ctx.snapshots.recorded == []
 
 

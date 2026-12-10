@@ -324,7 +324,8 @@ def to_chat(messages: list[dict], vision: bool = False) -> list[ChatMessage]:
             shots = [c["uri"] for p in m.get("content", []) if p.get("type") == "tool" and p["id"] in recent_shots
                      for c in p.get("state", {}).get("content", []) if c.get("type") == "image" and c.get("uri")]
             if shots:
-                out.append(ChatMessage("user", "(Screenshot from the browser tool above.)", images=shots))
+                looked = any(p.get("type") == "tool" and p["id"] in recent_shots and p.get("name") == "read" for p in m.get("content", []))
+                out.append(ChatMessage("user", "(The picture from the read above.)" if looked else "(Screenshot from the browser tool above.)", images=shots))
     return out
 
 
