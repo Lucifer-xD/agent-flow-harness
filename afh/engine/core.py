@@ -138,6 +138,7 @@ class Engine:
         self._job_wakes: dict[str, int] = {}  # thread -> times a finished job woke it since the user last wrote
         self.compact_failed: dict[str, float] = {}  # session -> time of the last failed automatic compaction
         self.pruned: dict[str, set[str]] = {}  # session -> calls whose old output is sent shortened (runner.prune_history)
+        self.outside: dict[str, dict] = {}  # session -> hosts that only outside content brought in (engine/outside.py)
         self.shelf: dict[str, set[str]] = {}  # session -> connected-app tools it has taken off the shelf (toolshelf.py)
         self._ahead: dict[str, dict] = {}  # session -> {"upto": last message it covers, "task"}: a checkpoint being written ahead of time
         self.overhead: dict[str, int] = {}  # ChatGPT (chat) threads: tokens of the system prompt + tool guide each request carries

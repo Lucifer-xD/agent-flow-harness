@@ -363,6 +363,7 @@ class Run:
         self.step_files: list[tuple[str, str]] = []  # (tool call id, absolute path) changed in this step
         self.msg: dict | None = None  # the step being answered, as streamed so far
         self.loops = LoopGuard()  # the model repeating the same step over and over
+        self.fallback: dict | None = None  # the model chosen in Settings that took this run over after the thread's own failed
         self.stalls = Stalls()  # the model ending its turn without an answer
         self.go = asyncio.Event()  # cleared while the user has paused the run: it waits before its next step
         self.go.set()
@@ -440,6 +441,24 @@ class Run:
             self._notice("model", freemodels.label(pid, model, new))
         return freemodels.ref_for(ref, new), new
 
+    def _fall_back(self, current: dict, why: str) -> bool:
+        """The thread's model cannot go on (its provider failed for good, or it declined): the rest of this run goes to
+        the fallback model from Settings, once. The thread's own choice is not changed."""
+        chosen = (self.engine.settings().get("agent") or {}).get("fallbackModel")
+        if self.fallback or self.abort.is_set() or not isinstance(chosen, dict) or not chosen.get("providerID") or not chosen.get("id"):
+            return False
+        ref = {"providerID": chosen["providerID"], "id": chosen["id"]}
+        if (current.get("providerID"), current.get("id")) == (ref["providerID"], ref["id"]):
+            return False
+        try:
+            _, model = self.engine.resolve_model(ref)
+        except Exception as err:
+            log.info("the fallback model cannot be used: %s", err)
+            return False
+        self.fallback = ref
+        self._notice("model", f"{why}. The rest of this run goes to your fallback model, {model.name}")
+        return True
+
     def _waits_offline(self) -> bool:
         return ((self.engine.settings().get("agent") or {}).get("waitOffline", True)) is not False
 
@@ -482,6 +501,9 @@ class Run:
                 model_ref = e.model_ref_for(self.session, agent)
                 provider, model = e.resolve_model(model_ref)
                 model_ref, model = self._free_model(provider, model_ref, model)  # a free model at its limit: another one stands in
+                if self.fallback:
+                    model_ref = self.fallback
+                    provider, model = e.resolve_model(model_ref)
                 from . import accounts as accountsmod
 
                 provider = await accountsmod.before_step(e, self, provider, model.id)  # another account when this one is near its limit
@@ -568,6 +590,8 @@ class Run:
                     if self.queued:
                         continue  # a note arrived while answering: go around once more so the model reads it
                     stalled = self.stalls.check(msg, worked=self.work_steps > 0)
+                    if stalled and msg.get("ending") == "refusal" and self._fall_back(model_ref, f"{model.name} declined to answer"):
+                        continue
                     if stalled:
                         self._notice("stalled", stalled.label, stalled.text)
                         if stalled.text:
@@ -862,6 +886,13 @@ class Run:
                     self.emit("session.retry.scheduled", assistantMessageID=msg["id"], attempt=attempt, error=err.to_dict(), delay=delay)
                     await asyncio.sleep(delay)
                     continue
+                if model_ref and self._fall_back(model_ref, f"{model.name} could not answer ({(err.ev.get('message') or 'provider error')[:120]})"):
+                    msg["content"] = []
+                    msg["finish"] = "switched"
+                    msg["time"]["completed"] = now_ms()
+                    store.save_message(self.sid, msg)
+                    self.emit("session.step.ended", assistantMessageID=msg["id"], finish="switched", tokens=None, cost=None)
+                    raise ModelSwitch() from err
                 msg["error"] = err.to_dict()
                 msg["finish"] = "error"
                 msg["time"]["completed"] = now_ms()

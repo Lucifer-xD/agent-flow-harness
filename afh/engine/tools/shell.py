@@ -241,7 +241,15 @@ class ShellTool(BaseTool):
         timeout = min(MAX_TIMEOUT, max(1, int_arg(input, "timeout", DEFAULT_TIMEOUT)))
         description = str_arg(input, "description", required=False)
         background = bool(input.get("background"))
-        await ctx.permissions.require("shell", [command], {"command": command, "description": description, **({"background": True} if background else {})})
+        from .. import outside
+
+        strangers = outside.in_command(ctx.engine, ctx.session_id, command)
+        if strangers:  # the card says why it is asked; the model's own description follows
+            description = outside.reason(strangers) + (f" The agent's note: {description}" if description else "")
+        await ctx.permissions.require("shell", [command], {"command": command, "description": description, **({"background": True} if background else {}),
+                                                           **({"outside": strangers} if strangers else {})})
+        if strangers:
+            outside.passed(ctx.engine, ctx.session_id, strangers)
         if background and ctx.jobs is not None:
             from afh.engine.jobs import START_WAIT, start_background
 
