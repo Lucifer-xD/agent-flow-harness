@@ -450,7 +450,7 @@ class Seg extends StatelessWidget {
 }
 
 class Field extends StatelessWidget {
-  const Field(this.c, {super.key, this.hint, this.label, this.icon, this.lines = 1, this.maxLines, this.type, this.secret = false, this.trail, this.onDone, this.onChanged, this.focus, this.auto = false, this.code = false, this.hints});
+  const Field(this.c, {super.key, this.hint, this.label, this.icon, this.lines = 1, this.maxLines, this.type, this.secret = false, this.trail, this.onDone, this.onChanged, this.formats, this.focus, this.auto = false, this.code = false, this.hints});
   final TextEditingController c;
   final String? hint, label;
   final IconData? icon;
@@ -461,6 +461,7 @@ class Field extends StatelessWidget {
   final Widget? trail;
   final VoidCallback? onDone;
   final ValueChanged<String>? onChanged;
+  final List<TextInputFormatter>? formats; // what is typed is put in shape as it goes (a card number in its groups)
   final FocusNode? focus;
   final Iterable<String>? hints;
 
@@ -495,6 +496,7 @@ class Field extends StatelessWidget {
                   autofillHints: hints,
                   autocorrect: !secret && !code && type == null,
                   enableSuggestions: !secret && !code,
+                  inputFormatters: formats,
                   onChanged: onChanged,
                   onSubmitted: onDone == null ? null : (_) => onDone!(),
                   textInputAction: icon == LucideIcons.search ? TextInputAction.search : (onDone != null && lines == 1 ? TextInputAction.done : null),

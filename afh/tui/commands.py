@@ -15,7 +15,7 @@ COMMANDS: list[dict] = [
     {"name": "todo", "description": "See and edit the to-do list", "label": "To-do list"},
     {"name": "memory", "description": "See and edit what the agent knows about this project", "label": "Project memory"},
     {"name": "remember", "description": "Add something to the project memory", "args": "<fact>", "label": "Remember"},
-    {"name": "vault", "description": "Accounts, passwords and keys the agent works with without seeing them", "label": "Vault"},
+    {"name": "vault", "description": "Accounts, keys and cards the agent works with without seeing them", "label": "Vault"},
     {"name": "compact", "description": "Summarise older messages now to free up context", "label": "Compact now"},
     {"name": "undo", "description": "Rewind the thread and its files", "label": "Undo"},
     {"name": "redo", "description": "Put back what /undo took away", "label": "Redo"},

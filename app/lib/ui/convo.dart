@@ -214,7 +214,8 @@ class _FlowState extends State<FlowText> with SingleTickerProviderStateMixin {
 }
 
 /// What you wrote.
-final _vaultRef = RegExp(r'\{\{vault:([a-z0-9-]+)(?:\.(user|code))?\}\}', caseSensitive: false);
+final _vaultRef = RegExp(r'\{\{vault:([a-z0-9_-]+)(?:\.([a-z][a-z0-9_]*))?\}\}', caseSensitive: false);
+const _vaultPart = {'user': 'user name', 'code': 'code', 'exp': 'expiry', 'cvv': 'security code', 'holder': 'name on the card', 'pin': 'PIN', 'month': 'expiry', 'year': 'expiry', 'year4': 'expiry'};
 
 /// A message of the user's was a password or a key when it was typed: it is in the vault now.
 bool keptInVault(Map d) {
@@ -230,7 +231,8 @@ List<InlineSpan> vaultSpans(BuildContext context, String text) {
   var at = 0;
   for (final m in _vaultRef.allMatches(text)) {
     if (m.start > at) out.add(TextSpan(text: text.substring(at, m.start)));
-    final part = m.group(2);
+    final part = (m.group(2) ?? '').toLowerCase();
+    final word = part.isEmpty || part == 'pass' || part == 'value' || part == 'number' ? '' : t(_vaultPart[part] ?? part.replaceAll('_', ' '));
     out.add(
       WidgetSpan(
         alignment: PlaceholderAlignment.middle,
@@ -245,7 +247,7 @@ List<InlineSpan> vaultSpans(BuildContext context, String text) {
               Icon(LucideIcons.lock, size: 12, color: p.accent),
               const SizedBox(width: 4),
               Text(
-                '${m.group(1)}${part == 'user' ? ' · ${t('user name')}' : (part == 'code' ? ' · ${t('code')}' : '')}',
+                '${m.group(1)}${word.isEmpty ? '' : ' · $word'}',
                 style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w600),
               ),
             ],

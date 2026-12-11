@@ -1,0 +1,300 @@
+[
+ {
+  "k": "login",
+  "label": "Account",
+  "icon": "user",
+  "site": "Site or app",
+  "about": "An e-mail, user name or ID with its password",
+  "fields": [
+   {
+    "k": "user",
+    "label": "E-mail, user name or ID",
+    "type": "text",
+    "secret": false,
+    "hint": "you@example.com"
+   },
+   {
+    "k": "value",
+    "label": "Password",
+    "type": "secret",
+    "secret": true
+   },
+   {
+    "k": "otp",
+    "label": "Two-step key",
+    "type": "otp",
+    "secret": true,
+    "opt": true,
+    "hint": "Only if the account has one"
+   }
+  ]
+ },
+ {
+  "k": "key",
+  "label": "API key or token",
+  "icon": "key",
+  "site": "Service",
+  "about": "An API key, an access token, a client secret",
+  "fields": [
+   {
+    "k": "value",
+    "label": "Key or token",
+    "type": "secret",
+    "secret": true
+   },
+   {
+    "k": "id",
+    "label": "Key ID or client ID",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "hint": "Only if it comes in two parts"
+   }
+  ]
+ },
+ {
+  "k": "card",
+  "label": "Card",
+  "icon": "card",
+  "site": "",
+  "about": "Credit, debit, prepaid or virtual",
+  "ask": true,
+  "fields": [
+   {
+    "k": "value",
+    "label": "Card number",
+    "type": "card",
+    "secret": true,
+    "hint": "1234 5678 9012 3456",
+    "digits": true
+   },
+   {
+    "k": "holder",
+    "label": "Name on the card",
+    "type": "text",
+    "secret": false
+   },
+   {
+    "k": "exp",
+    "label": "Expires",
+    "type": "exp",
+    "secret": false,
+    "hint": "MM/YY",
+    "half": true,
+    "digits": true
+   },
+   {
+    "k": "cvv",
+    "label": "Security code",
+    "type": "secret",
+    "secret": true,
+    "hint": "CVV",
+    "half": true,
+    "digits": true
+   },
+   {
+    "k": "type",
+    "label": "What it is",
+    "type": "pick",
+    "secret": false,
+    "opt": true,
+    "options": [
+     "Credit",
+     "Debit",
+     "Prepaid",
+     "Virtual"
+    ]
+   },
+   {
+    "k": "pin",
+    "label": "PIN",
+    "type": "secret",
+    "secret": true,
+    "opt": true,
+    "half": true,
+    "digits": true
+   },
+   {
+    "k": "zip",
+    "label": "Billing postcode",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "half": true
+   }
+  ]
+ },
+ {
+  "k": "server",
+  "label": "Server",
+  "icon": "server",
+  "site": "Host or address",
+  "about": "SSH, a database, a control panel",
+  "fields": [
+   {
+    "k": "user",
+    "label": "User name",
+    "type": "text",
+    "secret": false,
+    "hint": "root",
+    "half": true
+   },
+   {
+    "k": "port",
+    "label": "Port",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "hint": "22",
+    "half": true,
+    "digits": true
+   },
+   {
+    "k": "value",
+    "label": "Password",
+    "type": "secret",
+    "secret": true,
+    "opt": true
+   },
+   {
+    "k": "key",
+    "label": "Private key",
+    "type": "area",
+    "secret": true,
+    "opt": true,
+    "hint": "-----BEGIN OPENSSH PRIVATE KEY-----"
+   }
+  ]
+ },
+ {
+  "k": "bank",
+  "label": "Bank account",
+  "icon": "bank",
+  "site": "Bank",
+  "about": "An account number, IBAN and SWIFT",
+  "ask": true,
+  "fields": [
+   {
+    "k": "holder",
+    "label": "Account holder",
+    "type": "text",
+    "secret": false
+   },
+   {
+    "k": "value",
+    "label": "Account number",
+    "type": "secret",
+    "secret": true,
+    "digits": true
+   },
+   {
+    "k": "iban",
+    "label": "IBAN",
+    "type": "text",
+    "secret": false,
+    "opt": true
+   },
+   {
+    "k": "swift",
+    "label": "SWIFT or BIC",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "half": true
+   },
+   {
+    "k": "branch",
+    "label": "Branch or routing number",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "half": true
+   }
+  ]
+ },
+ {
+  "k": "identity",
+  "label": "ID document",
+  "icon": "id",
+  "site": "",
+  "about": "A passport, a national ID, a licence",
+  "ask": true,
+  "fields": [
+   {
+    "k": "holder",
+    "label": "Full name",
+    "type": "text",
+    "secret": false
+   },
+   {
+    "k": "value",
+    "label": "Document number",
+    "type": "secret",
+    "secret": true
+   },
+   {
+    "k": "exp",
+    "label": "Expires",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "hint": "2031-05-14",
+    "half": true
+   },
+   {
+    "k": "country",
+    "label": "Country",
+    "type": "text",
+    "secret": false,
+    "opt": true,
+    "half": true
+   }
+  ]
+ },
+ {
+  "k": "password",
+  "label": "Password or PIN",
+  "icon": "lock",
+  "site": "Where it is used",
+  "about": "One secret on its own: a Wi-Fi password, a door code",
+  "fields": [
+   {
+    "k": "value",
+    "label": "Password or PIN",
+    "type": "secret",
+    "secret": true
+   }
+  ]
+ },
+ {
+  "k": "note",
+  "label": "Secure note",
+  "icon": "note",
+  "site": "",
+  "about": "Recovery codes, a private text",
+  "fields": [
+   {
+    "k": "value",
+    "label": "The text",
+    "type": "area",
+    "secret": true
+   }
+  ]
+ },
+ {
+  "k": "other",
+  "label": "Something else",
+  "icon": "box",
+  "site": "Where it is used",
+  "about": "Name the parts yourself",
+  "fields": [
+   {
+    "k": "value",
+    "label": "The secret",
+    "type": "secret",
+    "secret": true,
+    "opt": true
+   }
+  ]
+ }
+]

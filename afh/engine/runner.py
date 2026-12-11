@@ -1061,6 +1061,10 @@ class Run:
                         if missing:
                             raise ValueError(f"Not in the vault: {', '.join(sorted(missing))}. " + ("Ask the user to add it on your Vault page." if rafiq
                                              else "Save it with the vault tool first, or ask the user for it."))
+                        lacking = vaultmod.lacking(call.input, secrets)
+                        if lacking:
+                            raise ValueError("The vault holds no " + ", ".join("{{vault:" + x + "}}" for x in lacking) + ": that part was never saved. "
+                                             "Use the vault tool's list to see what each item holds, or ask the user for it.")
                         run_input = vaultmod.fill(call.input, secrets)
                         vaultmod.used(names)
                     result = await tool.run(ctx, run_input)

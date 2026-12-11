@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
+import '../core/vault_kinds.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
@@ -41,6 +42,7 @@ class _VaultSheetState extends State<_VaultSheet> {
   Set<String> _here = const {};
   String? _error;
   String _saved = '';
+  Object? _kinds; // the kinds this computer's vault keeps, as it sent them
 
   Hub get h => widget.h;
   J get _where => {if (widget.sid != null) 'sessionID': widget.sid else if (widget.dir != null) 'directory': widget.dir};
@@ -58,6 +60,7 @@ class _VaultSheetState extends State<_VaultSheet> {
       final got = asMap(await h.pc.post('/api/vault', {..._where, ...body}));
       final items = asList(got['items']);
       _saved = '${got['saved'] ?? ''}';
+      if (got['types'] is List) _kinds = got['types'];
       if (mounted) {
         setState(() {
           _items = items;
@@ -82,8 +85,8 @@ class _VaultSheetState extends State<_VaultSheet> {
   Future<void> _form([J? item]) async {
     final done = await sheet<List<J>>(
       context,
-      (ctx) => VaultForm(item: item, send: _call, who: t('The agent')),
-      title: item == null ? t('A new secret') : '${item['label'] ?? ''}',
+      (ctx) => VaultForm(item: item, send: _call, who: t('the agent'), kinds: vaultKinds(_kinds)),
+      title: item == null ? t('Add to the vault') : '${item['label'] ?? ''}',
     );
     if (done == null || !mounted) return;
     if (item == null && _saved.isNotEmpty) Navigator.of(context).pop('{{vault:$_saved}}'); // new: straight into the message
@@ -122,7 +125,7 @@ class _VaultSheetState extends State<_VaultSheet> {
       for (final (i, it) in list.indexed)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Rise(i, child: VaultCard(it, onTap: () => _use(it), onEdit: () => _form(it), onRemove: () => _remove(it))),
+          child: Rise(i, child: VaultCard(it, kinds: vaultKinds(_kinds), onTap: () => _use(it), onEdit: () => _form(it), onRemove: () => _remove(it))),
         ),
     ];
     return ConstrainedBox(
@@ -134,7 +137,7 @@ class _VaultSheetState extends State<_VaultSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              t('Accounts, passwords and keys for the agent. Encrypted on your computer; the model works with them by name and never reads one.'),
+              t('Accounts, keys, cards and anything else private. Encrypted on your computer; the model works with them by name and never reads one.'),
               style: T.sub.copyWith(color: p.text2, height: 1.4),
             ),
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Note(_error!, icon: LucideIcons.circleAlert, color: p.warn)),
@@ -146,7 +149,7 @@ class _VaultSheetState extends State<_VaultSheet> {
               if (items.isEmpty && _error == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Text(t('Nothing here yet. Add an account, or just write one in your message.'), textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text3)),
+                  child: Text(t('Nothing here yet. Add an account, a key or a card, or just write one in your message.'), textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text3)),
                 ),
             ],
             const SizedBox(height: 4),
@@ -156,10 +159,10 @@ class _VaultSheetState extends State<_VaultSheet> {
                 _catch,
                 _setCatch,
                 icon: LucideIcons.eyeOff,
-                sub: t('A password or key you write in a message goes in here first, and the message keeps only its name.'),
+                sub: t('A password, a key or a card number you write in a message goes in here first, and the message keeps only its name.'),
               ),
             const SizedBox(height: 12),
-            if (_error == null) Btn(t('A new secret'), icon: LucideIcons.plus, onTap: () => _form()),
+            if (_error == null) Btn(t('Add to the vault'), icon: LucideIcons.plus, onTap: () => _form()),
           ],
         ),
       ),

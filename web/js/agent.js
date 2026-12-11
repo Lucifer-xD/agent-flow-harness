@@ -34,6 +34,7 @@ import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
 import { arabicFor } from "./i18n.js";
 import { ago, confirmDialog, copyText, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
+import { vaultForm as vaultFormOf, vaultRow, vaultTypes, vdraw } from "./vault-kit.js";
 
 const ENDED = ["done", "failed", "stopped"];
 const WORD = { working: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", stopped: "Stopped" };
@@ -536,10 +537,8 @@ const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
 // what a trigger waits on: icon, name, its colour, an example
 const TRIG_KINDS = { app: ["apps", "Mail and apps", "#7c8cff", "a mail from Sara, a new event, an issue"], page: ["globe", "A web page", "#2fc39a", "a price drops, tickets open, a word appears"],
   folder: ["folder", "A folder", "#f0a23b", "a file lands in Downloads"], hook: ["link", "A link", "#ef6fb1", "your shop, a script or a Shortcut calls it"] };
-const VAULT_KINDS = [["password", "Password", "lock"], ["login", "Login", "user"], ["key", "API key", "key"], ["card", "Card", "shield"], ["note", "Secure note", "book"]];
 const IDEAS = ["a sleepy orange cat", "a tiny robot with a big antenna", "a friendly ghost", "a cactus in sunglasses", "a wise old owl", "a little green dragon",
   "a fluffy cloud", "a space astronaut fox"];
-const VAULT_HUE = { password: "#6e5bff", login: "#3b82f6", key: "#19a37f", card: "#ff7a59", note: "#c9922e" };
 const PAPERS = { About: "#ffe27a", Preference: "#b9f3c9", Person: "#ffb3a1", Project: "#ffd3a6", Decision: "#b8ece6", Goal: "#ffc2dc", Routine: "#bcd9ff",
   Lesson: "#e2c8ff", "": "#f3e8cf" };
 // what it says in its bubble, by how it talks (peers.PERSONALITIES); Calm and Professional keep quiet
@@ -587,7 +586,7 @@ export function openAgent(ctx, opts = {}) {
   let meetWas = false, meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
   let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
   let sentAt = 0, readFor = 0, readTimer = 0, idleTimer = 0, watching = false, hint = "";
-  let vaultItems = null, vaultBusy = false, vaultForm = null, vaultRev = 0, memArea = "all";
+  let vaultItems = null, vaultKinds = vaultTypes(), vaultBusy = false, vaultForm = null, vaultRev = 0, memArea = "all";
   let people = null, peopleBusy = false, peopleRev = 0, peopleInvite = null, peopleJoin = { link: "", from: null }, peopleOpen = null, peopleName = null, peopleEdit = false;
   const peopleHist = {};
   let trigForm = null, trigBusy = false, trigRev = 0;
@@ -2139,7 +2138,7 @@ export function openAgent(ctx, opts = {}) {
     { title: "Photo or file", sub: "It looks at it, reads it or works on it", icon: "paperclip", onSelect: () => pick.click() },
     { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => draft("Remember this about me: ") },
     { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => draft("Remind me in 30 minutes to ") },
-    { title: "Add to its vault", sub: "A password or key it uses without seeing it", icon: "lock", onSelect: () => { setView("vault"); vaultEdit(null); } },
+    { title: "Add to its vault", sub: "A password or key it uses without seeing it", icon: "lock", onSelect: async () => { setView("vault"); if (vaultItems === null) await loadVault(); vaultEdit(null); } },
     { title: "Change its brain", sub: modelLabel(), icon: "cpu", onSelect: () => setView("brain") },
   ], { width: 280 }));
 
@@ -2190,80 +2189,45 @@ export function openAgent(ctx, opts = {}) {
   const loadVault = async () => {
     if (vaultBusy) return;
     vaultBusy = true;
-    try { vaultItems = (await api.post("/api/agent/chat/vault", { action: "list" })).items || []; } catch (e) { vaultItems = []; toast(e.message, "err", 6000); }
+    try { const out = await api.post("/api/agent/chat/vault", { action: "list" }); vaultItems = out.items || []; vaultKinds = vaultTypes(out.types); } catch (e) { vaultItems = []; toast(e.message, "err", 6000); }
     vaultBusy = false; vaultRev++; sigs.page = ""; render();
   };
   const vaultDo = async (body, done) => {
-    try { vaultItems = (await api.post("/api/agent/chat/vault", body)).items || []; done?.(); vaultRev++; sigs.page = ""; render(); return true; }
+    try { const out = await api.post("/api/agent/chat/vault", body); vaultItems = out.items || []; vaultKinds = vaultTypes(out.types); done?.(); vaultRev++; sigs.page = ""; render(); return true; }
     catch (e) { toast(e.message, "err", 6000); return false; }
   };
-  const vaultEdit = (item) => { vaultForm = item ? { was: item.name, label: item.label, kind: item.kind, site: item.site, user: "", value: "", otp: "", ask: item.ask, hasUser: item.hasUser, hasOtp: item.hasOtp }
-    : { label: "", kind: "login", site: "", user: "", value: "", otp: "", ask: false }; vaultRev++; sigs.page = ""; render(); setTimeout(() => pageBox.querySelector('[data-k="v-label"]')?.focus(), 60); };
-  const vaultFormEl = () => {
-    const f = vaultForm;
-    const field = (k, label, attrs = {}) => {
-      const n = el(`${attrs.area ? "textarea" : "input"}.ac-field`, { dataset: { k: "v-" + k }, dir: "auto", ...attrs.at });
-      n.value = f[k] || "";
-      n.addEventListener("input", () => { f[k] = n.value; });
-      return el("label.ag-vf", el("span", label), n);
-    };
-    const secret = field("value", f.kind === "note" ? "The note" : f.kind === "card" ? "Card number and details" : f.kind === "key" ? "The key" : "Password",
-      { area: f.kind === "note", at: { type: f.kind === "note" ? undefined : "password", autocomplete: "new-password", spellcheck: false, placeholder: f.was ? "Leave empty to keep the one saved" : "" } });
-    const eye = el("button.ac-iconbtn.sm.ag-eye", { type: "button", title: "Show", html: icon("eye"), on: { click: () => { const i = secret.querySelector("input"); if (i) i.type = i.type === "password" ? "text" : "password"; } } });
-    if (f.kind !== "note") secret.append(eye);
-    const save = () => {
-      if (!f.label.trim()) { toast("Give it a name", "err", 3000); return; }
-      vaultDo({ action: "save", was: f.was, label: f.label, name: f.was || f.label, kind: f.kind, site: f.site, user: f.user, value: f.value, otp: f.kind === "login" ? f.otp : "", ask: f.ask }, () => { vaultForm = null; toast("Saved in the vault", "ok", 2000); });
-    };
-    return el("div.ag-vform",
-      el("div.ag-vform-head", el("b", f.was ? `Change “${f.label}”` : "A new secret"), el("button.ac-iconbtn.sm", { type: "button", title: "Cancel", html: icon("x"), on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } })),
-      el("div.ag-kinds", VAULT_KINDS.map(([k, t, ic]) => el(`button${f.kind === k ? ".on" : ""}`, { type: "button", on: { click: () => { f.kind = k; vaultRev++; sigs.page = ""; render(); } } }, ico(ic), t))),
-      el("div.ag-vgrid", field("label", "Name", { at: { placeholder: f.kind === "key" ? "OpenAI key" : "GitHub", maxlength: 60 } }),
-        field("site", "Where it is used", { at: { placeholder: "github.com", spellcheck: false } })),
-      f.kind === "login" ? field("user", "E-mail or user name", { at: { placeholder: f.hasUser ? "Leave empty to keep the one saved" : "you@example.com", autocomplete: "off", spellcheck: false } }) : null,
-      secret,
-      f.kind === "login" ? field("otp", "2FA secret key (optional)", { at: { type: "password", autocomplete: "off", spellcheck: false,
-        placeholder: f.hasOtp ? "Leave empty to keep the one saved" : "The key the site shows when you add an authenticator app" } }) : null,
-      f.kind === "login" ? el("small.ag-vhint", `With the key, ${name()} types the six-digit code itself when the site asks for it.`) : null,
-      el("label.ac-switch", el("span", el("b", "Ask me every time"), el("small", `${name()} asks before each use. Turn off for things it uses on its own, like a routine's key.`)),
-        el("input", { type: "checkbox", checked: !!f.ask, on: { change: (e) => { f.ask = e.target.checked; } } }), el("i.ac-tog")),
-      el("div.rq-line.end", el("button.ac-ghost", { type: "button", on: { click: () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); } } }, "Cancel"),
-        el("button.ac-go", { type: "button", on: { click: save } }, f.was ? "Save" : "Lock it away")));
+  // the form is kept while the page is drawn again, so what is typed in it stays
+  const vaultEdit = (item) => {
+    const shut = () => { vaultForm = null; vaultRev++; sigs.page = ""; render(); };
+    vaultForm = vaultFormOf({ types: vaultKinds, item, who: name(), cancel: shut, fail: (msg) => toast(msg, "err", 5000),
+      save: async (b) => {
+        const out = await api.post("/api/agent/chat/vault", { action: "save", was: item?.name, name: item?.name || b.label, ...b });
+        vaultItems = out.items || []; vaultKinds = vaultTypes(out.types);
+        toast("Locked in the vault", "ok", 2000);
+        shut();
+      } });
+    vaultRev++; sigs.page = ""; render();
   };
-  // the vault: cards that turn over; what it is on the front, how it is used and what you can do with it on the back
+  // the vault: one quiet list. A row says what the thing is and what it holds; its keys copy its name, change it, delete it.
   const vaultTab = () => {
     if (vaultItems === null) { loadVault(); return [el("div.rq-wait", el("span.ac-spin"), "Opening the vault…")]; }
-    const kindOf = (k) => VAULT_KINDS.find(([v]) => v === k) || VAULT_KINDS[0];
-    const card = (i) => {
-      const [, kt, ic] = kindOf(i.kind);
+    const row = (i) => {
       const ref = `{{vault:${i.name}}}`;
-      const turn = () => { c.classList.toggle("turn"); R.look(narrow() ? 0 : 0.9, 0.1); };
-      const c = el("div.rq-safe", { tabindex: "0", role: "button", title: "Turn it over", style: { "--k": VAULT_HUE[i.kind] || VAULT_HUE.password },
-        on: { click: (e) => { if (!e.target.closest("button")) turn(); }, keydown: (e) => { if (e.key === "Enter" && e.target === c) turn(); } } },
-        el("div.rq-safe-f", el("span.rq-safe-top", ico(ic), el("span.rq-chip", kt)),
-          el("span", el("span.rq-dotsr", "••••••••"), el("b", { dir: "auto" }, i.label), el("code", { dir: "ltr" }, ref))),
-        el("div.rq-safe-k",
-          el("p", "Works on ", el("b", { dir: "auto" }, i.site || "anywhere")),
-          el("p", "Used ", el("b", i.uses ? `${i.uses} time${i.uses === 1 ? "" : "s"}${i.used ? " · " + ago(i.used) : ""}` : "never")),
-          el("p", "Holds ", el("b", [i.hasUser ? "e-mail" : "", i.hasValue !== false ? (i.kind === "key" ? "key" : "password") : "", i.hasOtp ? "2FA key" : ""].filter(Boolean).join(" · ") || "a secret")),
-          el("p", "Asks you first ", el("b", i.ask ? "every time" : i.by === "afh" ? "outside its project" : "only off its own site")),
-          i.by === "afh" ? el("p", "Saved by ", el("b", { dir: "auto" }, i.project ? `a thread in ${i.project}` : "a thread")) : null,
-          el("div.rq-safe-acts",
-            el("button.ac-iconbtn.sm", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`, html: icon("copy"),
-              on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }),
-            el("button.ac-iconbtn.sm", { type: "button", title: "Change", html: icon("edit"), on: { click: () => vaultEdit(i) } }),
-            el("button.ac-iconbtn.sm", { type: "button", title: "Delete", html: icon("trash"), on: { click: async () => {
-              if (await confirmDialog({ title: `Delete “${i.label}”?`, body: `${name()} can't use it any more. This can't be undone.`, confirm: "Delete" })) vaultDo({ action: "remove", name: i.name });
-            } } }))));
-      return el("div.rq-safe-w.st", c);
+      const used = i.uses ? `used ${i.uses} time${i.uses === 1 ? "" : "s"}` : "not used yet";
+      return vaultRow(i, vaultKinds, { onOpen: () => vaultEdit(i), note: [used, i.by === "afh" ? (i.project ? `from a thread in ${i.project}` : "from a thread") : ""], actions: [
+        el("button", { type: "button", title: `Copy ${ref}: write it in a message or a routine and ${name()} uses the value`,
+          on: { click: async () => { try { await navigator.clipboard.writeText(ref); toast(`Copied ${ref}`, "ok", 1800); } catch { toast(ref, "info", 4000); } } } }, vdraw("copy")),
+        el("button", { type: "button", title: "Change", on: { click: () => vaultEdit(i) } }, vdraw("edit")),
+        el("button", { type: "button", title: "Delete", on: { click: async () => {
+          if (await confirmDialog({ title: `Delete “${i.label}”?`, body: `${name()} can't use it any more. This can't be undone.`, confirm: "Delete" })) vaultDo({ action: "remove", name: i.name });
+        } } }, vdraw("trash"))] });
     };
-    return [
-      el("div.rq-vhero.st",
-        el("p", "When it needs one, it writes its name, like ", el("code", "{{vault:github}}"), `, and AFH puts the real value in for that one step, then takes it back out of what comes back. Kept encrypted on ${homeName()}. Tap a card to turn it over.`),
-        !vaultForm ? el("button.rq-big.c", { type: "button", on: { click: () => vaultEdit(null) } }, ico("plus"), "Add a secret") : null),
-      vaultForm ? vaultFormEl() : null,
-      vaultItems.length ? el("div.rq-safes", vaultItems.map(card)) : el("div.ac-empty.st", ico("lock"), "Nothing yet. Passwords, logins and API keys you add stay here, out of the chat."),
-    ];
+    return [el("div.du-vault",
+      el("div.du-vault-top.st",
+        el("p", `AFH puts the value in for the one step that needs it and takes it back out. Kept encrypted on ${homeName()}.`),
+        !vaultForm ? el("button.vk-btn.vk-go.vk", { type: "button", on: { click: () => vaultEdit(null) } }, "Add to the vault") : null),
+      vaultForm,
+      vaultItems.length ? el("div.vk-list.st", vaultItems.map(row)) : vaultForm ? null : el("div.du-vault-empty.st", "Nothing yet. Add one here, or just give it to ", name(), " in the chat."))];
   };
   // ---- people: other people's agents it can talk to (engine/people.py). An invitation, a say on every message ----
   const loadPeople = async () => {
@@ -3168,7 +3132,7 @@ export function openAgent(ctx, opts = {}) {
     can: "Its tools, its model and the apps it can use for you.", brain: "Its own model, whatever your threads use. Tap one and watch it go in.",
     memory: "Everything it knows about you, your people, your projects and what you decided, kept for good and read before every reply. About you it notes only what you say yourself, never what pages or mails say. Unpin a note to forget it.",
     people: "Other people's agents it can talk to: to agree a time, hand over a file or pass on a question. You have a say on every message.",
-    vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", triggers: "What wakes it up: a mail, a page, a file, a call from another service.", tasks: "Work handed between your computers.",
+    vault: "Accounts, keys and cards it can use without ever seeing them.", routines: "What it does on its own, on time.", triggers: "What wakes it up: a mail, a page, a file, a call from another service.", tasks: "Work handed between your computers.",
     look: "Its body, its colours and how the page reads. Poke it. It follows your pointer, too.", settings: "Its name, how it talks and where it lives." };
   // a page in sections: each heading and what follows it, up to the next heading
   const sections = (content) => {

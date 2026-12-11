@@ -706,37 +706,7 @@ textarea.ac-field { height: auto; padding: 12px 16px; line-height: 1.5; resize: 
 .rq-pin:hover { transform: translateY(-2px) rotate(-2deg); }
 .rq-pin .ico { width: 16px; height: 16px; }
 
-/* ---- the vault: cards that turn over ---- */
-.rq-vhero { display: flex; align-items: center; gap: 18px; margin-bottom: 22px; }
-.rq-vhero p { flex: 1; margin: 0; color: var(--mut); font-size: 14px; line-height: 1.55; }
-.rq-vhero code, .ag-vform code { padding: 1px 6px; border-radius: 6px; background: var(--card2); font-size: 12.5px; color: var(--fg); }
-.rq-safes { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px; }
-.rq-safe-w { perspective: 1000px; }
-.rq-safe { position: relative; height: 158px; transform-style: preserve-3d; transition: transform 0.7s var(--spring); cursor: pointer; border-radius: 24px; }
-.rq-safe.turn { transform: rotateY(180deg); }
-.rq-safe:hover:not(.turn) { transform: translateY(-6px) rotateY(-8deg); }
-.rq-safe > div { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 18px; border-radius: 24px; backface-visibility: hidden; }
-.rq-safe-f { color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--k) 78%, #000), color-mix(in srgb, var(--k) 40%, #0b0c10)); box-shadow: 0 22px 36px -22px var(--k); }
-.rq-safe-top { display: flex; align-items: center; justify-content: space-between; }
-.rq-safe-top .ico { width: 24px; height: 24px; }
-.rq-chip { padding: 3px 9px; border-radius: 10px; background: rgba(255, 255, 255, 0.2); font: 500 11px var(--code); }
-.rq-safe-f > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.rq-dotsr { font: 700 18px var(--code); letter-spacing: 0.28em; opacity: 0.9; }
-.rq-safe-f b { font: 700 20px/1.2 var(--disp); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rq-safe-f code { font-size: 12.5px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rq-safe-k { transform: rotateY(180deg); background: var(--he); border: 1px solid var(--he-line); font-size: 13.5px; gap: 2px; justify-content: flex-start !important; }
-.rq-safe-k p { margin: 0; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rq-safe-k b { color: var(--fg); font-weight: 620; }
-.rq-safe-acts { display: flex; gap: 4px; margin-top: auto; justify-content: flex-end; }
-.ag-vform { display: flex; flex-direction: column; gap: 14px; margin-bottom: 24px; padding: 20px; border-radius: 26px; background: var(--he); border: 1px solid color-mix(in srgb, var(--ac) 50%, var(--he-line)); box-shadow: var(--he-shadow); animation: rq-up 0.5s var(--out) both; }
-.ag-vform-head { display: flex; align-items: center; justify-content: space-between; }
-.ag-vform-head b { font: 700 20px var(--disp); }
-.ag-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
-.ag-kinds button { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px 0 10px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); font-weight: 560; font-size: 13px; transition: transform 0.25s var(--spring), background 0.2s; }
-.ag-kinds button:hover { transform: translateY(-2px); }
-.ag-kinds button.on { background: var(--fg); color: var(--bg); border-color: transparent; }
-.ag-kinds .ico { width: 15px; height: 15px; }
-.ag-vgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* ---- the vault: its pieces are in vault.css ---- */
 .ag-vf { position: relative; display: flex; flex-direction: column; gap: 6px; }
 .ag-vhint { margin-top: -4px; font-size: 12px; color: var(--mut); }
 .ag-vf > span { font: 500 11px var(--code); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mut); }
@@ -842,7 +812,6 @@ textarea.ac-field { height: auto; padding: 12px 16px; line-height: 1.5; resize: 
   .rq-or { justify-self: center; }
   .ag-vgrid, .ac-wheres { grid-template-columns: 1fr; }
   .rq-socket { flex-wrap: wrap; }
-  .rq-vhero { flex-direction: column; align-items: flex-start; }
   .ac-msg.user { max-width: 88%; }
   .ac-msg.agent { max-width: 96%; }
 }

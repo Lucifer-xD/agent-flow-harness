@@ -1,5 +1,6 @@
 // Pictures of the real screens with demo data, in Arabic, dark and light: what AFH One looks like on the phone.
 // They always lay out without an error; AFH_SHOTS=<folder> also saves each as a PNG to compare with the design.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -10,6 +11,7 @@ import 'package:afh_app/core/rafiq.dart';
 import 'package:afh_app/core/relay.dart';
 import 'package:afh_app/core/store.dart';
 import 'package:afh_app/core/sync.dart';
+import 'package:afh_app/core/vault_kinds.dart';
 import 'package:afh_app/screens/account.dart';
 import 'package:afh_app/screens/assistants.dart';
 import 'package:afh_app/screens/chat.dart';
@@ -25,12 +27,13 @@ import 'package:afh_app/screens/compose.dart';
 import 'package:afh_app/screens/home.dart';
 import 'package:afh_app/screens/pick.dart';
 import 'package:afh_app/screens/rafiq.dart';
+import 'package:afh_app/screens/rafiq_vault.dart';
 import 'package:afh_app/screens/shell.dart';
 import 'package:afh_app/screens/thread.dart';
 import 'package:afh_app/screens/vault_sheet.dart';
 import 'package:afh_app/ui/convo.dart';
 import 'package:afh_app/screens/you.dart';
-import 'package:afh_app/ui/kit.dart' show LucideIcons;
+import 'package:afh_app/ui/kit.dart' show LucideIcons, sheet;
 import 'package:afh_app/ui/look.dart';
 import 'package:afh_app/ui/rafiq_face.dart';
 import 'package:flutter/material.dart';
@@ -259,15 +262,20 @@ class _VaultPc extends Pc {
     final now = DateTime.now().millisecondsSinceEpoch;
     return {
       'items': [
-        {'name': 'shop-account', 'label': 'buyer@example.test', 'kind': 'login', 'site': 'shop.example.test', 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'you', 'project': 'shop', 'uses': 3, 'used': now - 600000},
-        {'name': 'shop-stripe', 'label': 'stripe (shop)', 'kind': 'key', 'site': '', 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'afh', 'project': 'shop', 'uses': 0},
-        {'name': 'bank', 'label': 'Bank', 'kind': 'login', 'site': 'bank.example', 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': true, 'uses': 1, 'used': now - 3 * 86400000},
+        {'name': 'shop-account', 'label': 'حساب المتجر', 'kind': 'login', 'site': 'shop.example.test', 'has': ['user', 'value', 'otp'], 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': false, 'by': 'you', 'project': 'shop', 'uses': 4, 'used': now - 3600000},
+        {'name': 'shop-card', 'label': 'بطاقة المشتريات', 'kind': 'card', 'site': '', 'has': ['value', 'holder', 'exp', 'cvv', 'type'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'brand': 'Visa', 'last4': '4242', 'type': 'Debit', 'ask': true, 'by': 'you', 'project': 'shop', 'uses': 0},
+        {'name': 'shop-stripe', 'label': 'مفتاح الدفع التجريبي', 'kind': 'key', 'site': 'payments.example.test', 'has': ['value', 'id'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'afh', 'project': 'shop', 'uses': 0},
+        {'name': 'box', 'label': 'سيرفر المتجر', 'kind': 'server', 'site': '203.0.113.7', 'has': ['user', 'port', 'value'], 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': false, 'uses': 1, 'used': now - 3 * 86400000},
       ],
-      'here': ['shop-account', 'shop-stripe'],
+      'here': ['shop-account', 'shop-card', 'shop-stripe'],
       'saved': '',
+      'types': _vaultTypes(),
     };
   }
 }
+
+/// The kinds the engine keeps, as it sends them (written from engine/vault.py TYPES into test/vault_types.json).
+List<Map<String, dynamic>> _vaultTypes() => [for (final x in jsonDecode(File('test/vault_types.json').readAsStringSync()) as List) asMap(x)];
 
 class _Opener extends StatefulWidget {
   const _Opener(this.open);
@@ -499,8 +507,9 @@ void main() {
     Rafiq.i.vaultNow = [
       {'name': 'chatgpt-work', 'label': 'ChatGPT work account', 'kind': 'login', 'site': 'chatgpt.com', 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': false, 'by': 'rafiq', 'uses': 3, 'used': now - 7200000},
       {'name': 'openrouter', 'label': 'OpenRouter', 'kind': 'key', 'site': 'openrouter.ai', 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'uses': 0},
-      {'name': 'bank', 'label': 'Bank', 'kind': 'login', 'site': 'bank.example', 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': true, 'uses': 1, 'used': now - 3 * 86400000},
+      {'name': 'travel-card', 'label': 'Travel card', 'kind': 'card', 'site': '', 'has': ['value', 'holder', 'exp', 'cvv'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'brand': 'Mastercard', 'last4': '4444', 'type': 'Credit', 'ask': true, 'uses': 1, 'used': now - 3 * 86400000},
     ];
+    Rafiq.i.vaultKindsNow = _vaultTypes();
     await shot(tester, 'rafiq-vault', () => const RafiqScreen(page: 6));
   });
 
@@ -544,6 +553,56 @@ void main() {
       ..state = 'live'
       ..loaded = true;
     await shot(tester, 'vault-sheet', () => _Opener((c) => openVault(c, h, sid: 's2')));
+  });
+
+  testWidgets('vault-kinds', (tester) async {
+    seed();
+    await shot(tester, 'vault-kinds', () => _Opener((c) => sheet<void>(c, (ctx) => VaultForm(kinds: vaultKinds(_vaultTypes()), who: 'المساعد', send: (b) async => const []), title: t('Add to the vault'))), height: 900);
+  });
+
+  testWidgets('vault-card', (tester) async {
+    seed();
+    await shot(
+      tester,
+      'vault-card',
+      () => _Opener((c) => sheet<void>(c, (ctx) => VaultForm(kinds: vaultKinds(_vaultTypes()), who: 'المساعد', send: (b) async => const []), title: t('Add to the vault'))),
+      height: 900,
+      then: () async {
+        await tester.tap(find.text(t('Card')));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        final fields = find.byType(TextField);
+        await tester.enterText(fields.at(0), 'بطاقة المشتريات');
+        await tester.enterText(fields.at(1), '4242424242424242');
+        await tester.enterText(fields.at(2), 'A Test Name');
+        await tester.enterText(fields.at(3), '0827');
+        await tester.enterText(fields.at(4), '123');
+        FocusManager.instance.primaryFocus?.unfocus();
+      },
+    );
+  });
+
+  testWidgets('vault-account', (tester) async {
+    seed();
+    await shot(
+      tester,
+      'vault-account',
+      () => _Opener((c) => sheet<void>(c, (ctx) => VaultForm(kinds: vaultKinds(_vaultTypes()), who: 'المساعد', send: (b) async => const []), title: t('Add to the vault'))),
+      height: 900,
+      then: () async {
+        await tester.tap(find.text(t('Account')));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        final fields = find.byType(TextField);
+        await tester.enterText(fields.at(0), 'حساب المتجر');
+        await tester.enterText(fields.at(1), 'shop.example.test');
+        await tester.enterText(fields.at(2), 'buyer@example.test');
+        await tester.enterText(fields.at(3), 'Made-Up-Pass-91');
+        FocusManager.instance.primaryFocus?.unfocus();
+      },
+    );
   });
 
   testWidgets('vault-bubble', (tester) async {

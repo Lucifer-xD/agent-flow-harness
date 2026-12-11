@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.73.0 and phone app 2.24.0 (2026-12-11)
+
+**The vault keeps everything: accounts, keys, cards, servers, bank accounts, documents**
+
+- **Every kind of thing has its own form.** Add to the vault and you first pick what it is: an account, an API key or token, a card, a server, a bank account, an ID document, a password or PIN, a secure note, or "something else". Each one then asks for exactly its own parts. An account takes an e-mail, a user name or an ID with its password, and the two-step key when the site has one. A key takes the key and, when it comes in two parts, its ID.
+- **A card is a card.** Its number (set in its groups as you type, with the issuer named beside it: Visa, Mastercard, American Express, Meeza, Discover, JCB, UnionPay, Diners Club, Maestro, Mir, RuPay, Verve), the name on it, the expiry, the security code, and under "More details" whether it is credit, debit, prepaid or virtual, its PIN and billing postcode. The card's own face fills in above the form while you type. In the list it reads "Visa ending 4242".
+- **Parts of your own.** Any item can take more parts that you name yourself (a member number, a second password, a recovery phrase), each kept as secret as the rest.
+- **The agent writes each part by its name.** `{{vault:name}}` is still the main secret; a card's other parts are `{{vault:name.exp}}`, `{{vault:name.cvv}}`, `{{vault:name.holder}}`, and so on for every kind. A tool that names a part the item does not hold is stopped with a plain word instead of typing nothing. Secret parts never come back in what a tool prints, in any spacing a page shows a card number in.
+- **A card, a bank account and an ID document ask you every time** unless you switch that off for the item.
+- **A card number typed in a message goes to the vault too,** like a password does: the number (checked the way the card networks check it, so an order number is left alone), and the expiry and security code written beside it. The message keeps their names.
+- **Both vaults are redesigned, on Windows, on the phone and in the terminal:** the lock under the message box, and Rafiq's Vault page. One quiet list: a drawing for the kind, the name, what it holds, where it is used, and its keys. Nothing shows a value again once it is saved; a saved part says "Saved. Type to change it".
+- The kinds live in one list in the engine and are sent with the items, so the phone draws a new kind without a new app. A phone on a computer with an older AFH keeps the short list that computer understands.
+
 ## 1.72.0 and phone app 2.23.0 (2026-12-11)
 
 **Rafiq's page, rebuilt: one calm chat with him alive at the top**

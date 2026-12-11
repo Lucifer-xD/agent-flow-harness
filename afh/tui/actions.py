@@ -610,19 +610,19 @@ class Actions:
     # ---- the vault, from the message box ------------------------------------------------------
 
     async def cmd_vault(self, args: str) -> None:
-        """Hand the thread a secret by name, add one, change or remove one. A value goes in and is never shown."""
+        """Hand the thread something from the vault by name, add to it, change or remove. A value goes in and is never shown."""
         where = {"sessionID": self.thread.id} if self.thread else {"directory": self.directory()}
         while True:
             out = await self.api("POST", "/api/vault", {"action": "list", **where})
-            items, here = out.get("items") or [], set(out.get("here") or [])
+            items, here, types = out.get("items") or [], set(out.get("here") or []), self.vault_types(out.get("types"))
             catch = (self.settings.get("agent") or {}).get("vaultCatch", True) is not False
-            rows = [Item(i["label"], ("use", i["name"]), i["kind"] + (f" · {i['site']}" if i.get("site") else ""),
-                         "This project's" if i["name"] in here else "Your other secrets (asked once in this thread)")
+            rows = [Item(i["label"], ("use", i["name"]), self.vault_holds(i, types) + (f" · {i['site']}" if i.get("site") else ""),
+                         "This project's" if i["name"] in here else "Your others (asked once in this thread)")
                     for i in sorted(items, key=lambda i: i["name"] not in here)]
-            rows.append(Item("A new secret", ("new", ""), "An account, a password or a key", "Vault"))
+            rows.append(Item("Add to the vault", ("new", ""), "An account, a key, a card, a server, anything private", "Vault"))
             if items:
                 rows.append(Item("Change or remove one", ("edit", ""), "", "Vault"))
-            rows.append(Item("Keep what I type out of the model's sight", ("catch", ""), "A password in your message goes into the vault first", "Vault", checked=catch))
+            rows.append(Item("Keep what I type out of the model's sight", ("catch", ""), "A password, a key or a card number in your message goes into the vault first", "Vault", checked=catch))
             picked = await self.push_screen_wait(Picker("Vault", rows, search=len(items) > 8))
             if not picked:
                 return
@@ -631,43 +631,77 @@ class Actions:
                 self.vault_write(name)
                 return
             if what == "new":
-                saved = await self.vault_form(None, where)
+                kind = await self.push_screen_wait(Picker("What do you want to keep?", [Item(t["label"], t["k"], t.get("about") or "") for t in types]))
+                saved = await self.vault_form(None, where, types, kind) if kind else ""
                 if saved:
                     self.vault_write(saved)
                     return
             elif what == "edit":
-                it = await self.push_screen_wait(Picker("Change or remove", [Item(i["label"], i["name"], i["kind"]) for i in items], search=len(items) > 8))
+                it = await self.push_screen_wait(Picker("Change or remove", [Item(i["label"], i["name"], self.vault_holds(i, types)) for i in items], search=len(items) > 8))
                 if it:
-                    await self.vault_form(next(i for i in items if i["name"] == it), where)
+                    await self.vault_form(next(i for i in items if i["name"] == it), where, types)
             elif what == "catch":
                 await self.save_settings({"agent": {**(self.settings.get("agent") or {}), "vaultCatch": not catch}})
 
+    @staticmethod
+    def vault_types(sent: Any) -> list[dict]:
+        """The kinds the vault keeps: as the computer sent them, or this AFH's own."""
+        if isinstance(sent, list) and sent:
+            return sent
+        from ..engine import vault as vaultmod
+        return vaultmod.types()
+
+    @staticmethod
+    def vault_holds(i: dict, types: list[dict]) -> str:
+        """What an item is, in a few words: "Visa ending 4242", "Account"."""
+        if i.get("kind") == "card" and i.get("last4"):
+            return f"{i.get('brand') or 'Card'} ending {i['last4']}"
+        return next((t["label"] for t in types if t["k"] == i.get("kind")), str(i.get("kind") or ""))
+
     def vault_write(self, name: str) -> None:
-        """A secret's name goes into the message: the model reads the name, AFH puts the value in as a tool runs."""
+        """An item's name goes into the message: the model reads the name, AFH puts the value in as a tool runs."""
         text = self.composer.box.text
         self.composer.set_text(text + ("" if not text or text[-1].isspace() else " ") + "{{vault:" + name + "}} ")
         self.composer.box.focus()
 
-    async def vault_form(self, it: dict | None, where: dict) -> str:
-        kinds = [("Account", "login"), ("Password", "password"), ("Key or token", "key"), ("Card", "card"), ("Note", "note")]
-        saved, it = "Saved. Type to change it", it or {}
-        fields = [Field("label", "Name", value=it.get("label") or "", placeholder="My shop account"), Field("kind", "What is it", "select", it.get("kind") or "login", options=kinds),
-                  Field("site", "Site or service", value=it.get("site") or "", placeholder="example.com"),
-                  Field("user", "User name", placeholder=saved if it.get("hasUser") else "E-mail or user name"),
-                  Field("value", "The secret", "password", placeholder=saved if it.get("hasValue") else "Password or key"),
-                  Field("otp", "Two-step key", "password", placeholder=saved if it.get("hasOtp") else "Only if the account has one"),
-                  Field("ask", "Ask me before each use", "switch", bool(it.get("ask", False)))]
+    async def vault_form(self, it: dict | None, where: dict, types: list[dict] | None = None, kind: str = "") -> str:
+        """The form for one item, drawn from its kind's parts: an account has a user name and a password, a card its
+        number, name, expiry and security code. A part that is saved stays as it is unless something is typed over it."""
+        types, it = types or self.vault_types(None), it or {}
+        t = next((x for x in types if x["k"] == (it.get("kind") or kind)), None) or next((x for x in types if x["k"] == "password"), types[0])
+        has = it.get("has") or [k for k, on in (("user", it.get("hasUser")), ("value", it.get("hasValue")), ("otp", it.get("hasOtp"))) if on]
+        saved = "Saved. Type to change it"
+        fields = [Field("label", "Name", value=it.get("label") or "", placeholder="My everyday card" if t["k"] == "card" else "My shop account")]
+        if t.get("site"):
+            fields.append(Field("site", t["site"], value=it.get("site") or "", placeholder="example.com"))
+        for f in t["fields"]:
+            hint = saved if f["k"] in has else (f.get("hint") or ("Optional" if f.get("opt") else ""))
+            if f["type"] == "pick":
+                fields.append(Field("part:" + f["k"], f["label"], "select", it.get(f["k"]) or "", options=[("Not said", "")] + [(o, o) for o in f.get("options") or []]))
+            else:
+                fields.append(Field("part:" + f["k"], f["label"], "password" if f["type"] in ("secret", "otp") else "area" if f["type"] == "area" else "text", placeholder=hint))
+        fields.append(Field("ask", "Ask me before each use", "switch", bool(it.get("ask", t.get("ask", False)))))
         if it:
             fields.append(Field("remove", "Remove it from the vault", "switch", False))
-        out = await self.push_screen_wait(Form("Vault", fields, sub="Encrypted on this computer. No model ever reads it, and nothing shows it again."))
+        out = await self.push_screen_wait(Form(f"Vault · {t['label']}", fields, sub="Encrypted on this computer. No model ever reads it, and nothing shows it again."))
         if not out:
             return ""
         try:
             if it and out.pop("remove", False):
                 await self.api("POST", "/api/vault", {"action": "remove", "name": it["name"]})
                 return ""
-            out.pop("remove", None)
-            got = await self.api("POST", "/api/vault", {"action": "save", **out, "name": it.get("name") or out.get("label"), **({"was": it["name"]} if it else {}), **where})
+            body: dict = {"action": "save", "kind": t["k"], "label": out.get("label") or "", "site": out.get("site") or "", "ask": bool(out.get("ask")), "fields": {}, "clear": []}
+            for f in t["fields"]:
+                v = out.get("part:" + f["k"])
+                if f["type"] == "pick" and not v and f["k"] in has:
+                    body["clear"].append(f["k"])
+                if v in (None, ""):
+                    continue
+                if f["k"] in ("value", "user", "otp"):
+                    body[f["k"]] = v
+                else:
+                    body["fields"][f["k"]] = v
+            got = await self.api("POST", "/api/vault", {**body, "name": it.get("name") or body["label"], **({"was": it["name"]} if it else {}), **where})
             return str(got.get("saved") or "")
         except Exception as err:
             self.fail(err)

@@ -532,10 +532,13 @@ class Rafiq extends ChangeNotifier {
   }
   /// Its vault: {action: list | save | remove, …}. Values go in and never come back (engine/vault.py).
   List<J>? vaultNow;
+  Object? vaultKindsNow; // the kinds that machine's vault keeps, as it sent them (core/vault_kinds.dart)
   Future<List<J>> vault(J body) async {
     final p = pc;
     if (p == null) throw ApiError(t('No computer of yours has {} yet.', name), 0);
-    final got = asMap(await p.post('/api/agent/chat/vault', body))['items'];
+    final all = asMap(await p.post('/api/agent/chat/vault', body));
+    if (all['types'] is List) vaultKindsNow = all['types'];
+    final got = all['items'];
     return vaultNow = [for (final i in got is List ? got : const []) if (i is Map) asMap(i)];
   }
 

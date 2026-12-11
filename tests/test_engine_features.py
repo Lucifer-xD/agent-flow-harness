@@ -1076,7 +1076,7 @@ def test_project_memory_is_kept_out_of_git_and_may_hold_credentials(home, tmp_pa
     assert "k-1234567" not in prompt and "- API key: {{vault:plain-api-key}}" in prompt and "- Tests run with pnpm test" in prompt
     assert "k-1234567" not in e.read_memory(str(plain))  # the file itself holds the reference now
     assert vault._values({"plain-api-key"})["plain-api-key"][0] == "k-1234567"
-    assert "{{vault:plain-api-key}}: api-key (plain)" in prompt and "where passwords, API keys, tokens and logins live" in prompt
+    assert "- api-key (plain) (api key or token): {{vault:plain-api-key}}" in prompt and "where passwords, API keys, tokens, logins and cards live" in prompt
     assert "safe for access tokens" not in prompt
 
 

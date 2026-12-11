@@ -1,0 +1,140 @@
+/* The vault's own pieces (web/js/vault-kit.js): the kinds to pick from, the form for one item, the face of a card and
+   the row that shows an item. Used in two places with two sets of colours, so everything here reads its own names
+   (--vk-…) and each place says once what they are.
+   Rules as everywhere in AFH One: neutral surfaces, the main key is ink on paper, no glow, no coloured frame. The
+   accent shows only as a thin mark: the ring of the field you are in, the tick of a choice. */
+
+.vk, .vk-row {
+  --vk-fg: var(--text); --vk-mut: var(--text-2); --vk-dim: var(--text-3); --vk-field: var(--panel-2); --vk-raise: var(--panel-3);
+  --vk-line: var(--border); --vk-key: var(--text); --vk-key-ink: var(--bg); --vk-mark: var(--accent); --vk-mono: var(--mono, ui-monospace, "Cascadia Mono", monospace);
+}
+.ag-app .vk, .ag-app .vk-row {
+  --vk-fg: var(--fg); --vk-mut: var(--mut); --vk-dim: var(--mut); --vk-field: var(--card); --vk-raise: var(--card2);
+  --vk-line: var(--line2); --vk-key: var(--key); --vk-key-ink: var(--key-ink); --vk-mark: var(--c1); --vk-mono: var(--code);
+}
+.vk-ico { display: grid; place-items: center; width: 18px; height: 18px; flex: none; }
+.vk-ico svg { width: 100%; height: 100%; }
+.vk-tile { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 13px; background: var(--vk-field); color: var(--vk-fg); }
+.vk-tile.sm { width: 30px; height: 30px; border-radius: 10px; }
+.vk-tile.sm .vk-ico { width: 16px; height: 16px; }
+
+/* ---- an item as a row ---- */
+.vk-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 9px 8px 9px 10px; border-radius: 16px; color: var(--vk-fg); text-align: start; transition: background 0.18s; }
+.vk-row.tap { cursor: pointer; }
+.vk-row:hover { background: var(--vk-field); }
+.vk-row:hover .vk-tile { background: var(--vk-raise); }
+.vk-row-t { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.vk-row-t b { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vk-row-t small { font-size: 12.5px; color: var(--vk-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vk-tag { font-style: normal; font-weight: 500; font-size: 11px; padding: 1px 7px; border-radius: 8px; border: 1px solid var(--vk-line); color: var(--vk-mut); }
+.vk-row-a { display: flex; align-items: center; gap: 2px; flex: none; }
+.vk-row-a button { display: grid; place-items: center; height: 32px; min-width: 32px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--vk-mut); cursor: pointer; transition: background 0.18s, color 0.18s; }
+.vk-row-a button:hover { background: var(--vk-raise); color: var(--vk-fg); }
+.vk-row-a button.vk-use { padding: 0 14px; margin-inline-start: 4px; border-radius: 16px; background: var(--vk-key); color: var(--vk-key-ink); font: 600 13px inherit; font-family: inherit; }
+.vk-row-a button.vk-use:hover { opacity: 0.88; background: var(--vk-key); color: var(--vk-key-ink); }
+.vk-row-a .vk-ico { width: 16px; height: 16px; }
+
+/* ---- the form ---- */
+.vk-form { color: var(--vk-fg); text-align: start; }
+.vk-step { display: flex; flex-direction: column; gap: 14px; animation: vk-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+@keyframes vk-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.vk-h { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.vk-h b { font-weight: 650; font-size: 16px; letter-spacing: -0.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vk-back, .vk-x { display: grid; place-items: center; width: 32px; height: 32px; flex: none; margin-inline-start: -6px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--vk-mut); cursor: pointer; }
+.vk-back:hover, .vk-x:hover { background: var(--vk-field); color: var(--vk-fg); }
+.vk-x { margin: 0; }
+.vk-x .vk-ico { width: 15px; height: 15px; }
+
+/* the kinds, each a whole row to press */
+.vk-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vk-kind { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 12px; border: 0; border-radius: 16px; background: var(--vk-field); color: var(--vk-fg); text-align: start; cursor: pointer; font: inherit;
+  transition: background 0.18s, transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.vk-kind .vk-tile { background: var(--vk-raise); }
+.vk-kind:hover { background: var(--vk-raise); }
+.vk-kind:active { transform: scale(0.98); }
+.vk-kind > span:last-child { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.vk-kind b { font-weight: 600; font-size: 14px; }
+.vk-kind small { font-size: 12px; line-height: 1.3; color: var(--vk-mut); }
+@media (max-width: 560px) { .vk-kinds { grid-template-columns: 1fr; } }
+
+/* the parts */
+.vk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; }
+.vk-f { display: flex; flex-direction: column; gap: 6px; grid-column: 1 / -1; min-width: 0; }
+.vk-f.half { grid-column: auto; }
+.vk-f > span { font-size: 12.5px; font-weight: 550; color: var(--vk-mut); }
+.vk-f > small { font-size: 12px; line-height: 1.4; color: var(--vk-dim); }
+.vk-in { width: 100%; height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 14px; background: var(--vk-field); color: var(--vk-fg); font: inherit; font-size: 14.5px; outline: 0;
+  transition: border-color 0.18s, background 0.18s; }
+textarea.vk-in { height: auto; min-height: 96px; padding: 11px 14px; resize: vertical; line-height: 1.45; }
+.vk-in.code { font-family: var(--vk-mono); font-size: 14px; letter-spacing: 0.2px; }
+.vk-in::placeholder { color: var(--vk-dim); font-family: inherit; letter-spacing: 0; opacity: 0.85; }
+.vk-in:hover { background: var(--vk-raise); }
+.vk-in:focus { border-color: color-mix(in srgb, var(--vk-mark) 70%, transparent); background: var(--vk-field); }
+.vk-in:disabled { opacity: 0.7; }
+.vk-in-w { position: relative; display: flex; min-width: 0; direction: ltr; } /* what is typed here reads left to right, so its key stays on the right */
+.vk-in-w .vk-in { padding-inline-end: 44px; }
+.vk-eye { position: absolute; inset-inline-end: 6px; top: 6px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--vk-dim); cursor: pointer; }
+.vk-eye:hover { color: var(--vk-fg); background: var(--vk-raise); }
+.vk-eye .vk-ico { width: 16px; height: 16px; }
+.vk-brand { position: absolute; inset-inline-end: 14px; top: 0; height: 44px; display: flex; align-items: center; font-weight: 650; font-size: 12.5px; color: var(--vk-mut); pointer-events: none; }
+.vk-in-w:has(.vk-brand) .vk-in { padding-inline-end: 132px; }
+.vk-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.vk-pick button { height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--vk-field); color: var(--vk-fg); font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; transition: background 0.18s, color 0.18s; }
+.vk-pick button:hover { background: var(--vk-raise); }
+.vk-pick button.on { background: var(--vk-key); color: var(--vk-key-ink); }
+.vk-more { display: flex; flex-direction: column; gap: 12px; }
+.vk-link { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; height: 32px; padding: 0 8px; margin-inline-start: -8px; border: 0; border-radius: 10px; background: none; color: var(--vk-mut); font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; }
+.vk-link:hover { color: var(--vk-fg); background: var(--vk-field); }
+.vk-link .vk-ico { width: 15px; height: 15px; }
+.vk-extras { display: flex; flex-direction: column; gap: 8px; }
+.vk-extra { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 32px; gap: 8px; align-items: center; }
+
+/* ask first */
+.vk-ask { display: flex; align-items: center; gap: 14px; padding: 4px 0; cursor: pointer; }
+.vk-ask > span { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.vk-ask b { font-weight: 600; font-size: 14px; }
+.vk-ask small { font-size: 12.5px; line-height: 1.4; color: var(--vk-mut); }
+.vk-ask input { position: absolute; opacity: 0; pointer-events: none; }
+.vk-tog { position: relative; direction: ltr; width: 44px; height: 26px; flex: none; border-radius: 13px; background: var(--vk-raise); transition: background 0.2s; }
+.vk-tog::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--vk-fg); opacity: 0.75; transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.2s, background 0.2s; }
+.vk-ask input:checked + .vk-tog { background: var(--vk-key); }
+.vk-ask input:checked + .vk-tog::after { transform: translateX(18px); background: var(--vk-key-ink); opacity: 1; }
+.vk-ask input:focus-visible + .vk-tog { outline: 2px solid var(--vk-mark); outline-offset: 2px; }
+.vk-fine { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--vk-dim); }
+.vk-fine .vk-ico { width: 13px; height: 13px; }
+.vk-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.vk-btn { height: 42px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--vk-field); color: var(--vk-fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background 0.18s, opacity 0.18s, transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.vk-btn:hover { background: var(--vk-raise); }
+.vk-btn:active { transform: scale(0.97); }
+.vk-btn.vk-go { background: var(--vk-key); color: var(--vk-key-ink); }
+.vk-btn.vk-go:hover { opacity: 0.88; }
+.vk-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- the face of a card: the same in both themes, as the plastic is ---- */
+.vk-card { align-self: center; display: flex; flex-direction: column; justify-content: space-between; width: min(100%, 340px); aspect-ratio: 1.586; padding: 18px 20px 16px; border-radius: 18px; color: #f4f2ed;
+  background: linear-gradient(135deg, #2c2c2a 0%, #171716 62%, #0e0e0d 100%); box-shadow: 0 14px 30px -18px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.07); direction: ltr; }
+.vk-card-top { display: flex; align-items: center; gap: 10px; }
+.vk-card-chip { width: 34px; height: 26px; color: #d9c58f; }
+.vk-card-top i { flex: 1; font-style: normal; font-size: 11.5px; font-weight: 550; letter-spacing: 0.6px; text-transform: uppercase; color: rgba(244, 242, 237, 0.6); }
+.vk-card-brand { font-weight: 700; font-size: 15px; letter-spacing: 0.2px; }
+.vk-card-no { font: 500 clamp(15px, 5.4vw, 19px) / 1 var(--vk-mono); letter-spacing: 1.2px; white-space: nowrap; }
+.vk-card-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; font-size: 12.5px; font-weight: 550; letter-spacing: 0.8px; }
+.vk-card-foot span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vk-card-foot .dim { color: rgba(244, 242, 237, 0.45); }
+
+/* ---- where each window puts them ---- */
+.vault-dialog .vk-form { padding: 2px 0 0; }
+.vault-dialog .vk-list { display: flex; flex-direction: column; margin: 0 -6px; }
+.vault-dialog .vk-cap, .du-vault .vk-cap { padding: 12px 10px 4px; font-size: 12px; font-weight: 600; color: var(--text-3, var(--mut)); }
+.vault-dialog .vk-empty { padding: 26px 16px; text-align: center; color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
+.vault-dialog .vault-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }
+.du-vault { display: flex; flex-direction: column; gap: 14px; }
+.du-vault .vk-list { display: flex; flex-direction: column; margin: 0 -8px; }
+.du-vault .vk-form { padding: 18px 18px 16px; border-radius: 26px; background: var(--he); }
+.du-vault .vk-form .vk-in, .du-vault .vk-form .vk-tile, .du-vault .vk-form .vk-kind, .du-vault .vk-form .vk-pick button:not(.on), .du-vault .vk-form .vk-btn:not(.vk-go) { background: var(--he2); }
+.du-vault .vk-form .vk-kind .vk-tile { background: var(--card2); }
+.du-vault-top { display: flex; align-items: center; gap: 14px; }
+.du-vault-top p { flex: 1; margin: 0; font-size: 14px; line-height: 1.5; color: var(--mut); text-align: start; }
+.du-vault-empty { padding: 34px 16px; text-align: center; color: var(--mut); font-size: 14px; }
+[dir="rtl"] .vk-back .vk-ico { transform: scaleX(-1); }

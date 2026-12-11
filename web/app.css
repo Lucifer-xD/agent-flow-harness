@@ -2824,15 +2824,5 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .vault-head { display: flex; gap: 12px; align-items: flex-start; }
 .vault-mark { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .vault-mark .ico, .vault-mark svg { width: 17px; height: 17px; }
-.vault-list { display: flex; flex-direction: column; gap: 8px; }
-.vault-catch { padding: 10px 2px 2px; border: 0; }
-.vault-form-title { font-size: 13.5px; }
-.vault-row .vault-use { margin-left: 4px; }
+.vault-catch { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 .vault-dialog .lead { margin: 0 0 4px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
-.vault-dialog .inline-form { border: 1px solid var(--border); border-radius: 14px; }
-.vault-group { display: flex; flex-direction: column; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
-.vault-cap { padding: 8px 14px; font-size: 11.5px; font-weight: 600; color: var(--text-3); background: var(--panel-2); }
-.vault-row .li-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.vault-form { display: flex; flex-direction: column; gap: 10px; }
-.vault-form .row { padding: 0; border: 0; }
-.vault-row .li-sub { font-family: inherit; }
