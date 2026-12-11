@@ -1,6 +1,6 @@
 /* AFH One on the website: the one look the Windows app, the phone app and this site share. It is loaded last on
    every page and only says what makes the site AFH One; the layout and the 3D world stay where they are.
-   1. Glass cards: a fill, a hairline, a line of light on the top edge.
+   1. Soft cards: a quiet fill and no frame; only keys and pills float, on a soft shadow (see the end of this file).
    2. The key: the main action is an ink/white pill, never a colour.
    3. The accent (ember) only says "this needs you" or "this is selected".
    4. The strand: the logo's three colours (amber, coral, pink) as one thin line, never as a wash.
@@ -234,7 +234,7 @@ html:not([data-os="mac"]) .dl-buttons .dl-win, html[data-os="mac"] .dl-buttons .
   .h2 { font-size: clamp(28px, 8.2vw, 38px); }
   .release { padding: 26px 20px; }
   .release-head b { font-size: 21px; }
-  .footer-word { font-size: 9.1vw; letter-spacing: -0.045em; }
+  .footer-word { letter-spacing: -0.045em; }
   /* words over the 3D place always get a backing: on a phone the monument stands right behind them */
   .world.w-banner::after { background: linear-gradient(0deg, rgba(8, 6, 12, 0.94) 0%, rgba(8, 6, 12, 0.7) 52%, rgba(8, 6, 12, 0.32) 100%); }
   .world.w-banner .dl-card { background: rgba(19, 19, 22, 0.92); }
@@ -249,3 +249,51 @@ html:not([data-os="mac"]) .dl-buttons .dl-win, html[data-os="mac"] .dl-buttons .
   padding: 0 0.1em 0.1em 0.02em; margin-right: -0.06em;
   background: linear-gradient(100deg, #f59300, #ff5a2a 40%, #ff2f7e 76%, #d4118f); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
 :root[data-theme="dark"] :is(.display, .h2) em, .world .w-cap h1 em, .world .w-cap h2 em { background-image: linear-gradient(100deg, #ffc247, #ff7a3d 38%, #ff4f8f 74%, #f04bb4); }
+
+/* ================= AFH One as the apps wear it since 1.75 =================
+   The same rules as the Windows app and the phone app: flat paper, soft cards with no frame, round keys that float
+   over the paper, one main key in ink. A hairline lives only inside a card (a row, a rule), never around one.
+   Pictures of the app keep their thin edge: they are windows and phones, not cards. */
+:root {
+  --card: rgb(10 10 12 / 0.045);
+  --card-2: rgb(10 10 12 / 0.08);
+  --float: #ffffff;
+  --float-sh: 0 1px 2px rgb(60 50 30 / 0.07), 0 10px 24px -16px rgb(60 50 30 / 0.4);
+  --glass: var(--float-sh);
+  --radius-lg: 24px;
+}
+:root[data-theme="dark"] {
+  --card: rgb(255 255 255 / 0.055);
+  --card-2: rgb(255 255 255 / 0.095);
+  --float: #1d1d21;
+  --float-sh: 0 10px 26px -14px rgb(0 0 0 / 0.7);
+  --glass: var(--float-sh);
+}
+
+/* the 3D place is always night, whatever the page's theme: what floats over it is dark glass */
+.world { --card: rgb(255 255 255 / 0.07); --card-2: rgb(255 255 255 / 0.12); --float: rgb(255 255 255 / 0.11); --float-sh: none; }
+
+/* soft cards: a quiet fill, no frame, no light on the edge */
+.panel, .card, .fcard, .tile, .mode, .pcard, .scard, .faq details, .next li, .day li > div, .alive article, .publish .steps li, .ep,
+.yours-in, .stats, .mode-panes, .flow-col li, .hash, .newstrip, .reach2-list, .dl-card, .code-line, .ui {
+  border-color: transparent; background: var(--card); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.card:hover, .fcard:hover, .pcard:hover, .scard:hover, .tile:hover { border-color: transparent; background: var(--card-2); box-shadow: none; }
+.card::before, .glow-edge::before, .fcard::before, .pcard::before { display: none; }
+.world.w-banner .dl-card { background: rgba(19, 19, 22, 0.86); }
+.oh-ask.done { background: var(--card); box-shadow: none; }
+
+/* round keys and pills: they float over the paper, so they carry a fill and a soft shadow, never a line */
+.nav-me, .eyebrow, .btn-ghost, .show-tabs, .chipf, .promo-langs, .subnav, .filters button, .sort, .icon-btn,
+.acct-tabs, .tab-bar, details.older > summary, .cchip, .mq span[data-p], .flow-core, .install, .sd-x, .dl-buttons .btn, .mode-tabs button {
+  border-color: transparent; background: var(--float); box-shadow: var(--float-sh); }
+.btn-ghost:hover, .filters button:hover, .icon-btn:hover, details.older > summary:hover, .dl-buttons .btn:hover { border-color: transparent; background: var(--float); box-shadow: var(--float-sh), 0 0 0 1px var(--line-2); }
+.nav-avatar, .dl-steps li::before, .dl-ways a.on { box-shadow: none; }
+html:not([data-os="mac"]) .dl-buttons .dl-win, html[data-os="mac"] .dl-buttons .dl-apple { background: var(--ink); color: var(--on-ink); box-shadow: var(--key); }
+
+/* what is chosen in a row of keys is the ink key; the rest are plain words on the pill */
+.show-tabs button.on, .promo-langs button.on, .acct-tabs button.on, .tab-bar button.on, .subnav a.on, .filters button.on, .mode-tabs button.on {
+  background: var(--ink); color: var(--on-ink); border-color: transparent; box-shadow: var(--key); }
+
+/* fields are wells in the paper: a soft fill, and the ring only while you type */
+.search, .acct input { border-color: transparent; background: var(--card); box-shadow: none; }
+.search:focus-within, .acct input:focus { border-color: transparent; background: var(--card-2); box-shadow: 0 0 0 2px rgb(var(--ink-rgb) / 0.3); outline: 0; }

@@ -105,11 +105,25 @@
           <div><h4>Developers</h4><a href="/api">API reference</a><a href="/sdk/afh_sdk.py" download>Python SDK</a><a href="/sdk/afh.mjs" download>JavaScript SDK</a><a href="/api#events">Live events</a><a href="https://github.com/Lucifer-xD/agent-flow-harness" rel="noopener">GitHub</a><a href="/privacy">Privacy</a></div>
         </nav>
       </div>
-      <div class="footer-word" aria-hidden="true">Agent Flow Harness</div>
+      <div class="footer-word" aria-hidden="true"><span>Agent Flow Harness</span></div>
       <div class="footer-bottom">
         <p>© 2026 Agent Flow Harness · Built by <a class="footer-credit" href="https://github.com/Lucifer-xD" target="_blank" rel="noopener me">Mostafa Adel</a></p>
         <p>Runs on your computer · no account needed · no tracking scripts</p>
       </div>`;
+    // The big name always fits its line, whole: its size comes from the room it has, not from the window.
+    const word = footer.querySelector(".footer-word"), ink = word && word.firstElementChild;
+    if (ink) {
+      const fit = () => {
+        const room = word.clientWidth;
+        if (!room) return;
+        word.style.fontSize = "100px";
+        const wide = ink.getBoundingClientRect().width;
+        if (wide) word.style.fontSize = `${Math.max(20, Math.floor((100 * room / wide) * 100) / 100)}px`;
+      };
+      fit();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+      if ("ResizeObserver" in window) new ResizeObserver(fit).observe(word); else addEventListener("resize", fit);
+    }
   }
 
   // the download button speaks to the system you're on: <a data-os-cta>, words in data-os-label

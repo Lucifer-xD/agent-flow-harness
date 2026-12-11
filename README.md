@@ -14,7 +14,7 @@
   <a href="https://github.com/Lucifer-xD/agent-flow-harness/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lucifer-xD/agent-flow-harness?label=desktop&color=ff6a2a" /></a>
   <a href="https://agentflowharness.com/download"><img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6" /></a>
   <a href="https://agentflowharness.com/download"><img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-555555" /></a>
-  <a href="https://agentflowharness.com/download"><img alt="Android and iPhone 2.6.1" src="https://img.shields.io/badge/Android%20%7C%20iPhone-2.6.1-ff3d71" /></a>
+  <a href="https://agentflowharness.com/download"><img alt="Android and iPhone 3.0.1" src="https://img.shields.io/badge/Android%20%7C%20iPhone-3.0.1-ff3d71" /></a>
   <a href="https://github.com/Lucifer-xD/agent-flow-harness/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Lucifer-xD/agent-flow-harness/tests.yml?branch=main&label=tests" /></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/Lucifer-xD/agent-flow-harness?color=2ea44f" /></a>
 </p>
@@ -23,7 +23,8 @@
   <a href="https://agentflowharness.com/download"><b>Download</b></a> ·
   <a href="https://agentflowharness.com">Website</a> ·
   <a href="https://agentflowharness.com/docs">Docs</a> ·
-  <a href="https://agentflowharness.com/models">Models</a> ·
+  <a href="https://agentflowharness.com/rafiq">Rafiq</a> ·
+  <a href="https://agentflowharness.com/plugins">Plugins</a> ·
   <a href="https://agentflowharness.com/api">API</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://agentflowharness.com/chat">AFH Chat</a>
@@ -32,7 +33,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hero-light.webp" />
-    <img src="docs/screenshots/hero-dark.webp" width="960" alt="AFH at work: a goal and a to-do list in the thread, and the file being written live in the Workbench" />
+    <img src="docs/screenshots/hero-dark.webp" width="960" alt="AFH at work: the thread in the middle, with its goal and to-do list above the message box" />
   </picture>
 </p>
 
@@ -98,7 +99,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/thread-done.webp" alt="A finished thread with the goal achieved" /><br /><b>It says how it knows it's done.</b> The to-do list is ticked off, the goal is marked achieved, and the reply says how the work was checked.</td>
-<td width="50%"><img src="docs/screenshots/browser-check.webp" alt="The agent opening the page it built in a browser" /><br /><b>It looks at its own work.</b> The agent opens what it built in a real browser, reads the console and sees the screenshot, then fixes what's wrong.</td>
+<td width="50%"><img src="docs/screenshots/rafiq.webp" alt="Rafiq, your own agent, in his window" /><br /><b>Rafiq comes along.</b> Your own agent with a character: one chat for everything else. He hands the building to AFH, reviews it, and reaches your phone when AFH is closed.</td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/changes.webp" alt="The Changes tab with diffs" /><br /><b>Every change, reviewable.</b> The Workbench lists each file the thread touched, with diffs. Undo to any message rewinds the files too.</td>
@@ -106,7 +107,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/settings-delegation.webp" alt="Delegation settings" /><br /><b>Models working together.</b> In Delegate mode one model leads and hands tasks to delegates, each with its own model and job.</td>
-<td width="50%"><img src="docs/screenshots/settings-skills.webp" alt="The skill store" /><br /><b>Extend it in one click.</b> Install skills from the skills.sh store, add MCP servers, or just ask: the agent can install new abilities itself.</td>
+<td width="50%"><img src="docs/screenshots/connectors.webp" alt="The Connectors page" /><br /><b>Extend it in one click.</b> Connect Gmail, Drive, Notion and the rest of your apps, install plugins and skills, add MCP servers, or just ask: the agent can install new abilities itself.</td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/settings-hooks.webp" alt="Hooks settings" /><br /><b>Hooks.</b> Your own commands before or after any tool, or when the agent stops: format on save, block risky commands, "the tests must pass".</td>
@@ -186,7 +187,7 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 ## On your phone and on the web
 
 <p align="center">
-  <img src="docs/screenshots/phone.png" width="900" alt="The AFH app for Android and iPhone: Home with what needs you, a live thread, a chat about a photo, and picking a design" />
+  <img src="docs/screenshots/phone.webp" width="900" alt="The AFH app for Android and iPhone: Rafiq, Home with what needs you, a live thread, a chat with a model, and picking a design" />
 </p>
 
 The **AFH app for Android and iPhone** does four things:
@@ -219,7 +220,7 @@ The optional **AFH account** is only for reaching your computers and the web cha
 - **Local models with no key:** Ollama, LM Studio, vLLM, llama.cpp and Jan. AFH finds the ones running on your computer.
 - **Any compatible endpoint:** anything that speaks the OpenAI, Anthropic or Gemini API.
 
-See the full list at [agentflowharness.com/models](https://agentflowharness.com/models).
+See how to connect each one in [the guide](https://agentflowharness.com/docs#providers).
 
 ## Everyday use
 

@@ -288,7 +288,7 @@ html.shot [data-reveal] { opacity: 1; transform: none; transition: none; }
 .footer-cols h4 { margin-bottom: 14px; font: 500 12px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: rgba(245, 244, 240, 0.45); }
 .footer-cols a { display: block; padding: 5px 0; font-size: 15px; color: rgba(245, 244, 240, 0.78); transition: color 0.2s, transform 0.3s var(--ease-out); }
 .footer-cols a:hover { color: #fff; transform: translateX(4px); }
-.footer-word { margin: 56px auto 0; width: min(var(--max), 100%); font: 800 clamp(36px, 10.4vw, 158px)/0.9 var(--display); letter-spacing: -0.035em; white-space: nowrap; font-variation-settings: "opsz" 96, "wdth" 88;
+.footer-word { margin: 56px auto 0; width: min(var(--max), 100%); font: 800 clamp(30px, 8.6vw, 132px)/0.9 var(--display); letter-spacing: -0.035em; white-space: nowrap; padding: 0.06em 0.02em 0.12em; font-variation-settings: "opsz" 96, "wdth" 88;
   color: transparent; background: var(--grad) 0 0 / 100% 100%; -webkit-background-clip: text; background-clip: text; opacity: 0.92; user-select: none; }
 .footer-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; width: min(var(--max), 100%); margin: 26px auto 0; padding-top: 20px; border-top: 1px solid rgba(245, 244, 240, 0.12); font-size: 13px; color: rgba(245, 244, 240, 0.5); }
 .footer-credit { color: rgba(245, 244, 240, 0.85); border-bottom: 1px solid rgba(245, 244, 240, 0.3); }

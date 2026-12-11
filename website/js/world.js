@@ -134,7 +134,7 @@ const panel = new THREE.Group(); panel.position.set(8.6, 0, 6.6); panel.rotation
 const CODE = [["#ff7a3d", "export function "], ["#7ab7ff", "book"], ["#d9d4cc", "(slot, patient) {\n"], ["#ff7a3d", "  if "], ["#d9d4cc", "(!slot.free) "], ["#ff7a3d", "return "], ["#3fcf8e", '"taken"'], ["#d9d4cc", ";\n  slot.free = "], ["#ff4a68", "false"], ["#d9d4cc", ";\n  "], ["#7ab7ff", "notify"], ["#d9d4cc", "(patient, slot.time);\n"], ["#ff7a3d", "  return "], ["#7ab7ff", "confirm"], ["#d9d4cc", "(patient);\n}"]];
 const codeN = CODE.reduce((n, x) => n + x[1].length, 0);
 const fileCv = document.createElement("canvas"); fileCv.width = 640; fileCv.height = 400; const fileTex = new THREE.CanvasTexture(fileCv); fileTex.colorSpace = THREE.SRGBColorSpace; fileTex.generateMipmaps = false; fileTex.minFilter = THREE.LinearFilter;     // redrawn as it types: no mip chain to rebuild each time
-{ const w = 9.2, h = w * 773 / 1568, body = slab(w + 0.28, h + 0.28, 0.2, 0.1, dark()), scr = screen(w, h, picture("/assets/shot-one.webp")); body.position.y = 3.5; scr.position.set(0, 3.5, 0.105);
+{ const w = 9.2, h = w * 773 / 1568, body = slab(w + 0.28, h + 0.28, 0.2, 0.1, dark()), scr = screen(w, h, picture("/assets/win-one-screen.webp")); body.position.y = 3.5; scr.position.set(0, 3.5, 0.105);
   const file = new THREE.Group(), fb = slab(4.3, 2.76, 0.14, 0.09, dark()), fs = screen(4.1, 2.56, fileTex); fs.position.z = 0.075; file.add(fb, fs); file.position.set(-3.7, 5.5, 0.9); file.rotation.y = 0.16;
   panel.add(body, scr, file); wet(panel); }
 let fileShown = -1;

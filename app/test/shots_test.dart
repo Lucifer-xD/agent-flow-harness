@@ -32,6 +32,7 @@ import 'package:afh_app/screens/rafiq_vault.dart';
 import 'package:afh_app/screens/shell.dart';
 import 'package:afh_app/screens/thread.dart';
 import 'package:afh_app/screens/vault_sheet.dart';
+import 'package:afh_app/ui/badge.dart' show loadLogos;
 import 'package:afh_app/ui/convo.dart';
 import 'package:afh_app/screens/you.dart';
 import 'package:afh_app/ui/kit.dart' show LucideIcons, sheet;
@@ -43,6 +44,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'shots_en.dart';
+
 Future<void> _font(String family, List<String> files) async {
   final l = FontLoader(family);
   for (final f in files) {
@@ -52,6 +55,11 @@ Future<void> _font(String family, List<String> files) async {
 }
 
 final _out = Platform.environment['AFH_SHOTS'] ?? '';
+
+/// AFH_SHOT_LANG=en takes the same pictures in English, for the website: the app's own words in English,
+/// the page set from the left, and the demo words through [shotsEn].
+final _en = Platform.environment['AFH_SHOT_LANG'] == 'en';
+String x(String s) => _en ? (shotsEn[s] ?? s) : s;
 
 /// One screen on a phone-sized canvas, saved as `name-mode.png`.
 Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false, bool ltr = false, Future<void> Function()? then}) async {
@@ -72,7 +80,7 @@ Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {d
         builder: (context, child) => Look(
           pal: p,
           child: Directionality(
-            textDirection: ltr ? TextDirection.ltr : TextDirection.rtl,
+            textDirection: ltr || _en ? TextDirection.ltr : TextDirection.rtl,
             child: MediaQuery(
               data: const MediaQueryData(size: Size(390, 844), padding: EdgeInsets.only(top: 54, bottom: 20), devicePixelRatio: 2),
               child: RepaintBoundary(key: key, child: child!),
@@ -116,20 +124,20 @@ Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {d
 /// A computer with a thread that is working and one that waits for an answer, and Rafiq on a server.
 void seed() {
   final now = DateTime.now().millisecondsSinceEpoch;
-  final pc = Computer('pc1', 'لابتوب الشغل', true, DateTime.now(), '1.65.0');
-  final srv = Computer('srv', 'سيرفر البيت', true, DateTime.now(), '1.65.0');
-  final old = Computer('pc2', 'كمبيوتر المكتب', false, DateTime.now().subtract(const Duration(hours: 3)), '1.64.0');
+  final pc = Computer('pc1', x('لابتوب الشغل'), true, DateTime.now(), '1.65.0');
+  final srv = Computer('srv', x('سيرفر البيت'), true, DateTime.now(), '1.65.0');
+  final old = Computer('pc2', x('كمبيوتر المكتب'), false, DateTime.now().subtract(const Duration(hours: 3)), '1.64.0');
   Settings.i.relayToken = 'demo';
   Account.i.computers = [pc, srv, old];
   final h = Hub(pc)
     ..state = 'live'
     ..loaded = true
     ..sessions = [
-      {'id': 's1', 'title': 'لاندنج بيدج المطعم', 'location': {'directory': 'C:/projects/restaurant'}, 'running': true, 'waiting': true, 'time': {'updated': now, 'created': now - 760000}},
-      {'id': 's2', 'title': 'إصلاح سلة المشتريات', 'location': {'directory': 'C:/projects/shop'}, 'running': true, 'time': {'updated': now - 4000, 'created': now - 300000}},
-      {'id': 's3', 'title': 'صفحة الأسعار', 'location': {'directory': 'C:/projects/shop'}, 'time': {'updated': now - 3600000, 'created': now - 7200000}},
+      {'id': 's1', 'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'}, 'title': x('لاندنج بيدج المطعم'), 'location': {'directory': 'C:/projects/restaurant'}, 'running': true, 'waiting': true, 'time': {'updated': now, 'created': now - 760000}},
+      {'id': 's2', 'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'}, 'title': x('إصلاح سلة المشتريات'), 'location': {'directory': 'C:/projects/shop'}, 'running': true, 'time': {'updated': now - 4000, 'created': now - 300000}},
+      {'id': 's3', 'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'}, 'title': x('صفحة الأسعار'), 'location': {'directory': 'C:/projects/shop'}, 'time': {'updated': now - 3600000, 'created': now - 7200000}},
     ];
-  h.now['s2'] = 'بيعدّل ٣ ملفات';
+  h.now['s2'] = x('بيعدّل ٣ ملفات');
   h.asks['a1'] = Ask(h, {'id': 'a1', 'sessionID': 's1', 'action': 'shell', 'title': 'Run the build', 'metadata': {'command': 'npm run build'}, 'resources': ['npm run build']});
   Hubs.i.all
     ..clear()
@@ -139,24 +147,24 @@ void seed() {
   Chats.i.all
     ..clear()
     ..addAll([
-      Chat(id: 'c1', title: 'خطة رحلة إسكندرية', provider: 'chatgpt', model: 'gpt-5.6-sol', updated: at.subtract(const Duration(minutes: 1)), messages: [
-        Msg(role: 'user', text: 'عايز خطة يومين في إسكندرية لأسرة من أربعة.', at: at.subtract(const Duration(minutes: 6))),
-        Msg(role: 'assistant', model: 'gpt-5.6-sol', at: at.subtract(const Duration(minutes: 5)), tookMs: 4200, text: 'تمام، دي خطة خفيفة ومناسبة للأطفال:\n\n**اليوم الأول**\n- الصبح: قلعة قايتباي والمشي على الكورنيش.\n- الغدا: سمك في بحري.\n- العصر: مكتبة الإسكندرية والقبة السماوية.\n\n**اليوم التاني**\n- الصبح: حدائق المنتزه.\n- بعد الضهر: ستانلي والقهوة على البحر.'),
-        Msg(role: 'user', text: 'والميزانية تقريباً؟', at: at.subtract(const Duration(minutes: 2))),
-        Msg(role: 'assistant', model: 'gpt-5.6-sol', at: at.subtract(const Duration(minutes: 1)), tookMs: 2100, text: 'حوالي **٤٥٠٠ جنيه** شاملة الأكل والتذاكر والمواصلات جوه البلد، من غير الفندق.'),
+      Chat(id: 'c1', title: x('خطة رحلة إسكندرية'), provider: 'chatgpt', model: 'gpt-5.6-sol', updated: at.subtract(const Duration(minutes: 1)), messages: [
+        Msg(role: 'user', text: x('عايز خطة يومين في إسكندرية لأسرة من أربعة.'), at: at.subtract(const Duration(minutes: 6))),
+        Msg(role: 'assistant', model: 'gpt-5.6-sol', at: at.subtract(const Duration(minutes: 5)), tookMs: 4200, text: x('تمام، دي خطة خفيفة ومناسبة للأطفال:\n\n**اليوم الأول**\n- الصبح: قلعة قايتباي والمشي على الكورنيش.\n- الغدا: سمك في بحري.\n- العصر: مكتبة الإسكندرية والقبة السماوية.\n\n**اليوم التاني**\n- الصبح: حدائق المنتزه.\n- بعد الضهر: ستانلي والقهوة على البحر.')),
+        Msg(role: 'user', text: x('والميزانية تقريباً؟'), at: at.subtract(const Duration(minutes: 2))),
+        Msg(role: 'assistant', model: 'gpt-5.6-sol', at: at.subtract(const Duration(minutes: 1)), tookMs: 2100, text: x('حوالي **٤٥٠٠ جنيه** شاملة الأكل والتذاكر والمواصلات جوه البلد، من غير الفندق.')),
       ]),
-      Chat(id: 'c2', title: 'إيميل اعتذار للعميل', provider: 'chatgpt', model: 'gpt-5.6-sol', pinned: true, updated: at.subtract(const Duration(hours: 3)), messages: [Msg(role: 'user', text: 'اكتبلي إيميل اعتذار مهذب عن التأخير.'), Msg(role: 'assistant', text: 'أكيد، اتفضل صيغة قصيرة ومحترمة.')]),
-      Chat(id: 'c3', title: 'شرح الفايدة المركبة', provider: 'google', model: 'gemini-4-flash', updated: at.subtract(const Duration(days: 1)), messages: [Msg(role: 'user', text: 'اشرحلي الفايدة المركبة ببساطة.'), Msg(role: 'assistant', text: 'تخيل إن فلوسك بتجيب فلوس.')]),
-      Chat(id: 'c4', title: 'أسماء لمحل قهوة', provider: 'chatgpt', model: 'gpt-5.6-instant', updated: at.subtract(const Duration(days: 4)), messages: [Msg(role: 'user', text: 'اقترح ١٠ أسماء.'), Msg(role: 'assistant', text: 'بُن وبَس، فنجان…')]),
+      Chat(id: 'c2', title: x('إيميل اعتذار للعميل'), provider: 'chatgpt', model: 'gpt-5.6-sol', pinned: true, updated: at.subtract(const Duration(hours: 3)), messages: [Msg(role: 'user', text: x('اكتبلي إيميل اعتذار مهذب عن التأخير.')), Msg(role: 'assistant', text: x('أكيد، اتفضل صيغة قصيرة ومحترمة.'))]),
+      Chat(id: 'c3', title: x('شرح الفايدة المركبة'), provider: 'google', model: 'gemini-4-flash', updated: at.subtract(const Duration(days: 1)), messages: [Msg(role: 'user', text: x('اشرحلي الفايدة المركبة ببساطة.')), Msg(role: 'assistant', text: x('تخيل إن فلوسك بتجيب فلوس.'))]),
+      Chat(id: 'c4', title: x('أسماء لمحل قهوة'), provider: 'chatgpt', model: 'gpt-5.6-instant', updated: at.subtract(const Duration(days: 4)), messages: [Msg(role: 'user', text: x('اقترح ١٠ أسماء.')), Msg(role: 'assistant', text: x('بُن وبَس، فنجان…'))]),
     ]);
   h.thread('s2')
     ..loaded = true
     ..running = true
     ..startedAt = DateTime.now().subtract(const Duration(minutes: 4, seconds: 12))
     ..todos = [
-      {'content': 'اقرا كود السلة', 'status': 'completed'},
-      {'content': 'صلّح حساب الخصم', 'status': 'in_progress'},
-      {'content': 'شغّل الاختبارات', 'status': 'pending'},
+      {'content': x('اقرا كود السلة'), 'status': 'completed'},
+      {'content': x('صلّح حساب الخصم'), 'status': 'in_progress'},
+      {'content': x('شغّل الاختبارات'), 'status': 'pending'},
     ]
     ..diff = [
       {'file': 'src/cart/checkout.ts', 'additions': 4, 'deletions': 9, 'status': 'modified'},
@@ -164,17 +172,17 @@ void seed() {
       {'file': 'test/cart.test.ts', 'additions': 31, 'deletions': 0, 'status': 'added'},
     ]
     ..msgs = [
-      TMsg({'id': 'u1', 'type': 'user', 'text': 'السلة بتحسب الخصم مرتين لما أضيف كوبون. صلّحها وشغّل الاختبارات.', 'time': {'created': now - 260000}}),
+      TMsg({'id': 'u1', 'type': 'user', 'text': x('السلة بتحسب الخصم مرتين لما أضيف كوبون. صلّحها وشغّل الاختبارات.'), 'time': {'created': now - 260000}}),
       TMsg({
         'id': 'a1',
         'type': 'assistant',
         'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
         'time': {'created': now - 250000},
         'content': <J>[
-          {'type': 'text', 'ordinal': 0, 'text': 'هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.'},
+          {'type': 'text', 'ordinal': 0, 'text': x('هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.')},
           {'type': 'tool', 'id': 't1', 'name': 'read', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'title': 'src/cart/total.ts'}},
           {'type': 'tool', 'id': 't2', 'name': 'grep', 'state': {'status': 'completed', 'input': {'pattern': 'applyCoupon'}, 'title': 'applyCoupon'}},
-          {'type': 'text', 'ordinal': 1, 'text': 'لقيتها: `applyCoupon` بتتنادى في `total.ts` وكمان في `checkout.ts`. هشيل النداء التاني.'},
+          {'type': 'text', 'ordinal': 1, 'text': x('لقيتها: `applyCoupon` بتتنادى في `total.ts` وكمان في `checkout.ts`. هشيل النداء التاني.')},
           {'type': 'tool', 'id': 't3', 'name': 'edit', 'state': {'status': 'running', 'input': {'path': 'src/cart/checkout.ts'}, 'title': 'src/cart/checkout.ts'}},
         ],
       })..live = true,
@@ -182,31 +190,31 @@ void seed() {
   Rafiq.i
     ..host = srv
     ..loaded = true
-    ..said = 'خلّصت تقرير المبيعات، تحب أبعته؟'
+    ..said = x('خلّصت تقرير المبيعات، تحب أبعته؟')
     ..view = {
-      'profile': {'name': 'رفيق'},
+      'profile': {'name': x('رفيق')},
       'state': 'idle',
       'messages': [
-        {'id': 'm1', 'role': 'user', 'text': 'ابعتلي تقرير مبيعات الأسبوع وقارنه باللي قبله.', 'at': now - 420000, 'seen': now - 418000},
-        {'id': 'm2', 'role': 'agent', 'text': 'خلّصت ✅ المبيعات **زادت ١٢٪** عن الأسبوع اللي فات. أكتر حاجة اتباعت: المشويات. تحب أبعته على الإيميل؟', 'at': now - 60000, 'steps': ['فتح الشيت', 'قرا مبيعات الأسبوع', 'قارن بالأسبوع اللي فات'], 'chips': ['ابعته', 'ورّيني الأول', 'لأ'], 'felt': '👍'},
+        {'id': 'm1', 'role': 'user', 'text': x('ابعتلي تقرير مبيعات الأسبوع وقارنه باللي قبله.'), 'at': now - 420000, 'seen': now - 418000},
+        {'id': 'm2', 'role': 'agent', 'text': x('خلّصت ✅ المبيعات **زادت ١٢٪** عن الأسبوع اللي فات. أكتر حاجة اتباعت: المشويات. تحب أبعته على الإيميل؟'), 'at': now - 60000, 'steps': [x('فتح الشيت'), x('قرا مبيعات الأسبوع'), x('قارن بالأسبوع اللي فات')], 'chips': [x('ابعته'), x('ورّيني الأول'), x('لأ')], if (!_en) 'felt': '👍'},
       ],
       'routines': [
-        {'id': 'r1', 'title': 'ملخص الإيميل', 'prompt': 'كل يوم ٨ الصبح قولّي أهم الإيميلات', 'when': 'daily 08:00', 'enabled': true, 'next': now + 3600000},
-        {'id': 'r2', 'title': 'تقرير المبيعات', 'prompt': 'كل أحد ابعتلي تقرير الأسبوع', 'when': 'weekly sun 10:00', 'enabled': true, 'next': now + 86400000},
+        {'id': 'r1', 'title': x('ملخص الإيميل'), 'prompt': x('كل يوم ٨ الصبح قولّي أهم الإيميلات'), 'when': 'daily 08:00', 'enabled': true, 'next': now + 3600000},
+        {'id': 'r2', 'title': x('تقرير المبيعات'), 'prompt': x('كل أحد ابعتلي تقرير الأسبوع'), 'when': 'weekly sun 10:00', 'enabled': true, 'next': now + 86400000},
       ],
       'memory': [
-        'About: مبرمج بالليل وعنده محل قهوة اسمه زيتون في المعادي',
-        'Preference: بيحب الرد قصير ومباشر',
-        'Person: كريم شريكه في المحل وماسك الحسابات',
-        'Project: Zeitoun: صفحة واحدة بالعربي للمحل، من غير دفع أونلاين',
-        'Decision (2026-12-07): الطلبات على واتساب بس عشان المحل صغير',
-        'Routine: التقرير الأسبوعي يوم الأحد',
+        x('About: مبرمج بالليل وعنده محل قهوة اسمه زيتون في المعادي'),
+        x('Preference: بيحب الرد قصير ومباشر'),
+        x('Person: كريم شريكه في المحل وماسك الحسابات'),
+        x('Project: Zeitoun: صفحة واحدة بالعربي للمحل، من غير دفع أونلاين'),
+        x('Decision (2026-12-07): الطلبات على واتساب بس عشان المحل صغير'),
+        x('Routine: التقرير الأسبوعي يوم الأحد'),
       ],
       'memoryMax': 200,
       'projects': [
-        {'name': 'Zeitoun', 'computer': 'الكمبيوتر', 'here': false, 'where': 'C:/projects/Zeitoun', 'sessions': 2, 'id': 's1', 'title': 'صفحة المنيو', 'state': 'done', 'at': now - 3600000},
+        {'name': 'Zeitoun', 'computer': x('الكمبيوتر'), 'here': false, 'where': 'C:/projects/Zeitoun', 'sessions': 2, 'id': 's1', 'title': x('صفحة المنيو'), 'state': 'done', 'at': now - 3600000},
       ],
-      'desk': {'computers': [{'id': 'pc1', 'name': 'لابتوب الشغل', 'online': true}, {'id': 'srv', 'name': 'سيرفر البيت', 'online': true}], 'tasks': []},
+      'desk': {'computers': [{'id': 'pc1', 'name': x('لابتوب الشغل'), 'online': true}, {'id': 'srv', 'name': x('سيرفر البيت'), 'online': true}], 'tasks': []},
       'abilities': {'model': {'name': 'GPT-5.6 Sol', 'provider': 'chatgpt'}},
     };
 }
@@ -217,37 +225,37 @@ void seedDay() {
   final now = DateTime.now().millisecondsSinceEpoch;
   final r = Rafiq.i;
   r.view['jobs'] = [
-    {'id': 'j1', 'title': 'صفحة المنيو الجديدة', 'task': 'ابنِ صفحة المنيو بالعربي، بصور الأطباق وأسعارها، وجرّبها على الموبايل.', 'state': 'working', 'via': 'pc', 'name': 'لابتوب الشغل', 'sent': now - 540000, 'doing': 'edit', 'steps': 14},
-    {'id': 'j2', 'title': 'مقارنة أسعار الموردين', 'task': 'قارن أسعار تلات موردين للبن واكتب جدول.', 'state': 'done', 'via': 'self', 'sent': now - 5400000, 'ended': now - 3600000, 'answer': 'خلصت المقارنة.\n\n- **المورد الأول** أرخص بـ ٨٪ لكن التوصيل أسبوعي.\n- **المورد التاني** أغلى وبيوصّل كل يوم.\n\nأنصح بالأول للبن والتاني للحليب.'},
+    {'id': 'j1', 'title': x('صفحة المنيو الجديدة'), 'task': x('ابنِ صفحة المنيو بالعربي، بصور الأطباق وأسعارها، وجرّبها على الموبايل.'), 'state': 'working', 'via': 'pc', 'name': x('لابتوب الشغل'), 'sent': now - 540000, 'doing': 'edit', 'steps': 14},
+    {'id': 'j2', 'title': x('مقارنة أسعار الموردين'), 'task': x('قارن أسعار تلات موردين للبن واكتب جدول.'), 'state': 'done', 'via': 'self', 'sent': now - 5400000, 'ended': now - 3600000, 'answer': x('خلصت المقارنة.\n\n- **المورد الأول** أرخص بـ ٨٪ لكن التوصيل أسبوعي.\n- **المورد التاني** أغلى وبيوصّل كل يوم.\n\nأنصح بالأول للبن والتاني للحليب.')},
   ];
   r.view['board'] = {
     'queue': [
-      {'id': 'ask:q1', 'kind': 'question', 'rid': 'q1', 'title': 'أبعت التقرير لمين؟', 'questions': [
-        {'question': 'أبعت التقرير لمين؟', 'options': [
-          {'label': 'كريم بس', 'description': 'شريكك، ماسك الحسابات'},
-          {'label': 'كريم والمحاسب', 'description': 'نسخة لكل واحد'},
-          {'label': 'ما تبعتش، ورّيني الأول'},
+      {'id': 'ask:q1', 'kind': 'question', 'rid': 'q1', 'title': x('أبعت التقرير لمين؟'), 'questions': [
+        {'question': x('أبعت التقرير لمين؟'), 'options': [
+          {'label': x('كريم بس'), 'description': x('شريكك، ماسك الحسابات')},
+          {'label': x('كريم والمحاسب'), 'description': x('نسخة لكل واحد')},
+          {'label': x('ما تبعتش، ورّيني الأول')},
         ]},
       ]},
       {'id': 'ask:q2', 'kind': 'step', 'rid': 'q2', 'title': 'Allow this step?', 'action': 'bash', 'detail': 'python send_report.py --to partner'},
-      {'id': 'fact:f1', 'kind': 'fact', 'title': 'Did he get this right?', 'text': 'Preference: التقارير تتبعت يوم الأحد الصبح'},
+      {'id': 'fact:f1', 'kind': 'fact', 'title': 'Did he get this right?', 'text': x('Preference: التقارير تتبعت يوم الأحد الصبح')},
     ],
     'working': [
-      {'id': 'self', 'kind': 'self', 'title': 'جهّز عرض أسعار للعميل الجديد', 'doing': 'websearch', 'steps': 6, 'since': now - 252000, 'where': ''},
-      {'id': 'job:j1', 'kind': 'job', 'job': 'j1', 'title': 'صفحة المنيو الجديدة', 'where': 'لابتوب الشغل', 'doing': 'edit', 'steps': 14, 'since': now - 540000},
+      {'id': 'self', 'kind': 'self', 'title': x('جهّز عرض أسعار للعميل الجديد'), 'doing': 'websearch', 'steps': 6, 'since': now - 252000, 'where': ''},
+      {'id': 'job:j1', 'kind': 'job', 'job': 'j1', 'title': x('صفحة المنيو الجديدة'), 'where': x('لابتوب الشغل'), 'doing': 'edit', 'steps': 14, 'since': now - 540000},
     ],
     'next': [
-      {'id': 'routine:r1', 'kind': 'routine', 'routine': 'r1', 'title': 'ملخص الإيميل', 'when': 'daily 08:00', 'at': now + 3600000},
-      {'id': 'routine:r2', 'kind': 'routine', 'routine': 'r2', 'title': 'تقرير المبيعات', 'when': 'weekly sun 10:00', 'at': now + 86400000},
+      {'id': 'routine:r1', 'kind': 'routine', 'routine': 'r1', 'title': x('ملخص الإيميل'), 'when': 'daily 08:00', 'at': now + 3600000},
+      {'id': 'routine:r2', 'kind': 'routine', 'routine': 'r2', 'title': x('تقرير المبيعات'), 'when': 'weekly sun 10:00', 'at': now + 86400000},
     ],
     'watching': [],
     'done': [
-      {'id': 'job:j2', 'kind': 'job', 'job': 'j2', 'title': 'مقارنة أسعار الموردين', 'where': 'جهازه', 'state': 'done', 'at': now - 3600000, 'text': 'المورد الأول أرخص بـ ٨٪ لكن التوصيل أسبوعي.'},
-      {'id': 'note:n1', 'kind': 'routine', 'title': 'ملخص الإيميل', 'where': '', 'state': 'done', 'at': now - 1800000, 'text': '٣ إيميلات مهمة: فاتورة، عرض سعر، وموعد.'},
+      {'id': 'job:j2', 'kind': 'job', 'job': 'j2', 'title': x('مقارنة أسعار الموردين'), 'where': x('جهازه'), 'state': 'done', 'at': now - 3600000, 'text': x('المورد الأول أرخص بـ ٨٪ لكن التوصيل أسبوعي.')},
+      {'id': 'note:n1', 'kind': 'routine', 'title': x('ملخص الإيميل'), 'where': '', 'state': 'done', 'at': now - 1800000, 'text': x('٣ إيميلات مهمة: فاتورة، عرض سعر، وموعد.')},
     ],
     'made': [
-      {'id': 'file:a', 'kind': 'file', 'name': 'خطة-الافتتاح.md', 'path': '/home/rafiq/work/خطة-الافتتاح.md', 'size': 4812, 'at': now - 1200000, 'ext': 'md'},
-      {'id': 'report:j2', 'kind': 'report', 'name': 'مقارنة أسعار الموردين', 'job': 'j2', 'at': now - 3600000, 'where': 'جهازه'},
+      {'id': 'file:a', 'kind': 'file', 'name': x('خطة-الافتتاح.md'), 'path': x('/home/rafiq/work/خطة-الافتتاح.md'), 'size': 4812, 'at': now - 1200000, 'ext': 'md'},
+      {'id': 'report:j2', 'kind': 'report', 'name': x('مقارنة أسعار الموردين'), 'job': 'j2', 'at': now - 3600000, 'where': x('جهازه')},
       {'id': 'file:b', 'kind': 'file', 'name': 'suppliers.csv', 'path': '/home/rafiq/work/suppliers.csv', 'size': 26400, 'at': now - 3700000, 'ext': 'csv'},
     ],
   };
@@ -263,10 +271,10 @@ class _VaultPc extends Pc {
     final now = DateTime.now().millisecondsSinceEpoch;
     return {
       'items': [
-        {'name': 'shop-account', 'label': 'حساب المتجر', 'kind': 'login', 'site': 'shop.example.test', 'has': ['user', 'value', 'otp'], 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': false, 'by': 'you', 'project': 'shop', 'uses': 4, 'used': now - 3600000},
-        {'name': 'shop-card', 'label': 'بطاقة المشتريات', 'kind': 'card', 'site': '', 'has': ['value', 'holder', 'exp', 'cvv', 'type'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'brand': 'Visa', 'last4': '4242', 'type': 'Debit', 'ask': true, 'by': 'you', 'project': 'shop', 'uses': 0},
-        {'name': 'shop-stripe', 'label': 'مفتاح الدفع التجريبي', 'kind': 'key', 'site': 'payments.example.test', 'has': ['value', 'id'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'afh', 'project': 'shop', 'uses': 0},
-        {'name': 'box', 'label': 'سيرفر المتجر', 'kind': 'server', 'site': '203.0.113.7', 'has': ['user', 'port', 'value'], 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': false, 'uses': 1, 'used': now - 3 * 86400000},
+        {'name': 'shop-account', 'label': x('حساب المتجر'), 'kind': 'login', 'site': 'shop.example.test', 'has': ['user', 'value', 'otp'], 'hasUser': true, 'hasValue': true, 'hasOtp': true, 'ask': false, 'by': 'you', 'project': 'shop', 'uses': 4, 'used': now - 3600000},
+        {'name': 'shop-card', 'label': x('بطاقة المشتريات'), 'kind': 'card', 'site': '', 'has': ['value', 'holder', 'exp', 'cvv', 'type'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'brand': 'Visa', 'last4': '4242', 'type': 'Debit', 'ask': true, 'by': 'you', 'project': 'shop', 'uses': 0},
+        {'name': 'shop-stripe', 'label': x('مفتاح الدفع التجريبي'), 'kind': 'key', 'site': 'payments.example.test', 'has': ['value', 'id'], 'hasUser': false, 'hasValue': true, 'hasOtp': false, 'ask': false, 'by': 'afh', 'project': 'shop', 'uses': 0},
+        {'name': 'box', 'label': x('سيرفر المتجر'), 'kind': 'server', 'site': '203.0.113.7', 'has': ['user', 'port', 'value'], 'hasUser': true, 'hasValue': true, 'hasOtp': false, 'ask': false, 'uses': 1, 'used': now - 3 * 86400000},
       ],
       'here': ['shop-account', 'shop-card', 'shop-stripe'],
       'saved': '',
@@ -298,12 +306,13 @@ class _OpenerState extends State<_Opener> {
 
 void main() {
   setUpAll(() async {
-    SharedPreferences.setMockInitialValues({'installed': true, 'language': 'ar', 'look.mode': 'dark'});
+    SharedPreferences.setMockInitialValues({'installed': true, 'language': _en ? 'en' : 'ar', 'look.mode': 'dark'});
     try {
       await Settings.i.load();
     } catch (_) {}
     pickLanguage();
     await loadProviders();
+    await loadLogos();
     for (final name in ['flutter_tts', 'plugin.csdcorp.com/speech_to_text', 'com.llfbandit.record/messages']) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(name), (call) async => null);
     }
@@ -404,23 +413,23 @@ void main() {
       J screen(String name, int tone) => {'name': name, 'path': '/tmp/$name.html', 'device': what == 'wide' ? 'desktop' : 'phone', 'width': what == 'wide' ? 1280 : 390, 'tone': tone};
       final ask = what == 'questions'
           ? {'id': 'r9', 'action': 'question', 'questions': [
-              {'question': 'الصفحة تتفتح على إيه؟', 'options': [
-                {'label': 'رقم الموبايل', 'description': 'كود بيوصل في رسالة'},
-                {'label': 'الإيميل وكلمة السر'},
-                {'label': 'الاتنين'},
+              {'question': x('الصفحة تتفتح على إيه؟'), 'options': [
+                {'label': x('رقم الموبايل'), 'description': x('كود بيوصل في رسالة')},
+                {'label': x('الإيميل وكلمة السر')},
+                {'label': x('الاتنين')},
               ]},
             ]}
           : {'id': 'r9', 'action': 'design', 'design': {'title': 'Login page', 'platform': what == 'wide' ? 'web' : 'mobile', 'options': [
-              {'letter': 'A', 'name': 'Warm Paper', 'summary': 'ورق دافي وخط سيريف، هادي وواضح.', 'screens': [screen('a1', 0), screen('a2', 0)]},
-              {'letter': 'B', 'name': 'Northern Night', 'summary': 'ليل أزرق غامق مع حركة شفق خفيفة ورا الفورم.', 'screens': [screen('b1', 1)]},
-              {'letter': 'C', 'name': 'Candy Pop', 'summary': 'ألوان فاقعة وزراير كبيرة مدورة.', 'screens': [screen('c1', 2), screen('c2', 2), screen('c3', 2)]},
+              {'letter': 'A', 'name': 'Warm Paper', 'summary': x('ورق دافي وخط سيريف، هادي وواضح.'), 'screens': [screen('a1', 0), screen('a2', 0)]},
+              {'letter': 'B', 'name': 'Northern Night', 'summary': x('ليل أزرق غامق مع حركة شفق خفيفة ورا الفورم.'), 'screens': [screen('b1', 1)]},
+              {'letter': 'C', 'name': 'Candy Pop', 'summary': x('ألوان فاقعة وزراير كبيرة مدورة.'), 'screens': [screen('c1', 2), screen('c2', 2), screen('c3', 2)]},
             ]}};
       Rafiq.i.view['board'] = {...asMap(Rafiq.i.view['board']), 'queue': [
         {'id': 'job:j7', 'kind': 'session', 'job': 'j7', 'title': 'Design Login Mockups', 'where': 'My PC', 'since': now - 240000, 'asks': [ask]},
       ]};
       Rafiq.i.view['messages'] = [
-        {'id': 'u1', 'role': 'user', 'text': 'اعملي صفحة دخول متحركة', 'at': now - 600000, 'seen': now - 590000},
-        {'id': 'a1', 'role': 'agent', 'text': 'بعتّها لجلسة على الكمبيوتر، ورجعتلك بتلات اتجاهات. اختار اللي يعجبك من هنا.', 'at': now - 250000},
+        {'id': 'u1', 'role': 'user', 'text': x('اعملي صفحة دخول متحركة'), 'at': now - 600000, 'seen': now - 590000},
+        {'id': 'a1', 'role': 'agent', 'text': x('بعتّها لجلسة على الكمبيوتر، ورجعتلك بتلات اتجاهات. اختار اللي يعجبك من هنا.'), 'at': now - 250000},
       ];
       const tones = [(Color(0xFFF3EBDD), Color(0xFF8A5A2B)), (Color(0xFF0E1B33), Color(0xFF63E6C8)), (Color(0xFFFFE4F1), Color(0xFFFF4D8D))];
       DesignView.stub = (s) {
