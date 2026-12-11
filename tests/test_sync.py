@@ -38,7 +38,7 @@ def account(relay, tmp_path, monkeypatch):  # noqa: F811
     session = web.post("/relay/api/signin", json={"email": "a@example.com", "password": "correct horse", "kind": "desktop"}).json()["token"]
     monkeypatch.setattr(sync, "_client", lambda base, token: httpx.AsyncClient(
         transport=httpx.ASGITransport(app=relay.app), base_url="http://relay", headers={"authorization": f"Bearer {token}"}))
-    monkeypatch.setattr(sync, "_tell", lambda here, picked: None)
+    monkeypatch.setattr(sync, "_tell", lambda *a, **k: None)
 
     def computer(name):
         c = web.post("/relay/api/computers", json={"name": name}, headers={"authorization": f"Bearer {session}"}).json()

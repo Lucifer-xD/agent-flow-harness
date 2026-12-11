@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:afh_app/core/ai.dart';
 import 'package:afh_app/core/store.dart';
 import 'package:afh_app/core/sync.dart';
+import 'package:afh_app/core/tools.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -198,5 +199,42 @@ void main() {
     };
     expect(await mergeSet(doc, seen, 'Phone'), isFalse);
     expect(s.lastModel, 'openai/gpt-b');
+  });
+
+  test('the language, About you and what was remembered are one too (1.74)', () async {
+    // what a computer says comes here: the language, and what the user wrote about themselves there
+    final doc = set(null, {
+      'language': {'rev': 100, 'by': 'PC', 'value': 'ar'},
+      'personalization': {
+        'rev': 100,
+        'by': 'PC',
+        'value': {'enabled': true, 'name': 'Sam', 'about': 'I build boats', 'instructions': 'Short answers.'},
+      },
+    });
+    final seen = <String, dynamic>{};
+    expect(await mergeSet(doc, seen, 'Phone'), isFalse); // nothing of the phone's own to say yet
+    expect(s.language, 'ar');
+    expect(s.about['about'], 'I build boats');
+    expect((doc['choices'] as Map).containsKey('memory'), isFalse); // an empty list says nothing
+    // the chats on this phone know it
+    expect(toolContext(), contains("The user's name is Sam"));
+    expect(toolContext(), contains('Short answers.'));
+    // a thing remembered here goes up, once
+    s.memory = ['Likes tea'];
+    expect(await mergeSet(doc, seen, 'Phone'), isTrue);
+    expect(((doc['choices'] as Map)['memory'] as Map)['value'], ['Likes tea']);
+    expect(await mergeSet(doc, seen, 'Phone'), isFalse);
+    // a later change on another phone comes down; the language picked here goes up
+    final mem = (doc['choices'] as Map)['memory'] as Map;
+    (doc['choices'] as Map)['memory'] = {'rev': (mem['rev'] as int) + 5, 'by': 'Tablet', 'value': ['Likes tea', 'Allergic to nuts']};
+    s.put('language', 'en');
+    expect(await mergeSet(doc, seen, 'Phone'), isTrue);
+    expect(s.memory, ['Likes tea', 'Allergic to nuts']);
+    expect(((doc['choices'] as Map)['language'] as Map)['value'], 'en');
+    // a phone that follows its system never tells the others which language to speak
+    s.put('language', 'system');
+    final before = jsonEncode((doc['choices'] as Map)['language']);
+    await mergeSet(doc, seen, 'Phone');
+    expect(jsonEncode((doc['choices'] as Map)['language']), before);
   });
 }

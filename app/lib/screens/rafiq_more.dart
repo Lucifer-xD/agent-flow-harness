@@ -163,24 +163,19 @@ List<Widget> rafiqHomeSections(BuildContext context, Color accent) {
         Tile(t('Connect to one already on a server'), icon: LucideIcons.link, arrow: true, onTap: () => openRafiqServer(context, accent, connect: true)),
       ],
     ),
-    Head(t('Sync')),
+    // one account, one Rafiq: nothing to switch here. The account page says what is in sync, and is the one place to turn it off
     Group(
-      note: Account.i.signedIn
-          ? (Account.i.sync
-                ? t('On: your phone and your computers share {} and your model sign-ins, as one account.', r.name)
-                : t('Off: a computer\'s {} stays on that computer, and nothing between you and the one on this phone shows there, even on the same account.', r.name))
-          : t('{} works without an account. Sign in only to sync it with your computers.', r.name),
       children: [
         if (Account.i.signedIn)
-          ToggleTile(t('Sync with my computers'), Account.i.sync, (v) async {
-            try {
-              await Account.i.setSync(v);
-            } catch (e) {
-              if (context.mounted) _oops(context, e);
-            }
-          }, icon: LucideIcons.refreshCw)
+          Tile(
+            Account.i.sync ? t('One {} on all your devices', r.name) : t('Sync is off for your account'),
+            sub: Account.i.sync ? t('Your phone and your computers talk to the same one, in the same conversation. Nothing to press.') : t('Each device keeps its own. Turn Sync on in your AFH account.'),
+            icon: LucideIcons.refreshCw,
+            arrow: true,
+            onTap: () => go(context, const AccountScreen()),
+          )
         else
-          Tile(t('Sign in to sync'), sub: t('Optional'), icon: LucideIcons.userRound, arrow: true, onTap: () => go(context, const SignInScreen())),
+          Tile(t('Sign in to have it on all your devices'), sub: t('Optional: {} works without an account', r.name), icon: LucideIcons.userRound, arrow: true, onTap: () => go(context, const SignInScreen())),
       ],
     ),
   ];

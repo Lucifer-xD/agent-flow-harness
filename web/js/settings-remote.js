@@ -143,9 +143,59 @@ async function accountCard(box) {
       el("div.row", el("div.rl", el("b", "Reachable from your phone"), el("span", dot, st.enabled ? stateText() : "Off — your phone can't reach this PC")), enable),
       el("div.row", el("div.rl", el("b", "Account"), el("span", `${st.email} · this PC is “${st.computer?.name || "My computer"}”`))),
       st.error ? el("div.row", el("div.rl", el("span", { style: { color: "var(--bad)" } }, st.error))) : null,
+      syncCard(),
       el("div.note", { style: { margin: "4px 16px 14px" } }, "Anyone signed in to this account can use AFH here like you — including running commands. Traffic goes over HTTPS through agentflowharness.com, which passes it on without keeping it.")),
       tasksCard());
     if (st.enabled && st.state !== "online") refreshSoon();
+  };
+
+  // Sync: the one place. Signing in is the whole of it: there is nothing to press, only this switch to turn it off.
+  const SHARED = [
+    ["cpu", "Providers and models", "sign-ins, keys, the models you switched on, the model you picked"],
+    ["user", "You", "About you, your custom instructions, the voice, goal and budget choices"],
+    ["sliders", "Language and look", "the language, the interface, the theme and its colours"],
+    ["lock", "The vault", "accounts, keys and cards, locked so that only your devices can open them"],
+    ["bot", "Rafiq", "one Rafiq and one conversation with it, on your phone and your computers"],
+  ];
+  const syncCard = () => {
+    const head = el("b", "Everything in sync"), sub = el("span", "Checking…");
+    const chips = el("div.sync-devices"), list = el("div.sync-what");
+    const sw = el("span");
+    const box2 = el("div.sync-card", { dataset: { state: "loading" } },
+      el("div.row", el("div.rl", head, sub), sw), chips, list,
+      el("p.sync-fine", "Kept to each device on purpose: a thread's work stays with its project folder on the computer it runs on (your phone opens it live from there), the ChatGPT plan sign-in is one per machine, and providers at an address only one computer can reach."));
+    let on = true;
+    const fill = (s) => {
+      if (!box2.isConnected && box2.dataset.state !== "loading") return;
+      const others = (s.devices || []).filter((d) => !d.me);
+      const words = {
+        off: ["Sync is off", "Each device keeps its own. Turn it on and everything below is the same on all of them."],
+        waiting: ["Waiting for one of your devices", "Your set is locked with a key only your devices hold. Open AFH once on a device that already has it, and everything arrives here."],
+        error: ["Couldn't sync just now", s.error || "AFH tries again by itself in a few seconds."],
+        synced: [others.length ? `In sync on ${others.length + 1} devices` : "Ready for your other devices",
+          others.length ? "A change on one device is on the others within seconds. Nothing to press." : "Sign in to this account on your phone or another computer: everything below is there by itself."],
+      }[on ? s.status : "off"] || ["Everything in sync", "Starting…"];
+      box2.dataset.state = on ? s.status : "off";
+      head.textContent = words[0];
+      sub.textContent = words[1];
+      chips.replaceChildren(...(s.devices || []).slice(0, 10).map((d) =>
+        el(`span.sync-dev${d.me ? ".me" : ""}${d.ready || d.me ? "" : ".wait"}`, { title: d.me ? "This computer" : d.ready ? "In sync" : "Waiting for the key" }, ico(d.kind === "phone" ? "phone" : "monitor"), el("span", d.name))));
+      list.replaceChildren(...SHARED.map(([ic, t, d]) => el("div.sync-item", ico(ic), el("span", el("b", t), el("small", d)))));
+    };
+    const look = async () => {
+      try {
+        const [s, a] = await Promise.all([api.get("/api/sync"), api.get("/api/agent")]);
+        on = a.sync !== false;
+        sw.replaceChildren(toggle(on, async (v) => {
+          try { await api.put("/api/agent", { sync: v }); await api.post("/api/sync/now").catch(() => {}); } catch (e) { toast(e.message, "err", 6000); }
+          look();
+        }));
+        fill(s);
+      } catch { box2.dataset.state = "error"; sub.textContent = "Couldn't ask just now."; }
+      if (box2.isConnected || box2.dataset.state === "loading") setTimeout(() => { if (box2.isConnected) look(); }, 5000);
+    };
+    look();
+    return box2;
   };
 
   // Tasks from the account's other computers: a thread there hands this PC work (the model's `agent` tool).

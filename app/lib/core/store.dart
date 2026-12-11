@@ -476,6 +476,17 @@ class Settings extends ChangeNotifier {
   bool get tools => _p.getBool('tools') ?? true;
   set tools(bool v) => put('tools', v);
 
+  /// What the user wrote about themselves in AFH on a computer (About you, custom instructions): it comes with the
+  /// account's set, and the chats on this phone know it too.
+  Map<String, dynamic> get about {
+    try {
+      final v = jsonDecode(_p.getString('set.about') ?? '{}');
+      return v is Map ? Map<String, dynamic>.from(v) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   /// Things the user asked the assistant to remember, added to every chat.
   List<String> get memory => _p.getStringList('memory') ?? const [];
   set memory(List<String> v) => put('memory', v);

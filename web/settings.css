@@ -832,3 +832,21 @@ button.conn-step:hover { background: var(--panel-2); border-color: var(--border-
 .sync-dev.me { background: color-mix(in srgb, var(--sy) 14%, transparent); color: var(--text); }
 .sync-dev.wait { opacity: 0.6; }
 .sync-strip > .btn { flex: none; align-self: center; }
+
+/* Sync, the one place (the account window, 1.74) */
+.sync-card { margin: 6px 16px 12px; padding: 4px 0 12px; border: 1px solid var(--border); border-radius: 14px; --sy: var(--accent); }
+.sync-card[data-state="synced"] { --sy: var(--ok, #3fb950); }
+.sync-card[data-state="waiting"] { --sy: var(--warn, #d29922); }
+.sync-card[data-state="error"] { --sy: var(--err, #f85149); }
+.sync-card[data-state="off"] { --sy: var(--text-3, #888); }
+.sync-card > .row { border: 0; }
+.sync-card > .row .rl b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: var(--sy); }
+.sync-card .sync-devices { margin: 0 16px 10px; }
+.sync-what { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 2px 14px; margin: 0 16px; }
+.sync-card[data-state="off"] .sync-what { opacity: 0.55; }
+.sync-item { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; }
+.sync-item svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--sy); }
+.sync-item span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sync-item b { font-size: 13px; font-weight: 600; }
+.sync-item small { font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.sync-fine { margin: 8px 16px 0; font-size: 12px; line-height: 1.5; color: var(--text-3, var(--text-2)); }

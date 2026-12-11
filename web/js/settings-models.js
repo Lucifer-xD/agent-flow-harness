@@ -345,10 +345,10 @@ export async function modelsPane(pane, ctx, opts = {}) {
       const others = (st.devices || []).filter((d) => !d.me);
       const ready = (st.devices || []).filter((d) => d.ready || d.me).length;
       const words = {
-        signedOut: ["One set on all your devices", "Sign in to your AFH account, and the providers, models and model choices you set here are on your phone and your other computers by themselves. No codes."],
-        off: ["Sync is off for your account", "Each device keeps its own providers. Turn Sync on in the AFH account (on your phone: You → Account) to make them one set."],
+        signedOut: ["The same on all your devices", "Sign in to your AFH account, and the providers, models and model choices you set here are on your phone and your other computers by themselves. Nothing to press."],
+        off: ["Sync is off for your account", "Each device keeps its own providers. Turn Sync on in your AFH account to make them one set."],
         waiting: ["Waiting for one of your devices", "This computer joined your account's set. It is locked with a key only your devices hold: open AFH on a device that already has it once, and everything arrives here."],
-        error: ["Couldn't sync just now", st.error || "AFH tries again by itself in a minute."],
+        error: ["Couldn't sync just now", st.error || "AFH tries again by itself in a few seconds."],
         synced: [others.length ? `The same on ${ready} of your devices` : "Ready for your other devices", others.length
           ? "Add, remove, switch off or sign in anywhere: every device follows in seconds. Keys travel locked; the AFH server never sees them."
           : "Sign in to the same AFH account on your phone or another computer: these providers and models are there by themselves."],
@@ -358,13 +358,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
         el(`span.sync-dev${d.me ? ".me" : ""}${d.ready || d.me ? "" : ".wait"}`, { title: d.me ? "This computer" : d.ready ? "In sync" : "Waiting for the key" }, ico(d.kind === "phone" ? "phone" : "monitor"), el("span", d.name))));
       const act = st.status === "signedOut"
         ? el("button.btn.sm.primary", { on: { click: () => document.getElementById("btn-account")?.click() } }, "Sign in")
-        : st.status === "off" ? null
-        : el("button.btn.sm", { title: "Look now", on: { click: async (e) => {
-          e.currentTarget.disabled = true;
-          box.dataset.state = "loading";
-          fill(await api.post("/api/sync/now").catch((err) => ({ status: "error", error: err.message, devices: st.devices })));
-          if (pane.isConnected) reload();
-        } } }, ico("refresh"), "Sync now");
+        : el("button.btn.sm.ghost", { title: "Everything that is in sync, in one place", on: { click: () => document.getElementById("btn-account")?.click() } }, st.status === "off" ? "Open the account" : "What's in sync");
       box.replaceChildren(el("span.sync-ico", ico(st.status === "synced" ? "check" : st.status === "waiting" ? "clock" : st.status === "error" ? "alert" : "refresh")),
         el("div.sync-text", el("b", words[0]), el("small", words[1]), st.devices?.length ? chips : null), act);
     };

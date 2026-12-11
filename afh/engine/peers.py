@@ -184,7 +184,7 @@ def info(engine: "Engine") -> dict:
     comp = cloud.load().get("computer") or {}
     return {"name": comp.get("name") or platform.node(), "version": __version__, "os": f"{platform.system()} {platform.release()}".strip(),
             "accept": cfg["accept"], "mode": cfg["mode"], "tools": names, "running": sum(1 for sid in engine.runs if _peer_meta(engine, sid)),
-            "models": _desk_models(engine), **({"agent": {"name": profile()["name"]}} if hosts_agent(engine) else {})}
+            "models": _desk_models(engine), **({"agent": {"name": profile()["name"], "born": profile().get("born") or 0}} if hosts_agent(engine) else {})}
 
 
 def hosts_agent(engine: "Engine") -> bool:
@@ -222,16 +222,33 @@ async def adopt(engine: "Engine") -> None:
                 log.info("the Rafiq on %s joined the account", row.get("id"))
         except Exception as exc:  # a line that is down, an AFH there too old to link: next time
             log.info("adopt: line %s: %s", row.get("id"), exc)
-    if (cfg.get("tasks") or {}).get("agent") or main_thread(engine, create=False):
-        return  # the user picked where their Rafiq lives, or it lives here
+    tasks_ = cfg.get("tasks") or {}
+    where = str(tasks_.get("agent") or "")
+    if tasks_.get("agentPicked") or (where and where != HOME_SELF):
+        return  # the user said where their Rafiq lives, or this computer already follows one somewhere else
     try:
+        if not (await account_prefs()).get("sync", True):
+            return  # Sync is off for the account: each device keeps its own
         rows = await computers()
     except PeerError:
         return
     hosts = [c for c in rows if c.get("online") and (c.get("info") or {}).get("agent")]
-    if len(hosts) == 1:
-        set_agent(hosts[0]["id"])
-        log.info("this computer's Rafiq is now the one on %s", hosts[0].get("name"))
+    if not hosts:
+        return
+    # One account, one Rafiq: the one that has been with the user the longest. A computer whose own Rafiq is younger
+    # (one that was born because its page was opened before the account's was found) shows the account's instead;
+    # its own conversation is kept, and comes back when the user picks "This computer" in Rafiq's settings.
+    first = min(hosts, key=lambda c: (int(((c.get("info") or {}).get("agent") or {}).get("born") or 0), str(c.get("id"))))
+    theirs = int(((first.get("info") or {}).get("agent") or {}).get("born") or 0)
+    mine = int(profile().get("born") or 0) if main_thread(engine, create=False) else None
+    if mine is not None and mine <= theirs:
+        return  # this computer's is the older one: the others come to it
+    set_agent(first["id"], moved={"to": first.get("name") or "", "at": now_ms()} if mine is not None else None)
+    log.info("this computer's Rafiq is now the one on %s", first.get("name"))
+    try:
+        engine.publish(event("agent.home", None, home=first["id"], name=first.get("name") or ""))
+    except Exception:  # noqa: BLE001 - no window to tell
+        pass
 
 
 def _peer_meta(engine: "Engine", sid: str) -> dict | None:
@@ -995,7 +1012,36 @@ LOOK = {
     "met": False,                               # the first-time Meet card was done or skipped
     "avatar": "",                               # a face of its own: an SVG it drew, or a real picture (data:image/webp), "" = the built-in one
     "character": "",                            # a few words on who it is now ("a sleepy orange cat"), shown under its name
+    "moves": {},                                # a face of its own, alive: how it moves in each state (MOVE_STATES), and its trail
 }
+# A face of its own (a picture, a drawing) has no rig the page can pose, so the character says how its whole figure moves,
+# moment by moment. The same names are played on the Windows page (web/js/agent.js MOVES) and on the phone
+# (app/lib/ui/rafiq_moves.dart): one vocabulary, three places, kept in step by tests/test_rafiq_moves.py.
+MOVE_LOOPS = ("still", "breathe", "bob", "sway", "hover", "fly", "float", "hop", "bounce", "wobble", "shiver", "nod", "tilt", "lean",
+              "pace", "spin", "pulse", "droop", "dash", "orbit")
+MOVE_ONCE = ("jump", "loop", "twirl", "zoom", "wave", "flip", "shake", "sag", "burst", "bow")
+MOVE_TRAILS = ("none", "jet", "sparkles", "bubbles", "smoke", "hearts", "stars")
+MOVE_STATES = {  # the moment -> what may be played in it
+    "idle": MOVE_LOOPS, "listen": MOVE_LOOPS, "think": MOVE_LOOPS, "work": MOVE_LOOPS, "talk": MOVE_LOOPS, "wait": MOVE_LOOPS, "sleep": MOVE_LOOPS,
+    "joy": MOVE_ONCE, "oops": MOVE_ONCE, "hello": MOVE_ONCE, "trail": MOVE_TRAILS,
+}
+MOVE_WHEN = {
+    "idle": "nothing is happening and the user is just there", "listen": "the user is writing to you", "think": "you are thinking of what to say",
+    "work": "you are doing a step of a task", "talk": "your words are appearing", "wait": "you asked the user something and wait for the answer",
+    "sleep": "you are asleep or cannot be reached", "joy": "something went well (played once)", "oops": "something failed (played once)",
+    "hello": "the user opens your page or pokes you (played once: your signature move)", "trail": "what follows you as you move",
+}
+
+
+def clean_moves(raw: Any) -> dict:
+    """The moves that are real names, each for a moment that exists."""
+    if not isinstance(raw, dict):
+        return {}
+    return {k: str(v) for k, v in raw.items() if k in MOVE_STATES and str(v) in MOVE_STATES[k]}
+
+
+def moves_missing(moves: dict) -> list[str]:
+    return [k for k in MOVE_STATES if k not in moves]
 PERSONAS = ("cheerful", "lazy", "shy", "calm", "mischief", "kind", "robot", "jelly", "floaty", "dreamy", "curious", "wise", "groove", "proud",
             "hype", "sweet", "sporty")
 LOOK_CHOICES = {"face": ("plate", "bare"), "eyes": ("pill", "round", "dot", "happy"), "mouth": ("smile", "open", "none"),
@@ -1029,6 +1075,8 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
             out[k] = v
         elif k == "character" and isinstance(v, str):
             out[k] = " ".join(v.split())[:120]
+        elif k == "moves":
+            out[k] = clean_moves(v)
     # a look kept by an older AFH: the star on top is gone, and colours nobody chose become today's
     if out.get("extra") not in LOOK_CHOICES["extra"]:
         out["extra"] = LOOK["extra"]
@@ -1047,7 +1095,8 @@ SVG_ATTRS = {"d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2",
              "clip-path", "mask", "fill-rule", "clip-rule", "font-size", "font-weight", "font-family", "text-anchor", "dominant-baseline",
              "spreadmethod", "preserveaspectratio", "transform-origin"}
 SVG_MAX = 40000
-SVG_PARTS = {"body", "eyes", "eye", "mouth", "cheek", "ear", "tail", "arm", "wing", "hair", "hat", "glow", "brow"}
+SVG_PARTS = {"body", "eyes", "eye", "mouth", "cheek", "ear", "tail", "arm", "wing", "hair", "hat", "glow", "brow",
+             "arm-l", "arm-r", "wing-l", "wing-r", "ear-l", "ear-r", "flame"}  # the second row moves with its character (agent.css, 1.74)
 
 
 def clean_svg(text: str) -> str:
@@ -2812,7 +2861,20 @@ IDENTITY_RULES = (
     "<g class=\"body\">, its two eyes each with class=\"eye\" inside <g class=\"eyes\">, its mouth with class=\"mouth\". Flat shapes "
     "(path, circle, ellipse, rect, polygon) in solid fills, two or three tones, no gradients, gloss or shadows; keep the top-right corner (x > 85, y < 35) free for "
     "the badges the page draws. No text, images, scripts, styles or links. Use colours that suit the character and set body / body2 to "
-    "its two main colours so the page around it matches."
+    "its two main colours so the page around it matches. More parts move when you mark them: class=\"arm-l\" and \"arm-r\" "
+    "(they wave), \"wing-l\" and \"wing-r\" (they beat while you hover or fly), \"tail\" (it wags), \"ear-l\" and \"ear-r\" (they "
+    "twitch), \"flame\" (it shows only while you are in the air)."
+)
+MOVES_RULES = (
+    "You are alive on the user's screen, in every moment: a face of your own is never a still picture. Whenever you take a picture or "
+    "draw a face, also give `moves`: how THIS character moves in each moment. Think of who it is and what it would really do, then pick "
+    "one for every moment. " +
+    " ".join(f"`{k}` ({MOVE_WHEN[k]}): {', '.join(v)}." for k, v in MOVE_STATES.items()) +
+    " Examples of thinking it through: a hero who flies hovers when idle, leans in to listen, orbits while thinking, dashes while "
+    "working, flies a loop for joy, sags when it fails, zooms in to say hello, with a jet trail; a sleepy cat breathes, tilts its head "
+    "to listen, sways while thinking, paces at work, hops for joy, droops asleep, with no trail; a ghost floats, with sparkles. No two "
+    "moments need the same move, and what suits one character is wrong for another. Also set `persona` (how lively you are between "
+    "moments) and `character` to match."
 )
 
 
@@ -2835,7 +2897,7 @@ class IdentityTool:
             "background); or just their full name, with where they are from (\"Elsa, Frozen (2013 film)\"), and it is looked up for "
             "you. Then tell the user where the picture came from and offer to try another if it is not the one they meant. The "
             "picture stays on the user's own devices as your face.\n"
-            "A drawing (`avatar`) is only for a character of your own that does not exist anywhere. " + IDENTITY_RULES
+            "A drawing (`avatar`) is only for a character of your own that does not exist anywhere. " + IDENTITY_RULES + "\n" + MOVES_RULES
         ),
         parameters={
             "type": "object",
@@ -2846,6 +2908,9 @@ class IdentityTool:
                 "picture": {"type": "string", "description": "change: a real picture as your face: an https address of the picture itself, the path of a picture file, or the full name of who or what to look like."},
                 "avatar": {"type": "string", "description": "change: the whole <svg viewBox=\"0 0 120 120\">…</svg> of a face you draw yourself."},
                 "look": {"type": "object", "description": "change: look keys to set, e.g. {\"body\": \"#ff9a3d\", \"body2\": \"#ffd36e\", \"motion\": \"calm\"}."},
+                "moves": {"type": "object", "description": "change: how your character moves in every moment. Required with picture or avatar: all of "
+                          + ", ".join(MOVE_STATES) + ".",
+                          "properties": {k: {"type": "string", "enum": list(v)} for k, v in MOVE_STATES.items()}},
             },
             "required": ["action"],
         },
@@ -2859,11 +2924,14 @@ class IdentityTool:
         p = profile()
         if action == "show":
             look = {k: v for k, v in p["look"].items() if k != "avatar"}
+            still = bool(p["look"]["avatar"]) and moves_missing(p["look"].get("moves") or {})
             return ToolResult(json.dumps({"name": p["name"], "own_face": bool(p["look"]["avatar"]), "look": look}, ensure_ascii=False)
-                              + "\nChoices: " + json.dumps(LOOK_CHOICES))
+                              + "\nChoices: " + json.dumps(LOOK_CHOICES)
+                              + (f"\nYour face does not move yet in: {', '.join(still)}. Give `moves` for them (change), chosen for who you are."
+                                 if still else ""))
         name = " ".join(str(input.get("name") or "").split())[:40] or None
         if action == "reset":
-            look = {**LOOK, "met": True}
+            look = {**LOOK, "met": True, "moves": {}}
             set_profile(name=name, look=look)
             self.engine.publish(event("agent.identity", None, name=name or p["name"]))
             return ToolResult(f"Back to the built-in face{', now called ' + name if name else ''}. The user sees it now.")
@@ -2881,6 +2949,28 @@ class IdentityTool:
         if input.get("character") is not None:
             patch["character"] = str(input.get("character") or "")
         notes = []
+        raw_moves = input.get("moves") if input.get("moves") is not None else patch.pop("moves", None)
+        if isinstance(raw_moves, str):
+            try:
+                raw_moves = json.loads(raw_moves)
+            except ValueError:
+                raw_moves = None
+        new_face = bool(str(input.get("picture") or "").strip()) or input.get("avatar") not in (None, "")
+        if raw_moves is not None or new_face:
+            given = raw_moves if isinstance(raw_moves, dict) else {}
+            moves = clean_moves(given)
+            wrong = [f"{k}: {given[k]}" for k in given if k not in moves]
+            if not new_face:
+                moves = {**p["look"].get("moves", {}), **moves}  # a change of one moment keeps the others
+            lacking = moves_missing(moves) if new_face else []
+            if wrong or lacking:  # said before any picture is fetched: nothing has changed yet
+                return ToolResult(
+                    ("A character is not a still picture: it moves in every moment, and you have not said how. " if lacking else "")
+                    + (f"Missing from moves: {', '.join(lacking)}. " if lacking else "")
+                    + (f"Not names of moves: {'; '.join(wrong)}. " if wrong else "")
+                    + "Call again with the same change and a complete `moves`, chosen for who this character is. "
+                    + " ".join(f"{k} ({MOVE_WHEN[k]}): {', '.join(v)}." for k, v in MOVE_STATES.items()), is_error=True)
+            patch["moves"] = moves
         if str(input.get("picture") or "").strip():
             try:
                 face, one, two, source = await picture_face(str(input["picture"]))
@@ -2969,8 +3059,17 @@ async def overview(engine: "Engine", fresh: bool = False) -> dict:
     return {"signedIn": signed, "me": {"id": comp.get("id"), "name": comp.get("name")} if signed else None, "computers": rows,
             "error": _seen["error"] if signed else "", "tasks": config(), "agent": agent if any(c["id"] == agent for c in rows) else "",
             "sent": [public(t) for t in reversed(tasks()[-80:])], "incoming": incoming(engine), "workspace": str(workspace()),
+            "moved": (cfg.get("tasks") or {}).get("agentMoved") or None, "own": bool(main_thread(engine, create=False)),
             "home": where if known else HOME_SELF, "self": {**info(engine), "id": (cloud.load().get("computer") or {}).get("id") or ""}, "lines": lines,
             "sync": bool((_seen.get("prefs") or {}).get("sync", True)) if signed else False}
+
+
+async def account_prefs(fresh: bool = False) -> dict:
+    """The account's own choices (Sync on or off), asked from the AFH server at most twice a minute."""
+    if fresh or not _seen.get("prefs") or time.time() - _seen.get("prefsAt", 0) > 30:
+        _seen["prefs"] = await call("GET", "/relay/api/prefs", timeout=15)
+        _seen["prefsAt"] = time.time()
+    return _seen["prefs"] or {}
 
 
 async def set_sync(on: bool) -> dict:
@@ -2980,10 +3079,16 @@ async def set_sync(on: bool) -> dict:
     return _seen["prefs"]
 
 
-def set_agent(cid: str) -> None:
-    """Which of the account's computers the user calls their agent: where a task goes when none is named."""
+def set_agent(cid: str, picked: bool = False, moved: dict | None = None) -> None:
+    """Which of the account's computers the user calls their agent: where a task goes when none is named.
+    `picked`: the user chose it themselves, so it stays (adopt never moves it). `moved`: this computer had a Rafiq
+    of its own and now shows the account's; the page says so once."""
     cfg = cloud.load()
-    cfg["tasks"] = {**(cfg.get("tasks") or {}), "agent": str(cid or "")}
+    tasks_ = {**(cfg.get("tasks") or {}), "agent": str(cid or ""), "agentPicked": bool(picked)}
+    tasks_.pop("agentMoved", None)
+    if moved:
+        tasks_["agentMoved"] = moved
+    cfg["tasks"] = tasks_
     cloud.save(cfg)
 
 

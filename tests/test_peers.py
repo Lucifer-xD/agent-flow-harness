@@ -18,6 +18,11 @@ LAPTOP = {"id": "c_laptop", "name": "Laptop"}
 SERVER = {"id": "c_server", "name": "Server", "online": True, "lastSeen": 0, "version": "1"}
 
 
+# a face of its own comes with how it moves in every moment (1.74, tests/test_rafiq_moves.py)
+ALIVE = {"idle": "breathe", "listen": "tilt", "think": "sway", "work": "pace", "talk": "nod", "wait": "tilt", "sleep": "droop",
+         "joy": "jump", "oops": "sag", "hello": "wave", "trail": "none"}
+
+
 @pytest.fixture
 def account(home, monkeypatch):  # noqa: F811
     """This computer is on an AFH account, and the relay is a function call away."""
@@ -848,7 +853,7 @@ def test_a_real_picture_becomes_its_face(account, tmp_path):
     # a photo: cut square, round corners, the page takes its colour
     photo = tmp_path / "photo.jpg"
     Image.new("RGB", (900, 600), (30, 120, 220)).save(photo)
-    r = asyncio.run(tool.run(ctx, {"action": "change", "picture": str(photo), "character": "the sea"}))
+    r = asyncio.run(tool.run(ctx, {"action": "change", "picture": str(photo), "character": "the sea", "moves": ALIVE}))
     assert not r.is_error and "real picture from photo.jpg" in r.text
     look = peers.profile()["look"]
     assert look["avatar"].startswith(peers.PICTURE) and look["preset"] == "" and look["character"] == "the sea"
@@ -873,8 +878,8 @@ def test_a_real_picture_becomes_its_face(account, tmp_path):
     assert peers.clean_picture("data:image/png;base64,AAAA") == "" and peers.clean_picture(peers.PICTURE + "not-a-picture") == ""
     assert peers.clean_look({"avatar": "data:image/svg+xml;base64,PHN2Zy8+"}, peers.LOOK)["avatar"] == ""
     # a page instead of a picture, an address on this computer, a name nobody has a picture of: said, nothing changed
-    assert asyncio.run(tool.run(ctx, {"action": "change", "picture": "http://127.0.0.1:1/x.png"})).is_error
-    assert asyncio.run(tool.run(ctx, {"action": "change", "picture": str(tmp_path / "missing.png")})).is_error
+    assert asyncio.run(tool.run(ctx, {"action": "change", "picture": "http://127.0.0.1:1/x.png", "moves": ALIVE})).is_error
+    assert asyncio.run(tool.run(ctx, {"action": "change", "picture": str(tmp_path / "missing.png"), "moves": ALIVE})).is_error
     assert peers.profile()["look"]["avatar"] == look["avatar"]
 
 
@@ -885,14 +890,14 @@ def test_the_agent_changes_its_own_face_and_name_when_asked(account, tmp_path):
     cat = ('<svg viewBox="0 0 120 120"><g class="body"><ellipse cx="60" cy="68" rx="44" ry="40" fill="#ff9a3d"/>'
            '<g class="eyes"><ellipse class="eye" cx="45" cy="62" rx="5" ry="7"/><ellipse class="eye" cx="75" cy="62" rx="5" ry="7"/></g>'
            '<path class="mouth" d="M54 80 Q60 86 66 80" stroke="#552" fill="none"/></g></svg>')
-    r = asyncio.run(tool.run(ctx, {"action": "change", "name": "Mishmish", "character": "a sleepy orange cat", "avatar": cat,
+    r = asyncio.run(tool.run(ctx, {"action": "change", "name": "Mishmish", "character": "a sleepy orange cat", "avatar": cat, "moves": ALIVE,
                                    "look": {"body": "#ff9a3d", "body2": "#ffd36e", "eyes": "laser", "met": False, "bogus": 1}}))
     assert not r.is_error and "Mishmish" in r.text and "Not kept: met, bogus, eyes" in r.text
     p = peers.profile()
     assert p["name"] == "Mishmish" and p["look"]["character"] == "a sleepy orange cat" and p["look"]["body"] == "#ff9a3d"
     assert p["look"]["avatar"].startswith("<svg") and 'class="eye"' in p["look"]["avatar"]
     assert "Mishmish" in asyncio.run(tool.run(ctx, {"action": "show"})).text
-    assert asyncio.run(tool.run(ctx, {"action": "change", "avatar": "<svg><script/></svg>"})).is_error
+    assert asyncio.run(tool.run(ctx, {"action": "change", "avatar": "<svg><script/></svg>", "moves": ALIVE})).is_error
     assert asyncio.run(tool.run(ctx, {"action": "change"})).is_error
     assert not asyncio.run(tool.run(ctx, {"action": "reset"})).is_error
     p = peers.profile()
@@ -1049,9 +1054,10 @@ def test_one_account_one_rafiq_with_nothing_linked_by_hand(account, tmp_path, mo
     monkeypatch.setattr(peers, "call", call)
     monkeypatch.setattr(peers, "computers", computers)
     monkeypatch.setitem(peers._adopted, "at", 0.0)
+    monkeypatch.setitem(peers._seen, "prefs", None)  # whatever an earlier look at the account remembered
     asyncio.run(peers.adopt(e))
     # the Rafiq on the line joined this account (this computer approved its code), and became this computer's Rafiq
-    assert asked == [("GET", "/api/cloud"), ("POST", "/api/cloud/link"), ("POST", "/relay/api/link/AB12-CD34/approve")]
+    assert asked == [("GET", "/api/cloud"), ("POST", "/api/cloud/link"), ("POST", "/relay/api/link/AB12-CD34/approve"), ("GET", "/relay/api/prefs")]
     assert peers.home() == "c_server"
     # where the user picked one, it stays
     peers.set_agent("c_other")
@@ -1145,3 +1151,54 @@ def test_a_session_moves_to_another_computer_and_back_as_one_session(account, tm
     assert [m.get("text") for m in laptop.store.list_messages(sid)][-2] == "now add c"
     assert "movedTo" not in laptop.store.get_session(sid)["metadata"]["afh"]
     assert server.store.get_session(there["id"])["metadata"]["afh"]["movedTo"]["name"] == "Laptop"
+
+
+# ---- one account, one Rafiq --------------------------------------------------------------------------------------
+
+
+def _adopt(e, monkeypatch, rows, prefs=None):
+    async def computers(details=True):
+        return rows
+
+    async def account_prefs(fresh=False):
+        return prefs or {"sync": True}
+
+    monkeypatch.setattr(peers, "computers", computers)
+    monkeypatch.setattr(peers, "account_prefs", account_prefs)
+    monkeypatch.setitem(peers._adopted, "at", 0.0)
+    asyncio.run(peers.adopt(e))
+
+
+def test_a_younger_rafiq_born_by_accident_gives_way_to_the_accounts(account, monkeypatch):
+    e = make_engine(FakeProvider([]))
+    sid = peers.main_thread(e)  # this computer's page was opened before the account's Rafiq was found
+    born = peers.profile()["born"]
+    server = {"id": "c_server", "name": "My server", "online": True, "info": {"accept": True, "agent": {"name": "Rafiq", "born": born - 86_400_000}}}
+    told = []
+    monkeypatch.setattr(e, "publish", lambda ev: told.append(ev["type"]))
+    peers.set_agent("self")  # as an older version left it, with nothing picked by the user
+    _adopt(e, monkeypatch, [server])
+    assert peers.home() == "c_server"
+    assert "agent.home" in told
+    assert e.store.get_session(sid)  # its own conversation is kept
+    tasks_ = cloud.load()["tasks"]
+    assert tasks_["agentMoved"]["to"] == "My server" and tasks_["agentPicked"] is False
+    # the user says "this computer": it stays, whatever the account has
+    peers.set_agent("self", picked=True)
+    _adopt(e, monkeypatch, [server])
+    assert peers.home() == "self" and "agentMoved" not in cloud.load()["tasks"]
+
+
+def test_the_older_rafiq_stays_and_sync_off_moves_nothing(account, monkeypatch):
+    e = make_engine(FakeProvider([]))
+    peers.main_thread(e)
+    born = peers.profile()["born"]
+    other = {"id": "c_new", "name": "New laptop", "online": True, "info": {"accept": True, "agent": {"name": "Rafiq", "born": born + 5000}}}
+    _adopt(e, monkeypatch, [other])
+    assert peers.home() == "self"  # this one has been with the user longer: the new laptop comes to it
+    assert peers.info(e)["agent"]["born"] == born
+    older = {"id": "c_old", "name": "Server", "online": True, "info": {"accept": True, "agent": {"name": "Rafiq"}}}  # an AFH that says no date
+    _adopt(e, monkeypatch, [older], prefs={"sync": False})
+    assert peers.home() == "self"
+    _adopt(e, monkeypatch, [older])
+    assert peers.home() == "c_old"

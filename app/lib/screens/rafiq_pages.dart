@@ -22,6 +22,7 @@ import '../ui/look.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_cast.dart';
 import '../ui/rafiq_face.dart';
+import '../ui/rafiq_moves.dart';
 import 'rafiq.dart';
 import 'pick.dart';
 import 'rafiq_more.dart';
@@ -1897,6 +1898,35 @@ class RafiqSettingsPage extends StatelessWidget {
                       ],
                     ),
                   ),
+                // a face of its own, alive: how its character moves in every moment. It picked these itself; any can be changed
+                if (look.avatar.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                    child: Text(t('How it moves, moment by moment. It chose these when it became this character; tap one to change it.'), style: T.small.copyWith(color: p.text3)),
+                  ),
+                  for (final (k, label) in const [
+                    ('idle', 'Idle'),
+                    ('listen', 'Listening'),
+                    ('think', 'Thinking'),
+                    ('work', 'Working'),
+                    ('talk', 'Talking'),
+                    ('wait', 'Waiting'),
+                    ('sleep', 'Asleep'),
+                    ('joy', 'Happy'),
+                    ('oops', 'Oops'),
+                    ('hello', 'Hello'),
+                    ('trail', 'Trail'),
+                  ])
+                    Tile(
+                      t(label),
+                      value: look.moves[k] == null ? t('Not set') : t(_moveName(look.moves[k]!)),
+                      arrow: true,
+                      onTap: () => actions(context, title: t(label), [
+                        for (final m in k == 'trail' ? moveTrails : (k == 'joy' || k == 'oops' || k == 'hello') ? moveOnce.keys : moveLoops.keys)
+                          Act(t(_moveName(m)), LucideIcons.sparkles, () => _set(context, {'look': {'moves': {...look.moves, k: m}}}), on: look.moves[k] == m),
+                      ]),
+                    ),
+                ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
                   child: Row(
@@ -2323,3 +2353,6 @@ class _DeskList extends StatelessWidget {
     );
   }
 }
+
+/// A move's name as the page writes it.
+String _moveName(String m) => m.isEmpty ? m : m[0].toUpperCase() + m.substring(1);

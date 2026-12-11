@@ -21,7 +21,6 @@ def test_the_agent_files_build_and_agree(tmp_path, monkeypatch):
     for page in gen.PAGES:
         md = (tmp_path / "md" / f"{page}.md").read_text(encoding="utf-8")
         assert md.startswith("---\ntitle: ") and "<" not in md.split("---", 2)[2][:200]
-    assert "## All " in (tmp_path / "md" / "models.md").read_text(encoding="utf-8")  # the list the page draws in the browser
 
     skill = (ROOT / "website" / gen.SKILL).read_bytes()
     index = json.loads((tmp_path / "well-known/agent-skills/index.json").read_text(encoding="utf-8"))

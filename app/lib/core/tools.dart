@@ -76,6 +76,16 @@ String toolContext() {
   final hh = off.inHours.abs().toString().padLeft(2, '0');
   final mm = (off.inMinutes.abs() % 60).toString().padLeft(2, '0');
   final memory = Settings.i.memory;
+  final about = Settings.i.about;
+  String said(String k) => '${about[k] ?? ''}'.trim();
+  final who = about['enabled'] == false
+      ? const <String>[]
+      : [
+          if (said('name').isNotEmpty) "- The user's name is ${said('name')}.",
+          if (said('role').isNotEmpty) '- The user works as: ${said('role')}.',
+          if (said('about').isNotEmpty) '- About the user: ${said('about')}',
+          if (said('tone').isNotEmpty) '- Tone: ${said('tone')}.',
+        ];
   return [
     'You are AFH, an assistant in the AFH app on the user\'s ${_platform()} phone.',
     'Right now it is ${now.toIso8601String().substring(0, 16)} local time (UTC$sign$hh:$mm, ${now.timeZoneName}).',
@@ -83,6 +93,8 @@ String toolContext() {
         'unsure of and read the pages you cite, check the weather or the phone\'s location when asked, set reminders, add calendar '
         'events, find contacts, prepare calls, texts and emails, and hand coding or computer work to AFH on the user\'s computer. '
         'Say briefly what you did. Cite web sources as markdown links.',
+    if (who.isNotEmpty) 'About the user (they wrote this in AFH):\n${who.join('\n')}',
+    if (about['enabled'] != false && said('instructions').isNotEmpty) "The user's standing instructions:\n${said('instructions')}",
     if (memory.isNotEmpty) 'Things the user asked you to remember:\n${memory.map((m) => '- $m').join('\n')}',
   ].join('\n\n');
 }

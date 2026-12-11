@@ -1486,3 +1486,88 @@ button.tg-reach:hover { transform: translateX(4px); border-color: #29a9eb; }
 .rq-gnote small { color: var(--text-2); line-height: 1.45; }
 .rq-gnote ol { margin: 0; padding-inline-start: 18px; font-size: 12.5px; line-height: 1.6; }
 .rq-gwait { max-width: 460px; margin: 4px auto 0; }
+
+/* ---- a face of its own, alive (1.74): the whole figure moves the way the character said it does in each moment
+   (look.moves; the names are peers.MOVE_LOOPS / MOVE_ONCE). Which move plays in which state is written by agent.js
+   (one small rule per pair). Only transform and opacity, and nothing runs when motion is calm or off. ---- */
+.ac-av.own > svg { transform-origin: 50% 92%; }
+@keyframes mv-breathe { 50% { transform: scale(1.025, 0.975); } }
+@keyframes mv-bob { 50% { transform: translateY(-3.5%); } }
+@keyframes mv-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes mv-hover { 0%, 100% { transform: translateY(-2%) rotate(-1.5deg); } 50% { transform: translateY(-9%) rotate(1.5deg); } }
+@keyframes mv-fly { 0%, 100% { transform: translate(-8%, -6%) rotate(-7deg); } 25% { transform: translate(0, -11%) rotate(0deg); } 50% { transform: translate(8%, -6%) rotate(7deg); } 75% { transform: translate(0, -2%) rotate(0deg); } }
+@keyframes mv-float { 0%, 100% { transform: translateY(-3%) rotate(-2deg); } 50% { transform: translateY(-10%) rotate(2deg); } }
+@keyframes mv-hop { 0%, 55%, 100% { transform: none; } 20% { transform: translateY(1.5%) scale(1.04, 0.95); } 38% { transform: translateY(-9%) scale(0.97, 1.04); } }
+@keyframes mv-bounce { 0%, 100% { transform: translateY(0) scale(1.06, 0.93); } 50% { transform: translateY(-10%) scale(0.96, 1.05); } }
+@keyframes mv-wobble { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes mv-shiver { 0%, 100% { transform: translateX(-1.2%); } 50% { transform: translateX(1.2%); } }
+@keyframes mv-nod { 0%, 100% { transform: none; } 50% { transform: translateY(2%) rotate(3deg) scale(1.01, 0.985); } }
+@keyframes mv-tilt { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(-6deg) translateY(-1%); } }
+@keyframes mv-lean { 0%, 100% { transform: scale(1.05) translateY(2%); } 50% { transform: scale(1.065) translateY(2.5%); } }
+@keyframes mv-pace { 0%, 100% { transform: translateX(-9%) rotate(-2deg); } 50% { transform: translateX(9%) rotate(2deg); } }
+@keyframes mv-spin { to { transform: rotateY(360deg); } }
+@keyframes mv-pulse { 50% { transform: scale(1.06); } }
+@keyframes mv-droop { 0%, 100% { transform: rotate(-9deg) translateY(4%) scale(1, 0.97); } 50% { transform: rotate(-9deg) translateY(5%) scale(1.01, 0.955); } }
+@keyframes mv-dash { 0%, 100% { transform: translateX(-6%) rotate(-5deg); } 50% { transform: translateX(6%) rotate(5deg); } }
+@keyframes mv-orbit { 0%, 100% { transform: translate(5%, -6%); } 25% { transform: translate(0, -11%); } 50% { transform: translate(-5%, -6%); } 75% { transform: translate(0, -1%); } }
+/* played once: joy, oops, hello */
+@keyframes mv1-jump { 20% { transform: translateY(2%) scale(1.06, 0.92); } 50% { transform: translateY(-18%) scale(0.96, 1.06); } 80% { transform: translateY(0) scale(1.04, 0.95); } }
+@keyframes mv1-loop { 0% { transform: translate(0, 0) rotate(0deg); } 25% { transform: translate(10%, -12%) rotate(-90deg); } 50% { transform: translate(0, -24%) rotate(-180deg); } 75% { transform: translate(-10%, -12%) rotate(-270deg); } 100% { transform: translate(0, 0) rotate(-360deg); } }
+@keyframes mv1-twirl { to { transform: rotateY(720deg); } }
+@keyframes mv1-zoom { 40% { transform: scale(1.38) translateY(4%); } 70% { transform: scale(0.96); } }
+@keyframes mv1-wave { 15%, 45%, 75% { transform: rotate(11deg); } 30%, 60%, 90% { transform: rotate(-11deg); } }
+@keyframes mv1-flip { to { transform: rotate(360deg); } }
+@keyframes mv1-shake { 10%, 50%, 90% { transform: translateX(-5%); } 30%, 70% { transform: translateX(5%); } }
+@keyframes mv1-sag { 30%, 70% { transform: translateY(5%) rotate(-7deg) scale(1.03, 0.93); } }
+@keyframes mv1-burst { 35% { transform: scale(1.3); } 60% { transform: scale(0.93); } 80% { transform: scale(1.05); } }
+@keyframes mv1-bow { 40%, 60% { transform: rotate(16deg) translateY(3%); } }
+.ac-av.own.once-jump > svg { animation: mv1-jump 0.7s cubic-bezier(0.3, 0.6, 0.4, 1) 1 !important; }
+.ac-av.own.once-loop > svg { animation: mv1-loop 1.2s cubic-bezier(0.45, 0, 0.55, 1) 1 !important; transform-origin: 50% 50%; }
+.ac-av.own.once-twirl > svg { animation: mv1-twirl 0.9s cubic-bezier(0.3, 0, 0.2, 1) 1 !important; }
+.ac-av.own.once-zoom > svg { animation: mv1-zoom 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 1 !important; }
+.ac-av.own.once-wave > svg { animation: mv1-wave 1.1s ease-in-out 1 !important; }
+.ac-av.own.once-flip > svg { animation: mv1-flip 0.8s cubic-bezier(0.45, 0, 0.55, 1) 1 !important; transform-origin: 50% 50%; }
+.ac-av.own.once-shake > svg { animation: mv1-shake 0.6s ease-in-out 1 !important; }
+.ac-av.own.once-sag > svg { animation: mv1-sag 1.4s ease-in-out 1 !important; }
+.ac-av.own.once-burst > svg { animation: mv1-burst 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 1 !important; }
+.ac-av.own.once-bow > svg { animation: mv1-bow 0.9s ease-in-out 1 !important; }
+/* what follows it: a jet only while it is in the air; the small things rise from under it while it is awake */
+.ac-av .trail { pointer-events: none; }
+.ac-av .t-jet { opacity: 0; transform-box: fill-box; transform-origin: 50% 0; transition: opacity 0.3s; }
+@keyframes mv-jet { from { transform: scaleY(0.72); } to { transform: scaleY(1.22); } }
+.ac-av .t-p > * { opacity: 0; transform-box: fill-box; transform-origin: center; animation: mv-rise 2.8s ease-out infinite; }
+.ac-av .t-p > :nth-child(2) { animation-delay: 0.55s; }
+.ac-av .t-p > :nth-child(3) { animation-delay: 1.1s; }
+.ac-av .t-p > :nth-child(4) { animation-delay: 1.65s; }
+.ac-av .t-p > :nth-child(5) { animation-delay: 2.2s; }
+@keyframes mv-rise { 0% { opacity: 0; transform: translateY(0) scale(0.4); } 18% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(-38px) scale(1); } }
+.ac-av.s-asleep .t-p > *, .ac-av:not([data-live]) .t-p > * { animation: none; }
+/* the parts a drawn character may mark: arms wave, wings beat in the air, a tail wags, ears twitch, a flame shows in the air */
+.ac-av .arm-l, .ac-av .arm-r, .ac-av .wing-l, .ac-av .wing-r, .ac-av .tail, .ac-av .ear-l, .ac-av .ear-r, .ac-av .flame { transform-box: fill-box; }
+.ac-av .arm-l { transform-origin: 85% 12%; }
+.ac-av .arm-r { transform-origin: 15% 12%; }
+.ac-av .wing-l { transform-origin: 100% 50%; }
+.ac-av .wing-r { transform-origin: 0 50%; }
+.ac-av .tail { transform-origin: 10% 90%; }
+.ac-av .ear-l, .ac-av .ear-r { transform-origin: 50% 100%; }
+.ac-av .flame { opacity: 0; transform-origin: 50% 0; transition: opacity 0.3s; }
+.ac-av.joy .arm-r, .ac-av.once-wave .arm-r, .ac-av.once-jump .arm-r, .ac-av.once-burst .arm-r { animation: rq-arm-r 0.36s ease-in-out 3 alternate; }
+.ac-av.joy .arm-l, .ac-av.once-jump .arm-l, .ac-av.once-burst .arm-l { animation: rq-arm-l 0.36s ease-in-out 3 alternate; }
+@keyframes rq-arm-r { to { transform: rotate(-58deg); } }
+@keyframes rq-arm-l { to { transform: rotate(58deg); } }
+@keyframes rq-wing-l { to { transform: rotate(22deg) scaleX(0.86); } }
+@keyframes rq-wing-r { to { transform: rotate(-22deg) scaleX(0.86); } }
+.ac-av[data-live].s-awake .tail, .ac-av[data-live].s-listen .tail { animation: rq-tail 1.7s ease-in-out infinite alternate; }
+@keyframes rq-tail { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+.ac-av.blink .ear-l { animation: rq-ear 0.26s ease-in-out; }
+.ac-av.boop .ear-r, .ac-av.nod .ear-r { animation: rq-ear 0.26s ease-in-out; }
+@keyframes rq-ear { 50% { transform: rotate(-12deg) scaleY(0.9); } }
+.ag-app[data-motion="calm"] .ac-av.own > svg, .ag-app[data-motion="calm"] .ac-av .trail *, .ag-app[data-motion="calm"] .ac-av .tail,
+#btn-agent.rq-btn[data-motion="calm"] .ac-av.own > svg { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ac-av.own > svg, .ac-av .trail *, .ac-av .tail { animation: none !important; } }
+
+/* the Look page: how a face of its own moves, moment by moment */
+.rq-moves { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px 12px; }
+.rq-move { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rq-move > span { font-size: 12px; font-weight: 600; color: var(--mut, var(--text-2)); }
+.rq-move > select { width: 100%; padding: 7px 10px; }

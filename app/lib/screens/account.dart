@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
+import '../core/sync.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/mark.dart';
@@ -176,7 +177,7 @@ class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Account.i, Hubs.i]),
+    listenable: Listenable.merge([Account.i, Hubs.i, OneSet.i]),
     builder: (context, _) {
       final p = context.p;
       final a = Account.i;
@@ -187,6 +188,40 @@ class AccountScreen extends StatelessWidget {
         slivers: [
           pad([
             if (a.error != null) Note(a.error!.message, icon: LucideIcons.cloudOff, color: p.warn, action: t('Try again'), onTap: a.refresh),
+            // Sync, the one place: signing in is the whole of it. Nothing to press, only this switch to turn it off
+            Group(
+              title: t('Sync'),
+              note: a.sync
+                  ? t('The same on every device signed in to this account, within seconds: your providers and models, the language, what you wrote about yourself, the vault, and one Rafiq with one conversation. A thread\'s work stays on the computer it runs on; you open it live from here.')
+                  : t('Off: each device keeps its own. Turn it on and everything is the same on all of them.'),
+              children: [
+                ToggleTile(t('Keep my devices in sync'), a.sync, (v) async {
+                  try {
+                    await a.setSync(v);
+                  } catch (e) {
+                    if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
+                  }
+                }, icon: LucideIcons.refreshCw),
+                if (a.sync)
+                  Tile(
+                    switch (OneSet.i.status) {
+                      'synced' => OneSet.i.others.isEmpty ? t('Ready for your other devices') : t('In sync on {} devices', OneSet.i.same),
+                      'waiting' => t('Waiting for one of your devices'),
+                      'error' => t("Couldn't sync just now"),
+                      _ => t('Looking for your other devices…'),
+                    },
+                    sub: switch (OneSet.i.status) {
+                      'waiting' => t('Your set is locked with a key only your devices hold. Open AFH once on a device that already has it, and everything arrives here.'),
+                      'error' => OneSet.i.error.isEmpty ? t('AFH tries again by itself in a moment.') : OneSet.i.error,
+                      _ => OneSet.i.devices.isEmpty ? null : [for (final d in OneSet.i.devices) '${d['name'] ?? ''}'].where((x) => x.isNotEmpty).join(' · '),
+                    },
+                    lead: Square(
+                      OneSet.i.status == 'synced' ? LucideIcons.circleCheck : OneSet.i.status == 'error' ? LucideIcons.circleAlert : LucideIcons.clock,
+                      color: OneSet.i.status == 'synced' ? p.good : OneSet.i.status == 'error' ? p.bad : p.warn,
+                    ),
+                  ),
+              ],
+            ),
             if (a.computers.isNotEmpty)
               Group(
                 title: t('Computers'),

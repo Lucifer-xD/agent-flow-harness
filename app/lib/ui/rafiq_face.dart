@@ -14,6 +14,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/rafiq.dart';
 import 'motion.dart';
 import 'rafiq_cast.dart';
+import 'rafiq_moves.dart';
 
 Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
 
@@ -101,6 +102,22 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
   late final _idle = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700));
   late final _lean = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
   late final _gaze = AnimationController.unbounded(vsync: this);
+  // a face of its own, alive: the clock its character's moves run on, and the one being played once
+  late final _clock = AnimationController(vsync: this, duration: const Duration(hours: 1));
+  late final _once = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  String _onceMove = '';
+  bool get _hasMoves => widget.look.avatar.isNotEmpty && widget.look.moves.isNotEmpty;
+
+  /// Plays the move its character has for joy, oops or hello. False when it has none (the built-in one plays).
+  bool _playOnce(String moment) {
+    final m = _hasMoves ? widget.look.moves[moment] : null;
+    if (m == null || !moveOnce.containsKey(m) || calmOf(context)) return false;
+    _onceMove = m;
+    _once.duration = Duration(milliseconds: moveOnce[m]!);
+    _once.forward(from: 0);
+    return true;
+  }
+
   Offset _look = Offset.zero, _from = Offset.zero;
   Timer? _next, _nextIdle;
   String _feelWhat = '', _mood = '', _move = '';
@@ -123,6 +140,10 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
     // born feeling something (a picture of it feeling, say): play it once
     final f = widget.feel;
     if (!_started && f != null && f.$1.isNotEmpty) _play(f.$1, f.$2);
+    if (!_started && widget.idle && widget.state != 'asleep' && widget.state != 'lost') {
+      // the page just opened: its signature move, once
+      Timer(const Duration(milliseconds: 450), () => mounted ? _playOnce('hello') : null);
+    }
     _started = true;
   }
 
@@ -130,15 +151,16 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
   void didUpdateWidget(RafiqFace old) {
     super.didUpdateWidget(old);
     if (old.joy != widget.joy && widget.state != 'asleep') {
-      _hop.forward(from: 0);
+      if (!_playOnce('joy')) _hop.forward(from: 0);
       Tap.light();
     }
+    if (old.state != 'lost' && widget.state == 'lost') _playOnce('oops');
     final f = widget.feel;
     if (f != null && f.$3 != old.feel?.$3 && f.$1.isNotEmpty && widget.state != 'asleep' && widget.state != 'lost') _play(f.$1, f.$2);
     if (old.lean != widget.lean) {
       calmOf(context) ? _lean.value = widget.lean : _lean.animateTo(widget.lean, curve: Curves.easeOutBack);
     }
-    if (old.state != widget.state || old.alive != widget.alive || old.idle != widget.idle || old.look.persona != widget.look.persona) _run();
+    if (old.state != widget.state || old.alive != widget.alive || old.idle != widget.idle || old.look.persona != widget.look.persona || old.look.key != widget.look.key) _run();
   }
 
   void _play(String what, double strength) {
@@ -171,6 +193,11 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
     } else {
       _think.stop();
       _think.value = 0;
+    }
+    if (_hasMoves && widget.alive && !calm) {
+      if (!_clock.isAnimating) _clock.repeat();
+    } else {
+      _clock.stop();
     }
     _next?.cancel();
     if (widget.alive && awake && !calm) _blinkLater();
@@ -211,11 +238,19 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
   void dispose() {
     _next?.cancel();
     _nextIdle?.cancel();
-    for (final c in [_breath, _blink, _hop, _think, _feel, _idle, _lean, _gaze]) {
+    for (final c in [_breath, _blink, _hop, _think, _feel, _idle, _lean, _gaze, _clock, _once]) {
       c.dispose();
     }
     super.dispose();
   }
+
+  /// A real picture it took as its face (who it was asked to look like), or a face it drew.
+  Widget _ownFace(double s, double talk) => Padding(
+    padding: EdgeInsets.all(s * (.04 - .012 * talk)), // no mouth of its own to move: it swells a little with each word
+    child: widget.look.avatar.startsWith('data:image/')
+        ? Image.memory(facePicture(widget.look.avatar) ?? kTransparentImage, width: s, height: s, fit: BoxFit.contain, alignment: Alignment.bottomCenter, gaplessPlayback: true, filterQuality: FilterQuality.medium)
+        : SvgPicture.string(widget.look.avatar, width: s, height: s, fit: BoxFit.contain, placeholderBuilder: (_) => SizedBox(width: s, height: s)),
+  );
 
   void _drag(Offset local) {
     final s = widget.size;
@@ -235,7 +270,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
     final own = widget.look.avatar.isNotEmpty;
     Widget body = RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge([_blink, _hop, _think, _feel, _idle, _lean, ?widget.talk]),
+        animation: Listenable.merge([_blink, _hop, _think, _feel, _idle, _lean, _clock, _once, ?widget.talk]),
         builder: (_, _) {
           final hop = _hop.isAnimating ? _hop.value : 0.0;
           // a hop: down a little, up high, land, settle
@@ -363,21 +398,38 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
           final lean = _lean.value;
           if (widget.gaze != null) glance = Offset.lerp(glance, widget.gaze!, math.min(1.0, lean.abs() + .3))!;
           final scale = 1 + grow + .05 * lean;
+          // a face of its own: where its character's move puts it right now (rafiq_moves.dart)
+          var pose = Pose.rest;
+          var moment = '';
+          final seconds = _clock.value * 3600;
+          if (_hasMoves && _clock.isAnimating) {
+            moment = momentOf(widget.state, listening: lean > .1, talking: talk > .05, act: widget.act);
+            pose = _once.isAnimating ? oncePose(_onceMove, _once.value) : loopPose(widget.look.moves[moment] ?? 'still', seconds);
+          }
+          final trail = _hasMoves ? (widget.look.moves['trail'] ?? 'none') : 'none';
           return Transform.translate(
-            offset: Offset(dx * s / 120, -up * s * .2 + lean * s * .03),
+            offset: Offset(dx * s / 120 + pose.dx * s, -up * s * .2 + lean * s * .03 + pose.dy * s),
             child: Transform(
-              alignment: Alignment.bottomCenter,
+              alignment: pose.mid ? Alignment.center : Alignment.bottomCenter,
               transform: Matrix4.identity()
-                ..rotateZ(rot)
-                ..scaleByDouble((1 + squash) * scale * flip, (1 - squash) * scale, 1, 1),
-              child: own
-                  ? Padding(
-                      padding: EdgeInsets.all(s * (.04 - .012 * talk)), // a face it drew itself has no mouth to move: it swells a little with each word
-                      // a real picture it took as its face (who it was asked to look like), or a face it drew
-                      child: widget.look.avatar.startsWith('data:image/')
-                          ? Image.memory(facePicture(widget.look.avatar) ?? kTransparentImage, width: s, height: s, fit: BoxFit.contain, alignment: Alignment.bottomCenter, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => SizedBox(width: s, height: s))
-                          : SvgPicture.string(widget.look.avatar, width: s, height: s, fit: BoxFit.contain, placeholderBuilder: (_) => SizedBox(width: s, height: s)),
+                ..setEntry(3, 2, pose.turn == 0 ? 0 : .0012)
+                ..rotateZ(rot + pose.rot)
+                ..rotateY(pose.turn)
+                ..scaleByDouble((1 + squash) * scale * flip * pose.sx, (1 - squash) * scale * pose.sy, 1, 1),
+              child: own && trail != 'none' && _clock.isAnimating
+                  ? Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: TrailPainter(trail, seconds, air: moveAir.contains(widget.look.moves[moment]), awake: widget.state != 'asleep' && widget.state != 'lost'),
+                          ),
+                        ),
+                        _ownFace(s, talk),
+                      ],
                     )
+                  : own
+                  ? _ownFace(s, talk)
                   : CustomPaint(
                       size: Size.square(s),
                       painter: _BodyPainter(

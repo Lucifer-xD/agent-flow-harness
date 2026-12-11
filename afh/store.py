@@ -414,6 +414,11 @@ def load_settings() -> dict:
         return _move_to_one(_retire_interface(_merge_defaults(saved, DEFAULT_SETTINGS)), fresh)
 
 
+def default_settings() -> dict:
+    """The settings of an AFH that was just installed."""
+    return _move_to_one(_retire_interface(_merge_defaults({}, DEFAULT_SETTINGS)), True)
+
+
 def save_settings(patch: dict) -> dict:
     with _lock:
         current = load_settings()
@@ -435,11 +440,11 @@ def replace_setting(key: str, value: Any) -> dict:
 
 
 def _sync_soon(patch: dict) -> None:
-    """A choice about models changed: the account's other devices get it (engine/sync.py)."""
+    """Something the user set once changed: the account's other devices get it (engine/sync.py)."""
     try:
         from .engine import sync
 
-        if any(k in patch for k in sync.CHOICES):
+        if any(k in patch for k in sync.WATCHED):
             sync.poke()
     except Exception:  # noqa: BLE001 - saving a setting never fails because of it
         pass

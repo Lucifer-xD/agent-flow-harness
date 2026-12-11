@@ -33,12 +33,17 @@ class RafiqLook {
       wear2 = _colour(raw['wear2'], 0xFFFF4D5E),
       persona = '${raw['persona'] ?? 'cheerful'}',
       preset = '${raw['preset'] ?? ''}',
+      moves = {if (raw['moves'] is Map) for (final e in (raw['moves'] as Map).entries) '${e.key}': '${e.value}'},
       raw = raw;
   final int body, body2, wear2;
 
   /// [kind]: its body (box, ball, ghost, egg, robot, mushroom, cloud, pear); [wear]: what it wears; [persona]: how it moves and
   /// reacts; [preset]: the character it was picked from ("" = made by hand).
   final String accentRaw, face, eyes, mouth, extra, shape, avatar, character, kind, wear, persona, preset;
+
+  /// A face of its own, alive: how its character moves in each moment (idle, listen, think, work, talk, wait, sleep; joy,
+  /// oops, hello played once; trail). Empty for the built-in body, which has a rig of its own.
+  final Map<String, String> moves;
   final J raw;
 
   int get accent => accentRaw.isEmpty ? body : _colour(accentRaw, body);
@@ -50,7 +55,7 @@ class RafiqLook {
     return n == null ? fallback : 0xFF000000 | n;
   }
 
-  String get key => '$body.$body2.$face.$eyes.$mouth.$extra.$shape.$kind.$wear.$wear2.${avatar.length}.${avatar.hashCode}';
+  String get key => '$body.$body2.$face.$eyes.$mouth.$extra.$shape.$kind.$wear.$wear2.${avatar.length}.${avatar.hashCode}.${moves.values.join(',')}';
 }
 
 String hex(int argb) => '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';

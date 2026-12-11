@@ -157,7 +157,7 @@ const fullLook = (l) => ({ ...LOOK, ...(l || {}) });
 /** A short fingerprint of a face it drew, so a new drawing is noticed without comparing whole drawings. */
 const faceKey = (svg) => { let h = 0; for (let i = 0; i < (svg || "").length; i++) h = (h * 31 + svg.charCodeAt(i)) | 0; return svg ? `own${svg.length}.${h >>> 0}` : ""; };
 let built = 0; // bumped each time another body is built, so pictures taken before it are taken again
-const shapeKey = (L) => [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, L.kind, L.wear, L.wear2, faceKey(L.avatar), built].join(".");
+const shapeKey = (L) => [L.body, L.body2, L.shape, L.face, L.eyes, L.mouth, L.extra, L.kind, L.wear, L.wear2, faceKey(L.avatar), moveKey(L), built].join(".");
 const RULES = [["shell", "Run commands", "Commands on its computer"], ["files", "Change files", "Write, edit and move files"],
   ["web", "Browse the web", "Open pages, search, use its browser"], ["apps", "Use your apps", "Read and work in the apps you connected"],
   ["send", "Send for you", "Mail, messages, posts, comments, invites, shares"], ["delete", "Delete things", "Mail, files, events, anything in your apps"],
@@ -206,15 +206,64 @@ function ownFace(svg, n) {
   return s.replace(/\bid="([^"]+)"/g, `id="o${n}-$1"`).replace(/url\(#([^)"']+)\)/g, `url(#o${n}-$1)`)
     .replace(/^<svg\b/i, '<svg class="own" x="0" y="0" width="120" height="120"');
 }
+// ---- a face of its own, alive (1.74): how the whole figure moves in each moment. The character itself said so (look.moves,
+// peers.MOVE_STATES); the keyframes are in agent.css. One small rule per moment and move, written once. ----
+export const MOVE_LOOPS = { still: "", breathe: "3.4s ease-in-out", bob: "2.4s ease-in-out", sway: "3s ease-in-out", hover: "3.2s ease-in-out", fly: "4.2s ease-in-out",
+  float: "6s ease-in-out", hop: "1.3s ease-in-out", bounce: "0.9s ease-in-out", wobble: "0.9s ease-in-out", shiver: "0.16s linear", nod: "0.8s ease-in-out",
+  tilt: "3s ease-in-out", lean: "2.6s ease-in-out", pace: "5s ease-in-out", spin: "2.6s linear", pulse: "1.3s ease-in-out", droop: "4s ease-in-out",
+  dash: "0.55s ease-in-out", orbit: "2.8s linear" };
+export const MOVE_ONCE = { jump: 700, loop: 1200, twirl: 900, zoom: 900, wave: 1100, flip: 800, shake: 600, sag: 1400, burst: 700, bow: 900 };
+export const MOVE_TRAILS = ["none", "jet", "sparkles", "bubbles", "smoke", "hearts", "stars"];
+const MOVE_AIR = ["hover", "fly", "float", "orbit", "dash"]; // in the air: the jet burns, wings beat
+const MOVE_AT = [["s-awake", "idle"], ["s-listen", "listen"], ["s-thinking", "think"], ["s-working", "work"], ["s-waiting", "wait"], ["s-asleep", "sleep"], ["talk", "talk"]];
+if (typeof document !== "undefined" && !document.getElementById("rq-moves")) {
+  const css = [];
+  for (const [cls, key] of MOVE_AT) for (const [m, how] of Object.entries(MOVE_LOOPS)) {
+    // a moment that lasts (idle, asleep, listening) moves only on its own page: the sidebar's small face stays still while nothing happens
+    // (the others repeat a class to weigh the same, so the later moment wins: talking over standing)
+    const at = `${["idle", "sleep", "listen"].includes(key) ? ".ag-app " : ".ac-av"}.ac-av.own[data-live].${cls}[data-mv-${key}="${m}"]`;
+    if (how) css.push(`${at} > svg{animation:mv-${m} ${how} infinite}`);
+    if (MOVE_AIR.includes(m)) css.push(`${at} .t-jet,${at} .flame{opacity:.95;animation:mv-jet .2s ease-in-out infinite alternate}`,
+      `${at} .wing-l{animation:rq-wing-l .32s ease-in-out infinite alternate}`, `${at} .wing-r{animation:rq-wing-r .32s ease-in-out infinite alternate}`);
+  }
+  // nothing moves while the window is not the one in front
+  css.push("html[data-away] .ac-av.own > svg,html[data-away] .ac-av .trail *,html[data-away] .ac-av .tail{animation-play-state:paused}");
+  const away = () => { document.documentElement.toggleAttribute("data-away", document.hidden || !document.hasFocus()); };
+  window.addEventListener("blur", away);
+  window.addEventListener("focus", away);
+  document.addEventListener("visibilitychange", away);
+  const st = document.createElement("style");
+  st.id = "rq-moves";
+  st.textContent = css.join("\n");
+  document.head.appendChild(st);
+}
+const TRAIL_SHAPES = {
+  sparkles: (x, y) => `<path fill="#ffd66b" d="M${x} ${y - 5}l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"/>`,
+  stars: (x, y) => `<path fill="#ffe08a" d="M${x} ${y - 6}l1.8 4 4.2.4-3.2 2.8 1 4.2-3.8-2.3-3.8 2.3 1-4.2-3.2-2.8 4.2-.4z"/>`,
+  hearts: (x, y) => `<path fill="#ff6f91" d="M${x} ${y + 4}c-6-4-6-9-2.6-9 1.4 0 2.2.9 2.6 1.8.4-.9 1.2-1.8 2.6-1.8 3.4 0 3.4 5-2.6 9z"/>`,
+  bubbles: (x, y) => `<circle cx="${x}" cy="${y}" r="3.6" fill="none" stroke="#9fd4ff" stroke-width="1.4"/>`,
+  smoke: (x, y) => `<circle cx="${x}" cy="${y}" r="4.6" fill="#9aa0ad"/>`,
+};
+function trailSvg(L) {
+  const t = L.avatar && L.moves ? L.moves.trail : "";
+  if (t === "jet") return '<g class="trail t-jet"><ellipse cx="60" cy="121" rx="8.5" ry="13" fill="#ffab3d"/><ellipse cx="60" cy="118" rx="4.6" ry="8" fill="#fff1b8"/></g>';
+  const shape = TRAIL_SHAPES[t];
+  return shape ? `<g class="trail t-p">${[[34, 108], [84, 112], [58, 116], [22, 96], [98, 98]].map(([x, y]) => shape(x, y)).join("")}</g>` : "";
+}
+const MOVE_ROWS = [["idle", "Idle", "Nothing is happening"], ["listen", "Listening", "While you write to it"], ["think", "Thinking", "Before it answers"],
+  ["work", "Working", "While it does a step"], ["talk", "Talking", "While its words appear"], ["wait", "Waiting", "It asked you something"],
+  ["sleep", "Asleep", "Asleep, or out of reach"], ["joy", "Happy", "Something went well (played once)"], ["oops", "Oops", "Something failed (played once)"],
+  ["hello", "Hello", "You open its page or poke it (played once)"], ["trail", "Trail", "What follows it as it moves"]];
+const moveKey = (L) => (L.avatar && L.moves ? Object.entries(L.moves).map((p) => p.join(":")).join(",") : "");
 const VISOR = "#101214";
 /** A face that is a real picture (who it was asked to look like): only one the engine made. */
 const PICTURE = /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/;
 function avatarSvg(L) {
   if (L.avatar && PICTURE.test(L.avatar))
-    return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole"><image class="own pic" href="${L.avatar}" x="3" y="3" width="114" height="114" preserveAspectRatio="xMidYMax meet"/>${BADGES}</g></svg>`;
+    return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole">${trailSvg(L)}<image class="own pic" href="${L.avatar}" x="3" y="3" width="114" height="114" preserveAspectRatio="xMidYMax meet"/>${BADGES}</g></svg>`;
   if (L.avatar) {
     const own = ownFace(L.avatar, ++avSeq);
-    if (own) return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole">${own}${BADGES}</g></svg>`;
+    if (own) return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole">${trailSvg(L)}${own}${BADGES}</g></svg>`;
   }
   const clip = "rqc" + (++avSeq);
   const [x, y, w, h, r] = { round: [14, 20, 92, 90, 45], square: [16, 26, 88, 84, 22] }[L.shape] || [12, 26, 96, 84, 38];
@@ -277,6 +326,8 @@ export function avatar(look, state = "", cls = "") {
   if (src) return el(`span.ac-av.p3${cls}`, el("img", { src, alt: "", draggable: false }));
   const n = el(`span.ac-av${cls}${L.avatar ? ".own" : ""}`, { html: avatarSvg(L), dataset: { x: L.avatar ? "own" : L.extra } });
   if (state) { n.dataset.live = "1"; n.classList.add("s-" + state); }
+  // a face of its own moves the way its character said, moment by moment (the rules are written above, once)
+  if (L.avatar && L.moves) for (const [k, v] of Object.entries(L.moves)) if (/^[a-z]+$/.test(k) && /^[a-z]+$/.test(String(v))) n.setAttribute("data-mv-" + k, v);
   return n;
 }
 
@@ -444,6 +495,7 @@ export function onAgentEvent(ev, notify) {
   }
   refreshAgentButton();
   if (ev.type === "agent.people") page?.people?.();
+  if (ev.type === "agent.home") { toast(`This computer now shows your account's Rafiq${ev.data?.name ? ` (on ${ev.data.name})` : ""}: one conversation on every device`, "ok", 7000); return page?.rehome ? page.rehome() : undefined; }
   page?.load();
 }
 
@@ -805,6 +857,8 @@ export function openAgent(ctx, opts = {}) {
 
   // ---- his body on the stage: the 3D Rafiq, or the face he drew himself (and where 3D cannot be drawn): the same verbs either way ----
   const flat = (cls, ms) => { if (!own) return; own.classList.remove(cls); void own.offsetWidth; own.classList.add(cls); setTimeout(() => own?.classList.remove(cls), ms); };
+  /** A move of its own character, played once (look.moves: joy, oops, hello). False when it has none: the built-in one plays. */
+  const playOnce = (key) => { const m = own && L().avatar ? (L().moves || {})[key] : ""; if (!m || !MOVE_ONCE[m]) return false; flat("once-" + m, MOVE_ONCE[m] + 40); return true; };
   const R = {
     state: (s) => { if (body3d) body3d.state(s); else if (own && !own.classList.contains("s-" + s)) own.className = own.className.replace(/\bs-\w+/g, "").trim() + " s-" + s; },
     look: (x, y) => {
@@ -812,10 +866,12 @@ export function openAgent(ctx, opts = {}) {
       else if (own) { const c = (v) => Math.max(-1, Math.min(1, v)); own.style.setProperty("--ex", (c(x) * 4.2).toFixed(2) + "px"); own.style.setProperty("--ey", (c(y) * 3.2).toFixed(2) + "px"); own.style.setProperty("--hr", (c(x) * 5).toFixed(2) + "deg"); }
     },
     blink: () => (body3d ? body3d.blink() : flat("blink", 320)),
-    hop: (p = 1) => { if (moving()) body3d ? body3d.hop(p) : flat("joy", 520); },
-    poke: () => { if (moving()) body3d ? body3d.poke() : flat("boop", 420); },
+    hop: (p = 1) => { if (moving()) body3d ? body3d.hop(p) : (p >= 0.8 && playOnce("joy")) || flat("joy", 520); },
+    poke: () => { if (moving()) body3d ? body3d.poke() : playOnce("hello") || flat("boop", 420); },
+    hello: () => { if (moving()) body3d ? body3d.joy(900) : playOnce("hello") || flat("joy", 520); },
+    oops: () => { if (moving()) body3d ? body3d.poke() : playOnce("oops") || flat("boop", 420); },
     nod: () => { if (moving()) body3d ? body3d.nod() : flat("nod", 340); },
-    joy: (ms) => { if (moving()) body3d ? body3d.joy(ms) : flat("joy", 520); },
+    joy: (ms) => { if (moving()) body3d ? body3d.joy(ms) : playOnce("joy") || flat("joy", 520); },
     spin: (n = 1) => { if (lively()) body3d ? body3d.spin(n) : flat("dizzy", 1150); },
     flash: () => { if (moving()) body3d ? body3d.flash() : flat("morph", 720); },
     talk: (on) => { if (body3d) body3d.talk(!!on && moving()); else own?.classList.toggle("talk", !!on && moving()); },
@@ -1023,7 +1079,7 @@ export function openAgent(ctx, opts = {}) {
     local("afh-agent-desk", on ? "1" : "0");
     render();
   };
-  page = { load, close, show: (v) => (v === "him" ? toggleDrawer(true) : setView(v === "today" ? "chat" : v)), apps: () => { if (apps) loadApps(); }, device: () => dev.open(), people: () => { if (people) loadPeople(); } };
+  page = { load, close, rehome: () => { chat = null; shot = null; cache.clear(); primed = false; lastId = null; return load(true); }, show: (v) => (v === "him" ? toggleDrawer(true) : setView(v === "today" ? "chat" : v)), apps: () => { if (apps) loadApps(); }, device: () => dev.open(), people: () => { if (people) loadPeople(); } };
   if (opts.device) setTimeout(() => { if (page && !closing) dev.open(); }, moving() ? 950 : 80); // once it has walked in
 
   // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
@@ -1514,7 +1570,7 @@ export function openAgent(ctx, opts = {}) {
       const r = await appsDo({ op: "connect", id: c.id, ...extra });
       if (r.url) { native.openExternal(r.url); apWaiting(appOf(c.id) || c, r.url); }
       else apDone(appOf(c.id) || c);
-    } catch (e) { toast(e.message, "err", 8000); if (btn) btn.disabled = false; R.poke(); }
+    } catch (e) { toast(e.message, "err", 8000); if (btn) btn.disabled = false; R.oops(); }
   };
   const googleWay = (c) => {
     const g = apps?.google || {};
@@ -1672,7 +1728,7 @@ export function openAgent(ctx, opts = {}) {
         if (r.needs === "token") { keyIn.hidden = false; hint.textContent = "This one wants a key or token from its own site. Paste it and plug in again."; keyIn.focus(); go.disabled = false; return; }
         const c = appOf(r.id) || { id: r.id, name: nameIn.value.trim() || urlIn.value.trim(), color: hueOf(nameIn.value || urlIn.value), logo: "" };
         if (r.url) { native.openExternal(r.url); apWaiting(c, r.url); } else apDone(c);
-      } catch (e) { toast(e.message, "err", 8000); go.disabled = false; R.poke(); }
+      } catch (e) { toast(e.message, "err", 8000); go.disabled = false; R.oops(); }
     };
     go.addEventListener("click", run);
     for (const i of [nameIn, urlIn, keyIn]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
@@ -2890,8 +2946,8 @@ export function openAgent(ctx, opts = {}) {
     if (!text) return;
     drafts.become = "";
     const ar = RTL_FIRST.test(text);
-    const msg = ar ? `اتحوّل لـ ${text}: ارسم لنفسك وش جديد بأداة identity، واختار ألوان تناسبه، وقولّي إنت مين دلوقتي.`
-      : `Become ${text}: draw yourself a new face with the identity tool, pick colours that suit it, and tell me who you are now.`;
+    const msg = ar ? `اتحوّل لـ ${text}: اعمل لنفسك وش جديد بأداة identity، وحدّد الشخصية دي بتتحرك إزاي في كل لحظة (وهي واقفة، بتسمع، بتفكر، بتشتغل، بتتكلم، مستنية، نايمة، فرحانة، غلطت، وبتسلّم)، واختار ألوان تناسبها، وقولّي إنت مين دلوقتي.`
+      : `Become ${text}: make yourself a new face with the identity tool, decide how this character moves in every moment (idle, listening, thinking, working, talking, waiting, asleep, happy, when something fails, and saying hello), pick colours that suit it, and tell me who you are now.`;
     setView("chat");
     R.flash(); R.spin(1);
     send(msg);
@@ -2933,6 +2989,18 @@ export function openAgent(ctx, opts = {}) {
         el("div.rq-line", desc, el("button.ac-go", { type: "button", on: { click: () => become(desc.value) } }, "Transform")),
         el("div.ag-ideas", IDEAS.map((t) => el("button", { type: "button", on: { click: () => become(t) } }, t))),
         l.avatar ? el("button.ac-link", { type: "button", on: { click: () => { colourRev++; setLook({ avatar: "", character: "" }, { now: true }); } } }, ico("undo"), "Back to the built-in body") : null),
+      // a face of its own, alive: how its character moves in every moment. It picked these itself; any can be changed here
+      l.avatar ? [el("div.rq-lbl.st", "How it moves"),
+        el("p.ac-fine.st", `Its character moves its own way in every moment. ${name()} chose these when it became it. Change any here, or just tell it: “fly a loop when you are happy”.`),
+        el("div.rq-moves.st", MOVE_ROWS.map(([k, label, when]) => el("label.rq-move", { title: when }, el("span", label),
+          el("select.ac-field", { on: { change: (e) => {
+            setLook({ moves: { ...(L().moves || {}), [k]: e.target.value } }, { now: true });
+            const st = { think: "thinking", work: "working", wait: "waiting", sleep: "asleep" }[k];
+            if (k === "joy") R.joy(900); else if (k === "oops") R.oops(); else if (k === "hello") R.hello();
+            else { preview = st || ""; sigs.page = ""; render(); if (st) setTimeout(() => { if (preview === st) { preview = ""; sigs.page = ""; render(); } }, 4200); }
+          } } }, el("option", { value: "", selected: !(l.moves || {})[k], disabled: true }, "Not set"),
+          (k === "trail" ? MOVE_TRAILS : ["joy", "oops", "hello"].includes(k) ? Object.keys(MOVE_ONCE) : Object.keys(MOVE_LOOPS)).map((m) => el("option", { value: m, selected: (l.moves || {})[k] === m }, m[0].toUpperCase() + m.slice(1))))))),
+      ] : null,
       el("div.rq-lbl.st", "Colour"),
       el("div.rq-faces.st", PRESETS.map(([t, a, b]) => el(`button.rq-face${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", style: { "--k": a },
         on: { click: () => { colourRev++; setLook({ body: a, body2: b, accent: "" }); R.spin(1); say(quip("look")); } } }, pic({ ...l, body: a, body2: b, avatar: "" }), t))),
@@ -2995,16 +3063,14 @@ export function openAgent(ctx, opts = {}) {
         el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }) } }, ico("download"), "Put it on a server"),
         el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }, { connect: true }) } }, ico("link"), "Connect to one already on a server")),
       el("p.ac-fine", "No account needed: AFH reaches a server over SSH with this computer's own key."),
-      el("div.ac-group", "Sync"),
-      over?.signedIn ? el("label.ac-switch",
-        el("span", el("b", "One Rafiq on your phone and your computers"), el("small", over?.sync
-          ? "On: the phone talks to this Rafiq, and they share their model sign-ins."
-          : "Off: each keeps its own Rafiq. Nothing of this one reaches your phone, even on the same account.")),
-        el("input", { type: "checkbox", checked: !!over?.sync, on: { change: (e) => act(async () => {
-          over = await api.put("/api/agent", { sync: e.target.checked });
-          toast(over.sync ? "Sync is on: your phone sees this Rafiq" : "Sync is off: this Rafiq stays here", "ok", 4000); }) } }), el("i.ac-tog"))
-        : el("button.ag-setrow", { type: "button", on: { click: () => { close(); openAccount(); } } }, el("span.ac-ci", ico("user")),
-          el("span", el("b", "Sign in to sync"), el("small", "Only for Sync: Rafiq works without an account")), ico("chev")),
+      // one account, one Rafiq: nothing to switch here. The account page says what is in sync (and is the one place to turn it off)
+      el("button.ag-setrow", { type: "button", on: { click: () => { close(); openAccount(); } } }, el("span.ac-ci", ico(over?.signedIn ? "refresh" : "user")),
+        el("span", el("b", over?.signedIn ? (over?.sync ? `One ${name()} on all your devices` : "Sync is off for your account") : "Sign in to have it on all your devices"),
+          el("small", over?.signedIn
+            ? (over?.sync ? "Your phone and your computers talk to the same one, in the same conversation. Nothing to press."
+              : "Each device keeps its own. Turn Sync on in your AFH account.")
+            : `Optional: ${name()} works without an account`)), ico("chev")),
+      over?.moved && over.home !== "self" && over?.own ? el("p.ac-fine", `This computer shows your account's ${name()} (the one on ${over.moved.to || "your other computer"}), with everything you said to it from your phone. The conversation that was only on this computer is kept: pick “This computer” above to go back to it.`) : null,
       el("div.ac-group", "Rules"),
       el("p.ac-fine", `What ${name()} may do on its own. “Ask” puts a card in the chat and waits for your yes; “Never” stops it.`),
       el("div.ac-rules", RULES.map(([k, label, what]) => el("div.ac-rule", el("span", el("b", label), el("small", what)),
@@ -3227,7 +3293,7 @@ export function openAgent(ctx, opts = {}) {
     root.dataset.desk = deskOpen ? "1" : "";
     root.dataset.meet = meetStep >= 0 ? "1" : "";
     // the welcome just ended: now he says hello
-    if (meetWas && meetStep < 0 && entered) setTimeout(() => { if (!closing) { R.joy(900); wave(); say(quip("hi"), 2800); } }, 350);
+    if (meetWas && meetStep < 0 && entered) setTimeout(() => { if (!closing) { R.hello(); wave(); say(quip("hi"), 2800); } }, 350);
     meetWas = meetStep >= 0;
     // it moved to another computer: that one's models, providers and vault
     if (over && over.home !== homeWas) { if (homeWas !== undefined) { models = null; vaultItems = null; people = null; apps = null; brainRev++; vaultRev++; if (view === "brain") loadModels(); if (view === "apps") loadApps(); } homeWas = over.home; }
@@ -3260,7 +3326,7 @@ export function openAgent(ctx, opts = {}) {
     // he says hello once he has arrived
     if (entered && !greeted && chat && !chat.error) {
       greeted = true;
-      if (root.dataset.empty === "1" && meetStep < 0) { R.joy(900); wave(); say(quip("hi"), 2800); }
+      if (root.dataset.empty === "1" && meetStep < 0) { R.hello(); wave(); say(quip("hi"), 2800); }
     }
     // he finished something: a hop and a smile; he became someone else: a flash and a turn
     if (lastState && (lastState === "working" || lastState === "thinking") && base === "awake" && chat?.profile) setTimeout(cheer, 120);

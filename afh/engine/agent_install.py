@@ -376,7 +376,7 @@ async def _connect(engine: "Engine", host: str, port: int, name: str, password: 
         st = await line.status(row)
         if not st.get("online"):
             raise ValueError(st.get("error") or "The line didn't open")
-        peers.set_agent(row["id"])
+        peers.set_agent(row["id"], picked=True)
         _set(done=True, cid=row["id"])
         engine.publish({"type": "agent.installed", "data": {"computer": row["id"], "name": name}})
     except Exception as exc:
@@ -429,7 +429,7 @@ async def _install(engine: "Engine", host: str, port: int, name: str, pids: list
             st = await line.status(row)
             if not st.get("online"):
                 raise ValueError(st.get("error") or "It's installed but the line to it didn't open. Look again in a minute.")
-            peers.set_agent(row["id"])
+            peers.set_agent(row["id"], picked=True)
             _remember({"host": host, "port": port, "cid": row["id"], "name": name, "installed": int(time.time() * 1000), "version": __version__,
                        "system": JOB.get("system")})
             failed = [p["id"] for p in result.get("providers") or [] if not p.get("ok")]
@@ -459,7 +459,7 @@ async def _install(engine: "Engine", host: str, port: int, name: str, pids: list
             await asyncio.sleep(3)
         else:
             raise ValueError("It's installed but hasn't come online yet. Look again in a minute; if it stays offline, run the install again.")
-        peers.set_agent(cid)
+        peers.set_agent(cid, picked=True)
         _remember({"host": host, "port": port, "cid": cid, "name": name, "installed": int(time.time() * 1000), "version": __version__,
                    "system": JOB.get("system")})
         failed = [p["id"] for p in result.get("providers") or [] if not p.get("ok")]

@@ -1390,10 +1390,7 @@ class OneSetCard extends StatelessWidget {
             ? () => go(context, const SignInScreen())
             : st == 'off'
             ? () => go(context, const AccountScreen())
-            : () {
-                Tap.mid();
-                unawaited(o.now());
-              },
+            : () => go(context, const AccountScreen()), // the one place that says what is in sync
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

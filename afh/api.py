@@ -2384,7 +2384,7 @@ async def agent_update(body: dict = Body(...)):
     from .engine import peers
 
     if "agent" in body:
-        peers.set_agent(str(body.get("agent") or ""))
+        peers.set_agent(str(body.get("agent") or ""), picked=True)
     if "sync" in body:  # the account's Sync: needs the account
         try:
             await peers.set_sync(bool(body.get("sync")))

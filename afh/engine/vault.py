@@ -226,6 +226,70 @@ def slug(text: str) -> str:
     return NAME.sub("-", str(text or "").strip().lower()).strip("-_")[:40]
 
 
+# ---- one vault on every device of the account (engine/sync.py carries it, locked with the key only they hold) ----
+
+_OWN = ("used", "uses")  # this computer's own: when an item was used here
+
+
+def shared() -> dict[str, dict]:
+    """Every item as the account's set keeps it: its parts read. An item with a part this computer can no longer
+    read is left out, so a broken copy never replaces a good one somewhere else."""
+    f = _fernet()
+    out: dict[str, dict] = {}
+    for i in _load():
+        parts = _open(i, f)
+        if set(parts) != set(_held(i)):
+            continue
+        e = {k: v for k, v in i.items() if k not in _TOP and k not in ("fields", "name", *_OWN)}
+        e["parts"] = parts
+        out[i["name"]] = e
+    return out
+
+
+def take(name: str, e: dict) -> None:
+    """Puts an item of the account's set in this computer's vault, locked with this computer's own key."""
+    name = slug(name)
+    if not name or not isinstance(e, dict):
+        return
+    f = _fernet()
+    all_ = _load()
+    old = next((i for i in all_ if i["name"] == name), None)
+    item: dict[str, Any] = {k: v for k, v in e.items() if k != "parts"}
+    item["name"] = name
+    fields: dict[str, str] = {}
+    for k, v in (e.get("parts") or {}).items():
+        if not v:
+            continue
+        enc = f.encrypt(str(v).encode()).decode()
+        if k in _TOP:
+            item[k] = enc
+        else:
+            fields[str(k)] = enc
+    if fields:
+        item["fields"] = fields
+    for k in _OWN:
+        if old and old.get(k) is not None:
+            item[k] = old[k]
+    _save([i for i in all_ if i is not old] + [item])
+
+
+def drop(name: str) -> None:
+    """An item the user removed on another device goes from this one too."""
+    _save([i for i in _load() if i["name"] != name])
+
+
+def _told(gone: str = "") -> None:
+    """The vault changed here: the account's other devices get it."""
+    try:
+        from . import sync
+
+        if gone:
+            sync.vault_removed(gone)
+        sync.poke()
+    except Exception:  # noqa: BLE001 - keeping a secret never fails because of it
+        pass
+
+
 def _held(i: dict) -> list[str]:
     """The parts an item really holds, in the order its kind lists them, then the ones the user named."""
     have = [k for k in _TOP if i.get(k)] + [k for k, v in (i.get("fields") or {}).items() if v]
@@ -361,9 +425,11 @@ def change(body: dict) -> dict:
             item.pop("fields", None)
         all_ = [i for i in all_ if i is not old] + [item]
         _save(all_)
+        _told(old["name"] if old and old["name"] != item["name"] else "")
     elif action == "remove":
         name = slug(body.get("name"))
         _save([i for i in all_ if i["name"] != name])
+        _told(name)
     return {"items": items(), "types": types()}
 
 

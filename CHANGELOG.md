@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.74.0 and phone app 2.25.0 (2026-12-11)
+
+**Everything in sync by itself, one Rafiq on every device, and characters that are alive**
+
+- **Sign in, and everything is the same on every device.** Not only your providers and models any more: your language, the look (interface, theme, colours, font), About you and your custom instructions, the voice, goal and budget choices, and the whole vault are now one set on every computer and phone signed in to your account.
+- **Within seconds, with nothing to press.** A change is sent the moment you make it. A phone that is open asks every four seconds whether anything changed (a tiny question; the set itself is fetched only when it did), a computer is told at once over its line and asks every twenty seconds besides.
+- **One place for it.** The two Sync buttons are gone. Your AFH account (the round key at the bottom of the side bar; Account on the phone) now holds the whole of it: whether your devices are in sync, which devices, what is the same on all of them, and one switch to turn it off. The strip on Models & accounts and the row in Rafiq's settings only say so and lead there.
+- **The vault travels locked.** It rides inside the same document that only your devices can open, and each device locks it again with its own key. Removing an item removes it everywhere; a lost file removes nothing, an item a device cannot read never replaces a good copy, and two different items of one name both stay.
+- **A fresh install never empties what you set.** A device that still has a setting at its factory value says nothing about it the first time it meets your set.
+- **One account, one Rafiq.** The conversation you have with Rafiq on your phone is the one your computer shows. When a computer finds that your account already has a Rafiq (on your server or another computer) and its own is younger, it shows the account's one and says so. Its own short conversation is kept and one tap brings it back; what you pick by hand is never changed for you.
+- **A character is alive, not a picture.** When Rafiq becomes someone (a drawing of its own or a real picture), it now has to say how that character moves in every moment: standing, listening, thinking, working, talking, waiting, asleep, and what it does once when it is happy, when something fails and when it says hello, plus what follows it (a jet, sparkles, bubbles, smoke, hearts, stars). A hero who flies hovers and loops; a sleepy cat sways and droops. The identity tool sends a new face back until every moment is set. A drawing can also mark its arms, wings, tail, ears and flame, and they move with it.
+- **"How it moves" on the Look page,** on Windows and the phone: every moment with the move it has; change any by hand, or just tell Rafiq.
+- Kept to each device on purpose: a thread's work stays with its project folder on the computer it runs on (the phone opens it live), the ChatGPT plan sign-in is one per machine, and providers at an address only one computer can reach.
+
 ## 1.73.0 and phone app 2.24.0 (2026-12-11)
 
 **The vault keeps everything: accounts, keys, cards, servers, bank accounts, documents**

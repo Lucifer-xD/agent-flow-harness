@@ -257,6 +257,51 @@ Future<bool> mergeSet(J doc, J seen, String name) async {
     seen['#model'] = {'rev': r, 'fp': fp};
     changed = true;
   }
+
+  // what the user set once and expects everywhere (1.74): the language, what they wrote about themselves on a
+  // computer, what they asked AFH to remember. A value still as the app came says nothing until the user sets it.
+  bool own(String k, Object? mine, void Function(Object? v) take, {bool blank = false}) {
+    final d = picks[k] as Map?;
+    final was = seen['#$k'] as Map?;
+    if (was == null && blank) mine = null;
+    final mark = _print(mine);
+    if (was != null && was['fp'] == mark) {
+      if (d != null && rev(d) > rev(was)) {
+        take(d['value']);
+        seen['#$k'] = {'rev': rev(d), 'fp': _print(d['value'])};
+      }
+      return false;
+    }
+    if (was == null && d != null && d['value'] != null) {
+      take(d['value']); // first meeting: the set's stays
+      seen['#$k'] = {'rev': rev(d), 'fp': _print(d['value'])};
+      return false;
+    }
+    if (mine == null) return false;
+    final r = max(stamp, rev(d) + 1);
+    picks[k] = {'rev': r, 'by': name, 'value': mine};
+    seen['#$k'] = {'rev': r, 'fp': mark};
+    return true;
+  }
+
+  final lang = s.language;
+  if (own('language', lang == 'en' || lang == 'ar' ? lang : null, (v) {
+    if (v == 'en' || v == 'ar') s.put('language', v);
+  })) {
+    changed = true;
+  }
+  final about = s.about;
+  if (own('personalization', about.isEmpty ? null : about, (v) {
+    if (v is Map) s.put('set.about', jsonEncode(v));
+  })) {
+    changed = true;
+  }
+  final memory = s.memory;
+  if (own('memory', memory, (v) {
+    if (v is List) s.memory = [for (final m in v) '$m'];
+  }, blank: memory.isEmpty)) {
+    changed = true;
+  }
   return changed;
 }
 
@@ -281,10 +326,29 @@ class OneSet extends ChangeNotifier {
     Settings.i.addListener(_changed);
     Settings.i.onModelPicked = _changed;
     Account.i.addListener(_account);
-    _tick = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (_front && Account.i.signedIn) poke(Duration.zero);
+    _tick = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (_front && Account.i.signedIn) unawaited(_peek());
     });
     poke(const Duration(seconds: 2));
+  }
+
+  int _beat = 0;
+
+  /// Every few seconds while the app is in front: one small question, "did the set change?". The whole look runs
+  /// only when it did, when a device waits for the key, and twice a minute for the list of devices.
+  Future<void> _peek() async {
+    if (busy) return;
+    _beat++;
+    if (status == 'waiting' || _beat % 8 == 0) return poke(Duration.zero);
+    if (status != 'synced') {
+      if (_beat % 4 == 0) poke(Duration.zero);
+      return;
+    }
+    try {
+      final rev = int.tryParse(Settings.i.str('set.rev')) ?? 0;
+      final got = asMap(await relayCall('GET', '/relay/api/sync?rev=$rev', timeout: const Duration(seconds: 6)));
+      if (((got['rev'] as num?) ?? rev).toInt() != rev || got['blob'] != null) poke(Duration.zero);
+    } catch (_) {} // no connection: the next beat asks again
   }
 
   bool _wasIn = false, _wasOn = true;
@@ -339,19 +403,22 @@ class OneSet extends ChangeNotifier {
       for (final p in providers) if (inSet(p)) _print(entryFor(p)),
       s.lastModel,
       s.strings('set.gone'),
+      s.language,
+      s.memory,
+      s.str('set.about'),
     ]);
   }
 
   void _changed() {
     if (_applying || !Account.i.signedIn) return;
     _soon?.cancel();
-    _soon = Timer(const Duration(milliseconds: 1500), () {
+    _soon = Timer(const Duration(milliseconds: 400), () {
       if (_localMark() != _mark) unawaited(now());
     });
   }
 
   /// Look soon. A change here goes up; anything new there comes down.
-  void poke([Duration wait = const Duration(milliseconds: 1500)]) {
+  void poke([Duration wait = const Duration(milliseconds: 400)]) {
     if (busy) {
       _again = true;
       return;

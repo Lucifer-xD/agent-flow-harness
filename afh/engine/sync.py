@@ -1,4 +1,8 @@
-"""One set: the providers, their models and the model choices are the same on every device of the AFH account.
+"""One set: what the user set up once is the same on every device of the AFH account.
+
+First it was the providers, their models and the model choices (1.70). Since 1.74 it is also who the user is and how
+AFH speaks to them (About you, custom instructions), the language, the look, the voice, goal and budget choices, and
+the vault. There is nothing to press: signing in to the account is the whole of it.
 
 Nothing is shared by hand. Every device signed in to the account keeps one document with the others (relay/sync.py
 stores it): each provider as providers.json has it, with its accounts, models, hidden models, effort levels and
@@ -44,10 +48,14 @@ log = logging.getLogger("afh.sync")
 DEVICE_ONLY = ("chatgpt-plan",)  # one sign-in per machine: a copied refresh token would end both
 CHOICES = ("defaultModel", "accounts", "delegation")  # the settings that are about models
 MODEL_PICKS = ("defaultModel", "rafiqModel")  # one model each: AFH's for new threads, and the one Rafiq thinks with
-ALL_CHOICES = CHOICES + ("rafiqModel",)
+# 1.74, what a person sets once and expects everywhere: settings of their own (not of one machine)
+OWN = ("personalization", "voice", "goals", "budget")
+LOOK = ("theme", "interface", "darkPreset", "lightPreset", "accent", "accentOverride", "font", "fontSize", "density", "bubbles")  # of settings.ui
+ALL_CHOICES = CHOICES + ("rafiqModel",) + OWN + ("language", "look")
+WATCHED = CHOICES + OWN + ("ui",)  # a change of one of these settings looks at once (store._sync_soon)
 WRAP_INFO = b"afh-sync-wrap-1"
-EVERY = 60  # seconds between looks when nothing nudges
-state: dict[str, Any] = {"status": "off", "error": "", "last": 0.0, "devices": [], "rev": 0, "applied": 0, "sent": 0}
+EVERY = 20  # seconds between looks when nothing nudges (the AFH server nudges a computer the moment another device writes)
+state: dict[str, Any] = {"status": "off", "error": "", "last": 0.0, "devices": [], "rev": 0, "applied": 0, "sent": 0, "took": []}
 _lock = threading.RLock()
 _applying = threading.local()
 _timer: dict[str, Any] = {"handle": None, "task": None, "again": False}
@@ -219,6 +227,12 @@ def _choice(k: str, settings: dict) -> Any:
         from . import peers
 
         return peers.profile().get("model")
+    if k == "language":
+        lang = (settings.get("ui") or {}).get("language")
+        return lang if lang in ("en", "ar") else None
+    if k == "look":
+        ui = settings.get("ui") or {}
+        return {x: ui[x] for x in LOOK if x in ui}
     return settings.get(k)
 
 
@@ -229,7 +243,27 @@ def _choose(k: str, v: Any) -> None:
         if v:
             peers.set_profile(model=v)
         return
+    if k == "language":
+        if v in ("en", "ar"):  # a phone that follows its system says nothing
+            store.save_settings({"ui": {"language": v}})
+        return
+    if k == "look":
+        if isinstance(v, dict):
+            store.save_settings({"ui": {x: v[x] for x in LOOK if x in v}})
+        return
+    if k in OWN and not isinstance(v, dict):
+        return
     store.replace_setting(k, v)
+    if k == "personalization":
+        store.write_personalization(store.load_settings()["personalization"])
+
+
+def _untouched(k: str, v: Any) -> bool:
+    """A setting of the user's own that is still as AFH came. A device says nothing about one until the user sets it,
+    so a computer that was just installed never replaces what the user wrote somewhere else with an empty form."""
+    if k not in OWN and k not in ("language", "look"):
+        return False
+    return v is None or v == _choice(k, store.default_settings())
 
 
 def _has_model(k: str, v: Any, shared: bool = False) -> bool:
@@ -312,8 +346,10 @@ def merge(doc: dict, seen: dict, name: str) -> tuple[bool, list[str], bool]:
 
     for k in ALL_CHOICES:
         mine = _choice(k, settings)
-        fp = mark(mine)
         was, d = kept.get(k), picks.get(k)
+        if not was and _untouched(k, mine):
+            mine = None
+        fp = mark(mine)
 
         def take() -> bool:
             """The set's choice comes here; one whose provider this computer lacks is left where it is."""
@@ -338,7 +374,100 @@ def merge(doc: dict, seen: dict, name: str) -> tuple[bool, list[str], bool]:
         changed = True
     for k, v in patch.items():
         _choose(k, v)
+    if patch:  # what is remembered is what this computer really holds now (it may know fewer parts than the sender)
+        now = store.load_settings()
+        for k in patch:
+            kept[k]["fp"] = mark(_choice(k, now))
+    state["took"] = sorted(patch)
     return changed, here, bool(patch)
+
+
+def merge_vault(doc: dict, seen: dict, name: str) -> tuple[bool, list[str]]:
+    """The vault, the same way as the providers: each item carries the time it last changed, the later one stays, and
+    an item goes from the other devices only when the user removed it here (never because a file was lost).
+    Returns (the set changed, the items that changed here)."""
+    from . import vault
+
+    theirs = doc.setdefault("vault", {})
+    kept = seen.setdefault("#vault", {})
+    try:
+        local = vault.shared()
+    except Exception as exc:  # noqa: BLE001 - a vault that can't be read is left alone, and so is the set's
+        log.info("the vault was not synced: %s", exc)
+        return False, []
+    changed, here = False, []
+    stamp = now_ms()
+
+    def mark(e: dict) -> str:
+        return hashlib.sha256(json.dumps(e, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:24]
+
+    def up(n: str, e: dict | None) -> int:
+        nonlocal changed
+        rev = max(stamp, int((theirs.get(n) or {}).get("rev") or 0) + 1)
+        theirs[n] = {"rev": rev, "by": name, **({"entry": e} if e is not None else {"gone": True})}
+        changed = True
+        return rev
+
+    def put(n: str, e: dict) -> str:
+        """Takes an item of the set; returns the mark of what is here now."""
+        vault.take(n, e)
+        now = vault.shared().get(n)
+        return mark(now) if now else mark(e)
+
+    gone_here = set(seen.get("#vaultRemoved") or [])
+    for n, mine in local.items():
+        gone_here.discard(n)
+        fp = mark(mine)
+        was, d = kept.get(n), theirs.get(n)
+        if was and was.get("here") and was.get("fp") == fp:  # untouched here since the last look
+            if d and int(d.get("rev") or 0) > int(was.get("rev") or 0):
+                if d.get("gone"):
+                    vault.drop(n)
+                    kept[n] = {"rev": d["rev"], "fp": "", "here": False}
+                else:
+                    kept[n] = {"rev": d["rev"], "fp": put(n, d["entry"]), "here": True}
+                here.append(n)
+            elif not d:
+                kept[n] = {"rev": up(n, mine), "fp": fp, "here": True}
+            continue
+        if d and not d.get("gone") and mark(d["entry"]) == fp:
+            kept[n] = {"rev": d["rev"], "fp": fp, "here": True}
+            continue
+        if not was and d and not d.get("gone"):
+            # two devices each had an item of that name before they met. No secret is ever lost to a name: the later
+            # one keeps the name, the other stays beside it under a name of its own.
+            mine_stays = int(mine.get("added") or 0) > int(d.get("rev") or 0)
+            spare = next(f"{n[:36]}-{k}" for k in range(2, 99) if f"{n[:36]}-{k}" not in local and f"{n[:36]}-{k}" not in theirs)
+            other = d["entry"] if mine_stays else mine
+            vault.take(spare, {**other, "label": f"{other.get('label') or n} (2)"})
+            copy_ = vault.shared().get(spare)
+            if copy_:
+                kept[spare] = {"rev": up(spare, copy_), "fp": mark(copy_), "here": True}
+            here.append(spare)
+            if not mine_stays:
+                kept[n] = {"rev": d["rev"], "fp": put(n, d["entry"]), "here": True}
+                here.append(n)
+                continue
+        kept[n] = {"rev": up(n, mine), "fp": fp, "here": True}
+    for n, d in list(theirs.items()):
+        if n in local:
+            continue
+        was = kept.get(n)
+        if n in gone_here and not d.get("gone"):  # removed here, by the user: it goes from every device
+            gone_here.discard(n)
+            kept[n] = {"rev": up(n, None), "fp": "", "here": False}
+            continue
+        gone_here.discard(n)
+        if d.get("gone"):
+            kept[n] = {"rev": d["rev"], "fp": "", "here": False}
+        elif not was or was.get("here") or int(d.get("rev") or 0) > int(was.get("rev") or 0):
+            # new here, changed there, or lost here without the user removing it
+            kept[n] = {"rev": d["rev"], "fp": put(n, d["entry"]), "here": True}
+            here.append(n)
+    for n in [x for x in kept if x not in theirs and x not in local]:
+        kept.pop(n, None)
+    seen["#vaultRemoved"] = sorted(gone_here & set(theirs))
+    return changed, here
 
 
 # ---- talking to the AFH server -------------------------------------------------------------------
@@ -438,11 +567,13 @@ async def sync_once() -> dict:
                 try:
                     seen = mine.setdefault("seen", {})
                     changed, here, picked = merge(doc, seen, name)
+                    vault_changed, vault_here = merge_vault(doc, seen, name)
+                    changed = changed or vault_changed
                 finally:
                     _applying.on = False
                 _save(mine)
-            if here or picked:
-                _tell(here, picked)
+            if here or picked or vault_here:
+                _tell(here, picked, vault_here)
             if changed or not rev or mine.get("reset") is not None:
                 try:
                     put = await _call(http, "PUT", "/relay/api/sync", {"base": rev, "keyId": mine["keyId"], "blob": seal(key, doc), "reset": mine.get("reset") is not None})
@@ -463,15 +594,17 @@ async def sync_once() -> dict:
     return view()
 
 
-def _tell(here: list[str], picked: bool) -> None:
+def _tell(here: list[str], picked: bool, vault_here: list[str] | None = None) -> None:
     """The app shows what came from another device at once."""
     try:
         from .core import engine
 
         if here:
             engine.reload_providers()
-        engine.publish({"type": "model.updated", "data": {}})
-        engine.publish({"type": "sync.applied", "data": {"providers": here, "choices": picked}})
+        if here or picked:
+            engine.publish({"type": "model.updated", "data": {}})
+        engine.publish({"type": "sync.applied", "data": {"providers": here, "choices": picked, "took": list(state.get("took") or []),
+                                                         "vault": len(vault_here or [])}})
     except Exception as exc:  # noqa: BLE001 - nothing running to tell (a command, a test)
         log.debug("nothing told: %s", exc)
 
@@ -482,8 +615,14 @@ def view() -> dict:
         count = len(_local())
     except Unreadable:
         count = 0
+    try:
+        from . import vault
+
+        held = len(vault._load())
+    except Exception:  # noqa: BLE001
+        held = 0
     return {"status": state["status"], "error": state["error"], "last": state["last"], "devices": state["devices"], "rev": state["rev"],
-            "providers": count, "ready": bool(mine.get("key")), "keyId": str(mine.get("keyId") or "")}
+            "providers": count, "vault": held, "ready": bool(mine.get("key")), "keyId": str(mine.get("keyId") or "")}
 
 
 # ---- when ----------------------------------------------------------------------------------------
@@ -502,7 +641,7 @@ async def _run() -> None:
             poke(0.5)
 
 
-def poke(delay: float = 1.5) -> None:
+def poke(delay: float = 0.4) -> None:
     """Something changed here (or the server says something changed there): look soon. Safe from any thread."""
     if getattr(_applying, "on", False):
         return
@@ -533,7 +672,7 @@ def poke(delay: float = 1.5) -> None:
 
 
 async def keep() -> None:
-    """Runs for as long as AFH does: a look at start, then one every minute in case a nudge was missed."""
+    """Runs for as long as AFH does: a look at start, then one every few seconds in case a nudge was missed."""
     await asyncio.sleep(3)
     while True:
         poke(0)
@@ -551,6 +690,19 @@ def removed(pid: str) -> None:
             return
         seen = mine.setdefault("seen", {})
         seen["#removed"] = sorted({*(seen.get("#removed") or []), pid})
+        _save(mine)
+
+
+def vault_removed(name: str) -> None:
+    """The user removed an item of the vault on this computer (or gave it another name): it goes from the other devices."""
+    if getattr(_applying, "on", False):
+        return
+    with _lock:
+        mine = _load()
+        if not mine.get("key"):
+            return
+        seen = mine.setdefault("seen", {})
+        seen["#vaultRemoved"] = sorted({*(seen.get("#vaultRemoved") or []), name})
         _save(mine)
 
 
