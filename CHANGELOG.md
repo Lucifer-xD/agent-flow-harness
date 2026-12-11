@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 3.0.1 (2026-12-11)
+
+**Arabic with English words in it reads the right way, and the devices pill is full**
+
+- **Writing Arabic with English inside it.** The box you write in now follows what you write, whatever language the app is in: an Arabic sentence starts from the right and stays there when you add an English word ("عايز أعمل build جديد"), also when it opens with one. Rafiq's box did not follow the text at all in an English app; it does now, and so do the plain fields (names, notes, the note under a choice).
+- **The devices pill has no empty end.** Your devices share its whole width. When there is room each one says its name (two laptops looked the same without it), and with only the phone the last key says "Add a device". More devices than fit still scroll.
+
 ## Phone app 3.0.0 (2026-12-11)
 
 **The phone app rebuilt from zero around your devices, with one mark for everything**

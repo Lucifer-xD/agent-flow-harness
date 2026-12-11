@@ -2,6 +2,7 @@
 // floats at the top and says how everything stands; one box at the bottom asks the place you are in; under it, the
 // places and Rafiq's door. Everything else is in the library, one key away.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:quick_actions/quick_actions.dart';
@@ -345,7 +346,7 @@ class PlacesPill extends StatelessWidget {
     builder: (context, _) {
       final p = context.p;
       final asks = Hubs.i.asks;
-      Widget place(String id, IconData icon, String name, {bool live = true, bool working = false, int waits = 0}) {
+      Widget place(String id, IconData icon, String name, {bool live = true, bool working = false, int waits = 0, bool named = false}) {
         final on = id == at;
         return Press(
           onTap: () => onPick(id),
@@ -375,12 +376,18 @@ class PlacesPill extends StatelessWidget {
                   duration: const Duration(milliseconds: 380),
                   curve: Curves.easeOutQuint,
                   alignment: AlignmentDirectional.centerStart,
-                  child: on
+                  child: on || named
                       ? Padding(
                           padding: const EdgeInsetsDirectional.only(start: 9),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 130),
-                            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: TextScaler.noScaling, style: T.label.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textScaler: TextScaler.noScaling,
+                              style: T.label.copyWith(fontSize: 14, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? p.text : p.text2),
+                            ),
                           ),
                         )
                       : const SizedBox(height: 20),
@@ -391,45 +398,80 @@ class PlacesPill extends StatelessWidget {
         );
       }
 
+      final label = T.label.copyWith(fontSize: 14, fontWeight: FontWeight.w600);
+      double wide(String s) {
+        final tp = TextPainter(text: TextSpan(text: s, style: label), textDirection: Directionality.of(context), maxLines: 1)..layout();
+        final w = tp.width;
+        tp.dispose();
+        return math.min(w, 130.0) + 9;
+      }
+
+      final computers = Account.i.computers;
+      final names = [t('This phone'), for (final c in computers) c.name];
       return Glassy(
         r: 30,
         child: SizedBox(
           height: 60,
-          // more devices than fit: the row scrolls, and its far end fades instead of being cut
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (r) => LinearGradient(
-              begin: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-              end: AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
-              colors: const [Colors.white, Colors.white, Colors.transparent],
-              stops: [0, (r.width - 30) / r.width, 1],
-            ).createShader(r),
-            child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsetsDirectional.fromSTEB(6, 6, 16, 6),
-            children: [
-              place(phonePlace, LucideIcons.smartphone, t('This phone'), working: Runs.i.live.isNotEmpty),
-              for (final c in Account.i.computers)
-                () {
-                  final h = Hubs.i.of(c.id);
-                  final live = c.online && h != null && h.state != 'offline';
-                  return place(
-                    c.id,
-                    Rafiq.i.host?.id == c.id ? LucideIcons.server : LucideIcons.laptop,
-                    c.name,
-                    live: live,
-                    working: live && h.sessions.any((s) => s['running'] == true && s['parentID'] == null),
-                    waits: asks.where((a) => a.hub.computer.id == c.id).length,
-                  );
-                }(),
-              Press(
-                onTap: onAdd,
-                label: t('Add a device'),
-                scale: .9,
-                child: SizedBox(width: 44, height: 48, child: Icon(LucideIcons.plus, size: 19, color: p.text3)),
-              ),
-            ],
-            ),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // Room for every name: then each device says its own (two laptops look the same without it).
+              final all = computers.isNotEmpty && names.fold<double>(12 + 44, (w, n) => w + 51 + wide(n)) <= box.maxWidth;
+              final places = [
+                place(phonePlace, LucideIcons.smartphone, names[0], working: Runs.i.live.isNotEmpty, named: all),
+                for (final c in computers)
+                  () {
+                    final h = Hubs.i.of(c.id);
+                    final live = c.online && h != null && h.state != 'offline';
+                    return place(
+                      c.id,
+                      Rafiq.i.host?.id == c.id ? LucideIcons.server : LucideIcons.laptop,
+                      c.name,
+                      live: live,
+                      working: live && h.sessions.any((s) => s['running'] == true && s['parentID'] == null),
+                      waits: asks.where((a) => a.hub.computer.id == c.id).length,
+                      named: all,
+                    );
+                  }(),
+                Press(
+                  onTap: onAdd,
+                  label: t('Add a device'),
+                  scale: .9,
+                  child: computers.isEmpty
+                      // nothing but the phone yet: the key says what it is for
+                      ? Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(LucideIcons.plus, size: 18, color: p.text2),
+                              const SizedBox(width: 7),
+                              Text(t('Add a device'), maxLines: 1, textScaler: TextScaler.noScaling, style: label.copyWith(fontWeight: FontWeight.w500, color: p.text2)),
+                            ],
+                          ),
+                        )
+                      : SizedBox(width: 44, height: 48, child: Icon(LucideIcons.plus, size: 19, color: p.text3)),
+                ),
+              ];
+              // The devices share the whole width; with more of them than fit, the row scrolls and its far end fades.
+              return ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) => LinearGradient(
+                  begin: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                  end: AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+                  colors: const [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0, (r.width - 16) / r.width, 1],
+                ).createShader(r),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.all(6),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: math.max(0, box.maxWidth - 12)),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: places),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       );

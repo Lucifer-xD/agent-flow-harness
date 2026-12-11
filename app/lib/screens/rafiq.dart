@@ -2222,6 +2222,8 @@ class _IslandState extends State<_Island> {
                   child: TextField(
                     controller: widget.controller,
                     focusNode: widget.focus,
+                    // Arabic starts from the right even when the app is in English
+                    textDirection: writeDir(widget.controller.text),
                     // always writable: switching it off while its computer blinks on the line would drop the keyboard mid-word;
                     // the send button is what waits for it
                     minLines: 1,

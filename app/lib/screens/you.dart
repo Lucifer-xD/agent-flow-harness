@@ -26,7 +26,7 @@ import 'claude_signin.dart';
 import 'chat.dart' show phoneStepIcon;
 import 'providers.dart';
 
-const appVersion = '3.0.0';
+const appVersion = '3.0.1';
 
 void openWeb(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 

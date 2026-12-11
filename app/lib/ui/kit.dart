@@ -480,9 +480,12 @@ class Field extends StatelessWidget {
             children: [
               if (icon != null) ...[Icon(icon, size: 18, color: p.text3), const SizedBox(width: 10)],
               Expanded(
-                child: TextField(
+                child: ListenableBuilder(
+                  listenable: c,
+                  builder: (context, _) => TextField(
                   controller: c,
                   focusNode: focus,
+                  textDirection: secret || code || type != null ? null : writeDir(c.text),
                   autofocus: auto,
                   obscureText: secret,
                   minLines: lines,
@@ -503,6 +506,7 @@ class Field extends StatelessWidget {
                     hintText: hint,
                     hintStyle: style.copyWith(color: p.text3),
                   ),
+                ),
                 ),
               ),
               ?trail,

@@ -54,7 +54,7 @@ Future<void> _font(String family, List<String> files) async {
 final _out = Platform.environment['AFH_SHOTS'] ?? '';
 
 /// One screen on a phone-sized canvas, saved as `name-mode.png`.
-Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false, Future<void> Function()? then}) async {
+Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false, bool ltr = false, Future<void> Function()? then}) async {
   debugDisableShadows = false;
   for (final mode in ['dark', 'light']) {
     Settings.i.put('look.mode', mode, quiet: true);
@@ -72,7 +72,7 @@ Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {d
         builder: (context, child) => Look(
           pal: p,
           child: Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: ltr ? TextDirection.ltr : TextDirection.rtl,
             child: MediaQuery(
               data: const MediaQueryData(size: Size(390, 844), padding: EdgeInsets.only(top: 54, bottom: 20), devicePixelRatio: 2),
               child: RepaintBoundary(key: key, child: child!),
@@ -795,6 +795,36 @@ void main() {
   testWidgets('home', (tester) async {
     seed();
     await shot(tester, 'home', () => place('pc1'));
+  });
+
+  // The places pill is full whatever the number of devices: none, one, two, and more than fit.
+  for (final n in [0, 1, 2]) {
+    testWidgets('pill-$n', (tester) async {
+      seed();
+      Account.i.computers = [
+        if (n > 0) Computer('a', 'Studio PC', true, DateTime.now(), '1.75.0'),
+        if (n > 1) Computer('b', 'Mac mini', true, DateTime.now(), '1.75.0'),
+      ];
+      await shot(tester, 'pill-$n', () => place(phonePlace), ltr: true);
+    });
+  }
+
+  // Arabic with English words inside, written in an app that runs left to right: it still starts from the right.
+  testWidgets('box-mixed', (tester) async {
+    seed();
+    await shot(tester, 'box-mixed', () => const ComposeScreen(), pushed: true, ltr: true, then: () => tester.enterText(find.byType(TextField).first, 'عايز أعمل build جديد للـ app وأجربه'));
+    await shot(tester, 'box-mixed-rafiq', () => const RafiqScreen(page: 0), ltr: true, then: () => tester.enterText(find.byType(TextField).first, 'عايز أعمل build جديد للـ app وأجربه'));
+  });
+
+  test('a sentence with Arabic in it starts from the right', () {
+    expect(isRtl('عايز أعمل build جديد'), true);
+    expect(isRtl('build جديد لو سمحت'), true); // opens with a foreign word, still an Arabic sentence
+    expect(isRtl('Fix the login page'), false);
+    expect(isRtl('Please translate the word كتاب into English and explain its root'), false);
+    expect(writeDir(''), null);
+    expect(writeDir('123 '), null);
+    expect(writeDir('مرحبا'), TextDirection.rtl);
+    expect(writeDir('hello'), TextDirection.ltr);
   });
 
   testWidgets('library', (tester) async {

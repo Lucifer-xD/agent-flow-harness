@@ -263,7 +263,7 @@ class _ComposerState extends State<Composer> {
                               maxLines: 7,
                               textCapitalization: TextCapitalization.sentences,
                               keyboardType: TextInputType.multiline,
-                              textDirection: _c.text.isEmpty ? null : (isRtl(_c.text) ? TextDirection.rtl : TextDirection.ltr),
+                              textDirection: writeDir(_c.text),
                               cursorColor: p.accent,
                               style: T.body.copyWith(color: p.text, fontSize: 16, height: 1.4),
                               contentInsertionConfiguration: ContentInsertionConfiguration(

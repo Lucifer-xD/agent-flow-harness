@@ -556,6 +556,7 @@ class _DesignPickState extends State<DesignPick> {
           decoration: BoxDecoration(color: p.dark ? p.fill2 : p.surface, borderRadius: BorderRadius.circular(20)),
           child: TextField(
             controller: _notes,
+            textDirection: writeDir(_notes.text),
             minLines: 1,
             maxLines: 4,
             onChanged: (_) => setState(() {}),

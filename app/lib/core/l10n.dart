@@ -23,13 +23,32 @@ String t(String en, [Object? a, Object? b, Object? c]) {
   return s;
 }
 
-bool isRtl(String text) {
-  for (final r in text.runes.take(120)) {
-    if ((r >= 0x590 && r <= 0x8ff) || (r >= 0xfb1d && r <= 0xfefc)) return true;
-    if ((r >= 0x41 && r <= 0x5a) || (r >= 0x61 && r <= 0x7a)) return false;
+/// Which way a piece of text leans: 1 from the right, -1 from the left, 0 when it has no letters to say.
+/// It starts from the right when its first letter is Arabic or Hebrew, and also when it only opens with a
+/// foreign word ("build جديد لو سمحت"): a sentence that is a third Arabic or more is an Arabic sentence.
+int _lean(String text) {
+  var right = 0, left = 0;
+  for (final r in text.runes.take(240)) {
+    if ((r >= 0x590 && r <= 0x8ff) || (r >= 0xfb1d && r <= 0xfefc)) {
+      if (left == 0) return 1;
+      right++;
+    } else if ((r >= 0x41 && r <= 0x5a) || (r >= 0x61 && r <= 0x7a)) {
+      left++;
+    }
   }
-  return false;
+  if (right == 0) return left == 0 ? 0 : -1;
+  return right * 2 >= left ? 1 : -1;
 }
+
+bool isRtl(String text) => _lean(text) > 0;
+
+/// The direction of a box you write in: it follows what is written, whatever the app's language.
+/// Null while there are no letters yet (the box then follows the app).
+TextDirection? writeDir(String text) => switch (_lean(text)) {
+  1 => TextDirection.rtl,
+  -1 => TextDirection.ltr,
+  _ => null,
+};
 
 /// "now", "4m", "2h", "Mon", "12 Nov".
 String ago(DateTime d) {
