@@ -8,11 +8,9 @@ import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../core/store.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
+import '../ui/zero.dart';
 import '../ui/md.dart';
 import '../ui/media.dart';
-import '../ui/motion.dart';
 
 class FilesScreen extends StatefulWidget {
   const FilesScreen(this.hub, this.root, {super.key, this.path});

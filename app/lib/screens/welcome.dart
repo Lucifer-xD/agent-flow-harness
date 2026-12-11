@@ -6,10 +6,7 @@ import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/mark.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 import 'account.dart';
 import 'providers.dart';
 
@@ -49,18 +46,17 @@ class _WelcomeState extends State<Welcome> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: gutter),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // where you are in the three steps: the one you are on is a short ink line
                 for (var i = 0; i < 3; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: AnimatedContainer(
-                        duration: slow,
-                        curve: Curves.easeOutQuint,
-                        height: 3,
-                        decoration: BoxDecoration(color: i <= _at ? p.text : p.fill2, borderRadius: BorderRadius.circular(2)),
-                      ),
-                    ),
+                  AnimatedContainer(
+                    duration: slow,
+                    curve: Curves.easeOutQuint,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _at ? 26 : 7,
+                    height: 7,
+                    decoration: BoxDecoration(color: i == _at ? p.text : p.soft, borderRadius: BorderRadius.circular(4)),
                   ),
               ],
             ),
@@ -98,7 +94,7 @@ class _Text extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Rise(3, child: Text(title, style: T.display.copyWith(color: context.p.text, fontSize: 34))),
+        Rise(3, child: Text(title, style: Z.hello.copyWith(color: context.p.text, fontSize: 34))),
         const SizedBox(height: 12),
         Rise(4, child: Text(text, style: T.body.copyWith(color: context.p.text2))),
       ],
@@ -112,7 +108,7 @@ class _Hello extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Expanded(child: Center(child: AfhLogo(width: 190))),
+      const Expanded(child: Center(child: AfhLogo(width: 210))),
       _Text(t('AFH,\nin your pocket'), t('Every model you use in one place, with photos, files and your voice. And your computer, wherever you are.')),
     ],
   );
@@ -158,14 +154,14 @@ class _Work extends StatelessWidget {
                       step(LucideIcons.pencil, t('Edited {}', 'pricing.py')),
                       step(LucideIcons.terminal, t('Wants to run the tests'), done: false),
                       const SizedBox(height: 12),
-                      const StrandLine(height: 3),
+                      Row(children: [const Busy(size: 11), const SizedBox(width: 9), Text(t('Waiting for you'), style: T.small.copyWith(color: p.accent, fontWeight: FontWeight.w600))]),
                       const SizedBox(height: 16),
                       IgnorePointer(
                         child: Row(
                           children: [
+                            Expanded(flex: 2, child: Btn(t('Allow'), small: true, onTap: () {})),
+                            const SizedBox(width: 8),
                             Expanded(child: Btn(t('Deny'), kind: Kind.soft, small: true, onTap: () {})),
-                            const SizedBox(width: 10),
-                            Expanded(child: Btn(t('Allow'), small: true, onTap: () {})),
                           ],
                         ),
                       ),
@@ -234,7 +230,7 @@ class _Connect extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(t('Connect\nwhat you use'), style: T.display.copyWith(color: p.text, fontSize: 34)),
+            child: Text(t('Connect\nwhat you use'), style: Z.hello.copyWith(color: p.text, fontSize: 34)),
           ),
           const SizedBox(height: 26),
           card(

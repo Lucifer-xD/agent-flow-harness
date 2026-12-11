@@ -11,13 +11,11 @@ import '../core/native.dart';
 import '../core/relay.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
-import '../ui/composer.dart';
+import '../ui/box.dart';
 import '../ui/convo.dart';
 import '../ui/diff.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
+import '../ui/zero.dart';
 import '../ui/media.dart';
-import '../ui/motion.dart';
 import 'asks.dart';
 import 'chat.dart' show ConvoBar;
 import 'files.dart';
@@ -290,23 +288,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     return out;
   }
 
-  Widget _statusLine() {
-    final p = context.p;
-    final (c, text) = switch (h.state) {
-      'offline' => (p.text3, t('{} is offline', h.computer.name)),
-      'reconnecting' || 'connecting' => (p.warn, t('Connecting to {}', h.computer.name)),
-      _ => (s.running ? p.accent : p.good, '${h.computer.name} · ${baseName(s.dir)}'),
-    };
-    return Row(
-      children: [
-        Dot(c, size: 6),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3)),
-        ),
-      ],
-    );
-  }
+  /// Where it runs and how the line to it is, under the name.
+  (Color, String) _status(Pal p) => switch (h.state) {
+    'offline' => (p.text3, t('{} is offline', h.computer.name)),
+    'reconnecting' || 'connecting' => (p.warn, t('Connecting to {}', h.computer.name)),
+    _ => (s.running ? p.accent : p.good, '${h.computer.name} · ${baseName(s.dir)}'),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -335,10 +322,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     !s.loaded && s.msgs.isEmpty
                         ? (s.error != null
                               ? Center(child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), s.error!, action: t('Try again'), onTap: s.load))
-                              : const _Bones())
+                              : const Center(child: Loading()))
                         : ConvoScroll(
                             controller: _scroll,
-                            top: mq.top + 108,
+                            top: mq.top + 118,
                             bottom: 14,
                             count: items.length + s.sending.length,
                             live: s.running,
@@ -381,8 +368,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               ],
                             ),
                           ),
-                    WorkPage(s, top: mq.top + 108, onGoal: _goal),
-                    ChangesPage(s, top: mq.top + 108),
+                    WorkPage(s, top: mq.top + 118, onGoal: _goal),
+                    ChangesPage(s, top: mq.top + 118),
                   ],
                 ),
                 Positioned(
@@ -391,15 +378,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   top: 0,
                   child: ConvoBar(
                     title: s.title,
-                    subWidget: _statusLine(),
+                    sub: _status(p).$2,
+                    subLead: s.running && h.state == 'live' ? const Busy(size: 8) : Dot(_status(p).$1, size: 6),
                     onTitle: _menu,
                     actions: [
-                      Ic(LucideIcons.folderOpen, color: p.text2, tip: t('Files in the project'), onTap: () => go(context, FilesScreen(h, s.dir))),
-                      Ic(LucideIcons.ellipsis, color: p.text2, tip: t('More'), onTap: _menu),
+                      Ic(LucideIcons.ellipsis, tip: t('More'), onTap: _menu),
                     ],
                     under: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: gutter),
-                      child: Seg([t('Conversation'), t('Work'), t('Changes')], _at, _go, height: 38, badges: [0, open, changed]),
+                      child: Seg([t('Conversation'), t('Work'), t('Changes')], _at, _go, height: 40, badges: [0, open, changed], glass: true),
                     ),
                   ),
                 ),
@@ -540,62 +527,36 @@ class _LiveStripState extends State<LiveStrip> {
     final s = widget.s;
     final done = s.todos.where((x) => x['status'] == 'completed').length;
     final label = t(s.hub.now[s.sid] ?? 'Working');
+    // one line over the box: the mark moving, what it is doing, how far the plan is, how long it has been
     return Press(
       onTap: widget.onTap,
-      scale: .99,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
-        child: Column(
+      scale: .985,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(20)),
+        child: Row(
           children: [
-            Row(
-              children: [
-                const Pulse(size: 13),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Swap(
-                    align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                    child: Text(label, key: ValueKey(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text)),
-                  ),
-                ),
-                if (s.todos.isNotEmpty) ...[
-                  Ring(done / s.todos.length, size: 15),
-                  const SizedBox(width: 6),
-                  Text('$done/${s.todos.length}', style: T.tiny.copyWith(color: p.text2)),
-                  const SizedBox(width: 10),
-                ],
-                if (s.startedAt != null) Text(took(DateTime.now().difference(s.startedAt!).inMilliseconds.clamp(1000, 1 << 40)), style: T.tiny.copyWith(color: p.text3, fontFeatures: const [FontFeature.tabularFigures()])),
-              ],
+            const Busy(size: 12),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Swap(
+                align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                child: Text(label, key: ValueKey(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+              ),
             ),
-            const SizedBox(height: 8),
-            const StrandLine(),
+            if (s.todos.isNotEmpty) ...[
+              Ring(done / s.todos.length, size: 15),
+              const SizedBox(width: 6),
+              Text('$done/${s.todos.length}', textDirection: TextDirection.ltr, style: T.tiny.copyWith(color: p.text2)),
+              const SizedBox(width: 10),
+            ],
+            if (s.startedAt != null) Text(took(DateTime.now().difference(s.startedAt!).inMilliseconds.clamp(1000, 1 << 40)), style: T.tiny.copyWith(color: p.text3, fontFeatures: const [FontFeature.tabularFigures()])),
           ],
         ),
       ),
     );
   }
-}
-
-class _Bones extends StatelessWidget {
-  const _Bones();
-  @override
-  Widget build(BuildContext context) => const SingleChildScrollView(
-    physics: NeverScrollableScrollPhysics(),
-    padding: EdgeInsets.fromLTRB(gutter, 190, gutter, 0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Align(alignment: Alignment.centerRight, child: Bone(w: 200, h: 44, r: 22)),
-        SizedBox(height: 26),
-        Bone(w: 130),
-        SizedBox(height: 14),
-        Bone(),
-        SizedBox(height: 9),
-        Bone(),
-        SizedBox(height: 9),
-        Bone(w: 220),
-      ],
-    ),
-  );
 }
 
 /// What changed in this thread.
@@ -620,7 +581,7 @@ class ChangesPage extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(gutter, top, gutter, 30),
         children: [
           if (d == null)
-            for (var i = 0; i < 3; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Bone(h: 60, r: 18))
+            const Loading()
           else if (d.isEmpty)
             Empty(LucideIcons.fileDiff, t('No changes'), t('Files this thread edits show up here, line by line.'))
           else ...[

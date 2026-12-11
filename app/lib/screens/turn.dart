@@ -9,11 +9,9 @@ import '../core/voice.dart';
 import '../ui/badge.dart';
 import '../ui/convo.dart';
 import '../ui/diff.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
+import '../ui/zero.dart';
 import '../ui/md.dart';
 import '../ui/media.dart';
-import '../ui/motion.dart';
 import 'thread.dart' show openThread;
 
 bool _running(J part) => const {'pending', 'running'}.contains('${asMap(part['state'])['status']}');

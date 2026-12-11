@@ -12,9 +12,7 @@ import '../core/ai.dart';
 import '../core/l10n.dart';
 import '../core/signin.dart';
 import '../core/store.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 
 // Asks the page's own session endpoint, the way chatgpt.com does; answers only when signed in.
 const _probe = '''

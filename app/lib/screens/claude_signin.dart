@@ -10,9 +10,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../core/claude_voice.dart';
 import '../core/l10n.dart';
 import '../core/store.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 
 // Asks claude.ai's own organizations endpoint, as the site does; answers only when signed in.
 const _probe = '''

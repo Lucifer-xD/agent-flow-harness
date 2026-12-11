@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 3.0.0 (2026-12-11)
+
+**The phone app rebuilt from zero around your devices, with one mark for everything**
+
+- **Laid out by device.** The four tabs are gone. This phone and each of your computers is a place of its own, in one pill at the bottom: the place you are in opens up and says its name, a device that waits for you carries a count, one that is working carries the mark. Rafiq's door stands beside them, and Rafiq himself is untouched.
+- **A device's page is everything about that device:** what needs you there, what is working there, its projects, what it finished, its screen, its automations and its usage.
+- **The phone's page is its chats:** the ones you pinned as cards, your assistants, a temporary chat, then every chat by day.
+- **One box to ask with, wherever you are.** It asks the place you are in ("What should the laptop do?"), and New lets you send the same message to any device instead.
+- **The mark is the only sign.** AFH's logo sits at the top of every root page and says how things stand: still when all is quiet, moving while anything works, and a plate under it counts what waits for you. Pressing it lists everything waiting and working on every device. Thinking, loading, running, listening and writing are all the same mark in motion (the same motion as on Windows): no bars, waves, dots or spinners anywhere.
+- **The library, one key away:** search, all the work on every device, the archive, models and accounts, assistants, automations, adding a device, and Settings (the old You tab).
+- **Every component redrawn:** round glass keys that float over the page instead of bars, the name of a page in the middle, soft cards with no outlines, rows that stand on the page itself, ink keys, sheets that rise on a spring, one piece of glass to write in.
+- **A question is the biggest thing on its card,** with Allow as one wide key.
+- **Talking is the mark** on a clear screen: still while it waits, moving while it listens, thinks and speaks, swelling with your voice.
+- **Sounds, made in the app itself** (there is no sound file): a few soft notes for sent, needs you, allowed, refused and done. Settings, Look, Sounds turns them off. Not yet heard on a real phone.
+- Underneath it is the same app: every screen and every feature is still there. The pages inside (models, a provider, files, usage, automations, the pickers) keep their layout and take the new components.
+
 ## 1.75.0 and phone app 2.26.0 (2026-12-11)
 
 **Rafiq knows what is his and what is AFH's, a session's choices come to his chat, and AFH's look rebuilt in the spirit of his**

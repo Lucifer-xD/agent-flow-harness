@@ -718,29 +718,16 @@ void main() {
 
   testWidgets('you', (tester) async {
     seed();
-    await shot(tester, 'you', () => Builder(builder: (context) {
-      return Scaffold(
-        backgroundColor: context.p.bg,
-        body: Stack(children: [
-          YouTab(controller: ScrollController()),
-          Positioned(left: 0, right: 0, bottom: 32, child: Center(child: DockBar(at: 3, onPick: (_) {}))),
-        ]),
-      );
-    }));
+    await shot(tester, 'you', () => const SettingsScreen(), pushed: true);
   });
 
-  Widget tab(Widget page, int at) => Builder(
-    builder: (context) => Scaffold(
-      backgroundColor: context.p.bg,
-      body: Stack(children: [
-        page,
-        Positioned(left: 0, right: 0, bottom: 32, child: Center(child: DockBar(at: at, onPick: (_) {}))),
-      ]),
-    ),
-  );
+  /// The frame on one of its places, with nothing wired to it.
+  Widget place(String at) => ShellFrame(at: at, onPick: (_) {});
   final more = <String, Widget Function()>{
-    'chats': () => tab(ChatsTab(controller: ScrollController()), 1),
-    'threads': () => tab(ThreadsTab(controller: ScrollController()), 2),
+    'chats': () => place(phonePlace),
+    'threads': () => const AllWorkScreen(),
+    'device-off': () => place('pc2'),
+    'device-quiet': () => place('srv'),
     'archive': () => const ArchiveScreen(),
     'search': () => const SearchScreen(),
     'compose': () => const ComposeScreen(),
@@ -801,21 +788,22 @@ void main() {
   for (final e in more.entries) {
     testWidgets(e.key, (tester) async {
       seed();
-      await shot(tester, e.key, e.value, pushed: !const {'chats', 'threads', 'welcome'}.contains(e.key));
+      await shot(tester, e.key, e.value, pushed: !const {'chats', 'device-off', 'device-quiet', 'welcome'}.contains(e.key));
     });
   }
 
   testWidgets('home', (tester) async {
     seed();
-    await shot(tester, 'home', () => Builder(builder: (context) {
-      final p = context.p;
-      return Scaffold(
-        backgroundColor: p.bg,
-        body: Stack(children: [
-          HomeTab(controller: ScrollController()),
-          Positioned(left: 0, right: 0, bottom: 32, child: Center(child: DockBar(at: 0, onPick: (_) {}))),
-        ]),
-      );
-    }));
+    await shot(tester, 'home', () => place('pc1'));
+  });
+
+  testWidgets('library', (tester) async {
+    seed();
+    await shot(tester, 'library', () => _Opener((c) => openLibrary(c)));
+  });
+
+  testWidgets('now', (tester) async {
+    seed();
+    await shot(tester, 'now', () => _Opener((c) => openNow(c)));
   });
 }

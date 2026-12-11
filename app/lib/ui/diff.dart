@@ -3,11 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../core/l10n.dart';
 import '../core/relay.dart';
-import 'kit.dart';
-import 'look.dart';
+import 'zero.dart';
 import 'md.dart';
 import 'media.dart';
-import 'motion.dart';
 
 class DiffLine {
   DiffLine(this.kind, this.text, this.a, this.b);

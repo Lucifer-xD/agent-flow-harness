@@ -1,23 +1,37 @@
-// The AFH mark, drawn from the same three strands as the app icon. It can draw itself in, and
-// while `working` light runs along the strands.
-import 'dart:math' as math;
+// The AFH mark: six points joined by three strands, the same drawing as the Windows app and the app icon.
+// It is the one sign AFH has. Still when nothing happens; while something thinks, loads, runs or listens each
+// strand connects to its end point, holds, then lets go (the motion the Windows app has), one after another.
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 class AfhLogo extends StatefulWidget {
-  const AfhLogo({super.key, this.width = 96, this.intro = true, this.working = false});
+  const AfhLogo({super.key, this.width = 96, this.intro = true, this.working = false, this.fast = false, this.knock = 0, this.mono});
   final double width;
+
+  /// Draws itself once when it first shows.
   final bool intro;
+
+  /// Something is going on: the strands connect and let go until it ends.
   final bool working;
+
+  /// A quicker beat, for listening to a voice.
+  final bool fast;
+
+  /// Changes when something starts waiting for the user: the three end points knock, three times, then rest.
+  final int knock;
+
+  /// One flat colour instead of the logo's own (on a coloured ground).
+  final Color? mono;
 
   @override
   State<AfhLogo> createState() => _AfhLogoState();
 }
 
 class _AfhLogoState extends State<AfhLogo> with TickerProviderStateMixin {
-  late final AnimationController _draw = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
-  late final AnimationController _flow = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  late final AnimationController _draw = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
+  late final AnimationController _flow = AnimationController(vsync: this, duration: Duration(milliseconds: widget.fast ? 2200 : 3200));
+  late final AnimationController _knock = AnimationController(vsync: this, duration: const Duration(milliseconds: 3300));
 
   @override
   void initState() {
@@ -34,89 +48,123 @@ class _AfhLogoState extends State<AfhLogo> with TickerProviderStateMixin {
   void didUpdateWidget(AfhLogo old) {
     super.didUpdateWidget(old);
     if (widget.working && !_flow.isAnimating) _flow.repeat();
-    if (!widget.working && _flow.isAnimating) _flow.stop();
+    if (!widget.working && _flow.isAnimating) {
+      // finish the beat it is in, then rest connected
+      _flow.forward().whenComplete(() {
+        if (mounted && !widget.working) _flow.value = 0;
+      });
+    }
+    if (widget.knock != old.knock && widget.knock > 0) _knock.forward(from: 0);
   }
 
   @override
   void dispose() {
     _draw.dispose();
     _flow.dispose();
+    _knock.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_draw, _flow]),
-        builder: (_, _) => CustomPaint(
-          size: Size(widget.width, widget.width * 140 / 240),
-          painter: _MarkPainter(Curves.easeInOutCubic.transform(_draw.value), widget.working ? _flow.value : -1),
-        ),
+      child: CustomPaint(
+        size: Size(widget.width, widget.width * 140 / 240),
+        painter: _MarkPainter(_draw, _flow, _knock, widget.mono),
       ),
     );
   }
 }
 
 class _Strand {
-  const _Strand(this.path, this.from, this.to, this.dotA, this.dotB);
-  final List<double> path; // M x y, then C x1 y1 x2 y2 x y ...
-  final Color from, to, dotA, dotB;
+  _Strand(List<double> p, this.from, this.to, this.phase) : a = Offset(p[0], p[1]), b = Offset(p[p.length - 2], p[p.length - 1]) {
+    path = Path()..moveTo(p[0], p[1]);
+    for (var k = 2; k + 5 < p.length; k += 6) {
+      path.cubicTo(p[k], p[k + 1], p[k + 2], p[k + 3], p[k + 4], p[k + 5]);
+    }
+    metric = path.computeMetrics().first;
+  }
+  final Color from, to;
+  final Offset a, b;
+
+  /// Where in the beat this strand starts, so the three never move together.
+  final double phase;
+  late final Path path;
+  late final ui.PathMetric metric;
 }
 
-const _strands = [
-  _Strand([46, 112, 108, 112, 116, 66, 146, 66, 172, 66, 170, 112, 194, 112], Color(0xFFFF3D8A), Color(0xFFE0169A), Color(0xFFFF3D8A), Color(0xFFE0169A)),
-  _Strand([46, 70, 92, 70, 98, 58, 120, 60, 150, 63, 152, 82, 194, 70], Color(0xFFFF7747), Color(0xFFFF4A68), Color(0xFFFF7747), Color(0xFFFF4A68)),
-  _Strand([46, 28, 104, 28, 108, 74, 134, 74, 160, 74, 164, 28, 194, 28], Color(0xFFFFB11F), Color(0xFFFF7A3D), Color(0xFFFFB11F), Color(0xFFFF7A3D)),
+// drawn back to front: pink, coral, amber
+final _strands = [
+  _Strand([46, 112, 108, 112, 116, 66, 146, 66, 172, 66, 170, 112, 194, 112], const Color(0xFFFF3D8A), const Color(0xFFE0169A), 0),
+  _Strand([46, 70, 92, 70, 98, 58, 120, 60, 150, 63, 152, 82, 194, 70], const Color(0xFFFF7747), const Color(0xFFFF4A68), 1.05 / 3.2),
+  _Strand([46, 28, 104, 28, 108, 74, 134, 74, 160, 74, 164, 28, 194, 28], const Color(0xFFFFB11F), const Color(0xFFFF7A3D), 2.1 / 3.2),
 ];
 
+const _ease = Cubic(.65, 0, .35, 1);
+
 class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.t, this.flow);
-  final double t;
-  final double flow;
+  _MarkPainter(this.draw, this.flow, this.knock, this.mono) : super(repaint: Listenable.merge([draw, flow, knock]));
+  final Animation<double> draw, flow, knock;
+  final Color? mono;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width / 240;
-    canvas.scale(s);
+    canvas.scale(size.width / 240);
+    final t = Curves.easeInOutCubic.transform(draw.value);
+    final moving = flow.value > 0 || flow.status == AnimationStatus.forward;
     for (var i = 0; i < _strands.length; i++) {
       final st = _strands[i];
-      final p = st.path;
-      final path = Path()..moveTo(p[0], p[1]);
-      for (var k = 2; k + 5 < p.length; k += 6) {
-        path.cubicTo(p[k], p[k + 1], p[k + 2], p[k + 3], p[k + 4], p[k + 5]);
+      final len = st.metric.length;
+      var from = 0.0, to = 1.0, left = 1.0, right = 1.0, rightOp = 1.0;
+      if (draw.value < 1) {
+        // the first time: each strand draws across, a little after the one before; its points pop in
+        to = ((t * 1.35) - i * .12).clamp(0.0, 1.0);
+        left = Curves.easeOutBack.transform(((t * 3) - i * .25).clamp(0.0, 1.0));
+        right = Curves.easeOutBack.transform(((to - .85) / .15).clamp(0.0, 1.0));
+      } else if (moving) {
+        final k = (flow.value + st.phase) % 1.0;
+        if (k < .38) {
+          to = _ease.transform(k / .38); // connects
+        } else if (k > .58) {
+          from = _ease.transform((k - .58) / .42); // lets go from its first point
+        }
+        left = k < .06 ? 1 + .25 * (k / .06) : (k < .2 ? 1.25 - .25 * ((k - .06) / .14) : 1);
+        if (k < .3) {
+          right = .85;
+          rightOp = .6;
+        } else if (k < .4) {
+          final u = (k - .3) / .1;
+          right = .85 + .45 * u;
+          rightOp = .6 + .4 * u;
+        } else if (k < .58) {
+          right = 1.3 - .3 * ((k - .4) / .18);
+        } else {
+          final u = (k - .58) / .42;
+          right = 1 - .15 * u;
+          rightOp = 1 - .4 * u;
+        }
       }
-      // each strand starts a little after the one before
-      final local = ((t * 1.35) - i * 0.12).clamp(0.0, 1.0);
-      final metric = path.computeMetrics().first;
-      final drawn = metric.extractPath(0, metric.length * local);
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 14
-        ..strokeCap = StrokeCap.round
-        ..shader = ui.Gradient.linear(const Offset(46, 0), const Offset(194, 0), [st.from, st.to]);
-      canvas.drawPath(drawn, paint);
-      if (flow >= 0) {
-        // a soft light travelling along the strand
-        final at = ((flow + i * 0.22) % 1.0) * metric.length;
-        final glow = metric.extractPath(math.max(0, at - 26), math.min(metric.length, at + 26));
+      if (knock.isAnimating) {
+        // three knocks of 1.1 s, each end point a moment after the one above it
+        final u = ((knock.value * 3 - (2 - i) * .11) % 1.0).clamp(0.0, 1.0);
+        right *= 1 + .45 * (u < .4 ? Curves.easeOut.transform(u / .4) : 1 - Curves.easeOut.transform((u - .4) / .6));
+      }
+      if (to > from) {
         canvas.drawPath(
-          glow,
+          st.metric.extractPath(len * from, len * to),
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 8
+            ..strokeWidth = 18
             ..strokeCap = StrokeCap.round
-            ..color = Colors.white.withValues(alpha: 0.55)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+            ..shader = mono != null ? null : ui.Gradient.linear(const Offset(46, 0), const Offset(194, 0), [st.from, st.to])
+            ..color = mono ?? const Color(0xFFFFFFFF),
         );
       }
-      final dotIn = Curves.easeOutBack.transform(((t * 3) - i * 0.25).clamp(0.0, 1.0));
-      canvas.drawCircle(Offset(p[0], p[1]), 15 * dotIn, Paint()..color = st.dotA);
-      final endIn = Curves.easeOutBack.transform(((local - 0.85) / 0.15).clamp(0.0, 1.0));
-      canvas.drawCircle(Offset(p[p.length - 2], p[p.length - 1]), 15 * endIn, Paint()..color = st.dotB);
+      canvas.drawCircle(st.a, 15 * left, Paint()..color = mono ?? st.from);
+      canvas.drawCircle(st.b, 15 * right, Paint()..color = (mono ?? st.to).withValues(alpha: rightOp));
     }
   }
 
   @override
-  bool shouldRepaint(_MarkPainter old) => old.t != t || old.flow != flow;
+  bool shouldRepaint(_MarkPainter old) => old.mono != mono;
 }

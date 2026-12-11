@@ -1,6 +1,9 @@
 package com.agentflowharness.app
 
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -30,8 +33,36 @@ class MainActivity : FlutterFragmentActivity() {
         channel?.invokeMethod("pushToken", token)
     }
 
+    /** A short sound from its samples (16-bit, one channel, 22050 a second, after a 44-byte header). It follows the
+     *  phone's own setting for interface sounds, and frees itself when it has played. */
+    private fun playSound(wav: ByteArray) {
+        try {
+            val size = (wav.size - 44) and 1.inv()
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(22050).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(size)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(wav, 44, size)
+            track.setNotificationMarkerPosition(size / 2 - 1)
+            track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                override fun onMarkerReached(t: AudioTrack) = t.release()
+                override fun onPeriodicNotification(t: AudioTrack) {}
+            })
+            track.play()
+        } catch (e: Exception) { // no sound on this phone right now: nothing depends on it
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // AFH's own sounds: the app makes each one as a few notes and hands the samples over to be played
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "afh/sound").setMethodCallHandler { call, result ->
+            val wav = call.argument<ByteArray>("wav")
+            if (call.method == "play" && wav != null && wav.size > 46) thread { playSound(wav) }
+            result.success(null)
+        }
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "afh/native").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {

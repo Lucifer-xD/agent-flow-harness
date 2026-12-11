@@ -4,6 +4,27 @@ import Flutter
 import UIKit
 import AuthenticationServices
 
+/// Short interface sounds. They mix with whatever else is playing, keep quiet when the phone is on silent, and
+/// stay out of the way of a call (which owns the audio while it is on).
+final class AfhSounds {
+  static let shared = AfhSounds()
+  private var playing: [AVAudioPlayer] = []
+
+  func play(_ wav: Data) {
+    let session = AVAudioSession.sharedInstance()
+    if session.category == .soloAmbient {
+      try? session.setCategory(.ambient, options: [.mixWithOthers])
+    } else if session.category != .ambient {
+      return
+    }
+    playing.removeAll { !$0.isPlaying }
+    guard let p = try? AVAudioPlayer(data: wav) else { return }
+    p.prepareToPlay()
+    p.play()
+    playing.append(p)
+  }
+}
+
 /// A call with the user's agent, as the phone knows calls (CallKit). While it is on, the system keeps the app
 /// running behind other apps and shows the call in the Dynamic Island, the status bar and on the lock screen, where
 /// it can be muted or hung up. The sound itself is the WebRTC connection the Flutter side holds.
@@ -172,6 +193,14 @@ final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding
           }
         default: result(FlutterMethodNotImplemented)
         }
+      }
+    // AFH's own sounds: the app makes each one as a few notes and hands the sound over to be played
+    FlutterMethodChannel(name: "afh/sound", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in
+        if call.method == "play", let wav = ((call.arguments as? [String: Any])?["wav"] as? FlutterStandardTypedData)?.data {
+          AfhSounds.shared.play(wav)
+        }
+        result(nil)
       }
     let calls = FlutterMethodChannel(name: "afh/call", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     CallLine.shared.channel = calls

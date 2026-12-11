@@ -18,10 +18,7 @@ import 'screens/shell.dart';
 import 'screens/welcome.dart';
 import 'ui/badge.dart';
 import 'ui/keys.dart';
-import 'ui/kit.dart';
-import 'ui/look.dart';
-import 'ui/mark.dart';
-import 'ui/motion.dart';
+import 'ui/zero.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

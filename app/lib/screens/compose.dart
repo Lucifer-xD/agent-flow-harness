@@ -11,10 +11,8 @@ import '../core/relay.dart';
 import '../core/runs.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
-import '../ui/composer.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/box.dart';
+import '../ui/zero.dart';
 import 'account.dart';
 import 'assistants.dart';
 import 'chat.dart';
@@ -154,20 +152,47 @@ class _ComposeScreenState extends State<ComposeScreen> {
       backgroundColor: p.bg,
       body: Column(
         children: [
-          SizedBox(height: mq.top + 8),
+          SizedBox(height: mq.top + 6),
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 12, end: gutter),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: TopKeys(title: t('New'), lead: const BackBtn(icon: LucideIcons.x)),
+          ),
+          // where it goes: this phone, or one of your computers
+          SizedBox(
+            height: 54,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 2),
               children: [
-                Ic(LucideIcons.x, tip: t('Close'), size: 42, icon_: 19, color: p.text, glass: true, onTap: () => Navigator.maybePop(context)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(t('New'), style: T.h2.copyWith(color: p.text, fontSize: 19))),
+                Pill(t('This phone'), icon: LucideIcons.smartphone, on: !computer, onTap: () => _pick(0)),
+                for (final c in Account.i.computers) ...[
+                  const SizedBox(width: 8),
+                  Opacity(
+                    opacity: c.online && Hubs.i.of(c.id) != null ? 1 : .5,
+                    child: Pill(
+                      c.name,
+                      icon: LucideIcons.laptop,
+                      on: computer && h?.computer.id == c.id,
+                      onTap: () {
+                        final got = Hubs.i.of(c.id);
+                        if (got == null || !c.online) return toast(context, t('{} is offline', c.name), bad: true);
+                        setState(() {
+                          if (got != _hub) {
+                            _hub = got;
+                            _dir = null;
+                            _model = null;
+                            _agent = null;
+                            _place();
+                          }
+                        });
+                        _pick(1);
+                      },
+                    ),
+                  ),
+                ],
+                if (Account.i.computers.isEmpty) ...[const SizedBox(width: 8), Pill(t('Computer'), icon: LucideIcons.laptop, on: computer, onTap: () => _pick(1))],
               ],
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
-            child: Seg([t('Chat'), t('Computer')], _where, _pick, icons: const [LucideIcons.messageCircle, LucideIcons.monitor]),
           ),
           Expanded(
             child: AnimatedSwitcher(
@@ -210,7 +235,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final p = context.p;
     final list = Settings.i.assistants;
     return [
-      Rise(0, child: Text(t('What can I help with?'), style: T.display.copyWith(color: p.text))),
+      Rise(0, child: Text(t('What can I help with?'), style: Z.hello.copyWith(color: p.text))),
       const SizedBox(height: 8),
       Rise(1, child: Text(t('Photos, files, voice, the web: it can use them all.'), style: T.sub.copyWith(color: p.text2))),
       if (list.isNotEmpty) ...[
@@ -312,31 +337,12 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final agent = h.agents.where((a) => a['id'] == _agent).firstOrNull;
     final mode = _mode ?? 'ask';
     return [
-      Rise(0, child: Text(t('What should it do?'), style: T.display.copyWith(color: p.text))),
+      Rise(0, child: Text(t('What should {} do?', h.computer.name), style: Z.hello.copyWith(color: p.text))),
       const SizedBox(height: 18),
       Rise(
         1,
         child: Group(
           children: [
-            Tile(
-              h.computer.name,
-              lead: Square(LucideIcons.monitor, color: p.good),
-              sub: t('Online'),
-              arrow: Hubs.i.online.length > 1,
-              onTap: Hubs.i.online.length < 2
-                  ? null
-                  : () async {
-                      final got = await pickComputer(context, current: h.computer.id);
-                      if (got == null || got == h) return;
-                      setState(() {
-                        _hub = got;
-                        _dir = null;
-                        _model = null;
-                        _agent = null;
-                        _place();
-                      });
-                    },
-            ),
             Tile(
               _dir == null ? t('Choose a project') : baseName(_dir!),
               lead: const Square(LucideIcons.folder),

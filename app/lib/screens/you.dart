@@ -18,24 +18,20 @@ import '../core/tools.dart';
 import '../core/voice.dart';
 import '../ui/badge.dart';
 import '../ui/convo.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/mark.dart';
+import '../ui/zero.dart';
 import '../ui/md.dart';
-import '../ui/motion.dart';
 import 'account.dart';
 import 'assistants.dart';
 import 'claude_signin.dart';
 import 'chat.dart' show phoneStepIcon;
 import 'providers.dart';
 
-const appVersion = '2.7.1';
+const appVersion = '3.0.0';
 
 void openWeb(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
-class YouTab extends StatelessWidget {
-  const YouTab({super.key, required this.controller});
-  final ScrollController controller;
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -47,10 +43,7 @@ class YouTab extends StatelessWidget {
       final ready = [for (final x in providers) if (x.ready) x];
       final on = a.computers.where((c) => c.online).length;
       return AppPage(
-        title: t('You'),
-        back: false,
-        controller: controller,
-        bottom: 110,
+        title: t('Settings'),
         slivers: [
           pad([
             Panel(
@@ -262,6 +255,16 @@ class LookScreen extends StatelessWidget {
               children: [
                 ToggleTile(t('Pure black'), s.black, (v) => s.put('look.black', v), icon: LucideIcons.moonStar, sub: t('In dark mode, for OLED screens')),
                 ToggleTile(t('Haptics'), s.haptics, (v) => s.put('look.haptics', v), icon: LucideIcons.vibrate, sub: t('Small taps you can feel')),
+                ToggleTile(
+                  t('Sounds'),
+                  s.flag('look.sounds', true),
+                  (v) {
+                    s.put('look.sounds', v);
+                    if (v) Snd.hear('yes');
+                  },
+                  icon: LucideIcons.volume2,
+                  sub: t('A few soft notes: sent, needs you, done'),
+                ),
                 ToggleTile(t('Calm'), s.calm, (v) => s.put('look.calm', v), icon: LucideIcons.leaf, sub: t('Fewer animations')),
               ],
             ),

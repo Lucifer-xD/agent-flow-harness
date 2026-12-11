@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
+import '../ui/zero.dart';
 import '../ui/md.dart';
-import '../ui/motion.dart';
 import 'thread.dart' show openThread;
 
 class WorkPage extends StatefulWidget {
@@ -443,7 +441,7 @@ class _JobViewState extends State<_JobView> {
         ),
         if (j['running'] == true) ...[
           const SizedBox(height: 12),
-          const StrandLine(),
+          Row(children: [const Busy(size: 11), const SizedBox(width: 9), Text(t('Running'), style: T.small.copyWith(color: context.p.text2))]),
           const SizedBox(height: 12),
           Btn(
             t('Stop it'),

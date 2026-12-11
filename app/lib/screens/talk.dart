@@ -1,6 +1,4 @@
 // Talking: it listens, thinks, answers out loud, and listens again.
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../core/ai.dart';
@@ -8,9 +6,7 @@ import '../core/l10n.dart';
 import '../core/runs.dart';
 import '../core/store.dart';
 import '../core/voice.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 import 'chat.dart';
 
 class TalkScreen extends StatefulWidget {
@@ -22,13 +18,12 @@ class TalkScreen extends StatefulWidget {
 
 enum _S { idle, listening, thinking, speaking }
 
-class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateMixin {
+class _TalkScreenState extends State<TalkScreen> {
   _S _s = _S.idle;
   String _said = '', _answer = '';
   String? _error;
   bool _over = false;
   int _silent = 0; // times in a row nothing was heard
-  late final _wave = AnimationController(vsync: this, duration: const Duration(seconds: 3));
   Chat get c => widget.chat;
 
   @override
@@ -46,14 +41,12 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
     Voice.i.removeListener(_redraw);
     Voice.i.stopListening(cancel: true);
     Voice.i.hush();
-    _wave.dispose();
     super.dispose();
   }
 
   void _set(_S s) {
     if (!mounted) return;
     setState(() => _s = s);
-    s == _S.idle ? _wave.stop() : (_wave.isAnimating ? null : _wave.repeat());
   }
 
   Future<void> _listen() async {
@@ -142,22 +135,17 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
       _S.speaking => t('Tap to interrupt'),
     };
     final words = _s == _S.listening ? _said : (_answer.isEmpty ? _said : Voice.plain(_answer));
+    // the mark is the whole screen: still while it waits, moving while it listens, thinks and speaks, and it swells
+    // with your voice. There is no other sign.
+    final level = _s == _S.listening ? Voice.i.level.clamp(0.0, 1.0) : 0.0;
     return Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                children: [
-                  const BackBtn(icon: LucideIcons.x),
-                  Expanded(
-                    child: Text(c.model.isEmpty ? '' : modelLabel(c.provider, c.model), textAlign: TextAlign.center, style: T.label.copyWith(color: p.text2)),
-                  ),
-                  const SizedBox(width: 40),
-                ],
-              ),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+              child: TopKeys(title: c.model.isEmpty ? t('Talk') : modelLabel(c.provider, c.model), lead: const BackBtn(icon: LucideIcons.x)),
             ),
             Expanded(
               child: Center(
@@ -169,8 +157,19 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
                   behavior: HitTestBehavior.opaque,
                   child: SizedBox(
                     width: 300,
-                    height: 220,
-                    child: CustomPaint(painter: _Strands(_wave, _s, Voice.i.level, p.fill2)),
+                    height: 240,
+                    child: Center(
+                      child: AnimatedScale(
+                        scale: 1 + level * .16,
+                        duration: const Duration(milliseconds: 140),
+                        curve: Curves.easeOut,
+                        child: AnimatedOpacity(
+                          opacity: _s == _S.idle ? .82 : 1,
+                          duration: med,
+                          child: AfhLogo(width: 210, intro: false, working: _s != _S.idle, fast: _s == _S.listening || _s == _S.speaking),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -196,11 +195,12 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
             Press(
               onTap: _tap,
               label: label,
+              scale: .9,
               child: AnimatedContainer(
                 duration: med,
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(color: _s == _S.listening ? p.accent : p.inv, shape: BoxShape.circle),
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(color: _s == _S.listening ? p.accent : p.inv, shape: BoxShape.circle, boxShadow: p.lift),
                 child: Swap(
                   child: Icon(
                     switch (_s) {
@@ -210,7 +210,7 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
                     },
                     key: ValueKey(_s),
                     color: _s == _S.listening ? p.onAccent : p.onInv,
-                    size: 26,
+                    size: _s == _S.idle || _s == _S.listening ? 27 : 20,
                   ),
                 ),
               ),
@@ -221,45 +221,4 @@ class _TalkScreenState extends State<TalkScreen> with SingleTickerProviderStateM
       ),
     );
   }
-}
-
-/// The three strands: flat when idle, moving with your voice, braiding while it thinks and speaks.
-class _Strands extends CustomPainter {
-  _Strands(this.t, this.s, this.level, this.idle) : super(repaint: t);
-  final Animation<double> t;
-  final _S s;
-  final double level;
-  final Color idle;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mid = size.height / 2;
-    final amp = switch (s) {
-      _S.idle => 0.0,
-      _S.listening => 10 + 70 * level,
-      _S.thinking => 26.0,
-      _S.speaking => 46.0,
-    };
-    for (var i = 0; i < 3; i++) {
-      final path = Path();
-      for (var x = 0.0; x <= size.width; x += 3) {
-        final k = x / size.width;
-        final env = math.sin(k * math.pi);
-        final ph = t.value * math.pi * 2 * (s == _S.thinking ? 2 : 3) + i * 2.1;
-        final y = mid + (i - 1) * 11 * (1 - env * .6) + math.sin(k * math.pi * (s == _S.thinking ? 3 : 4) + ph) * amp * env * (1 - i * .16);
-        x == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..strokeCap = StrokeCap.round
-          ..color = s == _S.idle ? Color.lerp(idle, strands[i], .35)! : strands[i].withValues(alpha: .92),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Strands o) => true;
 }

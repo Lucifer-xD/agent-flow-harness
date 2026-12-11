@@ -5,9 +5,7 @@ import '../core/ai.dart';
 import '../core/l10n.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 import 'chat.dart';
 import 'pick.dart';
 

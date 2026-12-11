@@ -6,11 +6,9 @@ import 'package:flutter/scheduler.dart';
 
 import '../core/l10n.dart';
 import '../core/store.dart';
-import 'kit.dart';
-import 'look.dart';
+import 'zero.dart';
 import 'media.dart';
 import 'md.dart';
-import 'motion.dart';
 
 /// Keeps what you're reading where it is when the reply under it grows.
 class _Keep extends ScrollPhysics {
@@ -290,7 +288,7 @@ class Mine extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
                   decoration: BoxDecoration(
-                    color: p.fill,
+                    color: p.mineFill,
                     borderRadius: const BorderRadiusDirectional.only(
                       topStart: Radius.circular(22),
                       topEnd: Radius.circular(22),

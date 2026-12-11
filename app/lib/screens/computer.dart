@@ -9,16 +9,226 @@ import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
+import '../ui/zero.dart';
 import '../ui/usage.dart';
 import '../ui/media.dart';
-import '../ui/motion.dart';
+import '../core/rafiq.dart';
+import 'asks.dart';
 import 'compose.dart';
 import 'files.dart';
+import 'home.dart' show RafiqCard;
 import 'pick.dart';
 import 'rows.dart';
+import 'thread.dart';
 import 'work.dart' show Bar;
+
+/// How a device is doing, in a few words, and the colour that says the same.
+(String, Color) deviceState(BuildContext context, Computer c) {
+  final p = context.p;
+  final h = Hubs.i.of(c.id);
+  final live = c.online && h != null && h.state != 'offline';
+  if (!live) return (c.lastSeen == null ? t('Offline') : t('Last online {}', ago(c.lastSeen!)), p.text3);
+  if (h.state != 'live') return (t('Connecting'), p.warn);
+  final n = h.sessions.where((s) => s['running'] == true && s['parentID'] == null).length;
+  if (n > 0) return (n == 1 ? t('1 thread working') : t('{} threads working', n), p.text2);
+  return (t('Online · AFH {}', h.version.isEmpty ? c.version ?? '' : h.version), p.good);
+}
+
+/// What can be done to a device itself.
+void deviceActions(BuildContext context, Computer c, {VoidCallback? onGone}) {
+  final h = Hubs.i.of(c.id);
+  final live = h != null && h.state != 'offline' && c.online;
+  actions(context, title: c.name, [
+    if (live)
+      Act(t('Restart AFH there'), LucideIcons.rotateCw, () async {
+        if (!await confirm(context, t('Restart AFH on {}?', c.name), t('Threads that are running stop and can be continued.'), t('Restart'))) return;
+        try {
+          await h.pc.post('/api/restart');
+          if (context.mounted) toast(context, t('Restarting'));
+        } catch (e) {
+          if (context.mounted) toast(context, '$e', bad: true);
+        }
+      }),
+    Act(t('Remove from my account'), LucideIcons.unlink, () async {
+      if (!await confirm(context, t('Remove {}?', c.name), t('You can link it again from AFH on that computer.'), t('Remove'), danger: true)) return;
+      try {
+        await Account.i.removeComputer(c.id);
+        onGone?.call();
+      } catch (e) {
+        if (context.mounted) toast(context, '$e', bad: true);
+      }
+    }, danger: true),
+  ]);
+}
+
+/// Everything about one device, top to bottom: what needs you there, what is working there, its projects, and what
+/// it finished. The same on its place in the app and on the page you go into.
+List<Widget> deviceBody(BuildContext context, Computer c, {bool head = true, VoidCallback? onGone}) {
+  final p = context.p;
+  final h = Hubs.i.of(c.id);
+  final live = h != null && h.state != 'offline' && Account.i.computers.any((x) => x.id == c.id && x.online);
+  bool own(J s) => s['parentID'] == null && !Rafiq.i.isIts(c.id, '${s['id']}');
+  final asks = [
+    for (final a in Hubs.i.asks)
+      if (a.hub.computer.id == c.id) a,
+  ];
+  final running = h == null
+      ? const <J>[]
+      : [
+          for (final s in h.sessions)
+            if (s['running'] == true && own(s) && !asks.any((a) => a.sid == '${s['id']}')) s,
+        ];
+  final done = h == null
+      ? const <J>[]
+      : [
+          for (final s in h.sessions)
+            if (s['running'] != true && own(s)) s,
+        ];
+  final (state, tone) = deviceState(context, c);
+  final rafiq = Rafiq.i.host?.id == c.id;
+  var n = 0;
+  return [
+    if (head) ...[
+      Rise(
+        n++,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Z.hello.copyWith(color: p.text)),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Dot(tone, size: 8),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Swap(
+                          align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                          child: Text(state, key: ValueKey(state), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.sub.copyWith(fontSize: 15, color: p.text2)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Ic(LucideIcons.ellipsis, color: p.text2, fill: p.card, tip: t('More'), onTap: () => deviceActions(context, c, onGone: onGone)),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
+    ],
+    if (!live)
+      Rise(n++, child: Note(t('AFH isn\'t running on it, or it has no internet. Open AFH there and it shows up by itself.'), icon: LucideIcons.cloudOff))
+    else ...[
+      // its screen, what it does by itself, what it has used
+      Rise(
+        n++,
+        child: Row(
+          children: [
+            for (final (i, (icon, label, page)) in [
+              (LucideIcons.monitorPlay, t('Screen'), ScreenPeek(h)),
+              (LucideIcons.calendarClock, t('Automations'), AutomationsScreen(h)),
+              (LucideIcons.chartColumn, t('Usage'), UsageScreen(h)),
+            ].indexed) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Expanded(
+                child: Panel(
+                  onTap: () => go(context, page),
+                  r: 24,
+                  pad: const EdgeInsetsDirectional.fromSTEB(14, 14, 10, 13),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(icon, size: 21, color: p.text),
+                      const SizedBox(height: 14),
+                      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      if (asks.isNotEmpty) ...[
+        Head(t('Needs you here'), count: asks.length > 1 ? asks.length : null, top: 24),
+        for (final a in asks)
+          Padding(
+            key: ValueKey(a.id),
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Rise(n++, child: AskCard(a, key: ValueKey(a.id), showThread: true, onOpen: () => openThread(context, a.hub, a.sid))),
+          ),
+      ],
+      if (running.isNotEmpty) ...[
+        Head(t('Working here'), top: asks.isNotEmpty ? 14 : 24),
+        for (final s in running) Rise(n++, key: ValueKey('w${s['id']}'), child: WorkingCard(h, s, place: false)),
+      ],
+      if (rafiq) ...[const SizedBox(height: 14), Rise(n++, child: const RafiqCard())],
+      Head(t('Projects'), top: 24),
+      Rise(
+        n++,
+        child: SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            children: [
+              for (final d in h.projects) ...[
+                Pill(baseName(d), icon: LucideIcons.folder, onTap: () => go(context, ProjectScreen(h, d))),
+                const SizedBox(width: 8),
+              ],
+              Pill(t('Add a folder'), icon: LucideIcons.folderPlus, onTap: () => pickProject(context, h, null)),
+            ],
+          ),
+        ),
+      ),
+      if (done.isNotEmpty) ...[
+        Head(t('Finished'), top: 24),
+        Rise(n++, child: ThreadGroup([for (final s in done.take(12)) (h, s)], place: false)),
+      ] else if (running.isEmpty && asks.isEmpty && h.loaded)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Empty(LucideIcons.gitCommitHorizontal, t('No threads yet'), t('Start some work on {}.', c.name), action: t('New thread'), onTap: () => compose(context, hub: h)),
+        ),
+    ],
+  ];
+}
+
+/// A device as a place in the app: its page, under the keys that float.
+class DevicePlace extends StatelessWidget {
+  const DevicePlace(this.c, {super.key, this.controller, required this.top, required this.bottom, this.onGone});
+  final Computer c;
+  final ScrollController? controller;
+  final double top, bottom;
+  final VoidCallback? onGone;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([Hubs.i, Account.i, Rafiq.i]),
+    builder: (context, _) {
+      final p = context.p;
+      return RefreshIndicator(
+        color: p.text,
+        backgroundColor: p.raised,
+        edgeOffset: top,
+        onRefresh: () async {
+          await Account.i.refresh();
+          await Hubs.i.of(c.id)?.load();
+        },
+        child: ListView(
+          controller: controller,
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          padding: EdgeInsets.fromLTRB(gutter, top, gutter, bottom),
+          children: deviceBody(context, c, onGone: onGone),
+        ),
+      );
+    },
+  );
+}
 
 class ComputerScreen extends StatelessWidget {
   const ComputerScreen(this.c, {super.key});
@@ -26,111 +236,18 @@ class ComputerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Hubs.i, Account.i]),
+    listenable: Listenable.merge([Hubs.i, Account.i, Rafiq.i]),
     builder: (context, _) {
-      final p = context.p;
-      final h = Hubs.i.of(c.id);
-      final live = h != null && h.state != 'offline' && Account.i.computers.any((x) => x.id == c.id && x.online);
-      final running = h == null
-          ? const <J>[]
-          : [
-              for (final s in h.sessions)
-                if (s['running'] == true) s,
-            ];
-      final done = h == null
-          ? <J>[]
-          : [
-              for (final s in h.sessions)
-                if (s['running'] != true && s['parentID'] == null) s,
-            ];
+      final (state, _) = deviceState(context, c);
       return AppPage(
         title: c.name,
-        sub: live ? t('Online · AFH {}', h.version.isEmpty ? c.version ?? '' : h.version) : (c.lastSeen == null ? t('Offline') : t('Last online {}', ago(c.lastSeen!))),
+        sub: state,
         onRefresh: () async {
           await Account.i.refresh();
-          await h?.load();
+          await Hubs.i.of(c.id)?.load();
         },
-        actions: [
-          Ic(
-            LucideIcons.ellipsis,
-            color: p.text2,
-            tip: t('More'),
-            onTap: () => actions(context, title: c.name, [
-              if (live)
-                Act(t('Restart AFH there'), LucideIcons.rotateCw, () async {
-                  if (!await confirm(context, t('Restart AFH on {}?', c.name), t('Threads that are running stop and can be continued.'), t('Restart'))) return;
-                  try {
-                    await h.pc.post('/api/restart');
-                    if (context.mounted) toast(context, t('Restarting'));
-                  } catch (e) {
-                    if (context.mounted) toast(context, '$e', bad: true);
-                  }
-                }),
-              Act(t('Remove from my account'), LucideIcons.unlink, () async {
-                if (!await confirm(context, t('Remove {}?', c.name), t('You can link it again from AFH on that computer.'), t('Remove'), danger: true)) return;
-                try {
-                  await Account.i.removeComputer(c.id);
-                  if (context.mounted) Navigator.pop(context);
-                } catch (e) {
-                  if (context.mounted) toast(context, '$e', bad: true);
-                }
-              }, danger: true),
-            ]),
-          ),
-        ],
-        slivers: [
-          pad([
-            if (!live)
-              Note(t('AFH isn\'t running on it, or it has no internet. Open AFH there and it shows up by itself.'), icon: LucideIcons.cloudOff)
-            else ...[
-              Row(
-                children: [
-                  for (final (i, (icon, label, page)) in [
-                    (LucideIcons.monitorPlay, t('Screen'), ScreenPeek(h)),
-                    (LucideIcons.calendarClock, t('Automations'), AutomationsScreen(h)),
-                    (LucideIcons.chartColumn, t('Usage'), UsageScreen(h)),
-                  ].indexed) ...[
-                    if (i > 0) const SizedBox(width: 10),
-                    Expanded(
-                      child: Panel(
-                        onTap: () => go(context, page),
-                        pad: const EdgeInsets.fromLTRB(8, 15, 8, 14),
-                        child: Column(
-                          children: [
-                            Icon(icon, size: 20, color: p.text),
-                            const SizedBox(height: 9),
-                            Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: T.label.copyWith(color: p.text),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              if (running.isNotEmpty) ...[Head(t('Working now')), for (final s in running) WorkingCard(h, s)],
-              Group(
-                title: t('Projects'),
-                trailing: Press(
-                  onTap: () => pickProject(context, h, null),
-                  child: Icon(LucideIcons.plus, size: 17, color: p.text2),
-                ),
-                children: [
-                  for (final d in h.projects) Tile(baseName(d), sub: parentOf(d), subMax: 1, lead: const Square(LucideIcons.folder), arrow: true, onTap: () => go(context, ProjectScreen(h, d))),
-                  if (h.projects.isEmpty) Tile(t('Add a folder'), icon: LucideIcons.folderPlus, onTap: () => pickProject(context, h, null)),
-                ],
-              ),
-              if (done.isNotEmpty) ...[
-                Head(t('Threads')),
-                ThreadGroup([for (final s in done.take(12)) (h, s)]),
-              ],
-            ],
-          ]),
-        ],
+        actions: [Ic(LucideIcons.ellipsis, tip: t('More'), onTap: () => deviceActions(context, c, onGone: () => Navigator.of(context).maybePop()))],
+        slivers: [pad(deviceBody(context, c, head: false), rise: false)],
       );
     },
   );

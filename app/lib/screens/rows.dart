@@ -8,18 +8,20 @@ import '../core/relay.dart';
 import '../core/runs.dart';
 import '../core/store.dart';
 import '../ui/badge.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 import 'assistants.dart';
 import 'chat.dart';
 import 'thread.dart';
 
-/// A thread that's running: what it's doing this second, how far its plan is, stop.
+/// A thread that's running: a ring that fills with its plan, its name, the mark moving beside what it is doing this
+/// second, and a key to stop it.
 class WorkingCard extends StatelessWidget {
-  const WorkingCard(this.h, this.s, {super.key});
+  const WorkingCard(this.h, this.s, {super.key, this.place = true});
   final Hub h;
   final J s;
+
+  /// Whether to say which device it runs on (not on that device's own page).
+  final bool place;
 
   @override
   Widget build(BuildContext context) {
@@ -29,58 +31,69 @@ class WorkingCard extends StatelessWidget {
     final done = todos.where((x) => x['status'] == 'completed').length;
     final waiting = s['waiting'] == true;
     final now = t(h.now[sid] ?? (waiting ? 'Waiting for you' : 'Working'));
-    final sub = [h.computer.name, now, if (todos.isNotEmpty) '$done/${todos.length}'].join(' · ');
-    // one line of glass: what is working and where, a way to stop it, and the strand along its bottom edge while it works
+    final sub = [if (place) h.computer.name, now].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Press(
         onTap: () => openThread(context, h, sid),
-        scale: .985,
+        scale: .98,
         dim: false,
         child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: softBox(p),
-          child: Stack(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 12, 14),
+          decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(26)),
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 15, 12, 17),
-                child: Row(
+              if (todos.isEmpty && !waiting)
+                Container(
+                  width: 42,
+                  height: 42,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: p.soft, borderRadius: BorderRadius.circular(15)),
+                  child: Logo('${asMap(s['model'])['providerID'] ?? ''}', name: h.providerNames['${asMap(s['model'])['providerID']}'] ?? '', model: '${asMap(s['model'])['id'] ?? ''}', size: 19, family: true),
+                )
+              else
+                LiveRing(
+                  todos.isEmpty ? null : done / todos.length,
+                  waits: waiting,
+                  child: waiting ? null : Text('$done/${todos.length}', textDirection: TextDirection.ltr, textScaler: TextScaler.noScaling, style: T.tiny.copyWith(fontSize: 10.5, fontWeight: FontWeight.w600, color: p.text)),
+                ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 22, child: Center(child: waiting ? Icon(LucideIcons.hand, size: 16, color: p.accent) : const LiveDot())),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(titleOf(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.h3.copyWith(color: p.text)),
-                          const SizedBox(height: 2),
-                          Swap(
+                    Text(titleOf(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: Z.name.copyWith(color: p.text)),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        if (!waiting) ...[const Busy(size: 11), const SizedBox(width: 7)],
+                        Expanded(
+                          child: Swap(
                             align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                            child: Text(sub, key: ValueKey(sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: waiting ? p.accent : p.text2)),
+                            child: Text(sub, key: ValueKey(sub), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 13, color: waiting ? p.accent : p.text2)),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Ic(
-                      LucideIcons.square,
-                      size: 34,
-                      icon_: 13,
-                      color: p.text,
-                      fill: p.fill,
-                      tip: t('Stop'),
-                      onTap: () async {
-                        try {
-                          await h.stop(sid);
-                        } catch (e) {
-                          if (context.mounted) toast(context, '$e', bad: true);
-                        }
-                      },
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              if (!waiting) const Positioned(left: 0, right: 0, bottom: 0, child: StrandEdge()),
+              const SizedBox(width: 8),
+              Ic(
+                LucideIcons.square,
+                size: 38,
+                icon_: 13,
+                color: p.text,
+                fill: p.soft,
+                tip: t('Stop'),
+                onTap: () async {
+                  try {
+                    await h.stop(sid);
+                  } catch (e) {
+                    if (context.mounted) toast(context, '$e', bad: true);
+                  }
+                },
+              ),
             ],
           ),
         ),
@@ -96,62 +109,40 @@ bool unseen(J s) {
   return seen != null && s['running'] != true && updatedOf(s).millisecondsSinceEpoch > seen + 1500;
 }
 
+/// A thread in a list: its model in a soft square (the mark while it works), its name, where it is, when.
 class ThreadTile extends StatelessWidget {
-  const ThreadTile(this.h, this.s, {super.key, this.icon = false});
+  const ThreadTile(this.h, this.s, {super.key, this.icon = false, this.place});
   final Hub h;
   final J s;
   final bool icon;
+
+  /// Whether to name the device; by default only when there is more than one.
+  final bool? place;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final running = s['running'] == true, waiting = s['waiting'] == true, failed = s['failed'] == true;
-    return Press(
+    final fresh = unseen(s);
+    final where = [baseName(dirOf(s)), if (place ?? (Hubs.i.all.length > 1 || icon)) h.computer.name].join(' · ');
+    final sub = waiting ? t('Waiting for you') : (running ? t(h.now['${s['id']}'] ?? 'Working') : where);
+    return FreeRow(
+      titleOf(s),
       onTap: () => openThread(context, h, '${s['id']}'),
       onLong: () => threadActions(context, h, s),
-      scale: .985,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Square(
-              icon ? LucideIcons.monitor : LucideIcons.gitCommitHorizontal,
-              size: 38,
-              child: running && !waiting
-                  ? const Pulse(size: 15)
-                  : waiting
-                  ? Icon(LucideIcons.hand, size: 17, color: p.accent)
-                  : failed
-                  ? Icon(LucideIcons.circleAlert, size: 17, color: p.bad)
-                  : Logo('${asMap(s['model'])['providerID'] ?? ''}', name: h.providerNames['${asMap(s['model'])['providerID']}'] ?? '', model: '${asMap(s['model'])['id'] ?? ''}', size: 18, family: true),
-            ),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    titleOf(s),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: T.row.copyWith(color: p.text, fontWeight: unseen(s) ? FontWeight.w600 : FontWeight.w500),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    waiting ? t('Waiting for you') : running ? t(h.now['${s['id']}'] ?? 'Working') : [baseName(dirOf(s)), if (Hubs.i.all.length > 1 || icon) h.computer.name].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: T.small.copyWith(color: waiting ? p.accent : p.text3),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(ago(updatedOf(s)), style: T.tiny.copyWith(color: p.text3)),
-            if (unseen(s)) ...[const SizedBox(width: 7), Dot(p.accent, size: 7)],
-          ],
-        ),
+      lead: Square(
+        null,
+        child: running && !waiting
+            ? const Busy(size: 12)
+            : waiting
+            ? Icon(LucideIcons.hand, size: 18, color: p.accent)
+            : failed
+            ? Icon(LucideIcons.circleAlert, size: 18, color: p.bad)
+            : Logo('${asMap(s['model'])['providerID'] ?? ''}', name: h.providerNames['${asMap(s['model'])['providerID']}'] ?? '', model: '${asMap(s['model'])['id'] ?? ''}', size: 19, family: true),
       ),
+      subWidget: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12.5, color: waiting ? p.accent : p.text3)),
+      end: ago(updatedOf(s)),
+      trail: fresh ? Dot(p.accent, size: 8) : null,
     );
   }
 }
@@ -183,12 +174,13 @@ Future<void> threadActions(BuildContext context, Hub h, J s) {
   ]);
 }
 
-/// Threads in one card, with lines between.
+/// Threads one under the other, on the page itself. Swipe one away to archive it.
 class ThreadGroup extends StatelessWidget {
-  const ThreadGroup(this.items, {super.key});
+  const ThreadGroup(this.items, {super.key, this.place});
   final List<(Hub, J)> items;
+  final bool? place;
   @override
-  Widget build(BuildContext context) => Group(
+  Widget build(BuildContext context) => Column(
     children: [
       for (final (h, s) in items)
         SwipeRow(
@@ -206,12 +198,24 @@ class ThreadGroup extends StatelessWidget {
               return false;
             }
           },
-          child: ThreadTile(h, s),
+          child: ThreadTile(h, s, place: place),
         ),
     ],
   );
 }
 
+Widget _chatLead(Chat c, {double size = 40}) {
+  final a = Settings.i.assistant(c.assistant);
+  return Square(
+    a == null ? null : assistantIcon(a.icon),
+    size: size,
+    child: Runs.i.of(c.id) != null
+        ? Busy(size: size * .3)
+        : (a == null ? Logo(c.provider, name: providers.where((x) => x.id == c.provider).firstOrNull?.name ?? '', model: c.model, size: size * .47, family: true) : null),
+  );
+}
+
+/// A chat in a list.
 class ChatTile extends StatelessWidget {
   const ChatTile(this.c, {super.key, this.found});
   final Chat c;
@@ -221,20 +225,16 @@ class ChatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final live = Runs.i.of(c.id) != null;
-    final a = Settings.i.assistant(c.assistant);
+    final sub = found ?? (live ? t('Writing') : c.preview);
     return Press(
       onTap: () => go(context, ChatScreen(c)),
       onLong: () => chatActions(context, c),
-      scale: .985,
+      scale: .98,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
         child: Row(
           children: [
-            Square(
-              a == null ? null : assistantIcon(a.icon),
-              size: 38,
-              child: live ? const Pulse(size: 15) : (a == null ? Logo(c.provider, name: providers.where((x) => x.id == c.provider).firstOrNull?.name ?? '', model: c.model, size: 18, family: true) : null),
-            ),
+            _chatLead(c),
             const SizedBox(width: 13),
             Expanded(
               child: Column(
@@ -248,19 +248,65 @@ class ChatTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textDirection: isRtl(c.title) ? TextDirection.rtl : TextDirection.ltr,
-                          style: T.row.copyWith(color: p.text),
+                          style: T.row.copyWith(color: p.text, fontWeight: FontWeight.w600),
                         ),
                       ),
                       if (c.pinned) ...[const SizedBox(width: 6), Icon(LucideIcons.pin, size: 12, color: p.text3)],
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(found ?? (live ? t('Writing') : c.preview), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
+                  if (sub.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12.5, color: p.text3)),
+                  ],
                 ],
               ),
             ),
             const SizedBox(width: 10),
-            Text(ago(c.updated), style: T.tiny.copyWith(color: p.text3)),
+            Text(ago(c.updated), style: T.tiny.copyWith(fontSize: 12, color: p.text3)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A chat you pinned, as a card to keep within reach: who answers, its name, its last line.
+class PinCard extends StatelessWidget {
+  const PinCard(this.c, {super.key, this.width = 168});
+  final Chat c;
+  final double width;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Press(
+      onTap: () => go(context, ChatScreen(c)),
+      onLong: () => chatActions(context, c),
+      scale: .96,
+      dim: false,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(26)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _chatLead(c, size: 36),
+                const Spacer(),
+                Icon(LucideIcons.pin, size: 13, color: p.text3),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              c.title.isEmpty ? t('New chat') : c.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textDirection: isRtl(c.title) ? TextDirection.rtl : TextDirection.ltr,
+              style: Z.name.copyWith(color: p.text, fontSize: 15),
+            ),
+            const SizedBox(height: 2),
+            Text(Runs.i.of(c.id) != null ? t('Writing') : c.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12.5, color: p.text3)),
           ],
         ),
       ),
@@ -291,13 +337,13 @@ Future<void> chatActions(BuildContext context, Chat c) => actions(context, title
   }, danger: true),
 ]);
 
-/// Chats in one card: swipe to pin or delete.
+/// Chats one under the other, on the page itself: swipe to pin or delete.
 class ChatGroup extends StatelessWidget {
   const ChatGroup(this.items, {super.key, this.found = const {}});
   final List<Chat> items;
   final Map<String, String> found;
   @override
-  Widget build(BuildContext context) => Group(
+  Widget build(BuildContext context) => Column(
     children: [
       for (final c in items)
         SwipeRow(

@@ -6,8 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/ai.dart';
-import 'kit.dart';
-import 'look.dart';
+import 'zero.dart';
 
 Map<String, String> _svg = {}, _exact = {};
 List<(String, String)> _words = [], _families = [];

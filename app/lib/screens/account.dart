@@ -6,10 +6,7 @@ import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../core/sync.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/mark.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 import 'computer.dart';
 
 class SignInScreen extends StatefulWidget {

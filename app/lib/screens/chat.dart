@@ -13,12 +13,10 @@ import '../core/signin.dart' show openVerify;
 import '../core/store.dart';
 import '../core/voice.dart';
 import '../ui/badge.dart';
-import '../ui/composer.dart';
+import '../ui/box.dart';
 import '../ui/convo.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
+import '../ui/zero.dart';
 import '../ui/media.dart';
-import '../ui/motion.dart';
 import 'assistants.dart';
 import 'pick.dart';
 import 'providers.dart';
@@ -257,7 +255,7 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 ConvoScroll(
                   controller: _scroll,
-                  top: mq.top + 60,
+                  top: mq.top + 66,
                   bottom: 14,
                   count: c.messages.length,
                   live: run != null,
@@ -359,78 +357,48 @@ class _Bar extends StatelessWidget {
   final VoidCallback? onTitle;
   final List<Widget> actions;
   @override
-  Widget build(BuildContext context) => ConvoBar(title: title, sub: sub, onTitle: onTitle, actions: actions);
+  Widget build(BuildContext context) => Positioned(top: 0, left: 0, right: 0, child: ConvoBar(title: title, sub: sub, onTitle: onTitle, actions: actions));
 }
 
+/// The top of a conversation: no bar. A key to go back, the name in the middle, the page's own keys, all floating;
+/// what scrolls fades out under them.
 class ConvoBar extends StatelessWidget {
-  const ConvoBar({super.key, required this.title, this.sub, this.subWidget, this.onTitle, this.actions = const [], this.under});
+  const ConvoBar({super.key, required this.title, this.sub, this.subLead, this.onTitle, this.actions = const [], this.under});
   final String title;
   final String? sub;
-  final Widget? subWidget, under;
+  final Widget? subLead, under;
   final VoidCallback? onTitle;
   final List<Widget> actions;
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final top = MediaQuery.paddingOf(context).top;
-    return Container(
-      padding: EdgeInsets.only(top: top),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [p.bg, p.bg, p.bg.withValues(alpha: 0)],
-          stops: const [0, .86, 1],
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    return SizedBox(
+      width: double.infinity,
+      child: Stack(
         children: [
-          SizedBox(
-            height: 56,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  const BackBtn(),
-                  Expanded(
-                    child: Press(
-                      onTap: onTitle,
-                      scale: .98,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Swap(
-                              align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                              child: Text(
-                                title,
-                                key: ValueKey(title),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: T.h3.copyWith(color: p.text, fontSize: 18),
-                              ),
-                            ),
-                            if (subWidget != null) subWidget! else if (sub != null) Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2, fontSize: 12.5)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  for (final a in actions)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 8),
-                      child: glassAction(context, a),
-                    ),
-                  const SizedBox(width: 4),
-                ],
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.bg, p.bg.withValues(alpha: .94), p.bg.withValues(alpha: 0)], stops: const [0, .74, 1]),
+                ),
               ),
             ),
           ),
-          ?under,
-          const SizedBox(height: 10),
+          Padding(
+            padding: EdgeInsets.only(top: top + 6, bottom: 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: TopKeys(title: title, sub: sub, subLead: subLead, lead: const BackBtn(), actions: actions, onTitle: onTitle),
+                ),
+                if (under != null) Padding(padding: const EdgeInsets.only(top: 10), child: under!),
+              ],
+            ),
+          ),
         ],
       ),
     );

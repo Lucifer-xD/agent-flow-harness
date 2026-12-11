@@ -9,9 +9,7 @@ import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../ui/diff.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 
 /// What it wants to do, in a few words, with an icon.
 (IconData, String) askTitle(Ask a) {
@@ -62,6 +60,7 @@ class _AskCardState extends State<AskCard> {
     if (_busy) return;
     setState(() => _busy = true);
     decision == 'reject' ? Tap.heavy() : Tap.mid();
+    decision == 'reject' || decision == 'dismiss' ? Snd.no() : Snd.yes();
     try {
       await a.reply(decision, message: message, answers: answers);
     } catch (e) {
@@ -76,10 +75,11 @@ class _AskCardState extends State<AskCard> {
   Widget build(BuildContext context) {
     final p = context.p;
     final (icon, title) = askTitle(a);
+    final where = widget.showThread ? '${a.thread} · ${a.hub.computer.name}' : '';
+    // needs you: the question is the biggest thing on the card, its answer one press under it
     return Container(
-      // needs you: a soft card like any other. Only its icon carries the accent
-      decoration: softBox(p, r: 26),
-      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(28)),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,35 +87,26 @@ class _AskCardState extends State<AskCard> {
           Press(
             onTap: widget.onOpen,
             scale: .985,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Square(icon, color: p.accent, size: 36),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.only(top: widget.showThread ? 0 : 7),
-                        child: Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: T.h3.copyWith(color: p.text),
-                        ),
+                Row(
+                  children: [
+                    Icon(icon, size: 16, color: p.accent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        where.isEmpty ? t('Needs you') : where,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: T.small.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: p.accent),
                       ),
-                      if (widget.showThread)
-                        Text(
-                          '${a.thread} · ${a.hub.computer.name}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: T.small.copyWith(color: p.text3),
-                        ),
-                    ],
-                  ),
+                    ),
+                    if (widget.onOpen != null) Icon(LucideIcons.arrowUpRight, size: 17, color: p.text3),
+                  ],
                 ),
-                if (widget.onOpen != null) Icon(LucideIcons.arrowUpRight, size: 18, color: p.text3),
+                const SizedBox(height: 9),
+                Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: Z.ask.copyWith(color: p.text)),
               ],
             ),
           ),
@@ -138,7 +129,7 @@ class _AskCardState extends State<AskCard> {
         Container(
           constraints: const BoxConstraints(maxHeight: 130),
           width: double.infinity,
-          decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: p.dark ? const Color(0x52000000) : p.soft, borderRadius: BorderRadius.circular(18)),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(12),
             child: Directionality(
@@ -178,18 +169,19 @@ class _AskCardState extends State<AskCard> {
       Row(
         children: [
           Expanded(
-            child: Btn(t('Deny'), kind: Kind.soft, small: true, onTap: _busy ? null : () => _reply('reject')),
+            flex: 2,
+            child: Btn(t('Allow'), busy: _busy, onTap: () => _reply('once')),
           ),
           const SizedBox(width: 8),
           Expanded(
-            flex: 2,
-            child: Btn(t('Allow'), small: true, busy: _busy, onTap: () => _reply('once')),
+            child: Btn(t('Deny'), kind: Kind.soft, onTap: _busy ? null : () => _reply('reject')),
           ),
           const SizedBox(width: 8),
           Ic(
             LucideIcons.ellipsis,
+            size: 54,
             color: p.text,
-            fill: p.fill,
+            fill: p.soft,
             tip: t('More'),
             onTap: () => actions(context, [
               if (a.always == null)
@@ -267,7 +259,7 @@ class _AskCardState extends State<AskCard> {
                             padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
                             decoration: BoxDecoration(
                               color: _sel[_at].contains('${o['label']}') ? p.tint(p.accent) : p.soft,
-                              borderRadius: BorderRadius.circular(17),
+                              borderRadius: BorderRadius.circular(20),
                             ),
                             child: Row(
                               children: [

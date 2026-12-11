@@ -7,9 +7,7 @@ import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../core/store.dart';
-import '../ui/kit.dart';
-import '../ui/look.dart';
-import '../ui/motion.dart';
+import '../ui/zero.dart';
 import 'rows.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -70,14 +68,8 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(8, mq.top + 8, gutter, 4),
-            child: Row(
-              children: [
-                const BackBtn(),
-                const SizedBox(width: 10),
-                Expanded(child: Text(t('Search'), style: T.h2.copyWith(color: p.text, fontSize: 19))),
-              ],
-            ),
+            padding: EdgeInsets.fromLTRB(14, mq.top + 6, 14, 8),
+            child: TopKeys(title: t('Search'), lead: const BackBtn()),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(gutter, 6, gutter, 6),
