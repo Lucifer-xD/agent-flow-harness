@@ -16,6 +16,20 @@ class Md extends StatefulWidget {
   final String text;
   final bool live;
   final TextStyle? style;
+  /// The text as the thoughts it is made of (a paragraph, a list, a table, a fenced block), for drawing each in a
+  /// bubble of its own. A heading stays with what it heads.
+  static List<String> parts(String text) {
+    final out = <String>[];
+    for (final b in _MdState._blocks(text)) {
+      if (out.isNotEmpty && out.last.trimLeft().startsWith('#') && !out.last.contains('\n')) {
+        out.last = '${out.last}\n\n$b';
+      } else {
+        out.add(b);
+      }
+    }
+    return out;
+  }
+
   @override
   State<Md> createState() => _MdState();
 }
@@ -28,7 +42,7 @@ class _MdState extends State<Md> {
   static final _fence = RegExp(r'^\s{0,3}(```|~~~)');
   static final _item = RegExp(r'^(\s{2,}|\s*([-*+]|\d+[.)])\s)');
 
-  List<String> _blocks(String text) {
+  static List<String> _blocks(String text) {
     final out = <String>[];
     var cur = <String>[];
     var fenced = false;

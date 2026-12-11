@@ -1813,6 +1813,7 @@ def chat_view(engine: "Engine") -> dict:
                            "companion": companion.settings(), "unsure": [f for f in out_unsure(engine)], "quiet": companion.quiet_now(),
                            "brief": companion.settings()["brief"], "desk": _desk_view()}
     if not sid:
+        out["board"] = board(engine, [], [], [], [], False)
         return out
     if vaultmod._FORGET and not engine.is_running(sid):  # the turn that saved an account is over: its values leave the conversation
         vaultmod.forget(engine, sid)
@@ -1852,7 +1853,119 @@ def chat_view(engine: "Engine") -> dict:
     out.update(state=("waiting" if waiting else "working") if running else "idle", waiting=waiting, messages=bubbles[-CHAT_KEEP:],
                doing=(last.get("steps") or [""])[-1] if running and last.get("role") == "agent" else "", total=len(bubbles),
                paused=engine.is_paused(sid), check=robotcheck.view(sid))
+    out["board"] = board(engine, raw, bubbles, waiting, out["jobs"], running, out["check"])
     return out
+
+
+# ---- the board: his day in one place ------------------------------------------------------------------
+# Today and Tasks, on every screen, read this and nothing else: one queue of what waits for the user (whatever asked:
+# a question of his, a step he wants a yes for, a session that stopped to ask, a "not a robot" check, a fact he is not
+# sure of), what he works on now, what comes next, what is finished, and the files he made.
+
+BOARD_DONE = 30
+BOARD_MADE = 40
+BOARD_FACTS = 3  # unsure facts shown in the queue at a time: the rest wait on the Memory page
+_NOTE_KINDS = {"routine": "Routine · ", "trigger": "Trigger · "}
+
+
+def _one_line(text: Any, most: int = 140) -> str:
+    line = " ".join(str(text or "").split())
+    return line if len(line) <= most else line[:most - 1].rstrip() + "…"
+
+
+def _made(raw: list[dict]) -> list[dict]:
+    """The files he wrote whole in his own conversation, newest first, each once. A file that is gone is left out."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    root = workspace()
+    for m in reversed(raw):
+        if m.get("type") != "assistant":
+            continue
+        at = (m.get("time") or {}).get("created")
+        for part in reversed(m.get("content") or []):
+            state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            if part.get("type") != "tool" or part.get("name") != "write" or state.get("status") != "completed":
+                continue
+            inp = state.get("input") if isinstance(state.get("input"), dict) else {}
+            path = str((state.get("metadata") or {}).get("path") or inp.get("path") or "").strip()
+            if not path:
+                continue
+            f = Path(path) if Path(path).is_absolute() else root / path
+            key = str(f).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                size = f.stat().st_size if f.is_file() else -1
+            except OSError:
+                size = -1
+            if size < 0:
+                continue
+            out.append({"id": "file:" + key, "kind": "file", "name": f.name, "path": str(f), "size": size, "at": at, "ext": f.suffix.lower().lstrip(".")})
+            if len(out) >= BOARD_MADE:
+                return out
+    return out
+
+
+def board(engine: "Engine", raw: list[dict], bubbles: list[dict], waiting: list[dict], jobs: list[dict], running: bool, check: Any = None) -> dict:
+    """His day in one place (see above). Every row has an `id` that stays the same from one reading to the next, so a
+    screen can keep a row where it is, put one aside, or count what is new."""
+    queue: list[dict] = []
+    for w in waiting:
+        if w.get("action") == "question":
+            qs = [q for q in ((w.get("metadata") or {}).get("questions") or []) if isinstance(q, dict)]
+            queue.append({"id": "ask:" + w["id"], "kind": "question", "rid": w["id"], "title": _one_line((qs[0] if qs else {}).get("question") or "A question for you", 200),
+                          "questions": qs})
+        else:
+            queue.append({"id": "ask:" + w["id"], "kind": "step", "rid": w["id"], "title": "Allow this step?", "action": w.get("action") or "",
+                          "detail": _one_line(", ".join(w.get("resources") or []), 200), "vault": "vault" in str(w.get("action") or "").lower()})
+    if isinstance(check, dict) and check.get("site"):
+        queue.append({"id": "check:" + str(check.get("site")), "kind": "check", "title": f"A {check.get('kind') or 'robot'} check on {check.get('site')}",
+                      "detail": "Tap it on his screen and he carries on by himself."})
+    working: list[dict] = []
+    done: list[dict] = []
+    for j in jobs:
+        where = "his own computer" if j.get("via") == "self" else (j.get("name") or "a computer")
+        row = {"id": "job:" + str(j.get("id")), "kind": "job", "job": j.get("id"), "title": _one_line(j.get("title") or j.get("task") or "A session", 110), "where": where,
+               "here": j.get("via") == "self"}
+        if j.get("state") in ENDED or j.get("ended"):
+            done.append({**row, "state": j.get("state") or "done", "at": j.get("ended") or j.get("updated") or j.get("sent"),
+                         "text": _one_line(j.get("error") or j.get("answer") or "", 320)})
+        elif j.get("state") == "waiting":
+            asks = [x for x in (j.get("waiting") or []) if isinstance(x, dict)]
+            queue.append({**row, "kind": "session", "title": row["title"], "since": j.get("sent"),
+                          "detail": _one_line("; ".join(f"{x.get('action')}: {', '.join(x.get('resources') or [])}".strip(": ") for x in asks) or "It stopped to ask you something.", 200)})
+        else:
+            working.append({**row, "doing": j.get("doing") or "", "steps": int(j.get("steps") or 0), "since": j.get("sent")})
+    for f in out_unsure(engine)[:BOARD_FACTS]:
+        queue.append({"id": "fact:" + f, "kind": "fact", "title": "Did he get this right?", "text": f})
+    if running:
+        asked = next((b for b in reversed(bubbles) if b["role"] == "user" or b.get("kind") in ("routine", "trigger", "brief", "checkin")), None)
+        live = bubbles[-1] if bubbles and bubbles[-1].get("role") == "agent" else {}
+        working.insert(0, {"id": "self", "kind": "self", "title": _one_line((asked or {}).get("text") or "Working", 110), "where": "",
+                           "doing": (live.get("steps") or [""])[-1], "did": (live.get("did") or [""])[-1], "steps": len(live.get("steps") or []),
+                           "since": (asked or {}).get("at"), "waiting": bool(waiting)})
+    # what a routine or a trigger woke him for, and what he said when he was through with it
+    for i, b in enumerate(bubbles):
+        mark = _NOTE_KINDS.get(str(b.get("kind") or ""))
+        if not mark or b.get("role") != "note":
+            continue
+        said = next((x for x in bubbles[i + 1:] if x["role"] != "agent" or x.get("text")), None)
+        if not said or said["role"] != "agent" or said.get("live"):
+            continue
+        done.append({"id": "note:" + str(b["id"]), "kind": b["kind"], "title": _one_line(str(b.get("text") or "")[len(mark):] or b["kind"], 110), "where": "", "state": "done",
+                     "at": said.get("at") or b.get("at"), "text": _one_line(said.get("text"), 320), "message": said["id"]})
+    done.sort(key=lambda r: r.get("at") or 0, reverse=True)
+    nxt = sorted(({"id": "routine:" + str(r.get("id")), "kind": "routine", "routine": r.get("id"), "title": _one_line(r.get("name") or "Routine", 110), "when": r.get("when") or "",
+                   "at": r.get("nextRun")} for r in routines() if r.get("enabled") and r.get("nextRun")), key=lambda r: r["at"])
+    watch = [{"id": "trigger:" + str(t.get("id")), "kind": "trigger", "trigger": t.get("id"), "title": _one_line(t.get("name") or t.get("what") or "Trigger", 110)}
+             for t in triggers.listed() if t.get("enabled", True)]
+    made = _made(raw)
+    for d in done:  # a finished session's report is something he made, too
+        if d["kind"] == "job" and d.get("state") == "done" and d.get("text"):
+            made.append({"id": "report:" + str(d["job"]), "kind": "report", "name": d["title"], "job": d["job"], "at": d.get("at"), "where": d["where"]})
+    made.sort(key=lambda r: r.get("at") or 0, reverse=True)
+    return {"queue": queue, "working": working, "next": nxt[:12], "watching": watch[:12], "done": done[:BOARD_DONE], "made": made[:BOARD_MADE], "at": now_ms()}
 
 
 async def job_move(engine: "Engine", body: dict) -> dict:

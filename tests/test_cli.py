@@ -269,3 +269,12 @@ def test_shim_lands_on_the_path_once(tmp_path, monkeypatch):
     assert cli.add_to_shell_profiles(folder) is (os.name == "nt")  # already added on a Mac
     assert not cli.add_to_shell_profiles(folder)
     assert (tmp_path / ".zprofile").read_text(encoding="utf-8").count(str(folder)) == 1
+
+
+def test_tasks_prints_rafiqs_tasks(home, project):
+    r = afh(home, project, "tasks")
+    assert r.returncode == 0, r.stderr
+    assert "'s tasks" in r.stdout and "nothing needs you" in r.stdout
+    r = afh(home, project, "tasks", "--json")
+    assert r.returncode == 0, r.stderr
+    assert {"queue", "working", "next", "done", "made"} <= set(json.loads(r.stdout))

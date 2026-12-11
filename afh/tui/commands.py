@@ -5,6 +5,7 @@ COMMANDS: list[dict] = [
     {"name": "help", "description": "Keys and commands", "label": "Help"},
     {"name": "new", "description": "Start a new thread", "label": "New thread"},
     {"name": "threads", "description": "Find, open, rename, fork, export, archive or delete threads", "label": "Threads"},
+    {"name": "tasks", "description": "Rafiq's tasks: what waits for you, what it is on, what is planned, what it made", "label": "Rafiq's tasks"},
     {"name": "model", "description": "Pick the model", "args": "[provider/model]", "label": "Model"},
     {"name": "agent", "description": "Pick the agent: Build, Plan, Delegate, Red Team or yours", "args": "[name]", "label": "Agent"},
     {"name": "mode", "description": "Approvals: ask first, full access or read only", "args": "[ask|full|read]", "label": "Approvals"},

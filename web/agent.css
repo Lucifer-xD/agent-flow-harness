@@ -9,7 +9,7 @@
 
 /* .st here only marks what rises in turn when a page opens. The main app has a class of the same name (a file's status tag):
    its box must not leak in, and a step's cards keep the page's own text size. */
-:where(.ag-app) .st { padding: 0; border-radius: 0; }
+:where(.ag-app) .st { padding: 0; border-radius: 0; font-size: inherit; font-weight: inherit; letter-spacing: inherit; font-family: inherit; }
 .rq-plug.st { font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 
 /* ---- his face as a flat drawing: where 3D cannot be drawn, and the frame for a face he drew himself ---- */

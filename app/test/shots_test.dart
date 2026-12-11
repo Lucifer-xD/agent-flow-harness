@@ -30,6 +30,7 @@ import 'package:afh_app/screens/thread.dart';
 import 'package:afh_app/screens/vault_sheet.dart';
 import 'package:afh_app/ui/convo.dart';
 import 'package:afh_app/screens/you.dart';
+import 'package:afh_app/ui/kit.dart' show LucideIcons;
 import 'package:afh_app/ui/look.dart';
 import 'package:afh_app/ui/rafiq_face.dart';
 import 'package:flutter/material.dart';
@@ -206,6 +207,48 @@ void seed() {
     };
 }
 
+/// A busy day on Rafiq's board: three things wait for you, he is on one and a session on another, two routines come
+/// next, two things were finished and three were made.
+void seedDay() {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final r = Rafiq.i;
+  r.view['jobs'] = [
+    {'id': 'j1', 'title': 'صفحة المنيو الجديدة', 'task': 'ابنِ صفحة المنيو بالعربي، بصور الأطباق وأسعارها، وجرّبها على الموبايل.', 'state': 'working', 'via': 'pc', 'name': 'لابتوب الشغل', 'sent': now - 540000, 'doing': 'edit', 'steps': 14},
+    {'id': 'j2', 'title': 'مقارنة أسعار الموردين', 'task': 'قارن أسعار تلات موردين للبن واكتب جدول.', 'state': 'done', 'via': 'self', 'sent': now - 5400000, 'ended': now - 3600000, 'answer': 'خلصت المقارنة.\n\n- **المورد الأول** أرخص بـ ٨٪ لكن التوصيل أسبوعي.\n- **المورد التاني** أغلى وبيوصّل كل يوم.\n\nأنصح بالأول للبن والتاني للحليب.'},
+  ];
+  r.view['board'] = {
+    'queue': [
+      {'id': 'ask:q1', 'kind': 'question', 'rid': 'q1', 'title': 'أبعت التقرير لمين؟', 'questions': [
+        {'question': 'أبعت التقرير لمين؟', 'options': [
+          {'label': 'كريم بس', 'description': 'شريكك، ماسك الحسابات'},
+          {'label': 'كريم والمحاسب', 'description': 'نسخة لكل واحد'},
+          {'label': 'ما تبعتش، ورّيني الأول'},
+        ]},
+      ]},
+      {'id': 'ask:q2', 'kind': 'step', 'rid': 'q2', 'title': 'Allow this step?', 'action': 'bash', 'detail': 'python send_report.py --to partner'},
+      {'id': 'fact:f1', 'kind': 'fact', 'title': 'Did he get this right?', 'text': 'Preference: التقارير تتبعت يوم الأحد الصبح'},
+    ],
+    'working': [
+      {'id': 'self', 'kind': 'self', 'title': 'جهّز عرض أسعار للعميل الجديد', 'doing': 'websearch', 'steps': 6, 'since': now - 252000, 'where': ''},
+      {'id': 'job:j1', 'kind': 'job', 'job': 'j1', 'title': 'صفحة المنيو الجديدة', 'where': 'لابتوب الشغل', 'doing': 'edit', 'steps': 14, 'since': now - 540000},
+    ],
+    'next': [
+      {'id': 'routine:r1', 'kind': 'routine', 'routine': 'r1', 'title': 'ملخص الإيميل', 'when': 'daily 08:00', 'at': now + 3600000},
+      {'id': 'routine:r2', 'kind': 'routine', 'routine': 'r2', 'title': 'تقرير المبيعات', 'when': 'weekly sun 10:00', 'at': now + 86400000},
+    ],
+    'watching': [],
+    'done': [
+      {'id': 'job:j2', 'kind': 'job', 'job': 'j2', 'title': 'مقارنة أسعار الموردين', 'where': 'جهازه', 'state': 'done', 'at': now - 3600000, 'text': 'المورد الأول أرخص بـ ٨٪ لكن التوصيل أسبوعي.'},
+      {'id': 'note:n1', 'kind': 'routine', 'title': 'ملخص الإيميل', 'where': '', 'state': 'done', 'at': now - 1800000, 'text': '٣ إيميلات مهمة: فاتورة، عرض سعر، وموعد.'},
+    ],
+    'made': [
+      {'id': 'file:a', 'kind': 'file', 'name': 'خطة-الافتتاح.md', 'path': '/home/rafiq/work/خطة-الافتتاح.md', 'size': 4812, 'at': now - 1200000, 'ext': 'md'},
+      {'id': 'report:j2', 'kind': 'report', 'name': 'مقارنة أسعار الموردين', 'job': 'j2', 'at': now - 3600000, 'where': 'جهازه'},
+      {'id': 'file:b', 'kind': 'file', 'name': 'suppliers.csv', 'path': '/home/rafiq/work/suppliers.csv', 'size': 26400, 'at': now - 3700000, 'ext': 'csv'},
+    ],
+  };
+}
+
 /// Opens something over an empty page once it is on screen (a sheet, a picker).
 /// A computer whose vault answers from here, for the picture of the vault sheet.
 class _VaultPc extends Pc {
@@ -264,7 +307,7 @@ void main() {
 
   testWidgets('rafiq', (tester) async {
     seed();
-    await shot(tester, 'rafiq', () => const RafiqScreen());
+    await shot(tester, 'rafiq', () => const RafiqScreen(page: 0));
   });
 
   testWidgets('rafiq-mem', (tester) async {
@@ -272,9 +315,54 @@ void main() {
     await shot(tester, 'rafiq-mem', () => const RafiqScreen(page: 4));
   });
 
-  testWidgets('rafiq-cards', (tester) async {
+  // his places: Tasks (what waits for you with its answers, what he is on, what is planned, what is done), Made, a
+  // task opened, and the drawer with every page of his
+  testWidgets('rafiq-tasks', (tester) async {
     seed();
-    await shot(tester, 'rafiq-cards', () => const RafiqScreen(page: 9));
+    seedDay();
+    await shot(tester, 'rafiq-tasks', () => const RafiqScreen(page: 11), height: 1500);
+  });
+
+  testWidgets('rafiq-tasks-all', (tester) async {
+    seed();
+    seedDay();
+    await shot(tester, 'rafiq-tasks-all', () => const RafiqScreen(page: 11), height: 1500, then: () => tester.tap(find.text(t('All'))));
+  });
+
+  testWidgets('rafiq-tasks-quiet', (tester) async {
+    seed();
+    Rafiq.i.view['board'] = {'queue': [], 'working': [], 'next': [], 'done': [], 'made': []};
+    await shot(tester, 'rafiq-tasks-quiet', () => const RafiqScreen(page: 11));
+  });
+
+  testWidgets('rafiq-tasks-old', (tester) async {
+    seed();
+    await shot(tester, 'rafiq-tasks-old', () => const RafiqScreen(page: 11));
+  });
+
+  testWidgets('rafiq-made', (tester) async {
+    seed();
+    seedDay();
+    await shot(tester, 'rafiq-made', () => const RafiqScreen(page: 12));
+  });
+
+  testWidgets('rafiq-task', (tester) async {
+    seed();
+    seedDay();
+    await shot(tester, 'rafiq-task', () => const RafiqScreen(page: 12), then: () => tester.tap(find.text('مقارنة أسعار الموردين')));
+  });
+
+  testWidgets('rafiq-drawer', (tester) async {
+    seed();
+    seedDay();
+    await shot(tester, 'rafiq-drawer', () => const RafiqScreen(), then: () => tester.tap(find.byIcon(LucideIcons.menu)));
+  });
+
+  // he went out to a session and came back: its name hangs on a thread in the chat
+  testWidgets('rafiq-thread', (tester) async {
+    seed();
+    seedDay();
+    await shot(tester, 'rafiq-thread', () => const RafiqScreen());
   });
 
   testWidgets('rafiq-officepage', (tester) async {
@@ -286,7 +374,7 @@ void main() {
     seed();
     final now = DateTime.now().millisecondsSinceEpoch;
     (Rafiq.i.view['messages'] as List).insert(0, {'id': 'm0', 'role': 'agent', 'text': 'لقيت 3 فواتير مستحقة الأسبوع ده.', 'at': now - 900000, 'steps': ['websearch', 'browser', 'read', 'memory', 'edit', 'bash'], 'did': ['فواتير ديسمبر', 'mail.google.com', 'invoices.xlsx', '', 'report.md', 'python sum.py']});
-    await shot(tester, 'rafiq-steps', () => const RafiqScreen(), then: () => tester.tap(find.text(t('{} steps', 6))));
+    await shot(tester, 'rafiq-steps', () => const RafiqScreen(page: 0), then: () => tester.tap(find.text(t('{} steps', 6))));
   });
 
   // a real picture as its face (AFH_FACE = a file holding one the engine made), on the chat and on its cards
@@ -298,8 +386,7 @@ void main() {
     // a picture is read off the test's clock: have it ready before the page is drawn
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => precacheImage(MemoryImage(facePicture(Rafiq.i.look.avatar)!), tester.element(find.byType(SizedBox))));
-    await shot(tester, 'rafiq-face', () => const RafiqScreen());
-    await shot(tester, 'rafiq-face-cards', () => const RafiqScreen(page: 9));
+    await shot(tester, 'rafiq-face', () => const RafiqScreen(page: 0));
   });
 
   testWidgets('rafiq-typing', (tester) async {
@@ -307,16 +394,40 @@ void main() {
     Rafiq.i.view['state'] = 'working';
     Rafiq.i.view['typing'] = true;
     Rafiq.i.view['doing'] = 'websearch';
-    await shot(tester, 'rafiq-typing', () => const RafiqScreen());
+    await shot(tester, 'rafiq-typing', () => const RafiqScreen(page: 0));
   });
 
-  // "beside you": the capsule opens his cards, a card opens its page, back goes to the cards, then to the chat
-  testWidgets('rafiq-cards-flow', (tester) async {
+  // he says what he is doing on the plate that hangs from his round, and his face plays it
+  testWidgets('rafiq-search', (tester) async {
     seed();
+    Rafiq.i.view['state'] = 'working';
+    Rafiq.i.view['typing'] = false;
+    Rafiq.i.view['doing'] = 'websearch';
+    await shot(tester, 'rafiq-search', () => const RafiqScreen(page: 0));
+  });
+
+  // a step that wants a yes and a question of his, as his own cards in the chat
+  testWidgets('rafiq-ask', (tester) async {
+    seed();
+    seedDay();
+    Rafiq.i.view['jobs'] = [];
+    Rafiq.i.view['state'] = 'waiting';
+    Rafiq.i.view['waiting'] = [
+      {'id': 'q2'},
+      {'id': 'q1'},
+    ];
+    await shot(tester, 'rafiq-ask', () => const RafiqScreen(page: 0));
+  });
+
+  // his places: the bar goes between the chat, Tasks and Made; in Tasks a yes can be taken back for a few seconds;
+  // the drawer opens his pages, and back from one returns to the place it was opened from
+  testWidgets('rafiq-places-flow', (tester) async {
+    seed();
+    seedDay();
     final sem = tester.ensureSemantics();
     Settings.i.put('look.mode', 'dark', quiet: true);
     final p = Pal.pick();
-    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.physicalSize = const Size(780, 2600);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -334,29 +445,52 @@ void main() {
 
     await settle();
     Rafiq.i.still();
-    expect(find.text('ابعته'), findsOneWidget); // the chat, with its quick replies
-    await tester.tap(find.bySemanticsLabel(t('Everything of {}', 'رفيق')).first);
+    expect(find.text('ابعته'), findsOneWidget); // the chat comes first, with its quick replies
+    await tester.tap(find.bySemanticsLabel(t('Tasks')).first);
     await settle();
-    expect(find.text(t('Routines')), findsOneWidget); // his cards
+    expect(find.text('أبعت التقرير لمين؟'), findsOneWidget); // what waits for you is on top of his list
     expect(find.text('ابعته'), findsNothing);
-    await tester.tap(find.bySemanticsLabel(t('Memory')).first);
+    // a yes can be taken back for a few seconds
+    await tester.tap(find.text(t('Allow')));
+    await settle();
+    expect(find.text(t('Allowed once')), findsOneWidget);
+    expect(find.text(t('Allow')), findsNothing);
+    await tester.tap(find.text(t('Undo')));
+    await settle();
+    expect(find.text(t('Allowed once')), findsNothing);
+    expect(find.text(t('Allow')), findsOneWidget);
+    // All shows what is planned and what is done as well
+    expect(find.text(t('Scheduled')), findsNothing);
+    await tester.tap(find.text(t('All')));
+    await settle();
+    expect(find.text(t('Scheduled')), findsOneWidget);
+    // the drawer, and a page of his
+    await tester.tap(find.byIcon(LucideIcons.menu));
+    await settle();
+    await tester.tap(find.text(t('What it remembers')));
     await settle();
     expect(find.textContaining('بيحب الرد قصير'), findsOneWidget); // his memory page
-    expect(find.text(t('Everything of {}', 'رفيق')), findsNothing);
-    expect(find.bySemanticsLabel(t('Back to the chat')), findsWidgets); // the chat key, and him in the corner
+    expect(find.bySemanticsLabel(t('Made')), findsNothing); // a page of his is a step in: no bar
     await tester.tap(find.bySemanticsLabel(t('Back')).first);
     await settle();
-    expect(find.text(t('Routines')), findsOneWidget); // back on his cards
-    await tester.tap(find.bySemanticsLabel(t('Back to the chat')).first);
+    expect(find.text('أبعت التقرير لمين؟'), findsOneWidget); // back in Tasks, where it was opened from
+    await tester.tap(find.bySemanticsLabel(t('Made')).first);
     await settle();
-    expect(find.text('ابعته'), findsOneWidget);
+    expect(find.text('خطة-الافتتاح.md'), findsOneWidget);
+    // a kind of thing to make puts its words in the chat's box
+    await tester.tap(find.text(t('Report')).first);
+    await settle();
+    expect(find.text(t('Write me a report on ')), findsOneWidget);
     sem.dispose();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+    Rafiq.i.still();
   });
 
   testWidgets('rafiq-new', (tester) async {
     seed();
     Rafiq.i.view['messages'] = [];
-    await shot(tester, 'rafiq-new', () => const RafiqScreen());
+    await shot(tester, 'rafiq-new', () => const RafiqScreen(page: 0));
   });
 
   testWidgets('rafiq-vault', (tester) async {

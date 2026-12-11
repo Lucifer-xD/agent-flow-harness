@@ -1,0 +1,539 @@
+/* Rafiq's own page, 1.72: one calm column on a flat ground (web/js/agent.js draws it; laid over agent.css).
+   The chat is home. A few round glass buttons float over it: back to AFH and his drawer on the left, he himself,
+   alive, in the middle, his apps and his brain on the right. Under the box you write in is the dock: the chat, his
+   tasks, what he made, and beside it the round button of his computer.
+   Rules: no glow, no frame, no side rail. One accent, and it is his own body's colour (--c1): your messages, the
+   mark under the open tab, the ring of what he works on. The main key is ink on paper (white on dark, black on light).
+   Motion as everywhere in AFH: nothing loops while he is idle; what turns only turns while he works, and only with
+   transform and opacity. */
+
+.ag-app.du {
+  --bg: #0d0d0c; --fg: #f2f0eb; --mut: #96948c; --line: rgba(255, 255, 255, 0.075); --line2: rgba(255, 255, 255, 0.15);
+  --card: rgba(255, 255, 255, 0.055); --card2: rgba(255, 255, 255, 0.1);
+  --he: #1b1b19; --he2: #232321; --he-line: transparent; --he-shadow: none; --box: #1b1b19; --say: #f2f0eb; --say-ink: #121210;
+  --glass: rgba(38, 38, 35, 0.78); --glass-line: rgba(255, 255, 255, 0.09); --glass-sh: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  --key: #f4f2ed; --key-ink: #121210;
+  --mine: color-mix(in srgb, var(--c1) 26%, #191917); --mine-ink: #f6f4ef;
+  --hi: color-mix(in srgb, var(--c1) 82%, #fff);
+  --ok: #4cc38a; --warn: #f0b03f; --bad: #f2695c;
+  --col: 736px; --deskw: 0px;
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--deskw); grid-template-rows: minmax(0, 1fr);
+  background: var(--bg); font: 15px/1.5 var(--txt);
+}
+:root[data-theme="light"] .ag-app.du {
+  --bg: #f7f5f0; --fg: #1b1a17; --mut: #74726a; --line: rgba(27, 26, 23, 0.09); --line2: rgba(27, 26, 23, 0.17);
+  --card: rgba(27, 26, 23, 0.045); --card2: rgba(27, 26, 23, 0.085);
+  --he: #ece9e2; --he2: #e3e0d8; --he-line: transparent; --he-shadow: none; --box: #ffffff; --say: #1b1a17; --say-ink: #ffffff;
+  --glass: rgba(255, 255, 255, 0.8); --glass-line: rgba(27, 26, 23, 0.08); --glass-sh: 0 8px 22px -14px rgba(60, 50, 30, 0.45);
+  --key: #1b1a17; --key-ink: #ffffff;
+  --mine: color-mix(in srgb, var(--c1) 22%, #f7f1e6); --mine-ink: #1b1a17;
+  --hi: color-mix(in srgb, var(--c1) 78%, #000);
+  --ok: #1f9d62; --warn: #b97a06; --bad: #d14a3d;
+}
+.ag-app.du[data-desk="1"] { --deskw: 360px; }
+/* Look → Paper: the ground takes a little of his colour */
+.ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 2.5%, #0d0d0c); }
+.ag-app.du[data-tint="strong"] { --bg: color-mix(in srgb, var(--c1) 6%, #0d0d0c); --he: color-mix(in srgb, var(--c1) 5%, #1b1b19); }
+:root[data-theme="light"] .ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 3%, #f7f5f0); }
+:root[data-theme="light"] .ag-app.du[data-tint="strong"] { --bg: color-mix(in srgb, var(--c1) 8%, #f7f5f0); --he: color-mix(in srgb, var(--c1) 7%, #ece9e2); }
+.ag-app.du, .ag-app.du[data-hero="small"], .ag-app.du[data-desk="1"], .ag-app.du[data-desk="1"][data-hero="small"] { grid-template-columns: minmax(0, 1fr) var(--deskw); grid-template-rows: minmax(0, 1fr); }
+.ag-app.du :is(i, em):not(.ac-md *) { font-style: normal !important; }
+.du .rq-main { grid-column: 1; grid-row: 1; margin: var(--top) 0 0; }
+.du .rq-main::before, .du .rq-main::after { content: none; }
+.du .rq-chat, .du .ag-page, .du .ac-meet { inset: 0; border-radius: 0; }
+.ag-app.du.in .rq-main { animation: none; }
+
+/* ---- the round glass buttons over the page ---- */
+.du-round, .du-glass { background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-sh); -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3); }
+.du-round { width: 46px; height: 46px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--fg); transition: transform 0.3s var(--spring), background 0.2s; }
+.du-round:hover { transform: scale(1.06); }
+.du-round:active { transform: scale(0.94); }
+.du-round svg { width: 21px; height: 21px; }
+.du-round .ico { display: grid; }
+.du-round.sm { width: 34px; height: 34px; box-shadow: none; }
+.du-round.sm svg { width: 16px; height: 16px; }
+.du-top { grid-column: 1; grid-row: 1; align-self: start; z-index: 7; margin-top: var(--top); height: 78px; padding: 0 22px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; pointer-events: none; }
+.du-top > * { pointer-events: auto; }
+.du-top-l { display: flex; gap: 10px; justify-self: start; }
+.du-top-c { position: relative; display: grid; place-items: center; min-width: 60px; height: 60px; pointer-events: none; }
+.du-top-c > * { grid-area: 1 / 1; pointer-events: auto; }
+.du-top-r { justify-self: end; display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 5px; border-radius: 23px; max-width: min(360px, 38vw); }
+.du-tool { width: 38px; height: 36px; border-radius: 18px; flex: none; display: grid; place-items: center; color: var(--fg); transition: background 0.2s; }
+.du-tool:hover, .du-tool.on, .du .du-brain:hover { background: var(--card2); }
+.du-tool svg { width: 19px; height: 19px; }
+.du .du-brain { background: none; border: 0; box-shadow: none; max-width: none; display: flex; align-items: center; gap: 8px; height: 36px; min-width: 0; padding: 0 6px 0 7px; border-radius: 18px; font-weight: 560; font-size: 13.5px; white-space: nowrap; transition: background 0.2s; }
+.du .du-brain > span:not(.pv-mark) { overflow: hidden; text-overflow: ellipsis; padding-inline-end: 4px; }
+.du .du-brain .pv-mark { border-radius: 50%; flex: none; }
+.ag-app.du .du-brain .pv-mark.has-logo { color: var(--fg); }
+.du .du-brain em { font: 500 10.5px var(--code); font-style: normal; padding: 3px 8px; border-radius: 10px; background: var(--card2); color: var(--mut); }
+.du .du-brain .rq-us-mini { margin-inline-end: 2px; }
+.ag-app.du.in .du-top-l, .ag-app.du.in .du-top-r { animation: rq-up 0.6s var(--out) both 0.5s; }
+
+/* he himself, alive, in the middle: his own body in a round glass seat. Poke him. */
+.du-orb { position: relative; width: 58px; height: 58px; border-radius: 50%; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-sh); overflow: hidden;
+  transition: opacity 0.25s, transform 0.45s var(--spring); }
+.du-orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c1) 0%, transparent); transition: box-shadow 0.4s; }
+.ag-app.du[data-busy="1"] .du-orb::after { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c1) 80%, transparent); }
+.ag-app.du[data-state="waiting"] .du-orb::after { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.du .du-orb .rq-body { position: absolute; left: 50%; top: 50%; width: 134%; aspect-ratio: 1; translate: -50% -47%; cursor: pointer; }
+.du .du-orb .rq-body:active { cursor: pointer; }
+.du .du-orb .rq-own { width: 100%; height: 100%; }
+.ag-app.du[data-gl=""] .du-orb .rq-body { width: 84%; translate: -50% -50%; }
+.ag-app.du.in .du-orb .rq-body { animation: none; }
+.ag-app.du.in .du-orb { animation: rq-pop2 0.7s var(--spring) both 0.3s; }
+.du-orb:hover { transform: scale(1.06); }
+.du-title { font: 620 17px/1 var(--disp); letter-spacing: -0.01em; white-space: nowrap; opacity: 0; transform: translateY(6px); transition: opacity 0.25s, transform 0.4s var(--out); pointer-events: none; }
+.ag-app.du:not([data-view="chat"]) .du-orb { opacity: 0; transform: scale(0.6); pointer-events: none; }
+.ag-app.du:not([data-view="chat"]) .du-title { opacity: 1; transform: none; }
+.du .rq-say { position: absolute; grid-area: auto; left: 50%; top: 64px; max-width: 260px; width: max-content; padding: 7px 13px; border-radius: 16px; background: var(--say); color: var(--say-ink); font-size: 13.5px; font-weight: 560; line-height: 1.35;
+  transform: translate(-50%, -6px) scale(0.9); transform-origin: 50% 0; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.4s var(--spring); z-index: 3; box-shadow: var(--glass-sh); }
+.du .rq-say.on { transform: translate(-50%, 0); opacity: 1; }
+.ag-app.du:not([data-view="chat"]) .rq-say { display: none; }
+
+/* ---- the chat ---- */
+.du .ac-scroll { scrollbar-width: none; -webkit-mask-image: linear-gradient(to bottom, transparent 60px, #000 106px); mask-image: linear-gradient(to bottom, transparent 60px, #000 106px); }
+.du .ac-col { max-width: var(--col); padding: 92px 20px calc(var(--fh, 150px) + 6px); gap: 0; }
+.du .ac-thread, .du .ac-tail { display: flex; flex-direction: column; }
+.du .ac-day { margin: 26px 0 12px; font: 500 12px var(--txt); letter-spacing: 0; text-transform: none; color: var(--mut); }
+/* his words: soft cards as wide as the column, one after another */
+.du .ac-msg.agent { align-self: stretch; max-width: 100%; margin: 3px 0; }
+.du .ac-msg.agent:not(.cont) { margin-top: 12px; }
+.du .ac-mbody { flex: 1; align-items: stretch; gap: 6px; }
+.du .ac-bub { padding: 14px 18px; border-radius: 22px; background: var(--he); border: 0; box-shadow: none; font-size: var(--fs); line-height: 1.55; }
+.du .ac-msg.agent.tail .ac-bub:last-of-type { border-bottom-left-radius: 22px; }
+.ag-app.du[data-talk="plain"] .ac-bub { padding: 4px 8px; background: none; }
+.ag-app.du[data-talk="cards"] .ac-bub { background: none; box-shadow: inset 0 0 0 1px var(--line2); }
+.ag-app.du[data-bubbles="square"] .ac-ubub, .ag-app.du[data-bubbles="square"] .ac-bub { border-radius: 12px; }
+.du .ac-md pre { background: var(--bg); border-color: var(--line); }
+.du .ac-md a { color: var(--hi); }
+.du .ac-md blockquote { border-inline-start-color: var(--line2); }
+.du .ac-typing { align-self: flex-start; padding: 16px 18px; border-radius: 22px; background: var(--he); border: 0; box-shadow: none; }
+/* under his words: the time, and your reaction to them, only when you look for it */
+.du-under { position: absolute; left: 0; top: 100%; z-index: 2; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; }
+.du .ac-msg.agent.felt { margin-bottom: 26px; }
+.du .ac-atime { margin: 0; font-size: 11.5px; opacity: 0; transition: opacity 0.2s; }
+.du .ac-msg.agent:hover .ac-atime { opacity: 1; }
+.du .ac-feel { margin: 0; }
+.du .ac-feelbar { background: var(--he); border: 0; }
+.du .ac-felt { background: var(--he); border: 0; }
+/* yours: on the right, in a tint of his colour */
+.du .ac-msg.user { margin: 18px 0 6px; max-width: 78%; }
+.du .ac-ubub { padding: 11px 17px; border-radius: 22px; background: var(--mine); color: var(--mine-ink); font-weight: 450; line-height: 1.5; }
+.du .ac-pic { border-radius: 22px; box-shadow: none; }
+.du .ac-file { background: var(--he); border: 0; }
+.du .ac-meta { margin-top: 3px; }
+.du .ac-meta.seen .ac-ticks path { stroke: var(--hi); }
+.du .ac-seenby { color: var(--mut); font-weight: 500; }
+/* what is said about the chat, not in it (stopped, restarted, a routine ran, a note kept): one quiet line, never a pill */
+.du .ac-note { align-self: center; max-width: 86%; margin: 10px 0; }
+.du .ac-note > span, .du .ac-note.health > span, .du .ac-note.brief > span { padding: 0; background: none; border: 0; color: var(--mut); font-size: 12.5px; line-height: 1.45; gap: 7px; text-align: center; }
+.du .ac-note .ico { width: 13px; height: 13px; flex: none; color: var(--mut); opacity: 0.85; }
+.du .ac-note.health .ico { color: var(--warn); opacity: 1; }
+.du .ac-note.memory .ico, .du .ac-note.lesson .ico, .du .ac-note.trigger .ico, .du .ac-note.people .ico { color: var(--hi); opacity: 1; }
+.du .ac-foldhead { background: none; border: 0; padding: 0; }
+.du .ac-foldnotes { background: var(--he); border: 0; border-radius: 18px; }
+.du .ac-err { align-self: stretch; align-items: flex-start; gap: 10px; padding: 12px 16px; border-radius: 18px; background: color-mix(in srgb, var(--bad) 11%, var(--he)); color: var(--fg); font-size: 13.5px; line-height: 1.45; }
+.du .ac-err .ico { color: var(--bad); margin-top: 2px; flex: none; }
+.du .ac-stopped { align-self: flex-start; padding: 0 8px; background: none; color: var(--mut); font-size: 12.5px; gap: 6px; }
+.du .ac-stopped .ico { width: 12px; height: 12px; }
+.du .ac-mem { background: var(--he); border-radius: 14px; }
+.du .ac-mem .ico { color: var(--hi); }
+.du-fine { margin: 18px 0 0; text-align: center; font-size: 11.5px; color: var(--mut); opacity: 0.8; }
+.du .ac-chips .ac-chip { border-radius: 18px; }
+.du .ac-mbody > .ac-chips { padding: 4px 0 0; }
+.du .ac-mbody > .ac-chips .ac-chip { padding: 8px 15px; background: none; border: 1px solid var(--line2); font-size: 13.5px; font-weight: 520; max-width: 100%; cursor: pointer; transition: background 0.2s, border-color 0.2s; }
+.du .ac-mbody > .ac-chips .ac-chip:hover { background: var(--he); border-color: transparent; }
+
+/* a piece of work he handed to a session: a label hangs off the line of the chat, where it started and over his report */
+.du-thread { align-self: flex-start; display: flex; align-items: center; gap: 8px; max-width: 100%; margin: 16px 0 2px; padding: 2px 10px 2px 12px; color: var(--mut); font-size: 13px; text-align: start; border-radius: 12px; transition: color 0.2s; }
+.du-thread:hover { color: var(--fg); }
+.du-thread u { width: 15px; height: 15px; flex: none; margin: -12px 0 0 2px; border: solid color-mix(in srgb, var(--mut) 55%, transparent); border-width: 0 0 1.6px 1.6px; border-bottom-left-radius: 11px; text-decoration: none; }
+.du-thread i { width: 15px; height: 15px; flex: none; display: grid; }
+.du-thread i svg { width: 100%; height: 100%; }
+.du-thread b { font-weight: 560; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-thread small { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.du-thread.out i { color: var(--hi); }
+.du-thread.back i { color: var(--ok); }
+.du-thread.bad i { color: var(--bad); }
+.du-thread.draw { animation: rq-up 0.5s var(--out) both; }
+.du-thread + .ac-msg.agent { margin-top: 4px; }
+.du-jobacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
+.du .rq-job-go, .du .rq-job-go.alt { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; background: none; border: 1px solid var(--line2); color: var(--fg); font: 520 13px var(--txt); transition: background 0.2s, border-color 0.2s; }
+.du .rq-job-go:hover { background: var(--he); border-color: transparent; }
+.du .rq-job-go i { width: 14px; height: 14px; color: var(--mut); }
+
+/* the work behind a reply: one line with a ring; a click opens every step */
+.du-ring { width: 18px; height: 18px; flex: none; display: grid; }
+.du-ring svg { width: 100%; height: 100%; overflow: visible; }
+.du-ring .t { stroke: color-mix(in srgb, currentColor 22%, transparent); stroke-width: 2.4; }
+.du-ring .a { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 56.6; stroke-dashoffset: 0; transform-origin: 12px 12px; transform: rotate(-90deg); }
+.du-ring .g { stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.du-ring .d { fill: currentColor; }
+.du-ring.working { color: var(--hi); }
+.du-ring.working .a { stroke-dashoffset: 38; animation: du-turn 1.1s linear infinite; }
+.du-ring.waiting { color: var(--warn); }
+.du-ring.waiting .a { stroke-dashoffset: 16; }
+.du-ring.done { color: var(--ok); }
+.du-ring.failed { color: var(--bad); }
+.du-ring.next { color: var(--mut); }
+.du-ring.next .t { stroke: transparent; }
+.du-ring.next .a { stroke-dasharray: 3.6 4.5; stroke-width: 2; }
+@keyframes du-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.du-steps { align-self: stretch; font-size: 13px; color: var(--mut); }
+.du-steps-h { display: flex; align-items: center; gap: 9px; max-width: 100%; padding: 6px 10px 6px 8px; border-radius: 14px; text-align: start; transition: background 0.2s; }
+.du-steps-h:hover { background: var(--he); }
+.du-steps-h b { font-weight: 560; color: var(--fg); white-space: nowrap; }
+.du-steps-h small { font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-steps.live .du-steps-h small { font-family: var(--code); font-size: 12px; }
+.du-steps-h > .ico { width: 13px; height: 13px; flex: none; opacity: 0.7; transition: transform 0.25s var(--out); }
+.du-steps.open .du-steps-h > .ico { transform: rotate(90deg); }
+.du-steps ol { display: none; list-style: none; margin: 4px 0 8px; padding: 0 0 0 16px; }
+.du-steps.open ol { display: block; }
+.du-steps li { position: relative; display: flex; align-items: flex-start; gap: 11px; padding: 5px 0; }
+.du-steps li::before { content: ""; position: absolute; left: 10.5px; top: 27px; bottom: -5px; width: 1.5px; border-radius: 1px; background: var(--line2); }
+.du-steps li:last-child::before { content: none; }
+.du-steps li > i { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--he); color: var(--mut); }
+.du-steps li > i svg { width: 12px; height: 12px; }
+.du-steps li > span { display: flex; flex-direction: column; min-width: 0; padding-top: 1px; }
+.du-steps li b { font-weight: 520; font-size: 13px; color: var(--fg); }
+.du-steps li small { font: 12px/1.45 var(--code); color: var(--mut); overflow-wrap: anywhere; }
+.du-steps li.now > i { background: color-mix(in srgb, var(--c1) 24%, var(--he)); color: var(--hi); }
+.du-steps li.now b { color: var(--hi); }
+
+/* what he asks you: a soft card of its own, the answer one tap away */
+.du .ac-ask { width: 100%; gap: 12px; padding: 16px 18px; border-radius: 22px; background: var(--he); border: 0; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 55%, transparent); }
+.du .ac-ask b { font-weight: 600; font-size: 15px; }
+.du .ac-opts button, .du-opts button { padding: 9px 16px; border-radius: 19px; background: var(--he2); border: 0; font-weight: 540; font-size: 14px; transition: background 0.2s, transform 0.25s var(--spring); }
+.du .ac-opts button:hover, .du-opts button:hover { transform: translateY(-1px); background: var(--card2); border-color: transparent; }
+.du .ac-opts button.on, .du-opts button.on { background: var(--key); color: var(--key-ink); }
+.du .rq-perm { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 2px; align-items: center; }
+.du .rq-lock { width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.du .rq-lock svg { width: 19px; height: 19px; }
+.du .rq-perm .ac-ask-foot { justify-content: flex-start; }
+.du .rq-perm .ac-ask-foot button { flex: none; }
+.du .ac-go, .du .ac-ghost, .du .rq-big { height: 40px; border-radius: 20px; font-weight: 580; }
+.du .ac-go { background: var(--key); color: var(--key-ink); }
+.du .ac-ghost { background: none; border: 1px solid var(--line2); }
+.du .ac-ghost:hover { background: var(--he); }
+.du .ac-go:hover, .du .ac-ghost:hover { transform: translateY(-1px); }
+.du .rq-need { background: var(--he); border: 0; }
+
+/* an empty chat */
+.ag-app.du[data-empty="1"] .ac-col { justify-content: center; }
+.du .rq-intro { padding: 0 0 4vh; text-align: center; }
+.du .rq-intro h2 { margin: 0 0 10px; font: 620 clamp(26px, 2.6vw, 34px) / 1.15 var(--disp); letter-spacing: -0.025em; }
+.du .rq-intro p { margin: 0 auto 26px; max-width: 44ch; font-size: 15px; }
+.du .rq-ideas { flex-direction: column; flex-wrap: nowrap; gap: 6px; max-width: 520px; margin: 0 auto; }
+.du .rq-idea { padding: 12px 16px; border-radius: 18px; background: var(--he); border: 0; box-shadow: none; font-weight: 500; font-size: 14.5px; }
+.du .rq-idea:hover { transform: translateY(-1px); background: var(--he2); }
+.du .rq-idea:hover i { transform: scale(1.15); }
+
+/* ---- the foot: the box you write in, and under it the dock ---- */
+.du-foot { grid-column: 1; grid-row: 1; align-self: end; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 34px 20px 18px; pointer-events: none;
+  background: linear-gradient(to top, var(--bg) 0, var(--bg) calc(100% - 46px), transparent); transition: transform 0.5s var(--out), opacity 0.3s; }
+.du-foot > * { pointer-events: auto; }
+.ag-app.du[data-sub="1"] .du-foot { transform: translateY(40%); opacity: 0; visibility: hidden; transition: transform 0.4s var(--out), opacity 0.25s, visibility 0s 0.4s; }
+.ag-app.du .rq-island { width: 100%; max-width: calc(var(--col) - 40px); margin: 0; border-radius: 30px; background: var(--box); border: 1px solid var(--line); box-shadow: 0 10px 30px -22px rgba(0, 0, 0, 0.6); transform: none; opacity: 1; visibility: visible; pointer-events: auto; }
+.ag-app.du .rq-island:focus-within { border-color: var(--line2); box-shadow: 0 10px 30px -22px rgba(0, 0, 0, 0.6); }
+.ag-app.du .rq-island.drop { border-color: var(--hi); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c1) 22%, transparent); }
+.ag-app.du.in .rq-island { animation: rq-up 0.7s var(--out) both 0.45s; }
+.du .ac-box { align-items: flex-end; gap: 4px; padding: 7px; }
+.du .ac-input { min-height: 44px; padding: 11px 6px; font-size: 16px; }
+.du .ac-plus, .du .ac-mic { width: 44px; height: 44px; color: var(--mut); }
+.du .ac-plus svg { width: 22px; height: 22px; }
+.du .ac-plus:hover { background: var(--card); transform: none; color: var(--fg); }
+.du .ac-mic:hover { background: var(--card); }
+.du .ac-send, .du .ac-box[data-empty="1"] .ac-send[data-mode="send"] { background: var(--key); color: var(--key-ink); }
+.du .ac-box[data-empty="1"] .ac-send[data-mode="send"] { opacity: 0.35; }
+.du .ac-send:hover { transform: scale(1.06); }
+.du .ac-send[data-mode="call"] svg { width: 21px; height: 21px; }
+.du .ac-send[data-mode="stop"] { background: var(--key); color: var(--key-ink); }
+/* the dock */
+.du-dock { display: flex; align-items: center; gap: 10px; }
+.ag-app.du.in .du-dock { animation: rq-up 0.7s var(--out) both 0.55s; }
+.du-tabs { display: flex; gap: 2px; height: 54px; padding: 5px; border-radius: 27px; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-sh); }
+.du-tabs button { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 62px; height: 100%; padding: 0 18px; border-radius: 22px; color: var(--mut); font-weight: 560; font-size: 14px; transition: background 0.25s, color 0.2s; }
+.du-tabs button .ico { width: 21px; height: 21px; display: grid; flex: none; }
+.du-tabs button svg { width: 21px; height: 21px; }
+.du-tabs button > span:not(.ico) { display: grid; grid-template-columns: 0fr; overflow: hidden; margin-inline-start: -8px; opacity: 0; white-space: nowrap; transition: grid-template-columns 0.35s var(--out), opacity 0.25s, margin 0.35s var(--out); }
+.du-tabs button:hover { color: var(--fg); }
+.du-tabs button.on { background: var(--card2); color: var(--fg); }
+.du-tabs button.on > span:not(.ico) { margin-inline-start: 0; opacity: 1; }
+.du-tabs button > span:not(.ico) { min-width: 0; }
+.du-tabs button.on > span:not(.ico) { display: inline; }
+.du-tabs button:not(.on) > span:not(.ico) { display: none; }
+.du-tabs em { position: absolute; top: 9px; left: 50%; margin-left: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--hi); font-size: 0; box-shadow: 0 0 0 2.5px var(--bg); }
+.du-tabs em.hot { width: auto; min-width: 17px; height: 17px; top: 5px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #1a1408; font: 700 10.5px/17px var(--txt); font-style: normal; text-align: center; }
+.du-tabs button.on em { position: static; margin: 0 -4px 0 0; box-shadow: none; }
+.du-desk-btn { position: relative; width: 54px; height: 54px; }
+.du-desk-btn.on { background: var(--key); color: var(--key-ink); }
+.du-desk-btn.live::after { content: ""; position: absolute; top: 11px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--hi); box-shadow: 0 0 0 2.5px var(--bg); }
+
+/* ---- his pages, in the same column ---- */
+.du .ag-page { scrollbar-width: none; -webkit-mask-image: linear-gradient(to bottom, transparent 60px, #000 106px); mask-image: linear-gradient(to bottom, transparent 60px, #000 106px); }
+.ag-app.du[data-view="chat"] .ag-page { transform: translateY(14px); }
+.ag-app.du:not([data-view="chat"]) .rq-chat { opacity: 0; visibility: hidden; transform: none; transition: opacity 0.2s, visibility 0s 0.2s; }
+.du .rq-pg { max-width: calc(var(--col) + 120px); padding: 98px 24px 80px; }
+.du .rq-pg.du-pg { max-width: var(--col); padding: 96px 20px calc(var(--fh, 150px) + 16px); }
+.du .rq-sub { margin: 0 0 24px; max-width: 60ch; font-size: 15px; line-height: 1.5; }
+.du .rq-lbl, .du .ac-group { margin: 26px 0 10px; font: 560 13px var(--txt); letter-spacing: 0; text-transform: none; color: var(--mut); }
+.du .ag-sec > .ac-group { margin: 0 0 10px 6px; }
+.du .ag-sec-body { border-radius: 22px; }
+.du .ac-field, .du .rq-find, .du .rq-key { background: var(--he); border-color: transparent; }
+.du .ac-field:focus, .du .rq-find:focus, .du .rq-key:focus { border-color: var(--line2); box-shadow: none; }
+.du .rq-pg.fresh .sg { animation: rq-up 0.55s var(--out) both; animation-delay: calc(var(--i, 0) * 50ms + 60ms); }
+.du-none { margin: 30px 0; text-align: center; color: var(--mut); font-size: 14.5px; }
+
+/* Tasks: two words to pick the day, with his mark under the open one */
+.du-segs { display: flex; align-items: center; gap: 22px; margin: 6px 4px 18px; }
+.du-segs > button:not(.du-find-btn) { position: relative; padding: 2px 0 8px; font: 640 30px/1.1 var(--disp); letter-spacing: -0.03em; color: color-mix(in srgb, var(--mut) 62%, transparent); transition: color 0.2s; }
+.du-segs > button:not(.du-find-btn):hover { color: var(--mut); }
+.du-segs > button.on { color: var(--fg); }
+.du-segs > button:not(.du-find-btn)::after { content: ""; position: absolute; left: -3px; right: -5px; bottom: 0; height: 7px; border-radius: 5px 9px 6px 10px / 6px 5px 8px 4px; background: var(--hi); opacity: 0; transform: scaleX(0.2) rotate(-1.2deg); transform-origin: 0 50%; transition: transform 0.45s var(--spring), opacity 0.2s; }
+.du-segs > button.on::after { opacity: 0.9; transform: rotate(-1.2deg); }
+.du-find-btn { margin-inline-start: auto; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--fg); transition: background 0.2s; }
+.du-find-btn:hover { background: var(--he); }
+.du-find-btn svg { width: 21px; height: 21px; }
+.du-findbox { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; height: 40px; width: min(260px, 46%); padding: 0 14px; border-radius: 20px; background: var(--he); color: var(--mut); }
+.du-findbox svg { width: 17px; height: 17px; flex: none; }
+.du-findbox input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 14.5px var(--txt); color: var(--fg); }
+.du-findbox input::-webkit-search-cancel-button { display: none; }
+.du-tasks { display: flex; flex-direction: column; }
+.du-task { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 18px; transition: background 0.2s; }
+.du-task:hover { background: color-mix(in srgb, var(--he) 70%, transparent); }
+.du-task-main { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; column-gap: 14px; padding: 13px 10px 13px 12px; text-align: start; min-width: 0; }
+.du-task-main .du-ring { width: 21px; height: 21px; margin-top: 2px; }
+.du-task-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.du-task-t b { font-weight: 560; font-size: 15.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-task-t small { display: flex; gap: 6px; min-width: 0; font-size: 13.5px; color: var(--mut); }
+.du-task-t small em { font-style: normal; font-weight: 520; flex: none; }
+.du-task-t small span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-task-t small span::before { content: "· "; }
+.du-task.k-working small em { color: var(--hi); }
+.du-task.k-waiting small em { color: var(--warn); }
+.du-task.k-done small em { color: var(--ok); }
+.du-task.k-failed small em { color: var(--bad); }
+.du-task-main time { padding-top: 3px; font-size: 13px; color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.du-task-acts { display: flex; gap: 2px; padding-inline-end: 8px; }
+.du-task-acts button { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--mut); transition: background 0.2s, color 0.2s; }
+.du-task-acts button:hover { background: var(--he2); color: var(--fg); }
+.du-task-acts svg { width: 16px; height: 16px; }
+.du-task-under { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px 48px; }
+.du-q { display: flex; flex-direction: column; gap: 8px; }
+.du-q > b { font-weight: 560; font-size: 14px; }
+.du-opts, .du-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.du-cmd { display: block; padding: 10px 14px; border-radius: 14px; background: var(--he); font: 12.5px/1.5 var(--code); overflow-wrap: anywhere; }
+.du-fact { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--he); font-size: 14px; }
+.du-undo { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; padding: 9px 9px 9px 16px; border-radius: 18px; background: var(--he); font-size: 13.5px; overflow: hidden; }
+.du-undo span { display: flex; align-items: center; gap: 8px; }
+.du-undo span i { width: 16px; height: 16px; display: grid; color: var(--ok); }
+.du-undo button { height: 30px; padding: 0 14px; border-radius: 15px; background: var(--he2); font-weight: 580; }
+.du-undo u { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--hi); transform-origin: 0 50%; animation: du-drain 4s linear both; }
+@keyframes du-drain { to { transform: scaleX(0); } }
+/* things worth handing him */
+.du-ideas { margin-top: 30px; }
+.du-ideas header { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; padding: 0 8px; }
+.du-ideas-face { width: 44px; height: 44px; padding: 5px; border-radius: 14px; background: var(--he); }
+.du-ideas h3, .du-h { margin: 0; font: 620 19px/1.2 var(--disp); letter-spacing: -0.02em; }
+.du-idea { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 14px; align-items: start; width: 100%; padding: 12px 12px; border-radius: 18px; text-align: start; transition: background 0.2s; }
+.du-idea:hover { background: color-mix(in srgb, var(--he) 70%, transparent); }
+.du-idea > i { width: 21px; height: 21px; margin-top: 1px; display: grid; color: var(--mut); }
+.du-idea > i svg { width: 100%; height: 100%; }
+.du-idea span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.du-idea b { font-weight: 560; font-size: 15.5px; }
+.du-idea small { font-size: 13.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* one task, opened */
+.du-task-h { margin: 4px 4px 22px; }
+.du-state { display: inline-flex; align-items: center; gap: 9px; font-weight: 560; font-size: 14px; }
+.du-state[data-k="working"] { color: var(--hi); } .du-state[data-k="waiting"] { color: var(--warn); } .du-state[data-k="done"] { color: var(--ok); } .du-state[data-k="failed"] { color: var(--bad); }
+.du-state time { color: var(--mut); font-weight: 450; font-variant-numeric: tabular-nums; }
+.du .rq-pg .du-task-h h1 { display: block; margin: 12px 0 8px; font: 640 clamp(26px, 2.6vw, 34px) / 1.14 var(--disp); letter-spacing: -0.03em; white-space: normal; }
+.du-task-h p { margin: 0; color: var(--mut); font-size: 14px; }
+.du-sec { margin: 0 0 18px; }
+.du-sec h2 { margin: 0 0 8px 6px; font: 560 13px var(--txt); color: var(--mut); }
+.du-report, .du-brief { padding: 16px 18px; border-radius: 22px; background: var(--he); font-size: var(--fs); line-height: 1.55; }
+.du-brief { white-space: pre-wrap; color: var(--mut); font-size: 14px; }
+.du .rq-pg > .du-acts { margin-top: 6px; }
+
+/* Made */
+.du-hero { position: relative; margin: 2px 0 26px; padding: 24px 24px 22px; border-radius: 28px; background: color-mix(in srgb, var(--c1) 17%, var(--he)); overflow: hidden; }
+:root[data-theme="light"] .du-hero { background: color-mix(in srgb, var(--c1) 20%, #f3ede1); }
+.du-hero-face { position: absolute; right: 22px; top: 16px; width: 92px; height: 92px; transform: rotate(6deg); }
+.du-hero h2 { margin: 0 0 6px; max-width: calc(100% - 110px); font: 640 26px/1.15 var(--disp); letter-spacing: -0.03em; }
+.du-hero p { margin: 0 0 18px; max-width: min(46ch, calc(100% - 110px)); color: color-mix(in srgb, var(--fg) 72%, transparent); font-size: 14.5px; }
+.du-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.du-kinds button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 15px 0 12px; border-radius: 19px; background: color-mix(in srgb, var(--bg) 62%, transparent); font-weight: 540; font-size: 14px; transition: background 0.2s, transform 0.25s var(--spring); }
+.du-kinds button:hover { background: var(--bg); transform: translateY(-1px); }
+.du-kinds i { width: 16px; height: 16px; display: grid; color: var(--hi); }
+.du-kinds svg { width: 100%; height: 100%; }
+.du-h { margin: 0 6px 12px; }
+.du-starters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(214px, 1fr); gap: 10px; margin: 0 -20px 26px; padding: 0 20px 2px; overflow-x: auto; scrollbar-width: none; }
+.du-starter { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 148px; padding: 16px; border-radius: 22px; background: var(--he); text-align: start; transition: background 0.2s, transform 0.3s var(--spring); }
+.du-starter:hover { background: var(--he2); transform: translateY(-2px); }
+.du-starter > i { width: 22px; height: 22px; display: grid; margin-bottom: auto; color: var(--mut); }
+.du-starter > u { position: absolute; right: 14px; top: 14px; width: 20px; height: 20px; display: grid; color: var(--mut); text-decoration: none; }
+.du-starter svg { width: 100%; height: 100%; }
+.du-starter b { font-weight: 580; font-size: 15px; line-height: 1.3; }
+.du-starter small { font-size: 13px; line-height: 1.4; color: var(--mut); }
+.du-filters { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
+.du-pill { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 8px 0 12px; border-radius: 17px; font-weight: 540; font-size: 14.5px; transition: background 0.2s; }
+.du-pill:hover, .du-grid-btn:hover { background: var(--he); }
+.du-pill i { width: 15px; height: 15px; display: grid; color: var(--mut); }
+.du-pill svg { width: 100%; height: 100%; }
+.du-grid-btn { margin-inline-start: auto; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--fg); transition: background 0.2s; }
+.du-grid-btn svg { width: 19px; height: 19px; }
+.du-mades { display: flex; flex-direction: column; }
+.du-made { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 18px; transition: background 0.2s; }
+.du-made:hover { background: color-mix(in srgb, var(--he) 70%, transparent); }
+.du-made-main { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 14px; align-items: center; padding: 9px 8px 9px 10px; text-align: start; min-width: 0; }
+.du-thumb { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--he); color: var(--mut); }
+.du-made.report .du-thumb { background: color-mix(in srgb, var(--c1) 17%, var(--he)); color: var(--hi); }
+.du-thumb svg, .du-thumb .fi { width: 22px; height: 22px; }
+.du-made-main > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.du-made-main b { font-weight: 560; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.du-made-main small { font-size: 13.5px; color: var(--mut); }
+.du-more { width: 36px; height: 36px; margin-inline-end: 8px; border-radius: 50%; display: grid; place-items: center; color: var(--mut); transition: background 0.2s, color 0.2s; }
+.du-more:hover { background: var(--he2); color: var(--fg); }
+.du-more svg { width: 18px; height: 18px; }
+.du-mades.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.du-mades.grid .du-made { grid-template-columns: 1fr; background: var(--he); border-radius: 22px; position: relative; }
+.du-mades.grid .du-made-main { grid-template-columns: 1fr; row-gap: 34px; padding: 16px; }
+.du-mades.grid .du-thumb { background: var(--he2); }
+.du-mades.grid .du-more { position: absolute; right: 2px; top: 10px; }
+
+/* ---- the drawer: who he is, where he lives, every page of his ---- */
+.du-scrim { position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.5); opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0s 0.3s; }
+:root[data-theme="light"] .du-scrim { background: rgba(40, 36, 28, 0.28); }
+.ag-app.du[data-drawer="1"] .du-scrim { opacity: 1; visibility: visible; transition: opacity 0.3s; }
+.du-drawer { position: absolute; left: 0; top: 0; bottom: 0; z-index: 31; width: min(348px, 88vw); display: flex; flex-direction: column; gap: 6px; padding: calc(var(--top) + 18px) 14px 16px; background: var(--bg); border-right: 1px solid var(--line);
+  transform: translateX(-104%); visibility: hidden; transition: transform 0.45s var(--out), visibility 0s 0.45s; overflow: hidden auto; scrollbar-width: none; }
+.ag-app.du[data-drawer="1"] .du-drawer { transform: none; visibility: visible; transition: transform 0.45s var(--out); box-shadow: 30px 0 80px -40px rgba(0, 0, 0, 0.7); }
+.du-dr-h { display: flex; align-items: center; gap: 12px; padding: 4px 4px 14px 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.du-dr-face { width: 46px; height: 46px; flex: none; }
+.du-dr-h > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.du-dr-h b { font: 640 20px/1.2 var(--disp); letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-dr-h small { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--mut); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.du-dr-h small i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ok); }
+.du-dr-h small[data-k="working"] i, .du-dr-h small[data-k="thinking"] i { background: var(--hi); }
+.du-dr-h small[data-k="waiting"] i { background: var(--warn); }
+.du-dr-h small[data-k="asleep"] i { background: var(--mut); }
+.du-dr-home, .du-dr-list button { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 14px; align-items: center; width: 100%; padding: 10px 14px; border-radius: 18px; text-align: start; transition: background 0.2s; }
+.du-dr-home { background: var(--he); margin-bottom: 6px; padding: 12px 14px; }
+.du-dr-home:hover { background: var(--he2); }
+.du-dr-list { display: flex; flex-direction: column; gap: 1px; }
+.du-dr-list button:hover { background: color-mix(in srgb, var(--he) 70%, transparent); }
+.du-dr-list button.on { background: var(--he); }
+.du-dr-home i, .du-dr-list i { width: 21px; height: 21px; display: grid; color: var(--fg); }
+.du-dr-list i .ico { display: grid; }
+.du-dr-home svg, .du-dr-list svg { width: 21px; height: 21px; }
+.du-dr-home span, .du-dr-list span:not(.ico) { display: flex; flex-direction: column; min-width: 0; }
+.du-dr-home b, .du-dr-list b { font-weight: 560; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-dr-home small, .du-dr-list small { font-size: 12.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-dr-f { margin-top: auto; padding-top: 12px; }
+.du-dr-f button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 10px; border-radius: 20px; background: var(--he); font-weight: 560; font-size: 14px; transition: background 0.2s; }
+.du-dr-f button:hover { background: var(--he2); }
+.du-dr-f svg { width: 17px; height: 17px; }
+.du-dr-f .ico { display: grid; }
+
+/* ---- his computer: a panel on the right ---- */
+.du .rq-desk { grid-column: 2; grid-row: 1; margin-top: var(--top); border-left: 1px solid var(--line); background: var(--bg); z-index: 8; }
+.ag-app.du:not([data-desk="1"]) .rq-desk { border-left-color: transparent; }
+.du .rq-desk-in { width: 360px; padding: 18px 16px 18px; gap: 10px; }
+.du .rq-desk-head { height: 46px; }
+.du .rq-desk-head b { font: 620 17px/1 var(--disp); letter-spacing: -0.01em; }
+.du .rq-desk section { padding: 14px 16px; border-radius: 20px; background: var(--he); border: 0; box-shadow: none; }
+.du .rq-desk h4 { margin: 0 0 8px; font: 560 12.5px var(--txt); letter-spacing: 0; text-transform: none; }
+.du .rq-now > b { font: 600 16px/1.3 var(--disp); }
+.du .rq-progress i, .du .rq-live.on i { background: var(--hi); }
+.du .rq-live.on, .du .rq-acts li.live b { color: var(--hi); }
+.du .rq-takeover { border-radius: 18px; background: var(--he2); }
+@media (max-width: 1100px) {
+  .ag-app.du[data-desk="1"] { --deskw: 0px; }
+  .du .rq-desk { position: absolute; right: 0; top: 0; bottom: 0; width: min(360px, 94vw); transform: translateX(102%); transition: transform 0.45s var(--out); }
+  .ag-app.du[data-desk="1"] .rq-desk { transform: none; box-shadow: -30px 0 80px -40px rgba(0, 0, 0, 0.7); }
+  .du .rq-desk-in { width: 100%; }
+}
+@media (max-width: 700px) {
+  .du-top { padding: 0 12px; }
+  .du .du-brain > span:not(.pv-mark), .du .du-brain em, .du .du-brain .rq-us-mini { display: none; }
+  .du .ac-col, .du .rq-pg.du-pg { padding-left: 14px; padding-right: 14px; }
+  .du-foot { padding-left: 12px; padding-right: 12px; }
+  .du-segs > button:not(.du-find-btn) { font-size: 26px; }
+}
+
+/* his page is laid out left to right whatever the language; a line of Arabic inside a row reads right to left
+   but stays on the row's own edge, so the lists keep one straight side */
+.du-task-t b, .du-task-t small, .du-idea b, .du-idea small, .du-made-main b, .du-made-main small, .du-dr-list b, .du-dr-list small, .du-dr-h b, .du-dr-h small, .du-dr-home b, .du-dr-home small,
+.du-hero h2, .du-hero p, .du-starter b, .du-starter small, .du-ideas h3, .du-thread b, .du-task-h h1, .du-task-h p, .du-q > b { text-align: left; }
+.du-task-t small, .du-dr-h small { direction: ltr; }
+.du-task-t small > *, .du-dr-h small { unicode-bidi: plaintext; }
+/* ---- 1.72 round two: the plate under him, bubbles as wide as their words, the card for what waits ---- */
+/* he is a little bigger, and what he is doing hangs from his round on a small plate */
+.du-orb { width: 64px; height: 64px; }
+.du-top-c { height: 64px; min-width: 64px; }
+.du-plate { position: absolute; grid-area: auto; left: 50%; top: 56px; translate: -50% 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 7px; width: max-content; height: 28px; max-width: min(340px, 60vw); padding: 0 13px;
+  border-radius: 14px; background: var(--box); border: 1px solid var(--line2); box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.35); color: var(--fg); font: 650 12.5px var(--txt); white-space: nowrap; cursor: pointer;
+  transition: opacity 0.2s, background 0.2s; }
+.du-plate[hidden] { display: none; }
+.du-plate:hover { background: var(--he); }
+.du-plate i { width: 13px; height: 13px; flex: none; display: grid; color: var(--mut); }
+.du-plate i svg { width: 100%; height: 100%; }
+.du-plate span { overflow: hidden; text-overflow: ellipsis; }
+.du-plate time { font: 500 11.5px var(--txt); color: var(--mut); font-variant-numeric: tabular-nums; }
+.du-plate.warn, .du-plate.warn i { color: var(--warn); }
+.du-plate.quiet { color: var(--mut); cursor: default; }
+.du-plate.landing { animation: du-plate-in 0.32s var(--spring) both; }
+@keyframes du-plate-in { from { opacity: 0; scale: 0.84; } to { opacity: 1; scale: 1; } }
+.ag-app.du:not([data-view="chat"]) .du-plate { display: none; }
+/* a word from him covers the plate for the moment he says it */
+.du .rq-say { z-index: 3; }
+.du .rq-say.on ~ .du-plate { opacity: 0; }
+/* his words: a thought to a bubble, each as wide as what it says */
+.du .ac-mbody { align-items: flex-start; }
+.du .ac-mbody > .ac-bub { max-width: 100%; }
+.du .ac-mbody > .ac-bub.wide { align-self: stretch; }
+.du .ac-bub { padding: 11px 17px; }
+.du .ac-mbody > .ac-msg, .du .ac-mbody > .du-ask { align-self: stretch; }
+/* the thread a session hangs on reads as a quiet label */
+.du-thread b { font-weight: 520; color: var(--mut); }
+.du-thread:hover b { color: var(--fg); }
+/* what waits for you: one soft card */
+.du-ask { display: flex; flex-direction: column; width: 100%; max-width: 540px; padding: 15px 18px 16px; border-radius: 26px; background: var(--he); text-align: left; }
+.du-tasks > .du-ask { margin: 0 0 10px; max-width: none; }
+.du-ask.sent { opacity: 0.5; pointer-events: none; transition: opacity 0.2s; }
+.du-ask-h { display: flex; align-items: center; gap: 8px; font: 600 13px var(--txt); color: var(--mut); }
+.du-ask-h .du-ask-face { width: 22px; height: 22px; flex: none; }
+.du-ask-h span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.du-ask-h time { font: 400 11.5px var(--txt); }
+.du-ask h3 { margin: 10px 0 0; font: 680 17px/1.3 var(--txt); letter-spacing: -0.2px; color: var(--fg); text-align: left; }
+.du-ask-sub { margin: 6px 0 0; font-size: 14px; color: var(--mut); text-align: left; }
+.du-ask-cmd { display: block; margin: 10px 0 0; padding: 1px 0 1px 12px; border-left: 2.5px solid color-mix(in srgb, var(--c1) 75%, transparent); background: none; border-radius: 0;
+  font: 12.5px/1.5 var(--code); color: var(--mut); overflow-wrap: anywhere; max-height: 7.6em; overflow: hidden; text-align: left; }
+.du-ask-cmd.words { font: 14px/1.45 var(--txt); }
+.du-ask-pair { display: flex; gap: 8px; margin-top: 14px; }
+.du-ask-pair button { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 0; border-radius: 22px; font: 620 14.5px var(--txt); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: transform 0.25s var(--spring), background 0.2s, opacity 0.2s; }
+.du-ask-pair button:active { transform: scale(0.97); }
+.du-ask-pair .du-yes { background: var(--key); color: var(--key-ink); }
+.du-ask-pair .du-yes:hover { opacity: 0.88; }
+.du-ask-pair .du-yes:disabled { opacity: 0.4; cursor: default; }
+.du-ask-pair .du-no { background: var(--he2); color: var(--fg); }
+.du-ask-pair .du-no:hover { background: var(--card2, var(--he2)); }
+.du-ask-more { align-self: center; margin: 8px 0 -4px; padding: 6px 12px; border: 0; background: none; color: var(--mut); font: 500 13px var(--txt); cursor: pointer; border-radius: 12px; }
+.du-ask-more:hover { color: var(--fg); background: var(--he2); }
+.du-ask-q { margin: 12px 0 0; font: 600 14px var(--txt); text-align: left; }
+.du-choices { display: flex; flex-direction: column; margin-top: 10px; }
+.du-choices + .du-choices { margin-top: 0; }
+.du-choice { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 8px 6px; margin: 0 -6px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+  border-radius: 0; transition: background 0.18s; }
+.du-choice:hover { background: var(--he2); border-radius: 12px; border-top-color: transparent; }
+.du-choice:hover + .du-choice { border-top-color: transparent; }
+.du-choice > i { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--mut) 70%, transparent); transition: background 0.2s, box-shadow 0.2s; }
+.du-choice.on > i { background: var(--c1); box-shadow: none; }
+.du-choice.on > i::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--bg); border-width: 0 0 2px 2px; rotate: -45deg; }
+.du-choice.own > i { box-shadow: none; color: var(--mut); }
+.du-choice.own > i svg { width: 17px; height: 17px; }
+.du-choice span { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: left; }
+.du-choice b { font: 520 14.5px/1.3 var(--txt); }
+.du-choice.own b { color: var(--mut); }
+.du-choice small { font-size: 12.5px; color: var(--mut); }

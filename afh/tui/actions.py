@@ -20,7 +20,7 @@ from ..cli import CliError
 from . import state as S
 from . import themes
 from .commands import COMMANDS, LOCAL
-from .dialogs import Confirm, Field, Form, Item, Picker, Prompt, Viewer
+from .dialogs import Confirm, Field, Form, Item, Picker, Prompt, Question, Viewer
 from .panels import all_done
 from .widgets import bar, diff_content
 
@@ -1203,6 +1203,101 @@ class Actions:
                 return
             await self.show_thread(child.id)
             self.say("You're in the helper's thread. /back returns.", 4)
+
+    async def cmd_tasks(self, args: str) -> None:
+        """Rafiq's tasks, as its board gives them (peers.board), each row with a mark for where it stands, the same
+        marks its rings show in the window and on the phone: what waits for you on top, then what it is on, what is
+        planned, what it finished and what it made. Enter answers or opens; the list comes back until you close it."""
+        while True:
+            try:
+                chat = await self.get("/api/agent/chat") or {}
+            except Exception as err:
+                self.fail(err)
+                return
+            name = (chat.get("profile") or {}).get("name") or "Rafiq"
+            if chat.get("error"):
+                self.say(f"{name} can't be reached: {S.one_line(chat['error'], 120)}", 6)
+                return
+            b = chat.get("board")
+            if not isinstance(b, dict):
+                self.say(f"{name} lives on an older AFH, so its tasks can't be read from here yet. Update AFH there.", 6)
+                return
+            queue, working = b.get("queue") or [], b.get("working") or []
+            size = lambda n: f"{n or 0} B" if (n or 0) < 1024 else f"{n / 1024:.1f} KB" if n < 1048576 else f"{n / 1048576:.1f} MB"  # noqa: E731
+            things = lambda n: "1 thing" if n == 1 else f"{n} things"  # noqa: E731
+            kinds = {"question": "a question for you", "step": "needs your yes", "session": "a session stopped to ask", "check": "a robot check", "fact": "not sure it should keep this"}
+            # where a row stands: waiting for you, in hand, planned, done, failed
+            wait, turn, plan, tick, bad = "◉ ", "◐ ", "○ ", "✓ ", "✗ "
+            items: list[Item] = []
+            for x in queue:
+                text = x.get("text") if x.get("kind") == "fact" else f"{x.get('action') or ''}: {x.get('detail') or ''}" if x.get("kind") == "step" else x.get("title")
+                items.append(Item(wait + S.one_line(text, 62), ("queue", x), kinds.get(x.get("kind"), ""), group="Waiting for you", style="bold"))
+            for w in working:
+                doing = "waiting for your answer" if w.get("waiting") else S.one_line(w.get("doing") or "working", 24)
+                where = f" on {w['where']}" if w.get("where") else ""
+                since = f" · {S.fmt_dur(S.now_ms() - w['since'])}" if w.get("since") else ""
+                items.append(Item((wait if w.get("waiting") else turn) + S.one_line(w.get("title"), 62), ("work", w), f"{doing}{where}{since}", group="Working"))
+            for n in (b.get("next") or [])[:6]:
+                at = time.strftime("%a %H:%M", time.localtime(n["at"] / 1000)) if n.get("at") else ""
+                items.append(Item(plan + S.one_line(n.get("title"), 62), ("next", n), " · ".join(v for v in (n.get("when") or "", at) if v), group="Scheduled"))
+            for d in (b.get("done") or [])[:10]:
+                word = "" if d.get("state") == "done" else f"{d.get('state')} · "
+                items.append(Item((tick if d.get("state") == "done" else bad) + S.one_line(d.get("title"), 62), ("done", d), f"{word}{S.ago(d.get('at'))}", group="Done"))
+            for m in (b.get("made") or [])[:12]:
+                what = f"report · {m.get('where') or ''}" if m.get("kind") == "report" else f"{(m.get('ext') or 'file').upper()} · {size(m.get('size'))}"
+                items.append(Item("  " + S.one_line(m.get("name"), 62), ("made", m), f"{what} · {S.ago(m.get('at'))}", group="Made"))
+            line = (f"{things(len(queue))} wait{'s' if len(queue) == 1 else ''} for you" + (f", and {name} is on {len(working)} more." if working else ".")) if queue else \
+                (f"{name} is on {things(len(working))}. Nothing needs you." if working else f"Nothing needs you. {name} is free.")
+            picked = await self.push_screen_wait(Picker(f"{name}'s tasks", items, search=False, sub=line, hint="Enter answer or open   Esc close", width=96))
+            if not picked:
+                return
+            await self.task_open(chat, name, *picked)
+
+    async def task_open(self, chat: dict, name: str, kind: str, x: dict) -> None:
+        """One row of Rafiq's tasks: a thing that waits is answered here, anything else is opened to read."""
+        async def answer(rid: str, body: dict) -> None:
+            try:
+                await self.api("POST", f"/api/agent/chat/answer/{rid}", body)
+            except Exception as err:
+                self.fail(err)
+
+        if kind == "queue" and x.get("kind") == "question":
+            got = await self.push_screen_wait(Question({"metadata": {"questions": x.get("questions") or []}}))
+            if got and got[0] == "answer":
+                await answer(x["rid"], {"decision": "once", "answers": got[1]})
+        elif kind == "queue" and x.get("kind") == "step":
+            ask = Picker("Use an account from the vault?" if x.get("vault") else "Allow this step?",
+                         [Item("Allow once", "once"), Item("Always", "always"), Item("No", "reject")], search=False, sub=S.one_line(f"{x.get('action') or ''}: {x.get('detail') or ''}", 300), hint="Enter choose   Esc later")
+            got = await self.push_screen_wait(ask)
+            if got:
+                await answer(x["rid"], {"decision": got, **({"message": "The user said no."} if got == "reject" else {})})
+        elif kind == "queue" and x.get("kind") == "fact":
+            ask = Picker("Something it noted about you", [Item("Yes, keep it", "confirm"), Item("Forget it", "remove")], search=False, sub=S.one_line(x.get("text"), 300), hint="Enter choose   Esc later")
+            got = await self.push_screen_wait(ask)
+            if got:
+                try:
+                    await self.api("POST", "/api/agent/chat/memory", {"action": got, "old": x.get("text")})
+                except Exception as err:
+                    self.fail(err)
+        elif kind == "queue" and x.get("kind") == "check":
+            await self.push_screen_wait(Viewer(x.get("title") or "A robot check", f"{name} met a check that only a person may pass. Open its screen in the AFH window or on the phone and tap it; it carries on by itself."))
+        elif x.get("job"):
+            j = next((j for j in chat.get("jobs") or [] if j.get("id") == x["job"]), None)
+            if not j:
+                self.say("This task is no longer in its list", 3)
+                return
+            where = "its own computer" if j.get("via") == "self" else j.get("name") or "a computer"
+            body = "\n\n".join(v for v in (j.get("error") and f"Error: {j['error']}", j.get("answer") and f"Its report\n\n{j['answer']}", j.get("task") and f"The brief\n\n{j['task']}") if v)
+            await self.push_screen_wait(Viewer(S.one_line(j.get("title") or "A session", 80), body or "Nothing to read yet.", sub=f"{j.get('state') or 'working'} · AFH session on {where}", copy_text=j.get("answer") or ""))
+        elif kind == "made":
+            self.copy_to_clipboard(str(x.get("path") or ""))
+            self.say(f"Path copied: {x.get('path')}", 4)
+        elif kind == "work":
+            self.say(f"{name} is on it in its own conversation. Open it in the AFH window or on the phone.", 5)
+        elif kind == "next":
+            self.say(f"A routine of {name}'s. Change it from its Routines page.", 4)
+        elif x.get("text"):
+            await self.push_screen_wait(Viewer(S.one_line(x.get("title"), 80), x["text"], sub=S.ago(x.get("at"))))
 
     async def cmd_back(self, args: str) -> None:
         parent = (self.thread.session.get("parentID") if self.thread else None)

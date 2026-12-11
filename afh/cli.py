@@ -1035,6 +1035,50 @@ def run_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--thinking", action="store_true", help="show the model's reasoning")
 
 
+def cmd_tasks(client: Client, a: argparse.Namespace) -> int:
+    """Rafiq's tasks, printed, each with a mark for where it stands: what waits for you, what it is on, what is planned,
+    what it finished and what it made."""
+    chat = client.request("GET", "/api/agent/chat") or {}
+    name = (chat.get("profile") or {}).get("name") or "Rafiq"
+    if chat.get("error"):
+        raise CliError(f"{name} can't be reached: {chat['error']}")
+    b = chat.get("board")
+    if not isinstance(b, dict):
+        raise CliError(f"{name} lives on an older AFH, so its tasks can't be read from here yet. Update AFH there.")
+    if a.json:
+        print(json.dumps(b, ensure_ascii=False))
+        return OK
+
+    def one(text: Any, width: int = 88) -> str:
+        text = " ".join(str(text or "").split())
+        return text if len(text) <= width else text[: width - 1] + "…"
+
+    def ago(ms: Any) -> str:
+        s = max(0, time.time() - (ms or 0) / 1000) if ms else None
+        return "" if s is None else next((f"{int(s // size)}{unit} ago" for size, unit in ((86400, "d"), (3600, "h"), (60, "m")) if s >= size), "just now")
+
+    kinds = {"question": "a question for you", "step": "needs your yes", "session": "a session stopped to ask", "check": "a robot check", "fact": "not sure it should keep this"}
+    queue, working = b.get("queue") or [], b.get("working") or []
+    things = lambda n: "1 thing" if n == 1 else f"{n} things"  # noqa: E731
+    print(paint("1", f"{name}'s tasks") + "  " + dim((f"{things(len(queue))} wait{'s' if len(queue) == 1 else ''} for you" + (f", {len(working)} in hand" if working else "")) if queue else
+                                             (f"on {things(len(working))}, nothing needs you" if working else "nothing needs you")))
+    rows: list[tuple[str, list[tuple[str, str]]]] = [
+        ("Waiting for you", [("◉ " + one(x.get("text") if x.get("kind") == "fact" else f"{x.get('action')}: {x.get('detail')}" if x.get("kind") == "step" else x.get("title")), kinds.get(x.get("kind"), "")) for x in queue]),
+        ("Working", [(("◉ " if w.get("waiting") else "◐ ") + one(w.get("title")), " ".join(v for v in ("waiting for your answer" if w.get("waiting") else w.get("doing") or "working", f"on {w['where']}" if w.get("where") else "") if v)) for w in working]),
+        ("Scheduled", [("○ " + one(n.get("title")), " · ".join(v for v in (n.get("when") or "", time.strftime("%a %H:%M", time.localtime(n["at"] / 1000)) if n.get("at") else "") if v)) for n in (b.get("next") or [])[:6]]),
+        ("Done", [(("✓ " if d.get("state") == "done" else "✗ ") + one(d.get("title")), " · ".join(v for v in ("" if d.get("state") == "done" else str(d.get("state")), ago(d.get("at"))) if v)) for d in (b.get("done") or [])[:10]]),
+        ("Made", [("  " + one(m.get("name")), " · ".join(v for v in ("report" if m.get("kind") == "report" else "", ago(m.get("at")), str(m.get("path") or "")) if v)) for m in (b.get("made") or [])[:12]]),
+    ]
+    for title, lines in rows:
+        if lines:
+            print("\n" + dim(title.upper()))
+            for text, hint in lines:
+                print(f"  {text}" + (dim(f"   {hint}") if hint else ""))
+    if queue:
+        print("\n" + dim("Answer them in the terminal app with /tasks, in the AFH window, or on the phone."))
+    return OK
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="afh", description="Agent Flow Harness in your terminal. With no command, chat in this folder.")
     p.add_argument("-v", "--version", action="version", version=f"afh {__version__}")
@@ -1062,6 +1106,8 @@ def parser() -> argparse.ArgumentParser:
     m = sub.add_parser("models", help="list models")
     m.add_argument("--json", action="store_true")
     sub.add_parser("status", help="what AFH is connected to")
+    td = sub.add_parser("tasks", help="Rafiq's tasks: what waits for you, what it is on, what it made")
+    td.add_argument("--json", action="store_true")
     pr = sub.add_parser("provider", help="list providers, or add one with an API key")
     pr.add_argument("action", nargs="?", choices=["list", "add"], default="list")
     pr.add_argument("name", nargs="?")
@@ -1120,7 +1166,7 @@ def main(argv: list[str] | None = None) -> int:
             note(paint("31", str(err)))
             return FAILED
     commands: dict[str, Callable] = {"run": cmd_run, "threads": cmd_threads, "show": cmd_show, "diff": cmd_diff, "models": cmd_models,
-                                     "provider": cmd_providers, "accounts": cmd_accounts, "status": cmd_status, "race": cmd_race, "github": cmd_github,
+                                     "provider": cmd_providers, "accounts": cmd_accounts, "status": cmd_status, "tasks": cmd_tasks, "race": cmd_race, "github": cmd_github,
                                      "plugin": cmd_plugin}
     client = None
     try:

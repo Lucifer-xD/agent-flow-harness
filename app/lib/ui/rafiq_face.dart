@@ -54,6 +54,7 @@ class RafiqFace extends StatefulWidget {
     this.gaze,
     this.lean = 0,
     this.idle = false,
+    this.act = '',
   });
   final RafiqLook look;
   final double size;
@@ -82,6 +83,10 @@ class RafiqFace extends StatefulWidget {
 
   /// Moves the way its personality does now and then, when nothing else is going on.
   final bool idle;
+
+  /// What it is doing while it works, played with its eyes and its body: search | read | write | run | think |
+  /// browse | wait. Empty: its eyes wander the way they always did.
+  final String act;
 
   @override
   State<RafiqFace> createState() => _RafiqFaceState();
@@ -241,6 +246,40 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
           final talk = widget.talk?.value ?? 0.0;
           var rot = 0.0, dx = 0.0, flip = 1.0, grow = 0.0, arm = 0.0, sleepy = 0.0;
           var mood = '';
+
+          // at work: its eyes and its body play what it is doing
+          if (widget.state == 'working' && think > 0 && widget.act.isNotEmpty) {
+            final a = think * math.pi * 2;
+            switch (widget.act) {
+              case 'search':
+                // looking for it: a wide sweep, its head following
+                glance = Offset(math.sin(a) * .95, -.05 + math.sin(a * 2) * .1);
+                rot += math.sin(a) * .06;
+              case 'read':
+                // reading: along a line, then down to the next
+                final line = (think * 3) % 1;
+                glance = Offset((line * 2 - 1) * .8, .3 + (think * 3).floor() * .14);
+              case 'write':
+                // writing: eyes down on its words, tapping away
+                glance = Offset(math.sin(a * 4) * .3, .75);
+                up += math.sin(a * 6).abs() * .035;
+              case 'run':
+                // something is running: it bobs to it
+                glance = const Offset(0, .15);
+                up += math.sin(a * 2).abs() * .11;
+                squash += math.sin(a * 4) * .03;
+              case 'think':
+                // thinking it through: head tilted, eyes up and away
+                rot -= .1 + math.sin(a) * .02;
+                glance = Offset(-.55 + math.sin(a) * .18, -.7);
+              case 'browse':
+                // around a page
+                glance = Offset(math.sin(a) * .8, math.cos(a) * .45);
+              case 'wait':
+                // it needs you: a wave now and then
+                arm = math.max(0.0, math.sin(a)) * (.75 + .25 * math.sin(a * 8));
+            }
+          }
 
           // the whole body feels it
           final f = _feel.value;

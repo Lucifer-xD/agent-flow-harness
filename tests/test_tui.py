@@ -813,3 +813,69 @@ def test_accounts_menu_lists_every_key_and_adds_rules(backend, tmp_path):
         for a in accs:
             if a["label"] == "Second":
                 httpx.delete(f"{backend['url']}/api/providers/demo/accounts/{a['id']}", headers=headers, trust_env=False, timeout=30)
+
+
+def test_tasks_shows_rafiqs_tasks_and_answers_from_it(backend, tmp_path):
+    """/tasks reads Rafiq's board: what waits for you on top, then working, scheduled, done and made, each with its
+    mark; a step is answered from the list, and a session's report opens to read."""
+    now = int(time.time() * 1000)
+    chat = {"profile": {"name": "Rafiq"},
+            "jobs": [{"id": "j2", "title": "Compare suppliers", "state": "done", "via": "self", "answer": "The first one is cheaper.", "task": "Compare three suppliers."}],
+            "board": {"queue": [{"id": "ask:q1", "kind": "step", "rid": "q1", "action": "bash", "detail": "python send.py"},
+                                {"id": "fact:f", "kind": "fact", "text": "Preference: short replies"}],
+                      "working": [{"id": "self", "kind": "self", "title": "Price list for the new client", "doing": "websearch", "since": now - 60000}],
+                      "next": [{"id": "routine:r1", "title": "Mail summary", "when": "daily 08:00", "at": now + 3600000}],
+                      "done": [{"id": "job:j2", "kind": "job", "job": "j2", "title": "Compare suppliers", "state": "done", "at": now - 3600000}],
+                      "made": [{"id": "file:a", "kind": "file", "name": "plan.md", "path": "/work/plan.md", "size": 4812, "ext": "md", "at": now - 1000}]}}
+    sent: list = []
+
+    async def script(app, pilot):
+        real = app.api
+
+        async def api(method, path, body=None, params=None, timeout=60):
+            if path == "/api/agent/chat":
+                return json.loads(json.dumps(chat))
+            if path.startswith("/api/agent/chat/answer/"):
+                sent.append((path, body))
+                chat["board"]["queue"] = [x for x in chat["board"]["queue"] if x.get("rid") != path.rsplit("/", 1)[-1]]
+                return {}
+            return await real(method, path, body, params, timeout)
+
+        app.api = api
+        await send(pilot, "/tasks")
+        await shows(pilot, "Rafiq's tasks")
+        text = screen_text(app)
+        for want in ("2 things wait for you, and Rafiq is on 1 more.", "WAITING FOR YOU", "◉ bash: python send.py", "needs your yes", "◉ Preference: short replies", "WORKING",
+                     "◐ Price list for the new client", "SCHEDULED", "○ Mail summary", "DONE", "✓ Compare suppliers", "MADE", "plan.md", "MD · 4.7 KB"):
+            assert want in text, want
+        await pilot.press("enter")  # the first row: the step that wants a yes
+        await shows(pilot, "Allow this step?")
+        await pilot.press("enter")  # Allow once
+        await until(pilot, lambda: sent, what="the answer to go")
+        assert sent == [("/api/agent/chat/answer/q1", {"decision": "once"})]
+        await shows(pilot, "1 thing waits for you, and Rafiq is on 1 more.")  # the list comes back, without it
+        assert "bash: python send.py" not in screen_text(app)
+        await pilot.press("down", "down", "down", "enter")  # the fact, working, next, then the finished session
+        await shows(pilot, "The first one is cheaper.")
+        assert "The brief" in screen_text(app)
+        await pilot.press("escape")
+        await shows(pilot, "Rafiq's tasks")
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, Picker), what="the list to close")
+
+    play(backend, tmp_path, script, size=(120, 40))
+
+
+def test_tasks_says_when_rafiq_lives_on_an_older_afh(backend, tmp_path):
+    async def script(app, pilot):
+        real = app.api
+
+        async def api(method, path, body=None, params=None, timeout=60):
+            return {"profile": {"name": "Rafiq"}, "messages": []} if path == "/api/agent/chat" else await real(method, path, body, params, timeout)
+
+        app.api = api
+        await send(pilot, "/tasks")
+        await until(pilot, lambda: any("older AFH" in n.message for n in app._notifications), what="the note about an older AFH")  # a toast wraps its words
+        assert not isinstance(app.screen, Picker)
+
+    play(backend, tmp_path, script)

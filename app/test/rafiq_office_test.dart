@@ -1,8 +1,8 @@
-// Design A ("The Office"): the strip while he is out at work, the marks in the chat and the card under his report
-// draw without a layout error, and the strip goes away when the work ends.
+// Out at work on a session: he counts as out while it runs and as back once it ends, and the task opens with its
+// session (open it, or carry it on at another computer) without a layout error.
 import 'package:afh_app/core/rafiq.dart';
 import 'package:afh_app/core/store.dart';
-import 'package:afh_app/screens/rafiq_office.dart';
+import 'package:afh_app/screens/rafiq_day.dart';
 import 'package:afh_app/ui/look.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,31 +16,25 @@ void main() {
     } catch (_) {}
   });
 
-  Widget host(Widget child) => MaterialApp(
-    home: Look(pal: Pal.pick(), child: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: Column(children: [child])))),
-  );
-
-  testWidgets('out at work: strip, marks and the session card', (tester) async {
+  testWidgets('out at work, then the task with its session', (tester) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final job = {'id': 'ses_1', 'title': 'لاندنج بيدج المطعم', 'via': 'self', 'computer': 'self', 'name': 'here', 'sent': now - 95000, 'state': 'working'};
     Rafiq.i.view = {'jobs': [job]};
     expect(Rafiq.i.outJobs, hasLength(1));
-    await tester.pumpWidget(host(const WorkStrip()));
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(find.textContaining('لاندنج'), findsOneWidget);
-    expect(find.textContaining('01:3'), findsOneWidget); // a minute and a half out
 
-    await tester.pumpWidget(host(Column(children: [
-      const GapLine('خرج يشتغل · ١٠:٤٣', color: officeAmber),
-      JobCard({...job, 'state': 'done', 'ended': now}, accent: const Color(0xFF3FCF8E)),
-    ])));
+    Rafiq.i.view = {'jobs': [{...job, 'state': 'done', 'ended': now, 'answer': 'خلصت الصفحة.', 'task': 'اعمل صفحة للمطعم.'}]};
+    expect(Rafiq.i.outJobs, isEmpty);
+    final p = Pal.pick();
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => Look(pal: p, child: Directionality(textDirection: TextDirection.rtl, child: child!)),
+      home: Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => rafiqTask(context, 'ses_1'), child: const Text('open')))),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
-
-    Rafiq.i.view = {'jobs': [{...job, 'state': 'done', 'ended': now}]};
-    expect(Rafiq.i.outJobs, isEmpty);
-    await tester.pumpWidget(host(const WorkStrip()));
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.textContaining('لاندنج'), findsNothing);
+    expect(find.textContaining('لاندنج'), findsOneWidget);
+    expect(find.textContaining('خلصت'), findsOneWidget);
+    expect(find.byType(StateRing), findsWidgets);
   });
 }

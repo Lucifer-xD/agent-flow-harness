@@ -32,6 +32,7 @@ import { createRafiq } from "./rafiq3d.js";
 import { SIGN_INS, connectBrowserLogin, signIn } from "./settings-models.js";
 import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
+import { arabicFor } from "./i18n.js";
 import { ago, confirmDialog, copyText, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
 
 const ENDED = ["done", "failed", "stopped"];
@@ -71,10 +72,9 @@ const CHOICES = [
   ["Page", [
     ["tint", "Paper", [["none", "Plain"], ["soft", "A little of its colour"], ["strong", "More"]]],
     ["bubbles", "Your messages", [["round", "Round"], ["square", "Square"]]],
-    ["talk", "Its messages", [["bubbles", "Bubbles"], ["plain", "Plain text"], ["cards", "Outlined"]]],
-    ["work", "What it did", [["hide", "On the desk only"], ["show", "Under its messages too"]]],
+    ["talk", "Its messages", [["bubbles", "Soft cards"], ["plain", "Plain text"], ["cards", "Outlined"]]],
+    ["work", "Its steps", [["hide", "Only while it works"], ["show", "Kept over its replies"]]],
     ["text", "Text size", [["s", "Small"], ["m", "Medium"], ["l", "Large"]]],
-    ["hero", "Its portrait", [["big", "Large"], ["small", "Compact"]]],
     ["motion", "Motion", [["full", "Full"], ["calm", "Calm"], ["off", "Off"]]]]]];
 const STATES = [["awake", "Awake"], ["thinking", "Typing"], ["working", "Working"], ["waiting", "Waiting"], ["asleep", "Asleep"]];
 
@@ -385,7 +385,7 @@ function psst(text) {
   const r = btnEl()?.getBoundingClientRect();
   if (!r || !r.width || r.right <= 0 || r.bottom <= 0 || r.top >= innerHeight) return false;
   hidePsst();
-  const n = el("button.rq-psst", { type: "button", dir: "auto", on: { click: () => { hidePsst(); openAgent(lastCtx); } } }, text.length > 96 ? text.slice(0, 94) + "…" : text);
+  const n = el("button.rq-psst", { type: "button", dir: "auto", on: { click: () => { hidePsst(); openAgent(lastCtx, { view: "chat" }); } } }, text.length > 96 ? text.slice(0, 94) + "…" : text);
   Object.assign(n.style, { left: r.left + 24 + "px", bottom: innerHeight - r.top + 9 + "px", maxWidth: Math.max(190, r.width - 28) + "px" });
   document.body.append(n);
   psstEl = n;
@@ -418,7 +418,7 @@ export function startAgentPulse(notify) {
           if (local("afh-agent-told") !== id) {
             local("afh-agent-told", id);
             if (!psst(p.last.text)) toast(`${p.name}: ${p.last.text.slice(0, 140)}`, "info", 8000);
-            if (!p.quiet) notifyFn?.("done", p.name, p.last.text.slice(0, 200), () => openAgent(lastCtx)); // the user's quiet hours: no system notification
+            if (!p.quiet) notifyFn?.("done", p.name, p.last.text.slice(0, 200), () => openAgent(lastCtx, { view: "chat" })); // the user's quiet hours: no system notification
           }
         }
       }
@@ -492,7 +492,7 @@ const appMark = (c, size = 46) => {
 // thread, his bubbles pop out from his side, a reaction pops once, the model you pick flies into his head, a
 // provider is plugged in with a cable. Motion: Calm keeps the moves and drops the spins and jokes; Motion: Off or
 // the system's reduced motion turns all of it off.
-const VIEWS = [["chat", "Chat", "chat"], ["brain", "Brain", "brain"], ["apps", "Apps", "apps"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["people", "People", "people"], ["vault", "Vault", "lock"],
+const VIEWS = [["chat", "Chat", "chat"], ["made", "Made", "made"], ["brain", "Brain", "brain"], ["apps", "Apps", "apps"], ["can", "Abilities", "zap"], ["memory", "Memory", "pin"], ["people", "People", "people"], ["vault", "Vault", "lock"],
   ["routines", "Routines", "clock"], ["triggers", "Triggers", "radar"], ["tasks", "Tasks", "list"], ["look", "Look", "wand"], ["settings", "Settings", "settings"]];
 const SVGS = {
   invite: `<svg ${STROKE}><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>`,
@@ -515,6 +515,21 @@ const SVGS = {
 SVGS.radar = `<svg ${STROKE}><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.200"/><path d="M12 12l5.600-5.600"/><circle cx="12" cy="12" r="0.900" fill="currentColor"/></svg>`;
 SVGS.plane = `<svg ${STROKE}><path d="M21 4 3 11l6 2.300L11 20l3.200-4.500L19 19z"/><path d="M9 13.300 21 4"/></svg>`;
 SVGS.link = `<svg ${STROKE}><path d="M10 14a4.500 4.500 0 0 0 6.400 0l3-3a4.500 4.500 0 0 0-6.400-6.400l-1 1"/><path d="M14 10a4.500 4.500 0 0 0-6.400 0l-3 3a4.500 4.500 0 0 0 6.400 6.400l1-1"/></svg>`;
+SVGS.today = `<svg ${STROKE}><circle cx="12" cy="12" r="3.800"/><path d="M12 3v2.200M12 18.800V21M3 12h2.200M18.800 12H21M5.600 5.600l1.600 1.600M16.800 16.800l1.600 1.600M5.600 18.400l1.600-1.600M16.800 7.200l1.600-1.600"/></svg>`;
+SVGS.made = `<svg ${STROKE}><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h6l6.500 6.500V17a3 3 0 0 1-3 3H7a2.500 2.500 0 0 1-2.500-2.500z"/><path d="M13 4v4a2.500 2.500 0 0 0 2.500 2.500h4"/><path d="M8.500 15.500h5"/></svg>`;
+SVGS.tasks = `<svg ${STROKE}><circle cx="6" cy="7" r="2.300"/><path d="M11.500 7H20"/><circle cx="6" cy="17" r="2.300"/><path d="M11.500 17H20"/></svg>`;
+SVGS.menu = `<svg ${STROKE}><path d="M5 8h14M5 16h8"/></svg>`;
+SVGS.voice = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"><path d="M5 10v4M9.500 6.500v11M14.500 9v6M19 11v2"/></svg>`;
+SVGS.screen = `<svg ${STROKE}><rect x="3.500" y="5" width="17" height="11.500" rx="2.600"/><path d="M9 20h6M12 16.500V20"/></svg>`;
+SVGS.bulb = `<svg ${STROKE}><path d="M9 17.500h6M10 20.500h4"/><path d="M12 3.500a6 6 0 0 0-3.600 10.800c.6.500 1 1.200 1.100 2h5c.1-.8.500-1.500 1.100-2A6 6 0 0 0 12 3.500z"/></svg>`;
+SVGS.search = `<svg ${STROKE}><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4 4"/></svg>`;
+SVGS.dots = `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.500" cy="12" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="18.500" cy="12" r="1.600"/></svg>`;
+SVGS.x = `<svg ${STROKE}><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`;
+SVGS.out = `<svg ${STROKE}><path d="M14 5h5v5M19 5l-8 8"/><path d="M11 6H7.500A2.500 2.500 0 0 0 5 8.500v8A2.500 2.500 0 0 0 7.500 19h8a2.500 2.500 0 0 0 2.500-2.500V13"/></svg>`;
+// Rafiq's own page (1.72): three places in the dock under the box (the chat, his tasks, what he made); his own pages
+// are lines in the drawer
+const TABS = [["chat", "Chat", "chat"], ["tasks", "Tasks", "tasks"], ["made", "Made", "made"]];
+const HIS = ["brain", "apps", "can", "memory", "people", "vault", "routines", "triggers", "look", "settings"];
 /** A date written 2026-12-07 inside an Arabic line is turned round by the browser (07-12-2026): keep it left to right. */
 const datesLtr = (text) => String(text ?? "").split(/(\d{4}-\d{2}(?:-\d{2})?)/).map((part, i) => (i % 2 ? el("bdi", { dir: "ltr" }, part) : part));
 const vico = (n) => (SVGS[n] ? el("span.ico", { html: SVGS[n] }) : ico(n));
@@ -568,7 +583,7 @@ export function openAgent(ctx, opts = {}) {
   const open = new Set(), trails = new Set(), drafts = { text: "", files: [], replies: {}, fact: "", name: null, instr: null, become: "" };
   const cache = new Map(), sigs = {};
   let timer = 0, shotTimer = 0, blinkTimer = 0, saveTimer = 0, sayTimer = 0, atBottom = true, sending = false, picked = {}, shot = null, awake = null;
-  let view = opts.view || "chat", swapAt = 0, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
+  let view = VIEWS.some(([k]) => k === opts.view) ? opts.view : "chat", cameFrom = "chat", drawerOpen = false, swapAt = 0, look = null, preview = "", colourRev = 0, primed = false, pendingText = "";
   let meetWas = false, meetStep = -1, meetSeen = false, meetWhere = "here", meetName = null, closing = false, lastId = null, lastState = "", typingAt = 0;
   let px = 0, py = 0, lookRaf = 0, pokes = [], quipN = 0, streaming = false, entered = false, greeted = false, homeWas;
   let sentAt = 0, readFor = 0, readTimer = 0, idleTimer = 0, watching = false, hint = "";
@@ -576,9 +591,13 @@ export function openAgent(ctx, opts = {}) {
   let people = null, peopleBusy = false, peopleRev = 0, peopleInvite = null, peopleJoin = { link: "", from: null }, peopleOpen = null, peopleName = null, peopleEdit = false;
   const peopleHist = {};
   let trigForm = null, trigBusy = false, trigRev = 0;
+  // Today: what was put at the back of the pile, what was just answered (it can be taken back for a moment), the task
+  // that is open, and when his page was last open (for "While you were away")
+  const gone = new Set();
+  let undo = null, taskSeg = "today", taskOpen = null, taskQ = null, madeKind = "all", madeSort = "recent", madeGrid = local("afh-agent-made") === "grid";
   let chipsFor = null, health = null, healthAt = 0, resetAsk = "", resetApps = true;
   let models = null, modelsBusy = false, brainRev = 0, brainQ = "", brainProv = "", flip = false, fresh = new Set(), pv = null, providers = null, tilted = null;
-  let body3d = null, own = null, glOff = false, dockAt = null;
+  let body3d = null, own = null, glOff = false;
   let apps = null, appsP = null, appsQ = "", appsCat = "", appsTimer = 0, apWait = null, apShown = null, pvTop = 0;
   const goingApps = new Set(), freshApps = new Set(); // apps whose sign-in is being opened, and apps that just came in
   let regQ = "", regRows = null, regErr = "", regTimer = 0, regPaint = null;
@@ -587,21 +606,22 @@ export function openAgent(ctx, opts = {}) {
   const once = (k, sig, fn) => { if (sigs[k] !== sig) { sigs[k] = sig; fn(); } };
   const reduced = still;
 
-  const root = el("div.ac.ag-app#agent-app", { dir: "ltr", dataset: { view, desk: deskOpen ? "1" : "" } });
+  // Rafiq's own page (1.72). One calm column: the chat is home. Over it float a few round glass buttons: back to AFH
+  // and his drawer on the left, he himself (alive) in the middle, his apps and his brain on the right. Under the box
+  // you write in is the dock: the chat, his tasks, what he made, and beside it the round button of his computer.
+  const root = el("div.ac.ag-app.du#agent-app", { dir: "ltr", dataset: { view, desk: deskOpen ? "1" : "" } });
   const nameEl = el("div.rq-name", { "aria-hidden": "true" });
   const bodyBox = el("div.rq-body", { title: "Poke it" });
   const sayEl = el("div.rq-say", { dir: "auto" });
-  const meta = el("div.rq-meta");
-  const dock = el("nav.rq-dock");
-  // Beside you: the chat has the whole page; his office and his pages are live cards down the side; he himself
-  // sits on the box you write in, and a small capsule over the chat says how he is.
-  const cardsEl = el("div.rq-cards");
-  const rail = el("div.rq-rail", meta, cardsEl);
-  const stage = el("section.rq-stage", el("i.rq-spot"), nameEl, rail, dock,
-    el("button.rq-rail-x", { type: "button", title: "Close", html: icon("x"), on: { click: () => { root.dataset.rail = ""; } } }));
-  const perch = el("div.rq-perch", el("i.rq-glow"), bodyBox, sayEl);
-  const capsule = el("div.rq-capsule");
-  const tools = el("div.rq-top");
+  const plateEl = el("button.du-plate", { type: "button", hidden: true });
+  const orb = el("div.du-orb", bodyBox);
+  const titleEl = el("div.du-title");
+  const backBtn = el("button.du-round.du-back", { type: "button", title: "Back to AFH (Esc)", on: { click: () => (HIS.includes(view) || (view === "tasks" && taskOpen) ? goBack() : close()) } }, vico("back"));
+  const menuBtn = el("button.du-round.du-menu", { type: "button", title: "Its pages", html: SVGS.menu, on: { click: () => toggleDrawer(true) } });
+  const tools = el("div.du-glass.du-top-r");
+  const top = el("header.du-top", el("div.du-top-l", backBtn, menuBtn), el("div.du-top-c", orb, titleEl, sayEl, plateEl), tools);
+  const drawer = el("aside.du-drawer", { "aria-hidden": "true" });
+  const scrim = el("div.du-scrim", { on: { click: () => toggleDrawer(false) } });
   const intro = el("div.rq-intro");
   const thread = el("div.ac-thread");
   const tail = el("div.ac-tail");
@@ -614,16 +634,18 @@ export function openAgent(ctx, opts = {}) {
   const chips = el("div.ac-chips", { hidden: true });
   const pick = el("input", { type: "file", multiple: true, hidden: true, tabIndex: -1 });
   const island = el("div.rq-island", chips, box, pick);
+  const nav = el("nav.du-tabs");
+  const deskBtn = el("button.du-round.du-desk-btn", { type: "button", html: SVGS.screen, on: { click: () => toggleDesk() } });
+  const foot = el("footer.du-foot", island, el("div.du-dock", nav, deskBtn));
   const pageIn = el("div.ag-page-in");
   const pageBox = el("section.ag-page", pageIn);
   const meet = el("div.ac-meet");
-  const main = el("main.rq-main", el("section.rq-chat", scroll, capsule), pageBox, meet);
+  const main = el("main.rq-main", el("section.rq-chat", scroll), pageBox, meet);
   const desk = el("aside.rq-desk");
-  const backBtn = el("button.rq-back", { type: "button", title: "Back to AFH (Esc)", on: { click: () => close() } }, vico("back"), el("span", "AFH"));
-  root.append(el("div.ag-drag"), stage, main, island, perch, desk, backBtn, tools);
+  root.append(el("div.ag-drag"), main, foot, top, desk, scrim, drawer);
   // he sits on the box, however tall it grows (a long message, files on it)
-  const seat = new ResizeObserver(() => root.style.setProperty("--ih", island.offsetHeight + "px"));
-  seat.observe(island);
+  const seat = new ResizeObserver(() => root.style.setProperty("--fh", foot.offsetHeight + "px"));
+  seat.observe(foot);
   const appEl = document.getElementById("app");
   const btn = btnEl();
   if (btn) { btn.dataset.unread = ""; paintButton(); }
@@ -646,7 +668,7 @@ export function openAgent(ctx, opts = {}) {
     const u = [...msgs].reverse().find((b) => b.role === "user");
     if (!u?.seen) return false;
     if (readId === null) { readId = u.id; return false; } // read before this page opened
-    if (u.id !== readId) { readId = u.id; readAt = Date.now(); clearTimeout(readTimer); readTimer = setTimeout(() => { sigs.meta = ""; render(); }, (readFor || 1300) + 30); }
+    if (u.id !== readId) { readId = u.id; readAt = Date.now(); clearTimeout(readTimer); readTimer = setTimeout(() => { sigs.nav = ""; render(); }, (readFor || 1300) + 30); }
     return chat?.state === "working" && !chat.doing && Date.now() - readAt < (readFor || 1300) && !liveText();
   };
   const liveText = () => { const m = chat?.messages?.at?.(-1); return !!(m?.role === "agent" && m.live && m.text); };
@@ -700,18 +722,6 @@ export function openAgent(ctx, opts = {}) {
     btn.classList.remove("moving"); btn.disabled = false;
     if (ok) toast("Moved: its files, chat and context go on there", "ok", 5000);
   };
-  const jobCard = (j) => {
-    const failed = ["failed", "stopped"].includes(j.state), moved = j.movedTo;
-    const mv = el("button.rq-job-go.alt", { type: "button", on: { click: (e) => moveJob(j, e.currentTarget) } }, el("i", { html: icon("send") }),
-      el("span", moved ? `On ${moved === "here" ? homeName() : moved} now` : jobHere(j) || j.via === "self" ? "Continue on…" : "Bring it here"));
-    if (moved) mv.disabled = true;
-    return el(`div.rq-job${failed ? ".bad" : ""}`,
-      el("div.rq-job-h", el("i", { html: j.via === "self" ? OFFICE.server : icon("monitor") }),
-        el("div", el("b", { dir: "auto" }, j.title || ""), el("small", `AFH session · on ${jobWhere(j)}`))),
-      el("div.rq-job-acts",
-        jobHere(j) ? el("button.rq-job-go", { type: "button", on: { click: () => lastCtx?.openThread?.(j.id) } }, el("i", { html: icon("external") }), el("span", "Open it")) : null,
-        j.via === "line" ? null : mv));
-  };
   const statusText = () => {
     const remote = remoteHome();
     if (chat?.error) return chat.error;
@@ -722,12 +732,77 @@ export function openAgent(ctx, opts = {}) {
     if (chat?.state === "working") return chat.doing ? "Working" : reading() ? "Reading…" : "Typing…"; // like a person in a chat app; what it does is under it and on the desk
     return "Awake";
   };
+  // What he is doing, on a small plate that hangs from his round: a sign, a few words, and how long he has been out
+  // when he is away at a session. Awake with nothing going on, he says nothing and there is no plate.
+  const plateInfo = () => {
+    const remote = remoteHome();
+    if (!chat) return null;
+    if (chat.error || (remote && !remote.online)) return { text: remote && !remote.online ? "Asleep" : "Not reachable", tone: "quiet", ico: "moon", tip: statusText() };
+    if (chat.check) return { text: "A robot check", tone: "warn", ico: "shield", go: "screen" };
+    if (chat.state === "working" && chat.paused) return { text: "Paused", tone: "quiet", ico: "pause", go: "menu" };
+    if (chat.state === "waiting") return { text: "Needs you", tone: "warn", ico: "alert", go: "tail" };
+    const away = awayOn();
+    if (away) return { text: away.title || "A session", ico: "external", since: away.sent, go: "task", job: away.id, act: "run" };
+    if (chat.state !== "working") return null;
+    if (reading()) return { text: "Reading…", ico: "eye", go: "menu", act: "read" };
+    const k = chat.doing || "";
+    if (chat.typing === true || (!k && typeof chat.typing !== "boolean")) return { text: "Typing…", ico: "edit", go: "menu", act: "write" };
+    return { text: k ? stepWords(k) : "Working", ico: STEP_ICON[k] || "zap", go: "menu", act: ACT_OF[k] || "think" };
+  };
+  // what his eyes play for a step
+  const ACT_OF = { websearch: "search", grep: "search", glob: "search", list: "search", webfetch: "read", read: "read", write: "write", edit: "write", patch: "write", memory: "write",
+    shell: "run", computer: "run", agent: "run", browser: "browse", chrome: "browse" };
+  const drawPlate = () => {
+    const pi = plateInfo();
+    plateEl.hidden = !pi;
+    if (!pi) return;
+    plateEl.className = `du-plate${pi.tone ? " " + pi.tone : ""}`;
+    plateEl.title = pi.tip || (pi.go === "menu" ? "Hold it after this step, stop it, or watch its screen" : pi.go === "task" ? "See this task" : pi.go === "screen" ? "Open its screen" : "");
+    plateEl.replaceChildren(el("i", { html: icon(pi.ico) }), el("span", { dir: "auto" }, pi.text), pi.since ? el("time", { "data-since": pi.since }, since(pi.since)) : "");
+    if (moving()) { plateEl.classList.remove("landing"); void plateEl.offsetWidth; plateEl.classList.add("landing"); }
+  };
+  plateEl.addEventListener("click", () => {
+    const pi = plateInfo();
+    if (!pi) return;
+    if (pi.go === "task") openTask(pi.job);
+    else if (pi.go === "screen") dev.open(true);
+    else if (pi.go === "tail") scroll.scrollTo({ top: scroll.scrollHeight, behavior: moving() ? "smooth" : "auto" });
+    else if (pi.go === "menu") {
+      popover(plateEl, [
+        { title: chat?.paused ? "Let it go on" : "Pause after this step", icon: chat?.paused ? "play" : "pause", onSelect: () => act(() => api.post("/api/agent/chat/pause", { on: !chat?.paused })) },
+        { title: "Stop", icon: "stop", onSelect: () => act(() => api.post("/api/agent/chat/stop", {})) },
+        { title: "Watch its screen", icon: "monitor", onSelect: () => (innerWidth > 1180 ? toggleDesk(true) : dev.open()) },
+      ], { align: "left", width: 240 });
+    }
+  });
+  // At work his eyes play what he is doing: a wide sweep while he searches, along the lines while he reads, down on his
+  // words while he writes, up and away while he thinks. It runs only while he works and the chat is in view.
+  let actNow = "", actTimer = 0, actT = 0;
+  const actTick = () => {
+    if (closing || document.hidden || view !== "chat" || !moving() || preview || listening()) return;
+    actT += 0.1;
+    const a = actT * 2.4;
+    if (actNow === "search") R.look(Math.sin(a) * 0.95, -0.05 + Math.sin(a * 2) * 0.1);
+    else if (actNow === "read") { const line = (actT * 0.9) % 1; R.look((line * 2 - 1) * 0.8, 0.25 + (Math.floor(actT * 0.9) % 3) * 0.16); }
+    else if (actNow === "write") R.look(Math.sin(a * 3) * 0.3, 0.75);
+    else if (actNow === "browse") R.look(Math.sin(a) * 0.8, Math.cos(a) * 0.45);
+    else if (actNow === "run") { R.look(0, 0.15); if (Math.round(actT * 10) % 14 === 0) R.nod(); }
+    else R.look(-0.55 + Math.sin(a) * 0.18, -0.7);
+  };
+  const setAct = (k) => {
+    if (k === actNow) return;
+    const was = actNow;
+    actNow = k;
+    clearInterval(actTimer);
+    actTimer = k ? setInterval(actTick, 100) : 0;
+    if (!k && was && !awayLook) R.look(0, 0);
+  };
   const modelInfo = () => chat?.abilities?.model || {};
   const modelLabel = () => { const m = modelInfo(); return m.id ? `${m.name || m.id}${m.variant ? " · " + m.variant : ""}` : "Pick a model"; };
   const livesText = () => { const remote = remoteHome(); return remote ? `${remote.name} · always on` : `${homeName()} · ${awake ? "stays awake" : "while AFH is open"}`; };
   const live = (look_, st, cls = "") => avatar(look_, st, cls + ".rq-live");
   const clock = (at, short) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(short ? { hour12: false } : {}) });
-  const stagger = (node) => node.querySelectorAll(".st").forEach((n, i) => n.style.setProperty("--i", Math.min(i, 14)));
+  const stagger = (node) => node.querySelectorAll(".st, .sg").forEach((n, i) => n.style.setProperty("--i", Math.min(i, 14)));
 
   // ---- his body on the stage: the 3D Rafiq, or the face he drew himself (and where 3D cannot be drawn): the same verbs either way ----
   const flat = (cls, ms) => { if (!own) return; own.classList.remove(cls); void own.offsetWidth; own.classList.add(cls); setTimeout(() => own?.classList.remove(cls), ms); };
@@ -869,8 +944,9 @@ export function openAgent(ctx, opts = {}) {
   });
   const close = async () => {
     if (closing) return;
+    if (undo) { const u = undo; undo = null; clearTimeout(u.timer); u.go().catch(() => {}); } // an answer still waiting to go: it goes now
     closing = true;
-    clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer); clearTimeout(idleTimer); clearTimeout(readTimer);
+    clearTimeout(timer); clearTimeout(shotTimer); clearTimeout(blinkTimer); clearTimeout(sayTimer); clearTimeout(idleTimer); clearTimeout(readTimer); clearInterval(actTimer);
     window.removeEventListener("afh-rafiq-built", onBuilt);
     seat.disconnect();
     dev.destroy();
@@ -900,7 +976,8 @@ export function openAgent(ctx, opts = {}) {
     if (root.querySelector(".ac-view")) root.querySelector(".ac-view").remove();
     else if (pv) closePv();
     else if (meetStep >= 0) finishMeet(false);
-    else if (root.dataset.rail === "1") root.dataset.rail = "";
+    else if (drawerOpen) toggleDrawer(false);
+    else if ((view === "tasks" && taskOpen) || HIS.includes(view)) goBack();
     else if (view !== "chat") setView("chat");
     else if (deskOpen && innerWidth <= 1180) toggleDesk(false);
     else close();
@@ -924,18 +1001,17 @@ export function openAgent(ctx, opts = {}) {
     timer = setTimeout(() => load(), busy() || running() ? (remote ? 1500 : 900) : 7000); // only while the app is open
     watchScreen();
   };
-  const markDock = () => { for (const b of [...dock.children, ...cardsEl.children]) b.classList.toggle("on", b.dataset.v === view); };
   const setView = (v) => {
     if (!VIEWS.some(([k]) => k === v) || v === view) return;
     closePv(true);
+    if (!HIS.includes(view)) cameFrom = view;
     view = v;
     root.dataset.view = v;
-    root.dataset.rail = "";
+    if (v !== "tasks") taskOpen = null;
     swapAt = Date.now();
     sigs.page = "";
     preview = "";
     pageBox.scrollTop = 0;
-    markDock();
     if (v === "brain") { loadModels(true); loadUsage(); }
     if (v === "apps") loadApps();
     render();
@@ -948,7 +1024,7 @@ export function openAgent(ctx, opts = {}) {
     local("afh-agent-desk", on ? "1" : "0");
     render();
   };
-  page = { load, close, show: setView, apps: () => { if (apps) loadApps(); }, device: () => dev.open(), people: () => { if (people) loadPeople(); } };
+  page = { load, close, show: (v) => (v === "him" ? toggleDrawer(true) : setView(v === "today" ? "chat" : v)), apps: () => { if (apps) loadApps(); }, device: () => dev.open(), people: () => { if (people) loadPeople(); } };
   if (opts.device) setTimeout(() => { if (page && !closing) dev.open(); }, moving() ? 950 : 80); // once it has walked in
 
   // ---- his brain: his own model, whatever AFH's threads use. The one you pick flies into his head ----
@@ -1660,7 +1736,7 @@ export function openAgent(ctx, opts = {}) {
   // who it is: changes to these from its side (the identity tool) play the transformation
   const idKey = () => { const p = chat?.profile; return p ? JSON.stringify([p.name, faceKey(p.look?.avatar || ""), p.look?.character || ""]) : null; };
 
-  // ---- the stage: his name behind him, his state under him, and the dock of his pages ----
+  // ---- his name in huge letters, behind him at the welcome ----
   const drawName = () => {
     const n = name(), letters = [...n];
     const whole = letters.length > 16 || /[^ -ɏ]/.test(n); // a script that joins its letters, or a long name: one piece
@@ -1669,122 +1745,9 @@ export function openAgent(ctx, opts = {}) {
     nameEl.classList.toggle("long", letters.length > 16);
     nameEl.replaceChildren(...(whole ? [el("span", { style: { "--i": 0 } }, n)] : letters.map((c, i) => el("span", { style: { "--i": i } }, c === " " ? " " : c))));
   };
-  const liveMsg = () => { const m = chat?.messages?.at?.(-1); return m?.role === "agent" && m.live ? m : null; };
-  // his desk, always in view (design A): where his desk is, which of your computers he sees from it, what is on it now
-  const seesList = () => {
-    const home = remoteHome(), me = over?.self;
-    let rows = others().filter((c) => c.id !== home?.id);
-    if (home && me?.id && !rows.some((c) => c.id === me.id)) rows = [{ id: me.id, name: `${me.name || "This computer"}`, online: true }, ...rows];
-    return rows;
-  };
-  let deskWas = null; // what each tile showed last time: only a tile whose value changed blinks; the tiles come in once
-  const deskBoard = () => {
-    const was = deskWas; deskWas = {};
-    const home = remoteHome(), rows = seesList(), on = rows.filter((c) => c.online), away = outJobs().at(-1);
-    const tile = (k, ic, label, value, lit, click) => el(`button.rq-tile.${lit}`, { type: "button", dataset: { k }, disabled: !click, title: value, on: click ? { click } : {} },
-      el("i", { html: ic }), el("span", el("small", label), el("b", { dir: "auto" }, value)), (deskWas[k] = value + lit, el(`u${was && was[k] === value + lit ? ".still" : ""}`)));
-    return el(`div.rq-desk${was ? ".again" : ""}`,
-      tile("desk", home ? OFFICE.server : icon("monitor"), "His desk", homeName(), (home ? home.online : true) ? "ok" : "off", null),
-      tile("sees", icon("monitor"), "He sees", !rows.length ? "No other computer" : !on.length ? `${rows.length} asleep` : on.length === 1 ? on[0].name : `${on.length} computers`,
-        on.length ? "ok" : "off", rows.length ? (e) => popover(e.currentTarget, rows.map((c) => ({ title: `${c.name} · ${c.online ? "online" : "asleep"}`, icon: "monitor", onSelect: () => {} })), { align: "left", width: 260 }) : null),
-      tile("work", away ? icon("briefcase") : icon("coffee"), "On his desk", away ? away.title || "A session" : "Nothing, free", away ? "busy" : "ok",
-        away && jobHere(away) ? () => lastCtx?.openThread?.(away.id) : null));
-  };
-  const metaSig = () => { const m = liveMsg(); return JSON.stringify([outJobs().map((j) => j.id), seesList().map((c) => c.id + c.online), homeName(), statusText(), preview || baseState(), livesText(), L().character, chat?.doing, m?.steps?.length || 0, m?.did?.at?.(-1) || "", !!chat?.paused, chat?.check?.site || ""]); };
-  const drawMeta = () => {
-    const shown = preview || baseState(), m = liveMsg(), steps = m?.steps?.length || 0;
-    const now = shown === "waiting" ? "Waiting for your answer" : shown === "working" ? NOW[chat?.doing] || "Working" : shown === "thinking" ? "Thinking" : "";
-    const did = shown === "working" && m ? (m.did || [])[steps - 1] || "" : "";
-    const away = outJobs().at(-1);
-    meta.replaceChildren(
-      el("div.rq-status", { title: livesText(), dataset: { k: away ? "out" : shown } }, el("i"), el("span", { key: statusText() }, preview ? (STATES.find(([k]) => k === preview) || [, "Awake"])[1] : statusText()), el("em", { dir: "auto" }, `on ${homeName()}`)),
-      deskBoard(),
-      away ? el("button.rq-out", { type: "button", title: jobHere(away) ? "Open the session" : "", on: { click: () => jobHere(away) && lastCtx?.openThread?.(away.id) } },
-        el("i", { html: away.via === "self" ? OFFICE.server : icon("monitor") }),
-        el("span", el("b", "Out working"), el("bdi", ` ${away.title || ""}`), el("small", `on ${jobWhere(away)}${outJobs().length > 1 ? ` · +${outJobs().length - 1}` : ""}`)),
-        el("time", { "data-since": away.sent || Date.now() }, since(away.sent || Date.now())), el("u")) : null,
-      L().character ? el("small.rq-char", { dir: "auto" }, L().character) : null,
-      el("div.rq-act", now ? [el("span.rq-bars", el("i"), el("i"), el("i")), el("span.rq-act-t", chat?.paused ? "Paused" : now), did ? el("small", { dir: "ltr" }, did) : null, steps > 1 ? el("span.rq-act-n", `step ${steps}`) : null,
-        // pause: it finishes the step it is on and waits; what you write meanwhile it reads when it goes on
-        el("button.rq-pause" + (chat?.paused ? ".on" : ""), { type: "button", title: chat?.paused ? "Let it go on" : "Pause after this step", html: icon(chat?.paused ? "play" : "pause"),
-          on: { click: () => act(() => api.post("/api/agent/chat/pause", { on: !chat?.paused })) } })] : null),
-      // a "not a robot" check stopped it: the user taps it from its screen (engine/robotcheck.py)
-      chat?.check ? el("button.rq-check", { type: "button", on: { click: () => dev.open(true) } },
-        el("b", `${name()} needs you`), el("span", `${chat.check.kind[0].toUpperCase()}${chat.check.kind.slice(1)} on ${chat.check.site}. Tap it on its screen; ${name()} carries on by itself.`),
-        el("em", "Open its screen")) : null);
-  };
   const counts = () => ({ memory: (chat?.memory || []).length, tasks: running(), routines: (chat?.routines || []).filter((r) => r.enabled).length, triggers: (chat?.triggers || []).filter((t) => t.enabled).length, vault: vaultItems?.length || 0 });
-  const drawDock = () => {
-    const c = counts();
-    dock.replaceChildren(...VIEWS.map(([k, label, ic]) => el("button", { type: "button", "aria-label": label, dataset: { v: k }, on: { click: () => setView(k) } },
-      vico(ic), el("span", label), c[k] ? el("em", String(c[k])) : null)));
-    dockAt = null;
-    markDock();
-  };
-  // ---- beside you: every page of his is a live card down the side; the one you open grows into the page ----
-  const cardsSig = () => JSON.stringify([counts(), modelLabel(), modelInfo().provider, (apps?.connectors || []).filter(liveApp).map((c) => c.id), people?.contacts?.length ?? -1,
-    vaultItems ? vaultItems.length : -1, shapeKey(L()), L().character || "", name()]);
-  const cardInner = (k) => {
-    const c = counts(), big = (v) => el("b.rq-cc-big", String(v));
-    if (k === "brain") {
-      const m = modelInfo();
-      return [el("span.rq-cc-model", m.id ? providerMark(m.provider, m.providerName || m.provider, 26) : el("i.rq-dot"), el("b", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model")),
-        el("small", m.id ? (m.variant ? effortLabel(m.variant) : "The model he thinks with") : "He needs one to think")];
-    }
-    if (k === "apps") {
-      const on = (apps?.connectors || []).filter(liveApp);
-      return on.length ? [el("span.rq-cc-marks", on.slice(0, 5).map((a) => appMark(a, 28)), on.length > 5 ? el("em", `+${on.length - 5}`) : null), el("small", "Connected, his to use")]
-        : [el("small", "Gmail, Drive, GitHub and more: one sign-in each")];
-    }
-    if (k === "can") return [el("small", "What he may do on his own")];
-    if (k === "memory") return [big(c.memory), el("small", "Things he remembers")];
-    if (k === "people") return [people?.contacts ? big(people.contacts.length) : null, el("small", "People, and their agents")];
-    if (k === "vault") return [vaultItems ? big(vaultItems.length) : null, el("small", "Accounts locked away")];
-    if (k === "routines") return [big(c.routines), el("small", "Routines switched on")];
-    if (k === "triggers") return [big(c.triggers), el("small", "Things he watches for")];
-    if (k === "tasks") return [big(c.tasks), el("small", c.tasks ? "Running right now" : "Nothing running")];
-    if (k === "look") return [avatar(L(), "awake", ".rq-cc-face"), el("small", { dir: "auto" }, L().character || "His face, colours and voice")];
-    return [el("small", "Who he is, and how he works")];
-  };
-  const openCard = (card, k) => {
-    if (k === view) { setView("chat"); return; } // the open card again: back to the chat
-    if (moving() && !narrow()) {
-      const a = card.getBoundingClientRect(), b = main.getBoundingClientRect(), g = el("i.rq-grow");
-      Object.assign(g.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
-      root.append(g);
-      void g.offsetWidth;
-      Object.assign(g.style, { left: `${b.left + 1}px`, top: `${b.top + 13}px`, width: `${b.width - 16}px`, height: `${b.height - 13}px` });
-      g.classList.add("go");
-      setTimeout(() => g.remove(), 640);
-    }
-    setView(k);
-  };
-  const drawCards = () => {
-    const first = !cardsEl.childElementCount;
-    cardsEl.replaceChildren(...VIEWS.filter(([k]) => k !== "chat").map(([k, label, ic], i) =>
-      el(`button.rq-cc${first ? ".in" : ""}${k === "brain" || k === "settings" ? ".wide" : ""}`, { type: "button", dataset: { v: k }, style: { "--i": i }, on: { click: (e) => openCard(e.currentTarget, k) } },
-        el("span.rq-cch", vico(ic), el("b", label)), ...cardInner(k))));
-    markDock();
-  };
-  // the capsule over the chat: how he is, in a few words; the cards open from it when the window is narrow
-  const capSig = () => JSON.stringify([name(), statusText(), preview || baseState(), !!awayOn(), livesText(), deskOpen]);
-  const drawCapsule = () => {
-    const shown = preview || baseState();
-    capsule.replaceChildren(
-      el("button.rq-cap-more", { type: "button", title: `${name()}'s pages`, html: SVGS.cards, on: { click: () => { root.dataset.rail = root.dataset.rail === "1" ? "" : "1"; } } }),
-      el("button.rq-cap-who", { type: "button", title: livesText(), dataset: { k: awayOn() ? "out" : shown }, on: { click: () => toggleDesk() } },
-        el("i"), el("b", { dir: "auto" }, name()), el("span", { key: statusText() }, preview ? (STATES.find(([s]) => s === preview) || [, "Awake"])[1] : statusText())));
-  };
-  // the icons swell under the pointer
-  dock.addEventListener("pointermove", (e) => {
-    if (!lively() || narrow()) return;
-    if (!dockAt) dockAt = { left: dock.getBoundingClientRect().left, xs: [...dock.children].map((b) => b.offsetLeft + b.offsetWidth / 2) };
-    [...dock.children].forEach((b, i) => b.style.setProperty("--s", Math.max(0, 1 - Math.abs(e.clientX - dockAt.left - dockAt.xs[i]) / 110).toFixed(3)));
-  });
-  dock.addEventListener("pointerleave", () => { dockAt = null; for (const b of dock.children) b.style.setProperty("--s", 0); });
-
   // ---- over the main's corner: tasks that run, his brain, and the desk's switch ----
-  const toolsSig = () => JSON.stringify([deskOpen, running(), modelLabel(), modelInfo().provider, name(), usWins(usMine()).map((w) => Math.round(w.usedPercent))]);
+  const toolsSig = () => JSON.stringify([view === "apps", modelLabel(), modelInfo().provider, name(), usWins(usMine()).map((w) => Math.round(w.usedPercent))]);
   /** Rings him: a live voice call from this computer (js/rafiq-call.js). */
   const ringHim = (from) => {
     if (!canCall()) { toast("This window can't use a microphone, so it can't make a call.", "err", 5000); return; }
@@ -1795,12 +1758,9 @@ export function openAgent(ctx, opts = {}) {
   const drawTools = () => {
     const m = modelInfo();
     tools.replaceChildren(
-      el("button.rq-tool.rq-ring", { type: "button", title: `Call ${name()}: talk to it out loud`, on: { click: (e) => ringHim(e.currentTarget) } }, el("span", { html: icon("phone") }), "Call"),
-      running() ? el("button.rq-pill", { type: "button", on: { click: () => setView("tasks") } }, el("i"), `${running()} task${running() === 1 ? "" : "s"} running`) : null,
-      el("button.rq-brain", { type: "button", title: `The model ${name()} thinks with. Only ${name()}: AFH's threads keep their own.`, on: { click: () => setView("brain") } },
-        m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), usMini(), m.variant ? el("em", effortLabel(m.variant)) : null),
-      el(`button.rq-tool${deskOpen ? ".on" : ""}`, { type: "button", title: deskOpen ? "Hide the desk" : `The desk: what ${name()} is doing, its browser, its activity`, html: SVGS.desk,
-        on: { click: () => toggleDesk() } }));
+      el(`button.du-tool${view === "apps" ? ".on" : ""}`, { type: "button", title: `${name()}'s apps`, on: { click: () => setView("apps") } }, vico("cards")),
+      el("button.rq-brain.du-brain", { type: "button", title: `The model ${name()} thinks with: ${modelLabel()}. Only ${name()}: AFH's threads keep their own.`, on: { click: () => setView("brain") } },
+        m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), usMini(), m.variant ? el("em", effortLabel(m.variant)) : null));
   };
 
   // ---- the desk: what it does now, its browser, and what it did, newest first ----
@@ -1820,7 +1780,7 @@ export function openAgent(ctx, opts = {}) {
     const working = chat?.state === "working", base = baseState(), acts = activity();
     const now = base === "asleep" ? "Asleep" : base === "waiting" ? "Waiting for your answer" : working ? NOW[chat.doing] || "Writing to you" : "Nothing right now";
     desk.replaceChildren(el("div.rq-desk-in",
-      el("header.rq-desk-head", el("b", "Desk"), el("button.ac-iconbtn.sm", { type: "button", title: "Hide the desk", html: icon("x"), on: { click: () => toggleDesk(false) } })),
+      el("header.rq-desk-head", el("b", { dir: "auto" }, `${name()}'s computer`), el("button.du-round.sm", { type: "button", title: "Hide it", html: icon("x"), on: { click: () => toggleDesk(false) } })),
       el(`section.rq-now.${base}`, el("h4", "Now"), el("b", now),
         working && acts[0]?.live && acts[0].did ? el("small", { dir: "ltr" }, acts[0].did) : null,
         working ? el("div.rq-progress", el("i")) : null),
@@ -1869,7 +1829,7 @@ export function openAgent(ctx, opts = {}) {
   };
   pick.addEventListener("change", () => { addFiles([...pick.files]); pick.value = ""; });
   ta.addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
-  const dragged = (e) => view === "chat" && [...(e.dataTransfer?.types || [])].includes("Files");
+  const dragged = (e) => !HIS.includes(view) && [...(e.dataTransfer?.types || [])].includes("Files");
   root.addEventListener("dragover", (e) => { if (dragged(e)) { e.preventDefault(); island.classList.add("drop"); } });
   root.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !root.contains(e.relatedTarget)) island.classList.remove("drop"); });
   root.addEventListener("drop", (e) => { island.classList.remove("drop"); if (dragged(e)) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
@@ -1877,7 +1837,7 @@ export function openAgent(ctx, opts = {}) {
   // ---- an empty chat: a question, and things to try ----
   const draft = (t) => { ta.value = t; drafts.text = t; typingAt = Date.now(); fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); toBox(); };
   const drawIntro = () => intro.replaceChildren(
-    el("h2", { style: { "--i": 0 } }, "What are we", el("br"), el("b", "doing"), " today?"),
+    el("h2", { style: { "--i": 0 }, dir: "auto" }, "What are we doing today?"),
     el("p", { style: { "--i": 1 }, dir: "auto" }, `Ask, or hand me something to do. I do it on my own computer, ${homeName()}, and tell you how it went.`),
     el("div.rq-ideas", triesList().map(([e, t], i) => el("button.rq-idea", { type: "button", dir: "auto", style: { "--i": i + 2 }, on: { click: () => draft(t) } }, el("i", e), el("span", t.trim())))));
 
@@ -1886,15 +1846,23 @@ export function openAgent(ctx, opts = {}) {
     const fs = (b.steps || []).map((s, i) => (s === "memory" ? (b.did || [])[i] : "")).filter((t) => t && t !== "list");
     return fs.length ? el("div.ac-mems", fs.slice(0, 3).map((t) => el("button.ac-mem", { type: "button", dir: "auto", title: "Open what it remembers", on: { click: () => setView("memory") } }, ico("book"), t))) : null;
   };
+  const STEP_ICON = { shell: "terminal", read: "file", write: "file", edit: "edit", patch: "edit", grep: "search", glob: "search", list: "folder", webfetch: "globe", websearch: "search",
+    browser: "globe", chrome: "globe", computer: "monitor", memory: "book", question: "info", todo: "checklist", routine: "clock", trigger: "target", agent: "send", skill: "zap", identity: "sparkle" };
+  /** The work behind a reply. While he is on it: what he does this moment and which step it is. After: how many steps
+      it took. Either way a click opens every step, each with its kind and what it touched. */
   const trail = (b) => {
     const steps = b.steps || [];
     if (!steps.length) return null;
-    const kinds = [...new Set(steps)];
-    const node = el(`div.ac-trail${trails.has(b.id) ? ".open" : ""}`, { dir: "ltr" });
+    const live = !!b.live, kinds = [...new Set(steps)], last = steps.length - 1;
+    const node = el(`div.du-steps${trails.has(b.id) ? ".open" : ""}${live ? ".live" : ""}`, { dir: "ltr" });
+    const words = (k) => { const t = STEP[k] || k; return t ? t[0].toUpperCase() + t.slice(1) : ""; };
     node.append(
-      el("button", { type: "button", on: { click: () => { trails.has(b.id) ? trails.delete(b.id) : trails.add(b.id); node.classList.toggle("open"); } } },
-        ico("chev"), `${steps.length} step${steps.length === 1 ? "" : "s"} · ${kinds.slice(0, 3).map((s) => STEP[s] || s).join(", ")}${kinds.length > 3 ? "…" : ""}`),
-      el("ol", steps.map((s, i) => el("li", el("span", STEP[s] || s), (b.did || [])[i] ? el("small", { dir: "auto" }, b.did[i]) : null))));
+      el("button.du-steps-h", { type: "button", title: trails.has(b.id) ? "Hide the steps" : "Show every step", on: { click: () => { trails.has(b.id) ? trails.delete(b.id) : trails.add(b.id); node.classList.toggle("open"); } } },
+        el(`i.du-ring.${live ? "working" : "done"}`, { html: '<svg viewBox="0 0 24 24" fill="none"><circle class="t" cx="12" cy="12" r="9"/><circle class="a" cx="12" cy="12" r="9"/>' + (live ? "" : '<path class="g" d="M8.2 12.3l2.6 2.6 5-5.4"/>') + "</svg>" }),
+        el("b", live ? NOW[steps[last]] || words(steps[last]) : `${steps.length} step${steps.length === 1 ? "" : "s"}`),
+        el("small", live ? [`step ${steps.length}`, (b.did || [])[last] || ""].filter(Boolean).join(" · ") : `${kinds.slice(0, 3).map((k) => STEP[k] || k).join(", ")}${kinds.length > 3 ? "…" : ""}`),
+        ico("chev")),
+      el("ol", steps.map((k, i) => el(`li${live && i === last ? ".now" : ""}`, el("i", { html: icon(STEP_ICON[k] || "zap") }), el("span", el("b", live && i === last ? NOW[k] || words(k) : words(k)), (b.did || [])[i] ? el("small", { dir: "auto" }, b.did[i]) : null)))));
     return node;
   };
   // its text as a few chat bubbles: a blank line starts a new one; code, and a list that goes on, stay in one
@@ -1917,7 +1885,8 @@ export function openAgent(ctx, opts = {}) {
     while (merged.length > 5) { const last = merged.pop(); merged[merged.length - 1] += "\n\n" + last; }
     return merged;
   };
-  const bub = (html, i) => { const n = el("div.ac-bub", el("div.ac-md", { html, dir: "auto" })); n.style.setProperty("--d", i); return n; };
+  // a table or a block of code is as wide as the column; plain words are as wide as what they say
+  const bub = (html, i) => { const n = el(`div.ac-bub${/<(pre|table)[ >]/.test(html) ? ".wide" : ""}`, el("div.ac-md", { html, dir: "auto" })); n.style.setProperty("--d", i); return n; };
   const typing = () => el("div.ac-typing", { title: `${name()} is typing` }, el("i"), el("i"), el("i"));
   const mface = () => avatar(L(), "", ".rq-mface");
   /** One message. `faced`: its small face stands beside it (the last of its messages in a row, as in any messenger). */
@@ -1961,10 +1930,11 @@ export function openAgent(ctx, opts = {}) {
     const extras = [b.live ? null : needCards(b), b.error ? el("div.ac-err", ico("alert"), el("span", b.error),
       /^https:\/\/(accounts|support|myaccount)\.google\.com\//.test(b.verify?.url || "")
         ? el("button.ac-ghost", { type: "button", on: { click: () => native.openExternal(b.verify.url) } }, ico("external"), b.verify.label || "Verify your account") : null) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
-      work ? remembered(b) : null, dots ? typing() : work && !b.live ? trail(b) : null].filter(Boolean);
-    if (!parts.length && !extras.length) return el("div.ac-msg.agent", { hidden: true }); // steps with no words yet: nothing to show
+      work ? remembered(b) : null, dots ? typing() : null].filter(Boolean);
+    const did = work || b.live ? trail(b) : null; // what he does this moment is always said; the steps of a finished reply stay if the Look says so
+    if (!parts.length && !extras.length && !did) return el("div.ac-msg.agent", { hidden: true }); // nothing to show yet
     // the user's reaction to it (it reads the newest few), and its quick replies under its newest message
-    const felt = !b.live && parts.length ? el("div.ac-feel", b.felt ? el("button.ac-felt", { type: "button", title: "Take back", on: { click: () => feel(b, "") } }, b.felt) : null,
+    const felt = !b.live && parts.length ? el("span.ac-feel", b.felt ? el("button.ac-felt", { type: "button", title: "Take back", on: { click: () => feel(b, "") } }, b.felt) : null,
       el("span.ac-feelbar", FEELS.map((f) => el(`button${b.felt === f ? ".on" : ""}`, { type: "button", title: `React ${f}`, on: { click: () => feel(b, b.felt === f ? "" : f) } }, f)))) : null;
     const replies = b.id === chipsFor && (b.chips || []).length ? el("div.ac-chips", b.chips.map((c, i) => {
       const n = el("button.ac-chip", { type: "button", dir: "auto", on: { click: () => send(c) } }, c);
@@ -1972,7 +1942,7 @@ export function openAgent(ctx, opts = {}) {
       return n;
     })) : null;
     const at = !b.live && b.at && parts.length ? el("time.ac-atime", clock(b.at)) : null;
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, mface(), el("div.ac-mbody", parts.map((h, i) => bub(h, i)), at, extras, felt, replies));
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, el("div.ac-mbody", did, parts.map((h, i) => bub(h, i)), extras, parts.length ? el("div.du-under", at, felt) : null, replies));
   };
   const drawThread = () => {
     const msgs = chat?.messages || [];
@@ -1992,23 +1962,23 @@ export function openAgent(ctx, opts = {}) {
     const lastTick = msgs[lastUser]?.id === "pending" ? "sending" : real ? (msgs[lastUser]?.seen ? "seen" : "delivered")
       : answered || (busy() && settled) ? "seen" : "delivered";
     if (!real && busy() && !settled) { clearTimeout(readTimer); readTimer = setTimeout(() => render(), 920 - (Date.now() - sentAt)); }
-    const marks = [], cardAfter = new Map();
+    const marks = [];
     for (const j of jobs()) {
-      if (j.sent) marks.push([j.sent, `go:${j.id}`, "out", `Out working · ${clock(j.sent)}`]);
+      if (j.sent) marks.push([j.sent, `go:${j.id}`, "out", `started ${clock(j.sent)}`, j]);
       if (!j.ended) continue;
-      marks.push([j.ended, `back:${j.id}`, "back", `Back · ${clock(j.ended)}`]);
-      const report = msgs.find((b) => b.role === "agent" && !b.live && (b.at || 0) >= j.ended);
-      if (report && !cardAfter.has(report.id)) cardAfter.set(report.id, j);
+      marks.push([j.ended, `back:${j.id}`, ["failed", "stopped"].includes(j.state) ? "bad" : "back", `${j.state === "failed" ? "failed" : j.state === "stopped" ? "stopped" : "came back"} ${clock(j.ended)}`, j]);
     }
     marks.sort((a, b) => a[0] - b[0]);
     let mi = 0;
     const flush = (upTo) => {
       while (mi < marks.length && marks[mi][0] <= upTo) {
-        const [, key, kind, text] = marks[mi++];
-        if (!cache.has("mark:" + key) || cache.get("mark:" + key).sig !== text) {
-          const n = el(`div.rq-gap.${kind}`, el("span", el("i", { html: kind === "out" ? OFFICE.case : OFFICE.back }), text));
+        const [, key, kind, text, j] = marks[mi++];
+        const sig = `${text}|${j.title || ""}`;
+        if (!cache.has("mark:" + key) || cache.get("mark:" + key).sig !== sig) {
+          const n = el(`button.du-thread.${kind}`, { type: "button", title: "See this task", on: { click: () => openTask(j.id) } },
+            el("u"), el("i", { html: kind === "out" ? OFFICE.case : SVGS.tasks }), el("b", { dir: "auto" }, j.title || "A session"), el("small", text));
           if (primed && moving()) n.classList.add("draw");
-          cache.set("mark:" + key, { sig: text, n });
+          cache.set("mark:" + key, { sig, n });
         }
         kids.push(cache.get("mark:" + key).n);
       }
@@ -2047,16 +2017,6 @@ export function openAgent(ctx, opts = {}) {
         cache.set(b.id, c);
       }
       kids.push(c.n);
-      const job = cardAfter.get(b.id);
-      if (job) {
-        const sig = JSON.stringify([job, !!remoteHome()]);
-        if (!cache.has("job:" + job.id) || cache.get("job:" + job.id).sig !== sig) {
-          const n = jobCard(job);
-          if (primed && moving()) n.classList.add("rise");
-          cache.set("job:" + job.id, { sig, n });
-        }
-        kids.push(cache.get("job:" + job.id).n);
-      }
       prevRole = b.role === "note" ? "" : b.role;
     }
     flush(Number.MAX_SAFE_INTEGER);
@@ -2077,27 +2037,13 @@ export function openAgent(ctx, opts = {}) {
     if (emoji && moving()) { R.joy(700); }
     try { const r = await api.post("/api/agent/chat/react", { id: b.id, emoji }); if (r?.messages) { chat = r; render(); } } catch (e) { toast(e.message, "err", 4000); }
   };
+  // in the chat: his own card for what waits (as his board tells it; an older AFH there gets it from the request itself)
   const waitingCard = (w) => {
-    const answer = (body) => act(() => api.post(`/api/agent/chat/answer/${w.id}`, body));
-    if (w.action === "question") {
-      const qs = w.metadata?.questions || [];
-      const mine = (picked[w.id] ||= qs.map(() => []));
-      const done = () => answer({ decision: "once", answers: qs.map((q, i) => ({ selected: mine[i] })) });
-      return el("div.ac-ask", qs.map((q, i) => el("div.ac-q",
-        el("b", { dir: "auto" }, q.question),
-        el("div.ac-opts", (q.options || []).map((o) => el(`button${mine[i].includes(o.label) ? ".on" : ""}`, { type: "button", title: o.description || "", dir: "auto", on: { click: () => {
-          mine[i] = q.multiple ? (mine[i].includes(o.label) ? mine[i].filter((x) => x !== o.label) : [...mine[i], o.label]) : [o.label];
-          if (qs.length === 1 && !q.multiple) done(); else { sigs.tail = ""; render(); }
-        } } }, o.label))))),
-        qs.length > 1 || qs.some((q) => q.multiple) ? el("div.ac-ask-foot", el("button.ac-go", { type: "button", on: { click: done } }, "Send answers")) : null,
-        el("small", "Or write your answer below."));
-    }
-    const what = `${w.action}${w.resources?.length ? `: ${w.resources.join(", ")}` : ""}`;
-    const card = el("div.ac-ask.rq-perm");
-    const go = (label, body, cls) => el(`button.${cls}`, { type: "button", on: { click: () => { if (body.decision !== "reject") card.classList.add("ok"); answer(body); } } }, label);
-    card.append(el("span.rq-lock", { html: SVGS.lock }), el("b", /vault/i.test(what) ? "Use this from the vault?" : "Allow this step?"), el("small", { dir: "ltr" }, what),
-      el("div.ac-ask-foot", go("Allow once", { decision: "once" }, "ac-go"), w.always === "" ? null : go(w.always && w.always.length <= 28 ? `Always: ${w.always}` : "Always", { decision: "always" }, "ac-ghost"), go("No", { decision: "reject", message: "The user said no." }, "ac-ghost")));
-    return card;
+    const res = (w.resources || []).join(", ");
+    const x = (chat?.board?.queue || []).find((q) => q.rid === w.id) || (w.action === "question"
+      ? { id: "ask:" + w.id, kind: "question", rid: w.id, questions: w.metadata?.questions || [], title: "A question" }
+      : { id: "ask:" + w.id, kind: "step", rid: w.id, action: w.action, detail: res, vault: /vault/i.test(`${w.action} ${res}`) });
+    return askCard({ ...x, always: w.always }, true);
   };
   const drawTail = () => {
     const last = chat?.messages?.at?.(-1);
@@ -2105,14 +2051,15 @@ export function openAgent(ctx, opts = {}) {
     const thinking = chat?.state === "working" && !(last?.role === "agent" && last.live) && !waits.length && chat.typing !== false;
     // a fresh Rafiq (on a new server, say) has no model yet: it says so where its reply would be, with the way to give it one
     const noModel = modelInfo().ready === false && !thinking && !waits.length
-      ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", el("div.ac-ask",
+      ? el("div.ac-msg.agent.tail.rise", el("div.ac-mbody", el("div.ac-ask",
         el("b", `${name()} has no model to think with yet, so it can't answer.`),
         el("small", "Give it one: your ChatGPT plan (OpenAI's official sign-in), or a free model."),
         el("div.ac-ask-foot", el("button.ac-go", { type: "button", on: { click: () => setView("brain") } }, "Choose a model")))))
       : null;
     tail.replaceChildren(
-      ...waits.map((w, i) => el(`div.ac-msg.agent.rise${i === waits.length - 1 ? ".tail" : ""}`, mface(), el("div.ac-mbody", waitingCard(w)))),
-      thinking ? el("div.ac-msg.agent.tail.rise", mface(), el("div.ac-mbody", typing())) : null, noModel);
+      ...waits.map((w, i) => el(`div.ac-msg.agent.rise${i === waits.length - 1 ? ".tail" : ""}`, el("div.ac-mbody", waitingCard(w)))),
+      thinking ? el("div.ac-msg.agent.tail.rise", el("div.ac-mbody", typing())) : null, noModel,
+      (chat?.messages || []).length ? el("p.du-fine", { dir: "auto" }, `${name()} can get things wrong. Check what matters.`) : null);
   };
 
   // ---- the box you write in ----
@@ -2128,14 +2075,17 @@ export function openAgent(ctx, opts = {}) {
     ["⏰", "Every morning at 9, check that my site loads and tell me if anything is wrong"],
   ];
   const composerState = () => {
-    ta.placeholder = `Say anything to ${name()}…`;
-    const stop = busy() && !ta.value.trim() && !drafts.files.length;
-    if (sendBtn.dataset.mode !== (stop ? "stop" : "send")) {
-      sendBtn.dataset.mode = stop ? "stop" : "send";
-      sendBtn.innerHTML = icon(stop ? "stop" : "arrow-up");
-      sendBtn.title = stop ? "Stop" : "Send (Enter)";
+    const ph = view === "tasks" ? "Add a task…" : view === "made" ? `Ask ${name()} to make something…` : `Message ${name()}`;
+    if (ta.placeholder !== ph) ta.placeholder = ph;
+    const has = !!(ta.value.trim() || drafts.files.length);
+    // the round key: with nothing written it rings him (a real voice call); with words it sends; while he works it stops him
+    const mode = busy() && !has ? "stop" : has || !canCall() ? "send" : "call";
+    if (sendBtn.dataset.mode !== mode) {
+      sendBtn.dataset.mode = mode;
+      sendBtn.innerHTML = mode === "stop" ? icon("stop") : mode === "call" ? SVGS.voice : icon("arrow-up");
+      sendBtn.title = mode === "stop" ? "Stop" : mode === "call" ? `Call ${name()}: talk to it out loud` : "Send (Enter)";
     }
-    box.dataset.empty = ta.value.trim() || drafts.files.length ? "" : "1";
+    box.dataset.empty = has ? "" : "1";
   };
   const ONLY_FILES = "\u200b"; // a message that is only a photo or a file has no words to know it by
   const send = async (textIn) => {
@@ -2144,6 +2094,7 @@ export function openAgent(ctx, opts = {}) {
     if (!textIn && sendBtn.dataset.mode === "stop") { act(() => api.post("/api/agent/chat/stop", {})); return; }
     if (!text && !files.length) { if (!textIn) R.poke(); return; }
     if (sending) return;
+    if (view !== "chat") setView("chat"); // what you write on Tasks or Made is said in the chat
     sending = true;
     const from = box.getBoundingClientRect();
     if (!textIn) { drafts.text = ""; drafts.files = []; ta.value = ""; drawChips(); fit(); }
@@ -2161,7 +2112,7 @@ export function openAgent(ctx, opts = {}) {
     }
     R.nod(); unwatch();
     sentAt = Date.now(); readFor = Math.min(3200, 1100 + text.length * 18);
-    clearTimeout(readTimer); readTimer = setTimeout(() => { sigs.meta = ""; render(); }, readFor + 30);
+    clearTimeout(readTimer); readTimer = setTimeout(() => { sigs.nav = ""; render(); }, readFor + 30);
     const ok = await act(() => api.post("/api/agent/chat/send", files.length ? { text, files } : { text }));
     cache.delete("pending");
     sending = false;
@@ -2180,11 +2131,11 @@ export function openAgent(ctx, opts = {}) {
   ta.addEventListener("blur", () => unwatch());
   ta.addEventListener("focus", () => { if (moving() && entered && !preview) { toBox(); R.nod(); } });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-  sendBtn.addEventListener("click", () => send());
+  sendBtn.addEventListener("click", () => (sendBtn.dataset.mode === "call" ? ringHim(sendBtn) : send()));
   micBtn.addEventListener("click", () => dictate(micBtn, intoBox(() => ta.value, (v) => { ta.value = v; drafts.text = ta.value; fit(); ta.focus(); })));
   // the + in the box: what you do with it besides talking
   plusBtn.addEventListener("click", () => popover(plusBtn, [
-    { title: `Call ${name()}`, sub: "Talk to it out loud, with a real voice", icon: "phone", onSelect: () => ringHim(tools.querySelector(".rq-ring")) },
+    { title: `Call ${name()}`, sub: "Talk to it out loud, with a real voice", icon: "phone", onSelect: () => ringHim(sendBtn) },
     { title: "Photo or file", sub: "It looks at it, reads it or works on it", icon: "paperclip", onSelect: () => pick.click() },
     { title: "Remember something", sub: "A fact about you it keeps", icon: "book", onSelect: () => draft("Remember this about me: ") },
     { title: "Remind me", sub: "In a while, or every day", icon: "clock", onSelect: () => draft("Remind me in 30 minutes to ") },
@@ -2687,14 +2638,287 @@ export function openAgent(ctx, opts = {}) {
       work.length ? work.map(deskRow) : el("p.ac-fine", `Ask ${name()}: “on my PC, run the tests in my shop project and fix what fails”.`),
     ];
   };
-  const tasksTab = () => {
-    const sent = over?.sent || [], inc = over?.incoming || [];
+  // ---- his board (peers.board): what waits for you whatever asked (a question of his, a step he wants a yes for, a
+  // session that stopped to ask, a robot check, a fact he is not sure of), what he works on, what comes next, what he
+  // finished and what he made. The Tasks and Made pages, the dock and the drawer all read it ----
+  const EMPTY_BOARD = { queue: [], working: [], next: [], watching: [], done: [], made: [] };
+  const board = () => chat?.board || EMPTY_BOARD;
+  const boardSig = () => { const { at, ...rest } = board(); return rest; };
+  const queue = () => (board().queue || []).filter((x) => !gone.has(x.id));
+  const redraw = () => { sigs.page = ""; sigs.desk = ""; sigs.nav = ""; render(); };
+  // an answer waits a few seconds before it goes, so a slip of the finger can be taken back
+  const UNDO_MS = 4000;
+  const commit = () => {
+    if (!undo) return;
+    const u = undo;
+    undo = null;
+    clearTimeout(u.timer);
+    act(u.go).then(() => { gone.delete(u.id); if (!closing) redraw(); });
+  };
+  const settle = (x, label, go) => {
+    commit();
+    gone.add(x.id);
+    undo = { id: x.id, label, go, timer: setTimeout(commit, UNDO_MS) };
+    redraw();
+  };
+  const takeBack = () => { if (!undo) return; clearTimeout(undo.timer); gone.delete(undo.id); undo = null; redraw(); };
+  const undoRow = () => (undo ? el("div.du-undo", el("span", el("i", { html: SVGS.tick }), undo.label), el("button", { type: "button", on: { click: takeBack } }, "Undo"), el("u")) : null);
+  const answerReq = (rid, body) => () => api.post(`/api/agent/chat/answer/${rid}`, body);
+  const factDo = (action, text) => () => api.post("/api/agent/chat/memory", { action, old: text });
+  const openTask = (id) => {
+    taskOpen = id;
+    if (view !== "tasks") { setView("tasks"); return; }
+    pageBox.scrollTop = 0; swapAt = Date.now(); redraw();
+  };
+  const toChat = (text) => { setView("chat"); if (text && !ta.value.trim()) { ta.value = text; drafts.text = text; fit(); composerState(); } ta.focus(); };
+  const cap1w = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
+  const stepWords = (k) => NOW[k] || (k ? cap1w(STEP[k] || k) : "Working");
+  const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+  const whenText = (at) => `${sameDay(at, Date.now()) ? "Today" : sameDay(at, Date.now() + 864e5) ? "Tomorrow" : new Date(at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} ${clock(at, true)}`;
+  /** How long ago, as short as a clock face: 4m, 3h, 2d. */
+  const age = (at) => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+  // the ring beside a piece of work says how it stands at a glance: turning while he works, a dot when it needs you,
+  // closed with a tick when it is ready, dashed while it only waits for its time
+  const RING_IN = { working: "", waiting: '<circle class="d" cx="12" cy="12" r="2.6"/>', done: '<path class="g" d="M8.2 12.3l2.6 2.6 5-5.4"/>', failed: '<path class="g" d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.600 5.600"/>', next: "" };
+  const ring = (k) => el(`i.du-ring.${k}`, { html: `<svg viewBox="0 0 24 24" fill="none"><circle class="t" cx="12" cy="12" r="9"/><circle class="a" cx="12" cy="12" r="9"/>${RING_IN[k] || ""}</svg>` });
+  const taskRow = ({ k, id, title, status, text, time, since: from, onClick, acts, under }) => el(`div.du-task.k-${k}`, { dataset: { id: id || "" } },
+    el("button.du-task-main", { type: "button", on: { click: onClick } }, ring(k),
+      el("span.du-task-t", el("b", { dir: "auto" }, title), el("small", { dir: "auto" }, el("em", status), text ? el("span", text) : null)),
+      from ? el("time", { "data-since": from }, since(from)) : time ? el("time", time) : null),
+    acts && acts.filter(Boolean).length ? el("span.du-task-acts", acts) : null,
+    under ? el("div.du-task-under", under) : null);
+  // what waits for you: said in one line, with the answer right under it
+  const KIND = { question: "A question for you", step: "Needs your yes", session: "A session stopped to ask", check: "A robot check", fact: "Not sure it should keep this" };
+  const ASK_STEP = { shell: "Run a command", write: "Write a file", edit: "Edit a file", patch: "Edit files", webfetch: "Open a page", websearch: "Search the web", browser: "Use its browser", chrome: "Use your Chrome", computer: "Use the screen", agent: "Hand off a task" };
+  const ASK_HEAD = { question: "asks you", step: "needs your yes" };
+  /** One thing that waits for you, as a soft card: who asks up top, the thing in plain words, then the way to answer
+   *  it. A yes or a no is two keys side by side; a choice is its answers one under the other, each a whole row.
+   *  `now`: in the chat the answer goes at once; in Tasks it can be taken back for a moment. */
+  const askCard = (x, now) => {
+    const card = el(`div.du-ask.k-${x.kind}`, { dataset: { id: x.id || "" } });
+    const send = (label, go) => { if (now) { card.classList.add("sent"); act(go); } else settle(x, label, go); };
+    const key = (label, cls, fn, off) => el(`button.${cls}`, { type: "button", disabled: !!off, on: { click: fn } }, label);
+    const qs = x.kind === "question" ? x.questions || [] : [];
+    const title = x.kind === "step" ? (x.vault ? "Use an account from the vault" : ASK_STEP[x.action] || "Take a step") : x.kind === "fact" ? "Something it noted about you"
+      : x.kind === "question" && qs.length === 1 && qs[0].question ? qs[0].question : x.title;
+    let body = [];
+    if (x.kind === "question") {
+      const mine = (picked[x.rid] ||= qs.map(() => []));
+      const simple = qs.length === 1 && !qs[0].multiple;
+      const done = () => send("Answered", answerReq(x.rid, { decision: "once", answers: qs.map((q, i) => ({ selected: mine[i] })) }));
+      const again = () => { if (now) { sigs.tail = ""; render(); } else redraw(); };
+      body = [qs.map((q, i) => [qs.length > 1 ? el("b.du-ask-q", { dir: "auto" }, q.question) : null,
+        el("div.du-choices", (q.options || []).map((o) => el(`button.du-choice${mine[i].includes(o.label) ? ".on" : ""}`, { type: "button", on: { click: () => {
+          mine[i] = q.multiple ? (mine[i].includes(o.label) ? mine[i].filter((l) => l !== o.label) : [...mine[i], o.label]) : [o.label];
+          if (simple) done(); else again();
+        } } }, el("i"), el("span", { dir: "auto" }, el("b", o.label), o.description ? el("small", o.description) : null))))]),
+        el("div.du-choices", el("button.du-choice.own", { type: "button", on: { click: () => toChat() } }, el("i", { html: icon("edit") }), el("span", el("b", "Answer in my own words")))),
+        simple ? null : el("div.du-ask-pair", key("Send answers", "du-yes", done, mine.some((m) => !m.length)))];
+    } else if (x.kind === "step") {
+      body = [el("code.du-ask-cmd", { dir: "ltr" }, [x.action, x.detail].filter(Boolean).join(": ")),
+        el("div.du-ask-pair", key("Don't allow", "du-no", () => send("Refused", answerReq(x.rid, { decision: "reject", message: "The user said no." }))),
+          key("Allow", "du-yes", () => send("Allowed once", answerReq(x.rid, { decision: "once" })))),
+        x.always === "" ? null : key("Always allow this", "du-ask-more", () => send("Always allowed", answerReq(x.rid, { decision: "always" })))];
+    } else if (x.kind === "session") {
+      const here = x.here && !remoteHome();
+      body = [x.detail ? el("code.du-ask-cmd", { dir: "ltr" }, x.detail) : null,
+        el("div.du-ask-pair", here ? key("Open the session", "du-no", () => lastCtx?.openThread?.(x.job)) : null, key("See the task", "du-yes", () => openTask(x.job)))];
+    } else if (x.kind === "check") {
+      body = [el("p.du-ask-sub", { dir: "auto" }, x.detail || "Tap it on its screen and it carries on by itself."),
+        el("div.du-ask-pair", key("Open its screen", "du-yes", () => dev.open(true)))];
+    } else if (x.kind === "fact") {
+      body = [el("blockquote.du-ask-cmd.words", { dir: "auto" }, x.text),
+        el("div.du-ask-pair", key("Forget it", "du-no", () => send("Forgotten", factDo("remove", x.text))), key("Yes, keep it", "du-yes", () => send("Kept", factDo("confirm", x.text))))];
+    }
+    const head = ASK_HEAD[x.kind] ? `${name()} ${ASK_HEAD[x.kind]}` : x.kind === "session" ? `A session stopped to ask · on ${x.here ? homeName() : x.where}` : KIND[x.kind] || "Needs you";
+    card.append(el("div.du-ask-h", avatar(L(), "", ".du-ask-face"), el("span", { dir: "auto" }, head), x.since ? el("time", age(x.since)) : ""),
+      el("h3", { dir: "auto" }, title || ""), ...body.flat(3).filter(Boolean));
+    return card;
+  };
+  const workRow = (w) => {
+    const self = w.kind === "self", here = w.here && !remoteHome();
+    const held = self && (chat?.paused || w.waiting);
+    const status = self ? (chat?.paused ? "Paused" : w.waiting ? "Waiting for your answer" : w.doing ? stepWords(w.doing) : statusText()) : w.doing ? stepWords(w.doing) : "Working";
+    const text = [w.steps > 0 ? `step ${w.steps}` : "", self ? "" : `on ${w.here ? homeName() : w.where}`].filter(Boolean).join(" · ");
+    return taskRow({ k: held ? "waiting" : "working", id: w.id, title: w.title, status, text, since: w.since, onClick: () => (self ? setView("chat") : openTask(w.job)),
+      acts: [self && shot?.open ? el("button", { type: "button", title: "Watch its screen, live", html: SVGS.screen, on: { click: () => (innerWidth > 1180 ? toggleDesk(true) : dev.open()) } }) : null,
+        self ? el("button", { type: "button", title: chat?.paused ? "Let it go on" : "Pause after this step", html: icon(chat?.paused ? "play" : "pause"), on: { click: () => act(() => api.post("/api/agent/chat/pause", { on: !chat?.paused })) } }) : null,
+        self ? el("button", { type: "button", title: "Stop", html: icon("stop"), on: { click: () => act(() => api.post("/api/agent/chat/stop", {})) } }) : null,
+        !self && here ? el("button", { type: "button", title: "Open the session", html: SVGS.out, on: { click: () => lastCtx?.openThread?.(w.job) } }) : null] });
+  };
+  const nextRow = (r) => taskRow({ k: "next", title: r.title, status: "Scheduled", text: r.when, time: whenText(r.at), onClick: () => setView("routines") });
+  const DONE_WORD = { job: "Session", routine: "Routine", trigger: "Trigger" };
+  const doneRow = (d) => {
+    const ok = d.state === "done";
+    return taskRow({ k: ok ? "done" : "failed", id: d.id, title: d.title, status: ok ? (d.kind === "job" ? "Ready to read" : "Done") : WORD[d.state] || "Ended", text: d.text || "", time: d.at ? age(d.at) : "",
+      onClick: () => (d.kind === "job" ? openTask(d.job) : setView("chat")) });
+  };
+  // things worth handing him, as lines to tap: they land in the box, ready to send or change
+  const ideas = () => [
+    !(chat?.routines || []).length ? ["A brief every morning", "At 9: what is on today, the mail that matters and the weather", "Every morning at 9, send me a short brief: what is on today, the mail that matters and the weather."] : null,
+    ["Watch a page for me", "A price, a result, a date: it tells you the moment it changes", "Watch this page and tell me when it changes: "],
+    ["Tidy a folder", "Sorts it by kind and says what it moved", "Tidy my Downloads folder: sort it by kind and tell me what you moved."],
+    ["Check that my site is up", "Every hour, and a word only when something is wrong", "Every hour, check that my site loads and tell me only if something is wrong: "],
+    ["Look something up properly", "Reads several sources and comes back with one answer", "Look this up properly and come back with one clear answer: "],
+  ].filter(Boolean).slice(0, 4);
+  const ideaRows = () => el("section.du-ideas.sg",
+    el("header", avatar(L(), "awake", ".du-ideas-face"), el("h3", { dir: "auto" }, `Things to hand ${name()}`)),
+    ideas().map(([t, d, say]) => el("button.du-idea", { type: "button", on: { click: () => draft(arabicFor(say) || say) } },
+      el("i", { html: SVGS.bulb }), el("span", el("b", t), el("small", d)))));
+  // ---- Tasks: one list, whatever the work is. "Today" is what is alive now; "All" is everything he ever had in hand ----
+  const taskPage = () => {
+    const j = jobs().find((x) => x.id === taskOpen);
+    if (!j) return [el("p.du-none.sg", "This task is no longer in its list.")];
+    const going = !ENDS.includes(j.state) && !j.ended, here = jobHere(j), moved = j.movedTo;
+    const k = going ? (j.state === "waiting" ? "waiting" : "working") : j.state === "done" ? "done" : "failed";
+    const mv = j.via === "line" ? null : el("button.ac-ghost", { type: "button", disabled: !!moved, on: { click: (e) => moveJob(j, e.currentTarget) } }, el("i", { html: icon("send") }),
+      el("span", moved ? `On ${moved === "here" ? homeName() : moved} now` : here || j.via === "self" ? "Continue on…" : "Bring it here"));
     return [
-      deskGroup(),
-      el("div.ac-group", "Sent to your other computers"),
-      sent.length ? sent.map(sentRow) : el("p.ac-fine", "Nothing yet. In any thread, ask the model to hand work to another computer of yours: “have my server wait for the deploy and tell me how it went”."),
-      inc.length ? [el("div.ac-group", "Done on this computer for the others"), inc.map(incomingRow)] : null,
+      el("header.du-task-h.sg",
+        el("span.du-state", { dataset: { k } }, ring(k), going ? (j.state === "waiting" ? "It stopped to ask you something" : j.doing ? stepWords(j.doing) : "Working") : WORD[j.state] || "Ended",
+          going && j.sent ? el("time", { "data-since": j.sent }, since(j.sent)) : null),
+        el("h1", { dir: "auto" }, j.title || "A session"),
+        el("p", [`AFH session on ${jobWhere(j)}`, j.sent ? `started ${ago(j.sent)}` : "", j.steps ? `${j.steps} steps` : ""].filter(Boolean).join(" · "))),
+      j.error ? el("div.ac-err.st", ico("alert"), el("span", j.error)) : null,
+      j.answer ? el("section.du-sec.sg", el("h2", "Its report"), el("div.ac-md.du-report", { html: markdownDone(j.answer) }), j.answerCut ? el("p.ac-fine", "The report is longer: open the session to read all of it.") : null) : null,
+      j.task ? el("section.du-sec.sg", el("h2", "The brief"), el("div.du-brief", { dir: "auto" }, j.task)) : null,
+      el("div.du-acts.sg",
+        here ? el("button.ac-go", { type: "button", on: { click: () => lastCtx?.openThread?.(j.id) } }, el("i", { html: icon("external") }), "Open the session") : null,
+        mv,
+        el("button.ac-ghost", { type: "button", on: { click: () => toChat(`About “${j.title || "that session"}”: `) } }, `Ask ${name()} about it`)),
     ];
+  };
+  const tasksTab = () => {
+    if (taskOpen) return taskPage();
+    const b = board(), q = queue(), all = taskSeg === "all";
+    const old = chat && !chat.error && !chat.board; // it lives on an AFH from before this page
+    const find = (taskQ || "").trim().toLowerCase();
+    const hit = (t) => !find || String(t || "").toLowerCase().includes(find);
+    const rows = [
+      ...q.filter((x) => hit(x.title)).map((x) => askCard(x)),
+      ...b.working.filter((w) => hit(w.title)).map(workRow),
+      ...b.next.filter((r) => hit(r.title) && (all || sameDay(r.at, Date.now()))).map(nextRow),
+      ...b.done.filter((d) => hit(d.title) && (all || (d.at && sameDay(d.at, Date.now())))).map(doneRow),
+    ];
+    const sent = over?.sent || [], inc = over?.incoming || [];
+    const between = all && !find ? sections([deskGroup(),
+      sent.length ? [el("div.ac-group", "Sent from your threads to your other computers"), sent.map(sentRow)] : null,
+      inc.length ? [el("div.ac-group", "Done on this computer for the others"), inc.map(incomingRow)] : null]) : [];
+    between.forEach((s) => s.classList?.add("st"));
+    const seg = (k, label) => el(`button${taskSeg === k ? ".on" : ""}`, { type: "button", on: { click: () => { taskSeg = k; swapAt = Date.now(); redraw(); } } }, el("span", label));
+    return [
+      el("div.du-segs.sg", seg("today", "Today"), seg("all", "All"),
+        taskQ === null ? el("button.du-find-btn", { type: "button", title: "Search its tasks", html: SVGS.search, on: { click: () => { taskQ = ""; redraw(); pageBox.querySelector(".du-find")?.focus(); } } })
+          : el("label.du-findbox", { html: SVGS.search }, el("input.du-find", { type: "search", placeholder: "Search its tasks", value: taskQ, dataset: { k: "taskq" }, on: { input: (e) => { taskQ = e.target.value; redraw(); },
+            keydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); taskQ = null; redraw(); } }, blur: (e) => { if (!e.target.value) { taskQ = null; redraw(); } } } }))),
+      undoRow(),
+      old ? el("p.du-none.sg", `${homeName()} runs an older AFH, so ${name()}'s tasks can't be read from here yet. Update AFH there; the chat works as always.`)
+        : rows.length ? el("div.du-tasks.sg", rows)
+          : el("p.du-none.sg", find ? "Nothing by that name." : all ? `Nothing yet. Whatever you hand ${name()} is listed here.` : `Nothing in hand today. ${name()} is free.`),
+      ...between,
+      old || find ? null : ideaRows(),
+    ];
+  };
+  // ---- Made: what he finished that you can open, in one place (not lost up the chat) ----
+  const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  const MAKES = [["Web page", "globe", "Make me a web page: "], ["Report", "book", "Write me a report on "], ["Sheet", "list", "Make me a sheet of "], ["Plan", "checklist", "Write me a plan for "], ["Script", "terminal", "Write me a script that "]];
+  const STARTERS = [
+    ["A page for my business", "One page with what you do, your hours and how to reach you", "Make me a one-page site for my business. Ask me what it does, then build it."],
+    ["This week, in one report", "What got done on this computer, by project", "Write me a report of what was done on this computer this week, by project."],
+    ["A trip, planned", "Days, places, prices and what to book first", "Plan me a trip. Ask me where and when, then write the plan as a file."],
+    ["Compare before I buy", "A sheet of the options, side by side, with a pick", "Compare these for me in a sheet, side by side, and say which you would pick: "],
+  ];
+  const KINDS = { all: "All types", file: "Files", report: "Reports" };
+  const SORTS = { recent: "Recent", name: "By name" };
+  const madeTab = () => {
+    let rows = (board().made || []).filter((m) => madeKind === "all" || (madeKind === "report") === (m.kind === "report"));
+    rows = madeSort === "name" ? [...rows].sort((a, b) => String(a.name).localeCompare(String(b.name))) : rows;
+    const say = (t) => draft(arabicFor(t) || t);
+    const fileMenu = (m, node) => popover(node, [
+      !remoteHome() ? { title: "Show it in its folder", icon: "folder", onSelect: () => api.post("/api/reveal", { path: m.path }).catch((e) => toast(e.message, "err")) } : null,
+      { title: "Copy its path", icon: "copy", onSelect: () => copy(m.path) },
+      { title: `Ask ${name()} about it`, icon: "send", onSelect: () => toChat(`About the file ${m.name}: `) },
+    ].filter(Boolean), { align: "right", width: 240 });
+    const item = (m) => {
+      const report = m.kind === "report";
+      const open = (e) => (report ? openTask(m.job) : fileMenu(m, e.currentTarget));
+      return el(`div.du-made${report ? ".report" : ""}`, { title: report ? "" : m.path },
+        el("button.du-made-main", { type: "button", on: { click: open } },
+          el("i.du-thumb", report ? { html: SVGS.made } : null, report ? null : fileIcon(m.name)),
+          el("span", el("b", { dir: report ? "auto" : "ltr" }, m.name),
+            el("small", [report ? `Report · ${m.where}` : [(m.ext || "file").toUpperCase(), sizeText(m.size || 0)].join(" · "), m.at ? ago(m.at) : ""].filter(Boolean).join(" · ")))),
+        report ? null : el("button.du-more", { type: "button", title: "More", html: SVGS.dots, on: { click: (e) => fileMenu(m, e.currentTarget) } }));
+    };
+    const pill = (label, opts, cur, set) => el("button.du-pill", { type: "button", on: { click: (e) => popover(e.currentTarget, Object.entries(opts).map(([k, t]) => ({ title: t, icon: k === cur ? "check" : "", onSelect: () => { set(k); redraw(); } })), { align: "left", width: 180 }) } },
+      label, el("i", { html: icon("chev-down") }));
+    return [
+      el("section.du-hero.sg", avatar(L(), "awake", ".du-hero-face"),
+        el("h2", { dir: "auto" }, "What should I make?"),
+        el("p", { dir: "auto" }, `A page, a report, a sheet, a plan. I write it on ${homeName()} and it lands here.`),
+        el("div.du-kinds", MAKES.map(([t, ic, s]) => el("button", { type: "button", on: { click: () => say(s) } }, el("i", { html: icon(ic) }), t)))),
+      el("h3.du-h.sg", "Good places to start"),
+      el("div.du-starters.sg", STARTERS.map(([t, d, s]) => el("button.du-starter", { type: "button", on: { click: () => say(s) } }, el("i", { html: SVGS.bulb }), el("u", { html: icon("plus") }), el("b", t), el("small", d)))),
+      el("div.du-filters.sg", pill(SORTS[madeSort], SORTS, madeSort, (k) => { madeSort = k; }), pill(KINDS[madeKind], KINDS, madeKind, (k) => { madeKind = k; }),
+        el("button.du-grid-btn", { type: "button", title: madeGrid ? "Show as a list" : "Show as a grid", html: madeGrid ? SVGS.tasks : SVGS.cards, on: { click: () => { madeGrid = !madeGrid; local("afh-agent-made", madeGrid ? "grid" : "list"); redraw(); } } })),
+      rows.length ? el(`div.du-mades${madeGrid ? ".grid" : ""}.sg`, rows.map(item)) : el("p.du-none.sg", (board().made || []).length ? "Nothing of that kind yet." : `Nothing yet. Ask ${name()} to write something and it lands here.`),
+    ];
+  };
+  // ---- the drawer: who he is, where he lives, and every page of his as a line ----
+  const hisLine = (k) => {
+    const c = counts(), m = modelInfo();
+    if (k === "brain") return m.id ? `${m.name || m.id}${m.variant ? ` · ${effortLabel(m.variant)}` : ""}` : "It needs a model to think";
+    if (k === "apps") { const on = (apps?.connectors || []).filter(liveApp); return on.length ? on.slice(0, 3).map((a) => a.name).join(", ") + (on.length > 3 ? ` and ${on.length - 3} more` : "") : "Gmail, Drive, GitHub and more"; }
+    if (k === "can") return "What it may do on its own";
+    if (k === "memory") return `${c.memory} thing${c.memory === 1 ? "" : "s"} it remembers`;
+    if (k === "people") return people?.contacts?.length ? `${people.contacts.length} ${people.contacts.length === 1 ? "person" : "people"}` : "People, and their agents";
+    if (k === "vault") return vaultItems?.length ? `${vaultItems.length} locked away` : "Accounts it uses without seeing them";
+    if (k === "routines") return c.routines ? `${c.routines} switched on` : "What it does on its own, on time";
+    if (k === "triggers") return c.triggers ? `${c.triggers} it watches for` : "What wakes it up";
+    if (k === "look") return L().character || "Its face, colours and voice";
+    return "Its name, how it talks and where it lives";
+  };
+  const toggleDrawer = (on = !drawerOpen) => {
+    if (on === drawerOpen) return;
+    drawerOpen = on;
+    root.dataset.drawer = on ? "1" : "";
+    drawer.setAttribute("aria-hidden", on ? "false" : "true");
+    if (on) { if (!apps) loadApps(); if (!people) loadPeople(); if (!vaultItems) loadVault(); }
+    sigs.drawer = "";
+    render();
+  };
+  const goBack = () => {
+    if (view === "tasks" && taskOpen) { taskOpen = null; swapAt = Date.now(); redraw(); return; }
+    setView(TABS.some(([k]) => k === cameFrom) ? cameFrom : "chat");
+  };
+  const drawerSig = () => JSON.stringify([drawerOpen, view, name(), statusText(), preview || baseState(), !!awayOn(), shapeKey(L()), livesText(), drawerOpen ? HIS.map(hisLine) : 0]);
+  const drawDrawer = () => {
+    if (!drawerOpen && drawer.childElementCount) return; // what it showed stays while it slides away
+    const shown = preview || baseState();
+    drawer.replaceChildren(
+      el("header.du-dr-h", avatar(L(), shown, ".du-dr-face"),
+        el("div", el("b", { dir: "auto" }, name()), el("small", { dir: "auto", dataset: { k: awayOn() ? "working" : shown } }, el("i"), statusText())),
+        el("button.du-round.sm", { type: "button", title: "Close", html: SVGS.x, on: { click: () => toggleDrawer(false) } })),
+      el("button.du-dr-home", { type: "button", title: "Where it lives", on: { click: () => { toggleDrawer(false); setView("settings"); } } },
+        el("i", { html: SVGS.screen }), el("span", el("b", { dir: "auto" }, remoteHome()?.name || homeName()), el("small", remoteHome() ? "Its home · always on" : `Its home · ${awake ? "stays awake" : "while AFH is open"}`))),
+      el("nav.du-dr-list", HIS.map((k) => {
+        const [, label, ic] = VIEWS.find(([v]) => v === k);
+        return el(`button${view === k ? ".on" : ""}`, { type: "button", dataset: { v: k }, on: { click: () => { toggleDrawer(false); setView(k); } } }, el("i", vico(ic)), el("span", el("b", label), el("small", { dir: "auto" }, hisLine(k))));
+      })),
+      el("footer.du-dr-f", el("button", { type: "button", on: { click: () => close() } }, vico("back"), "Back to AFH")));
+  };
+  // ---- the dock under the box (the chat, his tasks, what he made) and what the top says ----
+  const navSig = () => JSON.stringify([view, taskOpen, name(), queue().length, board().working.length, deskOpen, !!shot?.open, chat?.state]);
+  const drawNav = () => {
+    const q = queue().length, w = board().working.length, his = HIS.includes(view);
+    nav.replaceChildren(...TABS.map(([k, label, ic]) => el(`button${view === k ? ".on" : ""}`, { type: "button", title: label, dataset: { v: k }, on: { click: () => { if (k === "tasks") taskOpen = null; if (view === k) redraw(); else setView(k); } } },
+      vico(ic), el("span", label), k === "tasks" && q ? el("em.hot", String(q)) : k === "tasks" && w ? el("em") : null)));
+    const working = chat?.state === "working";
+    deskBtn.title = deskOpen ? "Hide its computer" : `${name()}'s computer: what it is doing, its browser, its activity`;
+    deskBtn.classList.toggle("on", deskOpen);
+    deskBtn.classList.toggle("live", !!shot?.open && working);
+    titleEl.textContent = view === "chat" ? "" : view === "tasks" ? (taskOpen ? "Task" : "Tasks") : VIEWS.find(([v]) => v === view)?.[1] || "";
+    root.dataset.sub = his || (view === "tasks" && taskOpen) ? "1" : "";
+    backBtn.title = root.dataset.sub ? "Back" : "Back to AFH (Esc)";
   };
   /** Become anyone: the agent draws itself as the character you describe (the identity tool), in the chat. */
   const become = (desc) => {
@@ -2933,7 +3157,8 @@ export function openAgent(ctx, opts = {}) {
     if (view === "people") return [peopleRev, homeName(), name()];
     if (view === "routines") return [chat?.routines, chat?.checkin];
     if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
-    if (view === "tasks") return [over?.sent, over?.incoming, [...open], chat?.desk];
+    if (view === "tasks") return [boardSig(), [...gone], undo?.id, picked, taskSeg, taskOpen, taskQ, (chat?.routines || []).length, homeName(), statusText(), shapeKey(L()), chat?.jobs, over?.sent, over?.incoming, [...open], chat?.desk, !!chat?.paused, !!shot?.open, name()];
+    if (view === "made") return [board().made, name(), homeName(), !remoteHome(), madeKind, madeSort, madeGrid, shapeKey(L())];
     if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
     if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id),
       chat?.companion, health, resetAsk, resetApps];
@@ -2945,8 +3170,6 @@ export function openAgent(ctx, opts = {}) {
     people: "Other people's agents it can talk to: to agree a time, hand over a file or pass on a question. You have a say on every message.",
     vault: "Passwords and keys it can use without ever seeing them.", routines: "What it does on its own, on time.", triggers: "What wakes it up: a mail, a page, a file, a call from another service.", tasks: "Work handed between your computers.",
     look: "Its body, its colours and how the page reads. Poke it. It follows your pointer, too.", settings: "Its name, how it talks and where it lives." };
-  const titleOf = () => ({ apps: [`${name()}'s `, el("b", "apps")], can: [`What ${name()} can `, el("b", "do")], brain: [`${name()}'s `, el("b", "brain")], memory: ["What I ", el("b", "remember")], people: ["My ", el("b", "people")], vault: ["The ", el("b", "vault")],
-    routines: ["On ", el("b", "repeat")], triggers: ["The ", el("b", "lookout")], tasks: [el("b", "Tasks"), " in flight"], look: ["My ", el("b", "look")], settings: [el("b", "Settings")] })[view];
   // a page in sections: each heading and what follows it, up to the next heading
   const sections = (content) => {
     const out = [];
@@ -2960,16 +3183,18 @@ export function openAgent(ctx, opts = {}) {
   };
   const drawPage = () => {
     if (view === "chat") return;
+    const place = ["tasks", "made"].includes(view); // the places in the dock lay themselves out
     const keep = pageBox.scrollTop;
     const active = document.activeElement, k = active?.dataset?.k, caret = k ? active.selectionStart : 0;
-    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, people: peopleTab, vault: vaultTab, routines: routinesTab, triggers: triggersTab, tasks: tasksTab, look: lookTab, settings: settingsTab }[view]();
-    const whole = ["brain", "apps", "memory", "people", "vault", "look", "triggers"].includes(view); // pages that lay themselves out
+    const content = { apps: appsTab, can: canTab, brain: brainTab, memory: memoryTab, people: peopleTab, vault: vaultTab, routines: routinesTab, triggers: triggersTab, tasks: tasksTab, look: lookTab, settings: settingsTab, made: madeTab }[view]();
+    const whole = place || ["brain", "apps", "memory", "people", "vault", "look", "triggers"].includes(view); // pages that lay themselves out
     const kids = whole ? [content].flat(Infinity).filter(Boolean) : sections(content);
     if (!whole) kids.forEach((n) => n.classList?.add("st"));
     // a page that was just opened comes in piece by piece
     const first = Date.now() - swapAt < 600 && moving();
     pageIn.className = `ag-page-in rq-pg v-${view}${first ? " fresh" : ""}`;
-    pageIn.replaceChildren(el("h1.st", { dir: "auto" }, titleOf()), el("p.rq-sub.st", SUBS[view]), ...kids);
+    pageIn.className += place ? " du-pg" : "";
+    pageIn.replaceChildren(...(place ? kids : [el("p.rq-sub.st", { dir: "auto" }, SUBS[view]), ...kids]));
     if (first) stagger(pageIn);
     pageBox.scrollTop = keep;
     if (k) { const n = pageBox.querySelector(`[data-k="${k}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret); } catch { /* not text */ } } }
@@ -3014,7 +3239,7 @@ export function openAgent(ctx, opts = {}) {
           el("span", el("b", "Stay awake"), el("small", "Start with the computer and keep running in the tray")),
           el("input", { type: "checkbox", checked: !!awake, on: { change: async (e) => { awake = await window.afh.agentAwake.set(e.target.checked); } } }), el("i.ac-tog")) : null];
     } else {
-      body = [live(l, "thinking"), el("h2", { dir: "auto" }, `What ${n} can do`), el("p", "All of this works from the first message. Abilities in the rail lists it any time, with things to try."),
+      body = [live(l, "thinking"), el("h2", { dir: "auto" }, `What ${n} can do`), el("p", "All of this works from the first message. Abilities, on his own page, lists it any time, with things to try."),
         el("div.ac-mcaps", capsList().filter((c) => c.on).map((c) => el("span", vico(c.icon), c.name)),
           (chat?.abilities?.apps || []).map((a) => el("span", appMark(a, 18), a.name)))];
     }
@@ -3047,17 +3272,20 @@ export function openAgent(ctx, opts = {}) {
     R.state(shown);
     // out at work on a session: he is busy and looks away at it, like a person at his desk
     if (shown === "awake" && !preview && awayOn()) { R.state("working"); if (!awayLook) { awayLook = true; R.look(-0.85, 0.45); } } else awayLook = false;
-    once("meta", metaSig(), drawMeta);
-    tickSince(); // the time he has been out, every second while he is
-    once("dock", JSON.stringify(counts()), drawDock);
-    once("cards", cardsSig(), drawCards);
-    once("cap", capSig(), drawCapsule);
+    {
+      const pi = view === "chat" ? plateInfo() : null;
+      once("plate", JSON.stringify([view === "chat", pi?.text, pi?.tone, pi?.ico, pi?.since]), drawPlate);
+      setAct(pi?.act && !awayOn() ? pi.act : "");
+    }
+    once("nav", navSig(), drawNav);
     once("tools", toolsSig(), drawTools);
     once("intro", JSON.stringify([name(), homeName()]), drawIntro);
     once("desk", deskSig(), drawDesk);
+    once("drawer", drawerSig(), drawDrawer);
     drawThread();
     once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked, modelInfo().ready, name()]), drawTail);
     once("page", JSON.stringify([view, pageData()]), drawPage);
+    tickSince(); // the time a piece of work has been going, every second while one is in view
     once("meet", JSON.stringify([meetStep, meetWhere, shapeKey(l), l.body, l.body2, awake, meetStep === 0 ? "" : meetName]), drawMeet);
     composerState();
     if (atBottom && view === "chat") scroll.scrollTop = scroll.scrollHeight;

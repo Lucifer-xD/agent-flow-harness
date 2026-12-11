@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.72.0 and phone app 2.23.0 (2026-12-11)
+
+**Rafiq's page, rebuilt: one calm chat with him alive at the top**
+
+- **A new page for Rafiq, on Windows and on the phone.** A flat, quiet ground with a few round keys floating over it. Rafiq himself sits in a round at the top, and the chat runs up under him and fades. Below the box you write in are his three places: Chat, Tasks and Made, and a round key for his screen. Everything else of his (apps, routines, memory, people, the vault, the office, settings) is in one drawer.
+- **What he is doing is written under his picture.** A small plate hangs from his round: "Searching the web", "Typing…", "Needs you", or the name of the session he is out at with a running clock. When nothing is going on there is no plate. His face plays the step: his eyes sweep while he searches, follow the lines while he reads, drop to his words while he writes. Touch the plate to pause after this step, stop, or watch his screen.
+- **His words are bubbles, one thought to a bubble,** each as wide as what it says. A table or a block of code still takes the full width. His steps are one quiet line that opens to the list.
+- **A session hangs on a small label over his report.** Touch it and the task opens: the report, the brief he wrote, and two keys: open the session, or continue it on another computer.
+- **What waits for you is one card.** Who asks, the thing in plain words, the command beside a thin line of his colour, and two wide keys side by side: "Don't allow" and "Allow". "Always allow this" is a quiet line under them. A question shows its answers as whole rows, with "Answer in my own words" last. The same card is in the chat and in Tasks.
+- **Tasks is one list:** what waits for you, what he is working on, what is scheduled, what is done, under two big words, Today and All. **Made** keeps the files and reports he produced.
+- **In the terminal:** `/tasks` in the app and `afh tasks` on the command line show the same list.
+- **Fixed on the phone:** "out at a session" never showed, because the page looked for a state the app never reports.
+
 ## 1.71.4 and phone app 2.22.3 (2026-12-10)
 
 **Bypass permissions: a mode that never asks**

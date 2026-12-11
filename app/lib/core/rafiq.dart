@@ -116,6 +116,11 @@ class Rafiq extends ChangeNotifier {
   /// The work it handed to AFH sessions (its own machine or your computers): when it left, when it came back, where.
   List<J> get jobs => asList(view['jobs']);
 
+  /// His day in one view (AFH 1.72+ where he lives): what waits for you, what he works on, what comes next, what he
+  /// finished and what he made. An older AFH there sends none.
+  J get board => asMap(view['board']);
+  bool get hasBoard => view['board'] is Map;
+
   /// Those it is out working on right now.
   List<J> get outJobs => [for (final j in jobs) if (j['ended'] == null && !const {'done', 'failed', 'stopped'}.contains('${j['state']}')) j];
 
