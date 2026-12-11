@@ -102,6 +102,9 @@
 .du .ac-bub { padding: 14px 18px; border-radius: 22px; background: var(--he); border: 0; box-shadow: none; font-size: var(--fs); line-height: 1.55; }
 .du .ac-msg.agent.tail .ac-bub:last-of-type { border-bottom-left-radius: 22px; }
 .ag-app.du[data-talk="plain"] .ac-bub { padding: 4px 8px; background: none; }
+/* its messages in a colour of their own (the Look, or asked of it in words): the same card, that colour, ink that reads on it */
+.ag-app.du[data-reply="1"] .ac-msg.agent .ac-bub { background: var(--reply); color: var(--reply-ink); box-shadow: none; }
+.ag-app.du[data-reply="1"] .ac-msg.agent .ac-bub :is(a, code, strong, b) { color: inherit; }
 .ag-app.du[data-talk="cards"] .ac-bub { background: none; box-shadow: inset 0 0 0 1px var(--line2); }
 .ag-app.du[data-bubbles="square"] .ac-ubub, .ag-app.du[data-bubbles="square"] .ac-bub { border-radius: 12px; }
 .du .ac-md pre { background: var(--bg); border-color: var(--line); }
@@ -155,6 +158,18 @@
 .du-thread.out i { color: var(--hi); }
 .du-thread.back i { color: var(--ok); }
 .du-thread.bad i { color: var(--bad); }
+.du-thread.ask i { color: var(--warn); }
+.du-thread.said i { color: var(--ok); }
+.du-thread.said b { white-space: normal; }
+.du-thread.said q { margin-inline-start: 6px; font-weight: 450; color: var(--mut); quotes: "\201C" "\201D"; }
+.du-gone { display: none; }
+/* a lesson he gave a session: kept in that project's book, said here as a quiet card of its own */
+.du-lesson { align-self: flex-start; display: flex; align-items: flex-start; gap: 11px; max-width: min(540px, 100%); margin: 12px 0 4px; padding: 11px 16px 12px 13px; border-radius: 20px; background: var(--he); text-align: start; }
+.du-lesson > i { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--he2); color: var(--hi); }
+.du-lesson > i svg { width: 15px; height: 15px; }
+.du-lesson > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.du-lesson small { font: 600 11.5px var(--txt); color: var(--mut); letter-spacing: 0.01em; }
+.du-lesson p { margin: 0; font: 14px/1.5 var(--txt); color: var(--fg); overflow-wrap: anywhere; }
 .du-thread.draw { animation: rq-up 0.5s var(--out) both; }
 .du-thread + .ac-msg.agent { margin-top: 4px; }
 .du-jobacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
@@ -537,3 +552,28 @@
 .du-choice b { font: 520 14.5px/1.3 var(--txt); }
 .du-choice.own b { color: var(--mut); }
 .du-choice small { font-size: 12.5px; color: var(--mut); }
+
+/* a session's designs, to choose between right in the chat: each option a soft row, its screens live under its name */
+.du-ask:has(.du-designs) { max-width: 640px; }
+.du-designs { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.du-design { display: flex; flex-wrap: wrap; align-items: flex-start; border-radius: 20px; background: var(--he2); transition: box-shadow 0.2s, background 0.2s; }
+.du-design.on { box-shadow: inset 0 0 0 2px var(--fg); }
+.du-design-h { display: flex; align-items: flex-start; gap: 12px; flex: 1 1 220px; min-width: 0; align-self: stretch; padding: 14px 6px 12px 14px; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.du-letter { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--he); color: var(--fg); font: 700 13px var(--txt); font-style: normal; box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--mut) 55%, transparent);
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s, transform 0.3s cubic-bezier(0.2, 1.5, 0.4, 1); }
+.du-design.on .du-letter { background: var(--fg); color: var(--bg); box-shadow: none; transform: scale(1.08); }
+.du-design-h > span { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; padding-top: 4px; text-align: left; }
+.du-design-h b { font: 620 15px/1.3 var(--txt); }
+.du-design-h small { font-size: 12.5px; line-height: 1.45; color: var(--mut); }
+.du-design-ring { display: none; }
+.du-shots { display: flex; align-items: flex-start; gap: 10px; flex: 0 1 auto; max-width: 100%; padding: 12px 14px 10px; overflow-x: auto; scrollbar-width: none; }
+.du-shots::-webkit-scrollbar { display: none; }
+.du-shot { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; padding: 0; border: 0; background: none; color: var(--mut); font: inherit; cursor: zoom-in; transition: transform 0.25s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.du-shot:hover { transform: translateY(-3px); color: var(--fg); }
+.du-shot small { font-size: 11.5px; }
+.du-shot .dv { margin: 0; box-shadow: 0 10px 22px -14px rgba(0, 0, 0, 0.5); }
+.du-shot .dv .dv-bar { display: none; }
+.du-design-notes { width: 100%; margin-top: 10px; padding: 11px 16px; border: 0; border-radius: 20px; background: var(--he2); color: var(--fg); font: 14px/1.4 var(--txt); resize: none; outline: none; }
+.du-design-notes::placeholder { color: var(--mut); }
+.du-design-notes:focus { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 30%, transparent); }
+:root[dir="rtl"] .du-design-h, :root[dir="rtl"] .du-design-h > span { text-align: right; }

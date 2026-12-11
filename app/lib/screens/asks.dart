@@ -77,18 +77,8 @@ class _AskCardState extends State<AskCard> {
     final p = context.p;
     final (icon, title) = askTitle(a);
     return Container(
-      // needs you: the accent as a hairline and as a glow that rises from the bottom edge
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: p.accent.withValues(alpha: .44)),
-        gradient: RadialGradient(
-          center: const Alignment(0, 1.7),
-          radius: 1.5,
-          colors: [Color.alphaBlend(p.accent.withValues(alpha: p.dark ? .22 : .14), p.surface), p.surface],
-          stops: const [0, .62],
-        ),
-        boxShadow: p.dark ? null : const [BoxShadow(color: Color(0x0F0A0A0C), blurRadius: 9, offset: Offset(0, 4))],
-      ),
+      // needs you: a soft card like any other. Only its icon carries the accent
+      decoration: softBox(p, r: 26),
       padding: const EdgeInsets.all(16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -148,11 +138,7 @@ class _AskCardState extends State<AskCard> {
         Container(
           constraints: const BoxConstraints(maxHeight: 130),
           width: double.infinity,
-          decoration: BoxDecoration(
-            color: p.code,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: p.line),
-          ),
+          decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(16)),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(12),
             child: Directionality(
@@ -280,9 +266,8 @@ class _AskCardState extends State<AskCard> {
                             width: double.infinity,
                             padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
                             decoration: BoxDecoration(
-                              color: _sel[_at].contains('${o['label']}') ? p.tint(p.accent) : p.fill,
-                              borderRadius: BorderRadius.circular(15),
-                              border: Border.all(color: _sel[_at].contains('${o['label']}') ? p.accent.withValues(alpha: .5) : Colors.transparent),
+                              color: _sel[_at].contains('${o['label']}') ? p.tint(p.accent) : p.soft,
+                              borderRadius: BorderRadius.circular(17),
                             ),
                             child: Row(
                               children: [
@@ -349,95 +334,289 @@ class _AskCardState extends State<AskCard> {
 
   // ---- designs ----
 
-  List<Widget> _design() {
-    final opts = asList(asMap(a.meta['design'])['options']);
-    return [
-      const SizedBox(height: 14),
-      SizedBox(
-        height: 300,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          itemCount: opts.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (c, i) => _DesignThumb(a, opts[i], onTap: () => _designs(i)),
-        ),
-      ),
-      const SizedBox(height: 14),
-      Row(
-        children: [
-          Expanded(
-            child: Btn(t('Look closer'), small: true, icon: LucideIcons.maximize2, onTap: () => _designs(0)),
-          ),
-          const SizedBox(width: 8),
-          Btn(t('Skip'), small: true, wide: false, kind: Kind.ghost, onTap: () => _reply('dismiss')),
+  List<Widget> _design() => [
+    const SizedBox(height: 14),
+    DesignPick(
+      asMap(a.meta['design']),
+      load: pcDesign(a.hub.pc),
+      onChoose: (letter, notes) => _reply(
+        'answer',
+        answers: [
+          {'choice': letter, 'notes': notes},
         ],
       ),
-    ];
-  }
-
-  Future<void> _designs(int i) => go(context, DesignScreen(a, i, reply: _reply), over: true);
+      onSkip: () => _reply('dismiss'),
+      skipLabel: t('Let it choose for me'),
+    ),
+  ];
 }
 
-class _DesignThumb extends StatelessWidget {
-  const _DesignThumb(this.a, this.o, {required this.onTap});
-  final Ask a;
-  final J o;
-  final VoidCallback onTap;
+/// Reads one screen of a design as HTML, from wherever the thread that made it runs.
+typedef DesignLoad = Future<String> Function(String path);
+
+/// A thread on a computer of yours: its screens come from that computer.
+DesignLoad pcDesign(Pc pc) =>
+    (path) async => '${asMap(await pc.get('/api/design/file?path=${Uri.encodeQueryComponent(path)}'))['html'] ?? ''}';
+
+/// The name an option goes by: its own, or its letter.
+String designName(J o) => '${o['name'] ?? ''}'.trim().isEmpty ? t('Design {}', '${o['letter'] ?? ''}') : '${o['name']}';
+
+/// Designs to choose between, on the card itself: every option is a live screen you can see at once, side by side.
+/// A tap picks it, the corner key opens it full size to try, and a note can go with the choice ("A's colours with
+/// B's layout"). The same card serves a thread and a task Rafiq sent, so a choice looks the same wherever it is asked.
+class DesignPick extends StatefulWidget {
+  const DesignPick(this.design, {super.key, required this.load, required this.onChoose, this.onSkip, this.skipLabel, this.ink});
+  final J design;
+  final DesignLoad load;
+
+  /// The letter chosen (empty: none of them, make new options) and the note that goes with it.
+  final void Function(String letter, String notes) onChoose;
+  final VoidCallback? onSkip;
+  final String? skipLabel;
+
+  /// The colour a picked option is ringed with: the accent, or Rafiq's own in his chat.
+  final Color? ink;
+  @override
+  State<DesignPick> createState() => _DesignPickState();
+}
+
+class _DesignPickState extends State<DesignPick> {
+  String _pick = '';
+  final _notes = TextEditingController();
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  void _open(int i) => go(
+    context,
+    DesignScreen(
+      widget.design,
+      i,
+      load: widget.load,
+      notes: _notes.text.trim(),
+      onChoose: widget.onChoose,
+    ),
+    over: true,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final p = context.p;
-    final s = asList(o['screens']).firstOrNull ?? const {};
-    final wide = '${s['device']}' == 'desktop' || ((s['width'] as num?) ?? 390) > 700;
-    return Press(
-      onTap: onTap,
-      child: SizedBox(
-        width: wide ? 250 : 150,
+    final p = context.p, ink = widget.ink ?? p.accent;
+    final opts = asList(widget.design['options']);
+    if (opts.isEmpty) return const SizedBox.shrink();
+    final first = asList(opts.first['screens']).firstOrNull ?? const <String, dynamic>{};
+    final wide = '${first['device']}' == 'desktop' || ((first['width'] as num?) ?? 390) > 700;
+
+    Widget tile(int i) {
+      final o = opts[i], l = '${o['letter'] ?? ''}', on = _pick == l;
+      final s = asList(o['screens']).firstOrNull ?? const <String, dynamic>{};
+      final more = asList(o['screens']).length - 1;
+      return Press(
+        onTap: () => setState(() => _pick = on ? '' : l),
+        scale: .97,
+        dim: false,
+        label: designName(o),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: Container(
-                width: double.infinity,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: p.line),
-                ),
-                child: IgnorePointer(child: DesignView(a.hub.pc, s)),
+            AspectRatio(
+              aspectRatio: wide ? 16 / 10 : 9 / 16,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedContainer(
+                    duration: med,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: on ? ink : p.line, width: on ? 2.5 : 1),
+                    ),
+                    child: IgnorePointer(child: DesignView(widget.load, s)),
+                  ),
+                  // open it full size and try it
+                  PositionedDirectional(
+                    top: 6,
+                    end: 6,
+                    child: Press(
+                      onTap: () => _open(i),
+                      label: t('Open it full size'),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: const BoxDecoration(color: Color(0x8C000000), shape: BoxShape.circle),
+                        child: const Icon(LucideIcons.maximize2, size: 14, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  if (more > 0)
+                    PositionedDirectional(
+                      bottom: 7,
+                      end: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(color: const Color(0x8C000000), borderRadius: BorderRadius.circular(9)),
+                        child: Text('+$more', textDirection: TextDirection.ltr, style: T.tiny.copyWith(color: Colors.white, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 8),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${o['letter']}',
-                  style: T.label.copyWith(color: p.accent, fontWeight: FontWeight.w700),
+                AnimatedContainer(
+                  duration: med,
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: on ? ink : (p.dark ? p.fill2 : p.surface), shape: BoxShape.circle),
+                  child: on
+                      ? Icon(LucideIcons.check, size: 13, color: ink.computeLuminance() > .42 ? const Color(0xFF101010) : Colors.white)
+                      : Text(l, style: T.tiny.copyWith(color: p.text, fontWeight: FontWeight.w700)),
                 ),
                 const SizedBox(width: 7),
                 Expanded(
-                  child: Text(
-                    '${o['name']}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: T.label.copyWith(color: p.text),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(designName(o), maxLines: wide ? 1 : 2, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600, fontSize: wide ? null : 13, height: 1.25)),
                   ),
                 ),
               ],
             ),
+            if (wide && '${o['summary'] ?? ''}'.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text('${o['summary']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text3)),
+              ),
           ],
         ),
+      );
+    }
+
+    // phone screens stand side by side (up to three fit; more slide); wide ones go one under the other
+    final Widget tiles = wide
+        ? Column(
+            children: [
+              for (var i = 0; i < opts.length; i++) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 14), child: tile(i)),
+            ],
+          )
+        : opts.length <= 3
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < opts.length; i++) ...[if (i > 0) const SizedBox(width: 9), Expanded(child: tile(i))],
+            ],
+          )
+        : SizedBox(
+            height: 250,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              itemCount: opts.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 9),
+              itemBuilder: (c, i) => SizedBox(width: 116, child: tile(i)),
+            ),
+          );
+
+    Widget key(String text, VoidCallback? onTap, {bool main = false}) => Opacity(
+      opacity: onTap == null ? .4 : 1,
+      child: Press(
+        onTap: onTap,
+        scale: .97,
+        label: text,
+        child: Container(
+          height: 46,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(color: main ? p.inv : (p.dark ? p.fill2 : p.surface), borderRadius: BorderRadius.circular(23)),
+          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: main ? p.onInv : p.text, fontWeight: FontWeight.w600, fontSize: 15)),
+        ),
       ),
+    );
+    final picked = opts.where((o) => '${o['letter']}' == _pick).firstOrNull;
+    final sub = '${picked?['summary'] ?? ''}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        tiles,
+        // what the picked one is, in its own words
+        AnimatedSize(
+          duration: med,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !wide && sub.isNotEmpty
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(sub, maxLines: 3, overflow: TextOverflow.ellipsis, textDirection: isRtl(sub) ? TextDirection.rtl : TextDirection.ltr, style: T.small.copyWith(color: p.text2, height: 1.4)),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          decoration: BoxDecoration(color: p.dark ? p.fill2 : p.surface, borderRadius: BorderRadius.circular(20)),
+          child: TextField(
+            controller: _notes,
+            minLines: 1,
+            maxLines: 4,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.newline,
+            cursorColor: ink,
+            style: T.sub.copyWith(color: p.text),
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              hintText: t("A note, or a mix: A's colours with B's layout"),
+              hintStyle: T.sub.copyWith(color: p.text3),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: key(t('New options'), () => widget.onChoose('', _notes.text.trim()))),
+            const SizedBox(width: 8),
+            Expanded(
+              child: key(
+                _pick.isEmpty ? t('Choose one') : (_notes.text.trim().isEmpty ? t('Choose {}', _pick) : t('Choose {} with my note', _pick)),
+                _pick.isEmpty ? null : () => widget.onChoose(_pick, _notes.text.trim()),
+                main: true,
+              ),
+            ),
+          ],
+        ),
+        if (widget.onSkip != null)
+          Center(
+            child: Press(
+              onTap: widget.onSkip,
+              label: widget.skipLabel ?? t('Skip'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
+                child: Text(widget.skipLabel ?? t('Skip'), style: T.small.copyWith(color: p.text3, fontWeight: FontWeight.w500)),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
 
 /// One screen of a design, drawn at its own size and fitted to the space.
 class DesignView extends StatefulWidget {
-  const DesignView(this.pc, this.screen, {super.key});
-  final Pc pc;
+  const DesignView(this.load, this.screen, {super.key});
+  final DesignLoad load;
   final J screen;
+
+  /// Where there is no web view to draw with (a test), what stands in for a screen.
+  static Widget Function(J screen)? stub;
   @override
   State<DesignView> createState() => _DesignViewState();
 }
@@ -452,13 +631,13 @@ class _DesignViewState extends State<DesignView> {
   @override
   void initState() {
     super.initState();
-    _load();
+    if (DesignView.stub == null) _load();
   }
 
   @override
   void didUpdateWidget(DesignView old) {
     super.didUpdateWidget(old);
-    if (old.screen['path'] != widget.screen['path']) _load();
+    if (DesignView.stub == null && old.screen['path'] != widget.screen['path']) _load();
   }
 
   Future<void> _load() async {
@@ -467,7 +646,7 @@ class _DesignViewState extends State<DesignView> {
       _error = null;
     });
     try {
-      var html = '${asMap(await widget.pc.get('/api/design/file?path=${Uri.encodeQueryComponent('${widget.screen['path']}')}'))['html'] ?? ''}';
+      var html = await widget.load('${widget.screen['path']}');
       final w = (widget.screen['width'] as num?)?.toInt() ?? 390;
       html = html.replaceAll(RegExp(r'<meta[^>]+viewport[^>]*>', caseSensitive: false), '');
       final meta = '<meta name="viewport" content="width=$w">';
@@ -482,7 +661,9 @@ class _DesignViewState extends State<DesignView> {
   }
 
   @override
-  Widget build(BuildContext context) => _error != null
+  Widget build(BuildContext context) => DesignView.stub != null
+      ? DesignView.stub!(widget.screen)
+      : _error != null
       ? Center(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -503,10 +684,14 @@ class _DesignViewState extends State<DesignView> {
 }
 
 class DesignScreen extends StatefulWidget {
-  const DesignScreen(this.ask, this.at, {super.key, required this.reply});
-  final Ask ask;
+  const DesignScreen(this.design, this.at, {super.key, required this.load, required this.onChoose, this.notes = ''});
+  final J design;
   final int at;
-  final Future<void> Function(String decision, {String? message, List<J>? answers}) reply;
+  final DesignLoad load;
+  final void Function(String letter, String notes) onChoose;
+
+  /// A note already written on the card: it comes along, to be finished here.
+  final String notes;
   @override
   State<DesignScreen> createState() => _DesignScreenState();
 }
@@ -526,26 +711,20 @@ class _DesignScreenState extends State<DesignScreen> {
     final notes = await askText(
       context,
       choice.isEmpty ? t('What should change?') : t('Anything to change in {}?', choice),
+      value: widget.notes,
       lines: 3,
       hint: choice.isEmpty ? '' : t('Optional'),
       action: choice.isEmpty ? t('Make new options') : t('Use {}', choice),
     );
     if (notes == null || !mounted) return;
     Navigator.pop(context);
-    unawaited(
-      widget.reply(
-        'answer',
-        answers: [
-          {'choice': choice, 'notes': notes},
-        ],
-      ),
-    );
+    widget.onChoose(choice, notes);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final opts = asList(asMap(widget.ask.meta['design'])['options']);
+    final opts = asList(widget.design['options']);
     final o = opts[_at];
     final screens = asList(o['screens']);
     final s = screens.isEmpty ? const <String, dynamic>{} : screens[_screen.clamp(0, screens.length - 1)];
@@ -579,7 +758,7 @@ class _DesignScreenState extends State<DesignScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('${o['name']}', style: T.h1.copyWith(color: p.text)),
+                  Text(designName(o), style: T.h1.copyWith(color: p.text)),
                   if ('${o['summary'] ?? ''}'.isNotEmpty)
                     Text(
                       '${o['summary']}',
@@ -611,7 +790,7 @@ class _DesignScreenState extends State<DesignScreen> {
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(color: p.line),
                   ),
-                  child: DesignView(widget.ask.hub.pc, s, key: ValueKey('${s['path']}')),
+                  child: DesignView(widget.load, s, key: ValueKey('${s['path']}')),
                 ),
               ),
             ),

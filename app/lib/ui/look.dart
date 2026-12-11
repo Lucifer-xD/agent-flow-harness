@@ -53,9 +53,23 @@ class Pal {
   Color get line2 => dark ? const Color(0x24FFFFFF) : const Color(0x290A0A0C);
   Color get hi => dark ? const Color(0x1FFFFFFF) : const Color(0xFFFFFFFF);
 
+  /// A soft card: one step off whatever it lies on (the page, a sheet, another card), so it needs no outline.
+  Color get card => dark ? const Color(0x12FFFFFF) : const Color(0x0D0A0A0C);
+
+  /// Softer than a key and a step off a card: a quiet button, the track of a switch, the square behind an icon.
+  Color get soft => dark ? const Color(0x1FFFFFFF) : const Color(0x170A0A0C);
+
   /// The same palette around another accent (a place with a colour of its own, like the agent's).
   Pal withAccent(Color a) =>
       Pal(dark: dark, bg: bg, surface: surface, raised: raised, fill: fill, fill2: fill2, line: line, text: text, text2: text2, text3: text3, accent: a, good: good, warn: warn, bad: bad);
+
+  /// The same palette for words that sit on a colour of their own (a message bubble in a colour the user gave).
+  Pal on(Color c) {
+    final ink = c.computeLuminance() > .42 ? const Color(0xFF14130F) : const Color(0xFFFFFFFF);
+    return Pal(dark: dark, bg: bg, surface: surface, raised: raised, fill: ink.withValues(alpha: .12), fill2: ink.withValues(alpha: .18), line: ink.withValues(alpha: .16),
+        text: ink, text2: ink.withValues(alpha: .78), text3: ink.withValues(alpha: .6), accent: ink, good: good, warn: warn, bad: bad);
+  }
+
   Color get onInv => dark ? const Color(0xFF0C0C0E) : const Color(0xFFFFFFFF);
   Color get onAccent => accent.computeLuminance() > .45 ? const Color(0xFF141416) : const Color(0xFFFFFFFF);
   Color get code => dark ? Color.lerp(bg, surface, .75)! : const Color(0xFFFAFAF8);
@@ -135,7 +149,11 @@ class Pal {
   int get hashCode => Object.hash(dark, bg, surface, accent, text);
 }
 
-/// AFH One's card: a fill, a hairline, and a line of light along the top edge (a soft shadow instead, in light).
+/// AFH One's card since phone 2.26: a soft fill with a wide radius and no outline, in the spirit of Rafiq's chat.
+BoxDecoration softBox(Pal p, {double r = 24, Color? color}) => BoxDecoration(color: color ?? p.card, borderRadius: BorderRadius.circular(r));
+
+/// What floats over a page (Rafiq's round keys, his box, the bars): a fill, a hairline, and a line of light along the
+/// top edge (a soft shadow instead, in light).
 class GlassBox extends Decoration {
   const GlassBox(this.pal, {this.r = 22, this.color, this.edge, this.lift = false});
   final Pal pal;

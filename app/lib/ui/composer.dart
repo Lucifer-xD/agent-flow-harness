@@ -214,11 +214,7 @@ class _ComposerState extends State<Composer> {
                   constraints: const BoxConstraints(maxHeight: 250),
                   margin: const EdgeInsets.only(bottom: 8),
                   clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    color: p.raised,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: p.line),
-                  ),
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(24)),
                   child: ListView(
                     shrinkWrap: true,
                     padding: const EdgeInsets.symmetric(vertical: 5),
@@ -252,10 +248,11 @@ class _ComposerState extends State<Composer> {
               child: AnimatedContainer(
                 duration: med,
                 constraints: const BoxConstraints(minHeight: 50),
+                // the box: a soft field with no outline; a ring only while you write in it
                 decoration: BoxDecoration(
-                  color: p.surface,
+                  color: p.card,
                   borderRadius: BorderRadius.circular(25),
-                  border: Border.all(color: _f.hasFocus ? (p.dark ? const Color(0x3DFFFFFF) : const Color(0x33000000)) : p.line),
+                  border: Border.all(color: _f.hasFocus ? p.line2 : Colors.transparent),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -386,7 +383,7 @@ class CChip extends StatelessWidget {
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: on ? BoxDecoration(color: p.tint(p.accent), borderRadius: BorderRadius.circular(16)) : GlassBox(p, r: 16),
+        decoration: on ? BoxDecoration(color: p.tint(p.accent), borderRadius: BorderRadius.circular(16)) : softBox(p, r: 16, color: p.soft),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -530,6 +530,16 @@ def pending_permissions(sid: str):
     return [r.to_dict() for r in engine.pending.values() if r.session_id == sid]
 
 
+@app.get("/api/permissions/{rid}")
+def permission_here(rid: str):
+    """Is request `rid` one this AFH is waiting on? Rafiq's page asks, to answer a session's step right here when
+    the session runs on this very computer."""
+    req = engine.pending.get(rid)
+    if not req:
+        raise KeyError(rid)
+    return req.to_dict()
+
+
 @app.post("/api/sessions/{sid}/permissions/{rid}")
 async def reply_permission(sid: str, rid: str, body: dict = Body(...)):
     req = engine.pending.get(rid)
@@ -2911,6 +2921,25 @@ def peer_task_stop(sid: str, request: Request):
     from .engine import peers
 
     return peers.task_stop(engine, _peer(request), sid)
+
+
+@app.post("/api/peer/tasks/{sid}/answer")
+def peer_task_answer(sid: str, request: Request, body: dict = Body(default={})):
+    """The user's answer to the question or the design choice this task waits on, brought by the computer that sent it."""
+    from .engine import peers
+
+    try:
+        return peers.task_answer(engine, _peer(request), sid, str(body.get("rid") or ""), body)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@app.get("/api/peer/tasks/{sid}/file")
+def peer_task_file(sid: str, path: str, request: Request):
+    """A screen of the designs this task is asking about, for the card where its user is talking."""
+    from .engine import peers
+
+    return peers.task_file(engine, _peer(request), sid, path)
 
 
 # ---- events -----------------------------------------------------------------------

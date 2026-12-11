@@ -13,6 +13,7 @@ import 'package:afh_app/core/store.dart';
 import 'package:afh_app/core/sync.dart';
 import 'package:afh_app/core/vault_kinds.dart';
 import 'package:afh_app/screens/account.dart';
+import 'package:afh_app/screens/asks.dart' show DesignView;
 import 'package:afh_app/screens/assistants.dart';
 import 'package:afh_app/screens/chat.dart';
 import 'package:afh_app/screens/welcome.dart';
@@ -372,6 +373,76 @@ void main() {
     seedDay();
     await shot(tester, 'rafiq-thread', () => const RafiqScreen());
   });
+
+  // the small rows between the messages (a task that waits, what you answered, a lesson, a note), a message with a
+  // long path inside an Arabic sentence, and the messages in colours given by their code
+  for (final own in [false, true]) {
+    testWidgets('rafiq-notes${own ? '-own' : ''}', (tester) async {
+      seed();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (own) Rafiq.i.view['profile'] = {...asMap(Rafiq.i.view['profile']), 'look': {...asMap(asMap(Rafiq.i.view['profile'])['look']), 'mine': '#d97757', 'reply': '#1f2a44'}};
+      Rafiq.i.view['messages'] = [
+        {'id': 'u1', 'role': 'user', 'text': 'اعملي صفحة دخول متحركة', 'at': now - 600000, 'seen': now - 590000, 'react': '👍'},
+        {'id': 'n1', 'role': 'note', 'kind': 'task', 'text': 'x', 'at': now - 500000, 'task': {'id': 't1', 'title': 'Design Login Mockups', 'state': 'waiting', 'wants': 'design'}},
+        {'id': 'n2', 'role': 'note', 'kind': 'task', 'text': 'x', 'at': now - 400000, 'task': {'id': 't1', 'title': 'Design Login Mockups', 'state': 'answered', 'said': {'kind': 'design', 'letter': 'B', 'name': 'Northern Night', 'notes': 'الزراير أكبر'}}},
+        {'id': 'n3', 'role': 'note', 'kind': 'task', 'text': 'x', 'at': now - 300000, 'task': {'id': 't1', 'title': 'Design Login Mockups', 'state': 'done'}},
+        {'id': 'n4', 'role': 'note', 'kind': 'lesson', 'text': 'Lesson · تحقق من كل معيار تسليم صراحةً مع دليل تشغيل أو معاينة فعلية قبل الإبلاغ عن الاكتمال.', 'at': now - 200000},
+        {'id': 'n5', 'role': 'note', 'kind': 'memory', 'text': 'Noted · Preference: يفضّل أن تكون فقاعات رسائله باللون #D97757.', 'at': now - 150000},
+        {'id': 'a1', 'role': 'agent', 'text': 'الصفحة جاهزة ومبنية على التصميم B اللي اخترته.\n\nتقدر تفتحها من `C:\\Projects\\Animated Login Page\\index.html` على الكمبيوتر، ولونها الأساسي `#D97757`.', 'at': now - 100000},
+      ];
+      await shot(tester, 'rafiq-notes${own ? '-own' : ''}', () => const RafiqScreen(page: 0));
+    });
+  }
+
+  // a task he sent stopped to ask: its designs (or its questions) are chosen in his chat, not in that session
+  for (final what in ['design', 'wide', 'questions']) {
+    testWidgets('rafiq-pick-$what', (tester) async {
+      seed();
+      seedDay();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      Rafiq.i.view['jobs'] = [];
+      J screen(String name, int tone) => {'name': name, 'path': '/tmp/$name.html', 'device': what == 'wide' ? 'desktop' : 'phone', 'width': what == 'wide' ? 1280 : 390, 'tone': tone};
+      final ask = what == 'questions'
+          ? {'id': 'r9', 'action': 'question', 'questions': [
+              {'question': 'الصفحة تتفتح على إيه؟', 'options': [
+                {'label': 'رقم الموبايل', 'description': 'كود بيوصل في رسالة'},
+                {'label': 'الإيميل وكلمة السر'},
+                {'label': 'الاتنين'},
+              ]},
+            ]}
+          : {'id': 'r9', 'action': 'design', 'design': {'title': 'Login page', 'platform': what == 'wide' ? 'web' : 'mobile', 'options': [
+              {'letter': 'A', 'name': 'Warm Paper', 'summary': 'ورق دافي وخط سيريف، هادي وواضح.', 'screens': [screen('a1', 0), screen('a2', 0)]},
+              {'letter': 'B', 'name': 'Northern Night', 'summary': 'ليل أزرق غامق مع حركة شفق خفيفة ورا الفورم.', 'screens': [screen('b1', 1)]},
+              {'letter': 'C', 'name': 'Candy Pop', 'summary': 'ألوان فاقعة وزراير كبيرة مدورة.', 'screens': [screen('c1', 2), screen('c2', 2), screen('c3', 2)]},
+            ]}};
+      Rafiq.i.view['board'] = {...asMap(Rafiq.i.view['board']), 'queue': [
+        {'id': 'job:j7', 'kind': 'session', 'job': 'j7', 'title': 'Design Login Mockups', 'where': 'My PC', 'since': now - 240000, 'asks': [ask]},
+      ]};
+      Rafiq.i.view['messages'] = [
+        {'id': 'u1', 'role': 'user', 'text': 'اعملي صفحة دخول متحركة', 'at': now - 600000, 'seen': now - 590000},
+        {'id': 'a1', 'role': 'agent', 'text': 'بعتّها لجلسة على الكمبيوتر، ورجعتلك بتلات اتجاهات. اختار اللي يعجبك من هنا.', 'at': now - 250000},
+      ];
+      const tones = [(Color(0xFFF3EBDD), Color(0xFF8A5A2B)), (Color(0xFF0E1B33), Color(0xFF63E6C8)), (Color(0xFFFFE4F1), Color(0xFFFF4D8D))];
+      DesignView.stub = (s) {
+        final (bg, ink) = tones[(s['tone'] as int) % 3];
+        return Container(
+          color: bg,
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(width: 26, height: 26, decoration: BoxDecoration(color: ink, shape: BoxShape.circle)),
+              const SizedBox(height: 10),
+              for (final w in [.8, .8]) Container(margin: const EdgeInsets.only(bottom: 6), height: 12, width: 200 * w, decoration: BoxDecoration(color: ink.withValues(alpha: .18), borderRadius: BorderRadius.circular(6))),
+              Container(height: 14, width: 160, decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(7))),
+            ],
+          ),
+        );
+      };
+      addTearDown(() => DesignView.stub = null);
+      await shot(tester, 'rafiq-pick-$what', () => const RafiqScreen(page: 0), then: what == 'questions' ? null : () => tester.tap(find.text('Northern Night')));
+    });
+  }
 
   testWidgets('rafiq-officepage', (tester) async {
     seed();

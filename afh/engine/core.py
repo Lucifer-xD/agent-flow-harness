@@ -632,7 +632,7 @@ class Engine:
 
                 tools.append(AgentTool(self))
             if origin == "agent":  # the personal agent keeps its own timetable (reminders, jobs that come back) and its own face
-                from .peers import IdentityTool, RoutineTool
+                from .peers import IdentityTool, MeTool, RoutineTool
                 from .triggers import TriggerTool
 
                 from .manage import AfhTool
@@ -644,6 +644,7 @@ class Engine:
                 tools.append(IdentityTool(self))
                 tools.append(VaultTool(self))  # what the user hands it in the chat goes into its vault, and out of the conversation
                 tools.append(AfhTool(self))  # AFH itself is its to run: settings, providers, sign-ins, here and on the user's computers
+                tools.append(MeTool(self))  # and what is its own rather than AFH's: one place that shows it all (peers.me_view)
                 tools.append(PeopleTool(self))  # other people's agents the user connected it with (people.py)
             if origin != "agent":  # every thread keeps secrets in the vault and uses them by reference (Rafiq's is added above)
                 from .vault import VaultTool

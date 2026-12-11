@@ -37,7 +37,7 @@ log = logging.getLogger("afh.desk")
 
 HOLD = 25.0  # seconds Rafiq keeps a computer's question open when it has nothing for it
 ONLINE = 45.0  # a computer that asked within this many seconds is online
-OPS = ("start", "message", "stop", "pause", "resume", "afh")
+OPS = ("start", "message", "stop", "pause", "resume", "answer", "afh")
 
 # ---- Rafiq's side ------------------------------------------------------------------------------------
 
@@ -310,6 +310,12 @@ async def _do(engine: "Engine", cmd: dict) -> None:
 
         _answers[tid] = await manage.handle(engine, cmd)
         return
+    if op == "file":  # a screen of the designs one of Rafiq's tasks is asking about, for the card in his chat
+        try:
+            _answers[tid] = {"status": 200, "body": peers.task_file(engine, PEER, _ids.get(str(cmd.get("task") or "")) or "", str(cmd.get("path") or ""))}
+        except (KeyError, OSError):
+            _answers[tid] = {"status": 404, "body": {"error": "No such screen"}}
+        return
     try:
         if op == "start":
             v = await peers.start_task(engine, {**PEER, "name": str(cmd.get("from") or "Rafiq")[:40]},
@@ -323,6 +329,9 @@ async def _do(engine: "Engine", cmd: dict) -> None:
             return
         if op == "message":
             await peers.task_message(engine, PEER, sid, str(cmd.get("text") or ""), cmd.get("model"), cmd.get("effort"), cmd.get("lesson"))
+        elif op == "answer":  # what the user chose on the card in Rafiq's chat
+            a = cmd.get("answer") if isinstance(cmd.get("answer"), dict) else {}
+            peers.task_answer(engine, PEER, sid, str(a.get("rid") or ""), a)
         elif op == "stop":
             peers.task_stop(engine, PEER, sid)
         elif op == "pause":

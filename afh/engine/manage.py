@@ -34,7 +34,8 @@ DENY: list[tuple[str, str]] = [
     (r"^/api/remote", "Remote control's password and devices are the user's own to set, on that computer."),
     (r"^/api/cloud", "The account, and what this computer takes from the others, are the user's own switches on that computer."),
     (r"^/api/developer", "Developer API keys are made by the user on that computer: the key would land in this conversation."),
-    (r"^/api/agent/desk$|^/api/agent/chat/(send|reset|answer)|^/api/peer/", "That is your own conversation and line, not AFH's settings."),
+    (r"^/api/agent/desk$|^/api/agent/chat|^/api/agent/call|^/api/peer/", "That is yours, not AFH's: your own conversation, line and settings. "
+     "`me` shows what is yours and the tool that changes each thing (identity for your name, face and colours)."),
     (r"^/api/v1/", "That runs a model. Hand work to a session with the agent tool instead."),
 ]
 
@@ -61,10 +62,23 @@ def _routes() -> list[tuple[str, str, str]]:
     return sorted(out, key=lambda t: (t[1], t[0]))
 
 
+# Words for things that are Rafiq's own: looked for in AFH's API, they are answered with where they really live.
+OWN_WORDS = {"telegram": "Your Telegram line is yours, not AFH's", "bot": "Your Telegram line (the user's bot) is yours, not AFH's",
+             "bubble": "The colours of this chat are yours, not AFH's", "avatar": "Your face is yours, not AFH's", "face": "Your face is yours, not AFH's",
+             "routine": "Routines are yours (the routine tool)", "reminder": "Reminders are your routines (the routine tool)",
+             "trigger": "Triggers are yours (the trigger tool)", "vault": "The vault is yours (the vault tool)",
+             "quiet": "Quiet hours are yours", "brief": "The morning brief is yours", "personality": "How you talk is yours",
+             "rafiq": "That is you, not AFH"}
+
+
 def guide(find: str = "") -> str:
     """The API as Rafiq reads it: every endpoint with a word (or words) in its path or description, or the list of areas."""
     rows = _routes()
     words = [w for w in str(find or "").lower().split() if w]
+    own = next((why for w in words for k, why in OWN_WORDS.items() if k in w), "")
+    if own:
+        return (f"{own}: it is not in AFH's API. Call the `me` tool with `show`: it lists everything that is yours, its value now, and the "
+                "tool that changes it. AFH's API holds only the coding app's own things (its window, threads, providers, models, plugins).")
     if not words:
         areas: dict[str, int] = {}
         for _, path, _ in rows:
@@ -181,6 +195,10 @@ class AfhTool:
     spec = ToolSpec(
         name="afh",
         description=(
+            "AFH is the coding app, a different thing from you. What is yours (your name, face and colours, the colours of the messages "
+            "in your chat, your own model, your Telegram line, your memory, routines, triggers and vault) is NOT here: the `me` tool "
+            "shows those. Before you change a colour, a theme, a model or a notification here, be sure the user meant AFH's and not "
+            "yours.\n"
             "Run AFH itself the way the user does from its screens: its settings, providers and API keys, sign-ins, models and defaults, "
             "plugins, skills, MCP servers, connectors, projects, schedules, sessions. Everything those screens do goes through AFH's "
             "local API, and this tool calls it: on the machine you live on (`to` left out, or \"here\"), or on one of the user's "

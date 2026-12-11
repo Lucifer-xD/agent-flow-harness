@@ -23,6 +23,7 @@
 // Nothing loops while it is idle: every motion is a spring that comes to rest, and loops run only while it works.
 
 import { api, native } from "./api.js";
+import { designFrom, designName, designSub, frame as mockFrame, openViewer } from "./design.js";
 import { createDevice } from "./device.js";
 import { dictate, intoBox } from "./dictate.js";
 import { fileIcon } from "./fileicons.js";
@@ -52,7 +53,7 @@ const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["
 
 // ---- the Look (the same keys and defaults as peers.LOOK) ----
 const LOOK = { body: "#3fcf8e", body2: "#1f9d6b", face: "plate", eyes: "pill", mouth: "smile", extra: "tuft", shape: "pebble", kind: "box", wear: "none",
-  wear2: "#ff4d5e", persona: "cheerful", preset: "", accent: "", tint: "soft",
+  wear2: "#ff4d5e", persona: "cheerful", preset: "", accent: "", mine: "", reply: "", tint: "soft",
   bubbles: "round", talk: "bubbles", work: "hide", text: "m", hero: "big", window: "right", motion: "full", met: false, avatar: "", character: "" };
 const DEFAULT_NAME = "Rafiq"; // peers.DEFAULT_NAME: Arabic for a companion on the road
 // two flat tones each: the body and the shade down its side
@@ -182,7 +183,15 @@ function paintVars(node, L) {
   node.style.setProperty("--on", inkOn(L.body));
   node.style.setProperty("--ac", accent);
   node.style.setProperty("--ac-ink", inkOn(accent));
+  // the messages' own colours, when the user (or Rafiq, asked) gave them one by its code
+  for (const [key, v, ink] of [["mine", "--mine", "--mine-ink"], ["reply", "--reply", "--reply-ink"]]) {
+    if (L[key]) { node.style.setProperty(v, L[key]); node.style.setProperty(ink, inkOn(L[key])); }
+    else { node.style.removeProperty(v); node.style.removeProperty(ink); }
+  }
+  if (node.dataset) node.dataset.reply = L.reply ? "1" : "";
 }
+/** A colour as it is kept (#rrggbb) from what was typed: with or without the #, three digits, any case; "" when it is not one. */
+const hexOf = (v) => { let s = String(v || "").trim().replace(/^#/, ""); if (/^[0-9a-f]{3}$/i.test(s)) s = [...s].map((c) => c + c).join(""); return /^[0-9a-f]{6}$/i.test(s) ? "#" + s.toLowerCase() : ""; };
 
 // ---- the face: one flat shape in its colour, a second tone down one side, and a dark visor with two eyes ----
 // No gradients and no shine: it has to read at 24 px beside a message and at 128 px on the Look page alike.
@@ -433,12 +442,17 @@ function paintButton(p) {
 }
 
 /** What it just wrote, in a bubble over its head in the sidebar. False when the button is out of sight. */
-function psst(text) {
+export function psst(text) {
   const r = btnEl()?.getBoundingClientRect();
   if (!r || !r.width || r.right <= 0 || r.bottom <= 0 || r.top >= innerHeight) return false;
   hidePsst();
-  const n = el("button.rq-psst", { type: "button", dir: "auto", on: { click: () => { hidePsst(); openAgent(lastCtx, { view: "chat" }); } } }, text.length > 96 ? text.slice(0, 94) + "…" : text);
-  Object.assign(n.style, { left: r.left + 24 + "px", bottom: innerHeight - r.top + 9 + "px", maxWidth: Math.max(190, r.width - 28) + "px" });
+  const n = el("button.rq-psst", { type: "button", on: { click: () => { hidePsst(); openAgent(lastCtx, { view: "chat" }); } } },
+    el("b", over?.name || "Rafiq"), el("span", { dir: "auto" }, text.length > 150 ? text.slice(0, 148) + "…" : text));
+  // beside him, never above: he sits at the top of the list, and there is no room over his head
+  const rtl = document.documentElement.dir === "rtl", seat = (btnEl().closest(".sb-agent") || btnEl()).getBoundingClientRect();
+  const wide = Math.min(340, innerWidth - 32), room = rtl ? seat.left - 14 : innerWidth - seat.right - 14;
+  if (room >= 220) Object.assign(n.style, { top: Math.max(8, seat.top + 6) + "px", [rtl ? "right" : "left"]: (rtl ? innerWidth - seat.left : seat.right) + 12 + "px", maxWidth: Math.min(wide, room) + "px" });
+  else { n.classList.add("under"); Object.assign(n.style, { top: seat.bottom + 8 + "px", left: Math.max(8, seat.left) + "px", maxWidth: Math.max(200, Math.min(wide, seat.width)) + "px" }); }
   document.body.append(n);
   psstEl = n;
   requestAnimationFrame(() => n.classList.add("on"));
@@ -1959,7 +1973,24 @@ export function openAgent(ctx, opts = {}) {
     }
     if (b.role === "note" && b.kind === "people") return el("div.ac-note.people", { title: "Between your agent and another person's: the whole conversation is on the People page" }, el("span", vico("people"), el("span", { dir: "auto" }, b.text)));
     if (b.role === "note" && b.kind === "memory") return el("div.ac-note.memory", { title: "Kept in its memory: see it, fix it or remove it on the Memory page" }, el("span", vico("pin"), el("span", { dir: "auto" }, datesLtr(b.text))));
-    if (b.role === "note" && b.kind === "lesson") return el("div.ac-note.lesson", { title: "Kept in that project's book of lessons: every later session there reads it" }, el("span", ico("book"), b.text));
+    if (b.role === "note" && b.kind === "lesson") return el("div.du-lesson", { title: "Kept in that project's book of lessons: every later session there reads it" },
+      el("i", { html: icon("book") }), el("span", el("small", "Lesson kept for this project"), el("p", { dir: "auto" }, String(b.text || "").replace(/^Lesson\s*·\s*/, ""))));
+    if (b.role === "note" && b.kind === "task") {
+      // one of a sent task's marks. That it came back is already said by its own mark, with the time
+      const t = b.task || {};
+      if (!["waiting", "answered"].includes(t.state)) return el("i.du-gone", { hidden: true });
+      const said = t.state === "answered", s = t.said || {};
+      const wants = { design: "brought designs for you to choose from", question: "has a question for you", step: "needs your yes for a step" }[t.wants] || "is waiting for your answer";
+      // what you answered, said in parts so each reads in the interface's language and yours stays as you wrote it
+      const mine = s.kind === "design" ? [el("span", `You chose design ${s.letter}`), s.name ? el("span", { dir: "auto" }, ` · ${s.name}`) : null, s.notes ? el("q", { dir: "auto" }, s.notes) : null]
+        : s.kind === "new" ? [el("span", "You asked for new options"), s.notes ? el("q", { dir: "auto" }, s.notes) : null]
+        : s.kind === "dismiss" ? [el("span", "You left the choice to the session")]
+        : s.kind === "question" ? [el("span", "You answered"), el("span", { dir: "auto" }, `: ${(s.answers || []).join(" · ") || "…"}`)]
+        : [el("span", { dir: "auto" }, `You ${t.words || "answered"}`)];
+      return el(`button.du-thread.${said ? "said" : "ask"}`, { type: "button", title: t.id ? "See this task" : "", on: { click: () => t.id && openTask(t.id) } },
+        el("u"), el("i", { html: said ? SVGS.tick : SVGS.tasks }), el("b", said ? mine : [el("span", { dir: "auto" }, t.title || "A session")]),
+        el("small", said ? clock(b.at) : `${wants} ${clock(b.at)}`));
+    }
     if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" || b.kind === "brief" ? "sun" : b.kind === "routine" ? "clock" : b.kind === "health" ? "alert" : "info"), b.text));
     if (b.role === "user") {
       const files = (b.files || []).filter((f) => f && (f.path || f.name));
@@ -2111,8 +2142,11 @@ export function openAgent(ctx, opts = {}) {
         el("small", "Give it one: your ChatGPT plan (OpenAI's official sign-in), or a free model."),
         el("div.ac-ask-foot", el("button.ac-go", { type: "button", on: { click: () => setView("brain") } }, "Choose a model")))))
       : null;
+    const asking = (chat?.board?.queue || []).filter((x) => x.kind === "session");
     tail.replaceChildren(
       ...waits.map((w, i) => el(`div.ac-msg.agent.rise${i === waits.length - 1 ? ".tail" : ""}`, el("div.ac-mbody", waitingCard(w)))),
+      // a session he started stopped to ask: its question, or its designs, come here so you answer without leaving him
+      ...asking.map((x) => el("div.ac-msg.agent.rise", el("div.ac-mbody", askCard(x, true)))),
       thinking ? el("div.ac-msg.agent.tail.rise", el("div.ac-mbody", typing())) : null, noModel,
       (chat?.messages || []).length ? el("p.du-fine", { dir: "auto" }, `${name()} can get things wrong. Check what matters.`) : null);
   };
@@ -2684,6 +2718,18 @@ export function openAgent(ctx, opts = {}) {
   const takeBack = () => { if (!undo) return; clearTimeout(undo.timer); gone.delete(undo.id); undo = null; redraw(); };
   const undoRow = () => (undo ? el("div.du-undo", el("span", el("i", { html: SVGS.tick }), undo.label), el("button", { type: "button", on: { click: takeBack } }, "Undo"), el("u")) : null);
   const answerReq = (rid, body) => () => api.post(`/api/agent/chat/answer/${rid}`, body);
+  // a session's answer goes through him to the computer it runs on; a design's screens come back the same way
+  const jobAnswer = (job, rid, body) => () => api.post("/api/agent/chat/desk", { op: "answer", id: job, rid, ...body });
+  const jobScreen = (job) => (path) => api.get(`/api/design/file?path=${encodeURIComponent(path)}`).then((r) => r.html)
+    .catch(() => api.post("/api/agent/chat/desk", { op: "file", id: job, path }).then((r) => r.html));
+  // a step a session wants a yes for can be given here only when that session runs on this very computer
+  const hereAsk = {};
+  const askedHere = (rid) => {
+    if (rid in hereAsk) return hereAsk[rid];
+    hereAsk[rid] = null;
+    api.get(`/api/permissions/${rid}`).then((r) => r, () => false).then((r) => { hereAsk[rid] = r && r.sessionID ? r : false; if (hereAsk[rid]) { sigs.tail = ""; render(); } });
+    return null;
+  };
   const factDo = (action, text) => () => api.post("/api/agent/chat/memory", { action, old: text });
   const openTask = (id) => {
     taskOpen = id;
@@ -2721,7 +2767,48 @@ export function openAgent(ctx, opts = {}) {
     const qs = x.kind === "question" ? x.questions || [] : [];
     const title = x.kind === "step" ? (x.vault ? "Use an account from the vault" : ASK_STEP[x.action] || "Take a step") : x.kind === "fact" ? "Something it noted about you"
       : x.kind === "question" && qs.length === 1 && qs[0].question ? qs[0].question : x.title;
-    let body = [];
+    let body = [], head = "", titleOf = "";
+    // answers one under the other, each a whole row; `post(answers)` sends them
+    const choiceRows = (qs, rid, post) => {
+      const mine = (picked[rid] ||= qs.map(() => []));
+      const simple = qs.length === 1 && !qs[0].multiple;
+      const done = () => post(qs.map((q, i) => ({ selected: mine[i] })));
+      const again = () => { if (now) { sigs.tail = ""; render(); } else redraw(); };
+      return [qs.map((q, i) => [qs.length > 1 ? el("b.du-ask-q", { dir: "auto" }, q.question) : null,
+        el("div.du-choices", (q.options || []).map((o) => el(`button.du-choice${mine[i].includes(o.label) ? ".on" : ""}`, { type: "button", on: { click: () => {
+          mine[i] = q.multiple ? (mine[i].includes(o.label) ? mine[i].filter((l) => l !== o.label) : [...mine[i], o.label]) : [o.label];
+          if (simple) done(); else again();
+        } } }, el("i"), el("span", { dir: "auto" }, el("b", o.label), o.description ? el("small", o.description) : null))))]),
+        el("div.du-choices", el("button.du-choice.own", { type: "button", on: { click: () => toChat() } }, el("i", { html: icon("edit") }), el("span", el("b", "Answer in my own words")))),
+        simple ? null : el("div.du-ask-pair", key("Send answers", "du-yes", done, mine.some((m) => !m.length)))];
+    };
+    // designs to choose between: each option a soft row with its screens live under its name; a screen opens full size
+    const designRows = (job, a) => {
+      const d = a.design, st = (picked[a.id] ||= { pick: "", notes: "" });
+      designFrom(d, jobScreen(job));
+      const choose = (letter) => send(letter ? `Design ${letter} chosen` : "New options asked", jobAnswer(job, a.id, { decision: "answer", answers: [{ choice: letter, notes: st.notes.trim() }] }));
+      const go = key("Choose one", "du-yes", () => choose(st.pick), true);
+      const rows = [];
+      const mark = () => {
+        rows.forEach((r) => r.classList.toggle("on", r.dataset.letter === st.pick));
+        go.disabled = !st.pick;
+        go.textContent = st.pick ? (st.notes.trim() ? `Choose ${st.pick} with my note` : `Choose ${st.pick}`) : "Choose one";
+      };
+      for (const o of d.options || []) rows.push(el("div.du-design", { dataset: { letter: o.letter } },
+        el("button.du-design-h", { type: "button", on: { click: () => { st.pick = st.pick === o.letter ? "" : o.letter; mark(); } } },
+          el("i.du-letter", o.letter), el("span", { dir: "auto" }, el("b", designName(o)), o.summary ? el("small", o.summary) : null), el("i.du-design-ring")),
+        el("div.du-shots", (o.screens || []).map((sc, i) => {
+          const wide = ["desktop", "laptop", "tv", "window"].includes(sc.device);
+          return el("button.du-shot", { type: "button", title: "Open it full size and try it", on: { click: () => openViewer(d, o.letter, i, { onChoose: choose }) } },
+            mockFrame(sc, d.platform, wide ? 190 : 84, 118), el("small", { dir: "auto" }, sc.name));
+        }))));
+      const notes = el("textarea.du-design-notes", { rows: 1, dir: "auto", placeholder: "A note, or a mix: A's colours with B's layout", value: st.notes,
+        on: { input: (e) => { st.notes = e.target.value; e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px"; mark(); } } });
+      mark();
+      return [el("p.du-ask-sub", { dir: "auto" }, designSub(d)), el("div.du-designs", rows), notes,
+        el("div.du-ask-pair", key("New options", "du-no", () => choose("")), go),
+        key("Let it choose for me", "du-ask-more", () => send("Left to the session", jobAnswer(job, a.id, { decision: "dismiss" })))];
+    };
     if (x.kind === "question") {
       const mine = (picked[x.rid] ||= qs.map(() => []));
       const simple = qs.length === 1 && !qs[0].multiple;
@@ -2741,8 +2828,28 @@ export function openAgent(ctx, opts = {}) {
         x.always === "" ? null : key("Always allow this", "du-ask-more", () => send("Always allowed", answerReq(x.rid, { decision: "always" })))];
     } else if (x.kind === "session") {
       const here = x.here && !remoteHome();
-      body = [x.detail ? el("code.du-ask-cmd", { dir: "ltr" }, x.detail) : null,
-        el("div.du-ask-pair", here ? key("Open the session", "du-no", () => lastCtx?.openThread?.(x.job)) : null, key("See the task", "du-yes", () => openTask(x.job)))];
+      const asks = x.asks || [];
+      const a = asks.find((w) => w.design) || asks.find((w) => w.questions);
+      const step = a ? null : asks.map((w) => [w, askedHere(w.id)]).find(([, r]) => r);
+      head = `${x.title} · on ${x.here ? homeName() : x.where}`;
+      if (a?.design) {
+        titleOf = "Choose a design";
+        body = designRows(x.job, a);
+      } else if (a) {
+        titleOf = a.questions.length === 1 && a.questions[0].question ? a.questions[0].question : "It has questions for you";
+        body = choiceRows(a.questions, a.id, (answers) => send("Answered", jobAnswer(x.job, a.id, { decision: "once", answers })));
+      } else if (step) {
+        // the session runs on this very computer: your yes is given here, as on its own card
+        const [w, r] = step, say = (decision, message) => () => api.post(`/api/sessions/${r.sessionID}/permissions/${w.id}`, { decision, message });
+        titleOf = ASK_STEP[w.action] || "Take a step";
+        body = [el("code.du-ask-cmd", { dir: "ltr" }, [w.action, (w.resources || []).join(", ")].filter(Boolean).join(": ")),
+          el("div.du-ask-pair", key("Don't allow", "du-no", () => send("Refused", say("reject", "The user said no."))), key("Allow", "du-yes", () => send("Allowed once", say("once")))),
+          r.always ? key("Always allow this", "du-ask-more", () => send("Always allowed", say("always"))) : null];
+      } else {
+        titleOf = "It needs your yes on that computer";
+        body = [x.detail ? el("code.du-ask-cmd", { dir: "ltr" }, x.detail) : null,
+          el("div.du-ask-pair", here ? key("Open the session", "du-no", () => lastCtx?.openThread?.(x.job)) : null, key("See the task", "du-yes", () => openTask(x.job)))];
+      }
     } else if (x.kind === "check") {
       body = [el("p.du-ask-sub", { dir: "auto" }, x.detail || "Tap it on its screen and it carries on by itself."),
         el("div.du-ask-pair", key("Open its screen", "du-yes", () => dev.open(true)))];
@@ -2750,9 +2857,9 @@ export function openAgent(ctx, opts = {}) {
       body = [el("blockquote.du-ask-cmd.words", { dir: "auto" }, x.text),
         el("div.du-ask-pair", key("Forget it", "du-no", () => send("Forgotten", factDo("remove", x.text))), key("Yes, keep it", "du-yes", () => send("Kept", factDo("confirm", x.text))))];
     }
-    const head = ASK_HEAD[x.kind] ? `${name()} ${ASK_HEAD[x.kind]}` : x.kind === "session" ? `A session stopped to ask · on ${x.here ? homeName() : x.where}` : KIND[x.kind] || "Needs you";
+    head ||= ASK_HEAD[x.kind] ? `${name()} ${ASK_HEAD[x.kind]}` : KIND[x.kind] || "Needs you";
     card.append(el("div.du-ask-h", avatar(L(), "", ".du-ask-face"), el("span", { dir: "auto" }, head), x.since ? el("time", age(x.since)) : ""),
-      el("h3", { dir: "auto" }, title || ""), ...body.flat(3).filter(Boolean));
+      el("h3", { dir: "auto" }, titleOf || title || ""), ...body.flat(3).filter(Boolean));
     return card;
   };
   const workRow = (w) => {
@@ -2956,11 +3063,27 @@ export function openAgent(ctx, opts = {}) {
   const lookTab = () => {
     const l = L();
     const old = !chat?.profile?.look;
-    const colour = (key, label, value) => {
+    // one colour: its swatch opens the picker, and its code can be typed or pasted (any colour, not only the ones offered).
+    // `follows`: what it follows while it has no colour of its own (accent, your messages, its messages)
+    const colour = (key, label, value, follows = "") => {
       const inp = el("input", { type: "color", value: value || l.body });
-      inp.addEventListener("input", () => setLook({ [key]: inp.value }, { quiet: true }));
+      const code = el("input.ac-hex", { type: "text", value: value || "", placeholder: follows ? "auto" : "#000000", maxLength: 7, spellcheck: false, autocapitalize: "off",
+        "aria-label": `${label}: colour code`, title: "Type or paste a colour code, like #D97757" });
+      inp.addEventListener("input", () => { code.value = inp.value; code.classList.remove("bad"); setLook({ [key]: inp.value }, { quiet: true }); });
       inp.addEventListener("change", () => { colourRev++; setLook({ [key]: inp.value }); });
-      return el("label.ac-colour", inp, el("span", label));
+      const typed = (done) => {
+        const v = hexOf(code.value);
+        code.classList.toggle("bad", !!code.value.trim() && !v);
+        if (v) { inp.value = v; setLook({ [key]: v }, { quiet: !done }); if (done) { code.value = v; colourRev++; } }
+        else if (done && !code.value.trim() && follows) { colourRev++; setLook({ [key]: "" }); }
+        else if (done) { code.value = value || ""; code.classList.remove("bad"); }
+      };
+      code.addEventListener("input", () => typed(false));
+      code.addEventListener("change", () => typed(true));
+      code.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); code.blur(); } });
+      return el(`div.ac-colour${follows && !value ? ".auto" : ""}`, el("label", inp, el("span", label)), code,
+        follows && value ? el("button.ac-colour-x", { type: "button", title: `Back to ${follows}`, "aria-label": `${label}: back to ${follows}`,
+          on: { click: () => { colourRev++; setLook({ [key]: "" }); } } }, ico("x")) : null);
     };
     const desc = el("input.ac-field.ag-become-in", { placeholder: "a sleepy orange cat called Mishmish", dir: "auto", dataset: { k: "become" }, maxlength: 200 });
     desc.value = drafts.become;
@@ -3005,9 +3128,10 @@ export function openAgent(ctx, opts = {}) {
       el("div.rq-faces.st", PRESETS.map(([t, a, b]) => el(`button.rq-face${l.body === a && l.body2 === b ? ".on" : ""}`, { type: "button", style: { "--k": a },
         on: { click: () => { colourRev++; setLook({ body: a, body2: b, accent: "" }); R.spin(1); say(quip("look")); } } }, pic({ ...l, body: a, body2: b, avatar: "" }), t))),
       el("div.ac-colours.st", colour("body", "Body", l.body), colour("body2", "Shade", l.body2), l.wear !== "none" || l.kind === "mushroom" ? colour("wear2", l.kind === "mushroom" && l.wear === "none" ? "Cap" : "What it wears", l.wear2) : null,
-        el("label.ac-colour", el("input", { type: "color", value: l.accent || l.body, on: {
-          input: (e) => setLook({ accent: e.target.value }, { quiet: true }), change: (e) => { colourRev++; setLook({ accent: e.target.value }); } } }), el("span", "Accent")),
-        l.accent ? el("button.ac-chip", { type: "button", on: { click: () => { colourRev++; setLook({ accent: "" }); } } }, "Accent from the body") : null),
+        colour("accent", "Accent", l.accent, "the body's colour")),
+      el("div.rq-lbl.st", "Messages"),
+      el("div.ac-colours.st", colour("mine", "Your messages", l.mine, "the body's colour"), colour("reply", `${name()}'s messages`, l.reply, "the plain card")),
+      el("p.ac-fine.st", `Any colour by its code. You can also just tell ${name()}: “make my messages #D97757”.`),
       el("div.rq-lbl.st", `Play with ${name()}`),
       el("div.rq-moods.st", play.map(([t, m]) => el(`button.rq-pillb${typeof m === "string" && m && preview === m ? ".on" : ""}`, { type: "button",
         on: { click: () => { if (typeof m === "function") m(); else { preview = m; sigs.page = ""; render(); if (!m) R.hop(0.8); } } } }, t))),
@@ -3189,7 +3313,7 @@ export function openAgent(ctx, opts = {}) {
     if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
     if (view === "tasks") return [boardSig(), [...gone], undo?.id, picked, taskSeg, taskOpen, taskQ, (chat?.routines || []).length, homeName(), statusText(), shapeKey(L()), chat?.jobs, over?.sent, over?.incoming, [...open], chat?.desk, !!chat?.paused, !!shot?.open, name()];
     if (view === "made") return [board().made, name(), homeName(), !remoteHome(), madeKind, madeSort, madeGrid, shapeKey(L())];
-    if (view === "look") { const { body, body2, accent, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
+    if (view === "look") { const { body, body2, accent, mine, reply, wear2, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
     if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id),
       chat?.companion, health, resetAsk, resetApps];
     return null;
@@ -3313,7 +3437,8 @@ export function openAgent(ctx, opts = {}) {
     once("desk", deskSig(), drawDesk);
     once("drawer", drawerSig(), drawDrawer);
     drawThread();
-    once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked, modelInfo().ready, name()]), drawTail);
+    once("tail", JSON.stringify([chat?.waiting, chat?.state, chat?.messages?.at?.(-1)?.live, shapeKey(l), picked, modelInfo().ready, name(),
+      (chat?.board?.queue || []).filter((x) => x.kind === "session").map((x) => [x.id, (x.asks || []).map((a) => a.id)]), hereAsk]), drawTail);
     once("page", JSON.stringify([view, pageData()]), drawPage);
     tickSince(); // the time a piece of work has been going, every second while one is in view
     once("meet", JSON.stringify([meetStep, meetWhere, shapeKey(l), l.body, l.body2, awake, meetStep === 0 ? "" : meetName]), drawMeet);

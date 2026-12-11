@@ -21,6 +21,7 @@ import { vaultDialog } from "./vault.js";
 import { onAgentEvent, onAppsEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { initUpdates } from "./updates.js";
+import "./one-dock.js";
 import { initUsage, refreshUsage, renderUsage } from "./usage.js";
 import { applyWorkEvent, goalsPopover, jobsPopover, loadJobs, openGoalDialog, renderDock, renderPlan, planCount, renderJobsChip, setRedraw, syncState } from "./work.js";
 import {

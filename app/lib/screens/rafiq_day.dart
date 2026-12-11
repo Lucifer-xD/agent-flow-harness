@@ -17,6 +17,7 @@ import '../ui/look.dart';
 import '../ui/md.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_face.dart';
+import 'asks.dart' show DesignPick;
 import 'rafiq.dart' show stepWords, rafiqStatus, rafiqInk, rafiqAccent, onRafiq;
 import 'rafiq_office.dart' show jobHub;
 import 'thread.dart' show openThread, moveSession;
@@ -613,15 +614,28 @@ class RafiqAsk extends StatelessWidget {
     final p = context.p, r = Rafiq.i, ink = hisInk(p);
     final kind = '${x['kind']}', id = '${x['id']}', rid = '${x['rid'] ?? ''}';
     void say(String said, Future<void> Function() go) => now ? pile.send(id, go) : pile.settle(id, said, go);
+    // a task he sent that stopped to ask: a choice between designs first, else its questions. Both are answered here,
+    // in his chat; a step's yes is not his to pass along
+    final asks = kind == 'session' ? asList(x['asks']) : const <J>[];
+    final J? sessionAsk = asks.where((w) => asList(asMap(w['design'])['options']).isNotEmpty).firstOrNull ?? asks.where((w) => asList(w['questions']).isNotEmpty).firstOrNull;
+    final sessionDesign = sessionAsk == null ? const <String, dynamic>{} : asMap(sessionAsk['design']);
     final head = switch (kind) {
       'question' => t('{} asks you', r.name),
       'step' => t('{} needs your yes', r.name),
-      'session' => '${t('A session stopped to ask')} · ${t('on {}', '${x['where'] ?? ''}')}',
+      'session' => sessionAsk != null ? '${x['title'] ?? ''} · ${t('on {}', '${x['where'] ?? ''}')}' : '${t('A session stopped to ask')} · ${t('on {}', '${x['where'] ?? ''}')}',
       'check' => t('A robot check'),
       _ => t('Not sure it should keep this'),
     };
-    final qs = kind == 'question' ? asList(x['questions']) : const <J>[];
-    final title = kind == 'step'
+    final qs = kind == 'question'
+        ? asList(x['questions'])
+        : sessionAsk != null && sessionDesign.isEmpty
+        ? asList(sessionAsk['questions'])
+        : const <J>[];
+    final title = sessionDesign.isNotEmpty
+        ? t('Choose a design')
+        : sessionAsk != null
+        ? (qs.length == 1 && '${qs[0]['question'] ?? ''}'.isNotEmpty ? '${qs[0]['question']}' : t('It has questions for you'))
+        : kind == 'step'
         ? (x['vault'] == true ? t('Use an account from the vault') : _stepTitle('${x['action'] ?? ''}'))
         : kind == 'fact'
         ? t('Something it noted about you')
@@ -702,19 +716,39 @@ class RafiqAsk extends StatelessWidget {
     );
 
     final body = <Widget>[];
-    if (kind == 'question') {
-      final mine = pile.picked.putIfAbsent(rid, () => [for (final _ in qs) <String>[]]);
-      final simple = qs.length == 1 && qs[0]['multiple'] != true;
-      void send() => say(
-        t('Answered'),
-        () => r.answer(
-          rid,
-          'once',
-          answers: [
-            for (var i = 0; i < qs.length; i++) {'selected': mine[i]},
-          ],
+    if (sessionDesign.isNotEmpty) {
+      final job = '${x['job']}', aid = '${sessionAsk!['id']}';
+      body.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: DesignPick(
+            sessionDesign,
+            key: ValueKey('pick-$aid'),
+            ink: ink,
+            load: (path) => r.taskFile(job, path),
+            onChoose: (letter, notes) => say(
+              letter.isEmpty ? t('New options asked') : t('Design {} chosen', letter),
+              () => r.taskAnswer(
+                job,
+                aid,
+                answers: [
+                  {'choice': letter, 'notes': notes},
+                ],
+              ),
+            ),
+            onSkip: () => say(t('Left to the session'), () => r.taskAnswer(job, aid, decision: 'dismiss')),
+            skipLabel: t('Let it choose for me'),
+          ),
         ),
       );
+    } else if (kind == 'question' || sessionAsk != null) {
+      final key = sessionAsk != null ? '${sessionAsk['id']}' : rid;
+      final mine = pile.picked.putIfAbsent(key, () => [for (final _ in qs) <String>[]]);
+      final simple = qs.length == 1 && qs[0]['multiple'] != true;
+      final answers = [
+        for (var i = 0; i < qs.length && i < mine.length; i++) {'selected': mine[i]},
+      ];
+      void send() => say(t('Answered'), () => sessionAsk != null ? r.taskAnswer('${x['job']}', key, decision: 'once', answers: answers) : r.answer(rid, 'once', answers: answers));
       body.add(const SizedBox(height: 10));
       for (var i = 0; i < qs.length && i < mine.length; i++) {
         if (qs.length > 1) {

@@ -25,7 +25,7 @@ class Ic extends StatelessWidget {
   final String? tip;
   final bool border;
 
-  /// A round glass button, as on a page's bar: a fill, a hairline, the light on its top edge.
+  /// A round soft button, as on a page's bar.
   final bool glass;
   final int badge;
 
@@ -43,7 +43,7 @@ class Ic extends StatelessWidget {
             width: size,
             height: size,
             alignment: Alignment.center,
-            decoration: glass ? GlassBox(p, r: size / 2, color: fill) : BoxDecoration(color: fill, shape: BoxShape.circle, border: border ? Border.all(color: p.line) : null),
+            decoration: glass ? softBox(p, r: size / 2, color: fill) : BoxDecoration(color: fill, shape: BoxShape.circle, border: border ? Border.all(color: p.line) : null),
             child: Icon(icon, size: icon_, color: onTap == null ? p.text3 : color ?? p.text),
           ),
           if (badge > 0) PositionedDirectional(top: 4, end: 2, child: Count(badge)),
@@ -86,7 +86,7 @@ class Btn extends StatelessWidget {
     final p = context.p;
     final (bg, fg) = switch (kind) {
       Kind.main => accent ? (p.accent, p.onAccent) : (p.inv, p.onInv),
-      Kind.soft => (p.fill, p.text),
+      Kind.soft => (p.soft, p.text),
       Kind.ghost => (Colors.transparent, p.text2),
       Kind.danger => (p.tint(p.bad), p.bad),
     };
@@ -101,13 +101,8 @@ class Btn extends StatelessWidget {
           width: wide ? double.infinity : null,
           padding: EdgeInsets.symmetric(horizontal: small ? 14 : 20),
           alignment: Alignment.center,
-          // the key: a pill, lit from above when it is the main action
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(26),
-            border: kind == Kind.soft && p.dark ? Border(top: BorderSide(color: p.hi.withValues(alpha: p.hi.a * .6))) : null,
-            boxShadow: kind == Kind.main ? [BoxShadow(color: Color(p.dark ? 0x4D000000 : 0x240A0A0C), blurRadius: 3, offset: const Offset(0, 1))] : null,
-          ),
+          // the key: a flat pill, ink when it is the main action
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(26)),
           child: Swap(
             child: busy
                 ? Pulse(key: const ValueKey('b'), size: small ? 14 : 16)
@@ -155,7 +150,7 @@ class Pill extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: dense ? 9 : 12),
       decoration: color != null || on
           ? BoxDecoration(color: color != null ? p.tint(color!) : p.inv, borderRadius: BorderRadius.circular(17))
-          : GlassBox(p, r: dense ? 13 : 17),
+          : softBox(p, r: dense ? 13 : 17, color: p.soft),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -187,7 +182,7 @@ class Pill extends StatelessWidget {
 }
 
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.pad = const EdgeInsets.all(16), this.onTap, this.onLong, this.color, this.border, this.r = 22});
+  const Panel({super.key, required this.child, this.pad = const EdgeInsets.all(16), this.onTap, this.onLong, this.color, this.border, this.r = 24});
   final Widget child;
   final EdgeInsetsGeometry pad;
   final VoidCallback? onTap, onLong;
@@ -199,7 +194,7 @@ class Panel extends StatelessWidget {
     final c = Container(
       width: double.infinity,
       padding: pad,
-      decoration: GlassBox(p, r: r, color: color, edge: border),
+      decoration: border == null ? softBox(p, r: r, color: color) : BoxDecoration(color: color ?? p.card, borderRadius: BorderRadius.circular(r), border: Border.all(color: border!, width: 1.2)),
       child: child,
     );
     return onTap == null && onLong == null ? c : Press(onTap: onTap, onLong: onLong, scale: .98, dim: false, child: c);
@@ -221,7 +216,7 @@ class Group extends StatelessWidget {
         if (title != null) Head(title!, trailing: trailing),
         Container(
           clipBehavior: Clip.antiAlias,
-          decoration: GlassBox(p),
+          decoration: softBox(p),
           child: Column(
             children: [
               for (final (i, c) in children.indexed) ...[
@@ -343,7 +338,8 @@ class Toggle extends StatelessWidget {
           width: 50,
           height: 30,
           padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(color: value ? p.accent : p.fill2, borderRadius: BorderRadius.circular(15), border: value ? null : Border.all(color: p.line)),
+          // on is ink, like the main key; the accent is kept for what needs you
+          decoration: BoxDecoration(color: value ? p.inv : p.soft, borderRadius: BorderRadius.circular(15)),
           child: AnimatedAlign(
             duration: const Duration(milliseconds: 420),
             curve: spring,
@@ -352,7 +348,7 @@ class Toggle extends StatelessWidget {
               width: 24,
               height: 24,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: value ? p.onInv : Colors.white,
                 shape: BoxShape.circle,
                 boxShadow: const [BoxShadow(color: Color(0x30000000), blurRadius: 4, offset: Offset(0, 1))],
               ),
@@ -393,7 +389,7 @@ class Seg extends StatelessWidget {
     return Container(
       height: height + 2,
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(height / 2 + 1), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(height / 2 + 1)),
       child: Stack(
         children: [
           AnimatedAlign(
@@ -407,8 +403,7 @@ class Seg extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: p.dark ? p.fill2 : p.surface,
                   borderRadius: BorderRadius.circular(height / 2),
-                  border: p.dark ? Border(top: BorderSide(color: p.hi)) : null,
-                  boxShadow: [BoxShadow(color: Color(p.dark ? 0x4D000000 : 0x1F0A0A0C), blurRadius: 3, offset: const Offset(0, 1))],
+                  boxShadow: [BoxShadow(color: Color(p.dark ? 0x33000000 : 0x140A0A0C), blurRadius: 3, offset: const Offset(0, 1))],
                 ),
               ),
             ),
@@ -480,7 +475,7 @@ class Field extends StatelessWidget {
         Container(
           constraints: const BoxConstraints(minHeight: 52),
           padding: const EdgeInsetsDirectional.only(start: 15, end: 6),
-          decoration: GlassBox(p, r: icon == LucideIcons.search ? 26 : 18),
+          decoration: softBox(p, r: icon == LucideIcons.search ? 26 : 20),
           child: Row(
             children: [
               if (icon != null) ...[Icon(icon, size: 18, color: p.text3), const SizedBox(width: 10)],
@@ -1116,7 +1111,7 @@ class Square extends StatelessWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: color == null ? p.fill : p.tint(color!), borderRadius: BorderRadius.circular(size * .32)),
+      decoration: BoxDecoration(color: color == null ? p.soft : p.tint(color!), borderRadius: BorderRadius.circular(size * .34)),
       child: child ?? Icon(icon, size: size * .47, color: color ?? (ink ? p.text : p.text2)),
     );
   }

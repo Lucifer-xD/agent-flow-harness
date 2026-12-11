@@ -197,14 +197,26 @@ class _Inline extends MarkdownElementBuilder {
   @override
   Widget? visitElementAfterWithContext(BuildContext context, m.Element e, TextStyle? a, TextStyle? b) {
     if (e.attributes['class']?.startsWith('language-') == true || e.textContent.contains('\n')) return null;
+    // a long one (a path, a command) is words on a tinted ground, so it wraps with the line it is in; a box cannot
+    // break, and one wider than the bubble pushed the lines over each other. It keeps its own direction inside an
+    // Arabic sentence (the isolate marks), so a path reads left to right.
+    if (e.textContent.length > 18) {
+      return Text.rich(
+        TextSpan(
+          text: '\u2066\u200A${e.textContent}\u200A\u2069',
+          style: T.code.copyWith(color: p.text, fontSize: 13, backgroundColor: p.text.withValues(alpha: .075)),
+        ),
+      );
+    }
     return Text.rich(
       WidgetSpan(
         alignment: PlaceholderAlignment.middle,
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 1),
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-          decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(6)),
-          child: Text(e.textContent, style: T.code.copyWith(color: p.text, fontSize: 13, height: 1.35)),
+          decoration: BoxDecoration(color: p.text.withValues(alpha: .075), borderRadius: BorderRadius.circular(6)),
+          // code reads left to right wherever it stands: "#D97757" inside an Arabic line is not "D97757#"
+          child: Text(e.textContent, textDirection: TextDirection.ltr, style: T.code.copyWith(color: p.text, fontSize: 13, height: 1.35)),
         ),
       ),
     );

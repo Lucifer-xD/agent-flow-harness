@@ -239,7 +239,7 @@ List<InlineSpan> vaultSpans(BuildContext context, String text) {
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 2),
           padding: const EdgeInsets.fromLTRB(7, 2, 9, 2),
-          decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(99), border: Border.all(color: p.line)),
+          decoration: BoxDecoration(color: p.soft, borderRadius: BorderRadius.circular(99)),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             textDirection: TextDirection.ltr,
@@ -291,7 +291,6 @@ class Mine extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
                   decoration: BoxDecoration(
                     color: p.fill,
-                    border: Border.all(color: p.line),
                     borderRadius: const BorderRadiusDirectional.only(
                       topStart: Radius.circular(22),
                       topEnd: Radius.circular(22),

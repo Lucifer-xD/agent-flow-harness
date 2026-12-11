@@ -94,7 +94,11 @@ class UsageCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: GlassBox(p, r: 20, color: tint == null ? null : Color.alphaBlend(tint!.withValues(alpha: p.dark ? .1 : .08), p.surface), edge: limited ? p.bad.withValues(alpha: .55) : tint?.withValues(alpha: .34)),
+      decoration: BoxDecoration(
+        color: tint == null ? p.card : tint!.withValues(alpha: p.dark ? .13 : .1),
+        borderRadius: BorderRadius.circular(22),
+        border: limited ? Border.all(color: p.bad.withValues(alpha: .55), width: 1.2) : null,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

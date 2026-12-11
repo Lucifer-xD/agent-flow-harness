@@ -1746,6 +1746,42 @@ class RafiqSettingsPage extends StatelessWidget {
           ],
         ),
       );
+      // one colour by its code: its swatch, its name, and the code (or "Auto" while it follows his colour). A touch asks for the code
+      Widget colourRow(String title, String key, int? value, {bool auto = false}) => Press(
+        onTap: () async {
+          final typed = await askText(context, title, value: value == null ? '' : hex(value).toUpperCase(), hint: auto ? t('A colour code like #D97757, or nothing for automatic') : t('A colour code like #D97757'));
+          if (typed == null || !context.mounted) return;
+          if (typed.trim().isEmpty) {
+            if (auto) _set(context, {'look': {key: ''}});
+            return;
+          }
+          final code = RafiqLook.code(typed);
+          if (code == null) return toast(context, t('That is not a colour code. Write six digits like #D97757.'), bad: true);
+          final c = Color(RafiqLook({'body': code}).body);
+          // his own colour brings its shade with it; the messages' colours stand alone
+          _set(context, {'look': key == 'body' ? {'body': code, 'body2': hex(HSLColor.fromColor(c).withLightness((HSLColor.fromColor(c).lightness - .14).clamp(.08, 1)).toColor().toARGB32()), 'preset': ''} : {key: code}});
+        },
+        scale: .985,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 7, 16, 7),
+          child: Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(color: value == null ? Colors.transparent : Color(value), shape: BoxShape.circle, border: Border.all(color: value == null ? p.line2 : p.line, width: value == null ? 1.4 : 1)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text))),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(12)),
+                child: Text(value == null ? t('Auto') : hex(value).toUpperCase(), textDirection: TextDirection.ltr, style: T.code.copyWith(color: value == null ? p.text3 : p.text, fontSize: 12.5)),
+              ),
+            ],
+          ),
+        ),
+      );
       Widget choice(String title, String key, List<(String, String)> options) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Row(
@@ -1950,6 +1986,10 @@ class RafiqSettingsPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                colourRow(t('Its colour'), 'body', look.body),
+                colourRow(t('Your messages'), 'mine', look.mine, auto: true),
+                colourRow(t('Its messages'), 'reply', look.reply, auto: true),
+                const SizedBox(height: 8),
                 if (look.avatar.isEmpty) ...[
                   chips(t('Body'), 'kind', [
                     ('box', t('Box')),

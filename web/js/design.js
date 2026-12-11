@@ -10,16 +10,28 @@ const DEVICE_NAMES = { phone: "Phone", tablet: "Tablet", desktop: "Desktop", lap
 const PLATFORM_NAMES = { web: "Web", android: "Android", ios: "iOS", windows: "Windows", macos: "macOS", linux: "Linux", "cross-platform": "Cross-platform", other: "" };
 const cache = new Map(); // path -> Promise<html>
 
+const via = new Map(); // path -> the way to read it, when the mockup is not on this computer (designFrom)
+
 const load = (path) => {
-  if (!cache.has(path)) cache.set(path, api.get(`/api/design/file?path=${encodeURIComponent(path)}`).then((r) => r.html || "").catch(() => { cache.delete(path); return null; }));
+  const read = via.get(path) || ((p) => api.get(`/api/design/file?path=${encodeURIComponent(p)}`).then((r) => r.html || ""));
+  if (!cache.has(path)) cache.set(path, read(path).then((html) => html || "").catch(() => { cache.delete(path); return null; }));
   return cache.get(path);
 };
+
+/** The screens of design `d` are read with `read(path) -> Promise<html>`: a session on another computer shows its
+ *  designs here through the one who sent it (Rafiq's chat). */
+export function designFrom(d, read) {
+  for (const o of d?.options || []) for (const sc of o.screens || []) if (sc.path) via.set(sc.path, read);
+}
+
+export const designName = (o) => nameOf(o);
+export const designSub = (d) => subtitle(d);
 
 /** Hooks main.js fills in: openInBrowser(url) when the browser panel exists. */
 export const designHooks = { openInBrowser: null };
 
 /** A live mockup in its device frame, scaled to fit maxW × maxH. `interactive` lets you click inside it. */
-function frame(screen, platform, maxW, maxH, { interactive = false } = {}) {
+export function frame(screen, platform, maxW, maxH, { interactive = false } = {}) {
   const w = screen.width;
   const h = screen.height;
   const s = Math.min(maxW / w, maxH / h, 1);
@@ -158,7 +170,7 @@ export function openViewer(d, letter, index, { onChoose } = {}) {
         el("span.d-letter", x.letter), el("span.d-name", nameOf(x))))),
       el("div.d-chips", o.screens.map((s, i) => el(`button.d-chip${i === at ? ".on" : ""}`, { type: "button", on: { click: () => { at = i; draw(); } } }, s.name))),
       el("span.spacer"),
-      designHooks.openInBrowser ? el("button.btn.sm", { type: "button", title: "Open this mockup in the browser panel", on: { click: () => { designHooks.openInBrowser(fileUrl(sc.path)); close(); } } }, ico("globe"), "Open in browser") : null,
+      designHooks.openInBrowser && !via.has(sc.path) ? el("button.btn.sm", { type: "button", title: "Open this mockup in the browser panel", on: { click: () => { designHooks.openInBrowser(fileUrl(sc.path)); close(); } } }, ico("globe"), "Open in browser") : null,
       onChoose ? el("button.btn.primary.sm", { type: "button", on: { click: () => { close(); onChoose(pick); } } }, ico("check"), `Choose ${pick}`) : null,
       el("button.icon-btn", { type: "button", title: "Close (Esc)", on: { click: close } }, ico("x")));
     const room = stage.getBoundingClientRect();

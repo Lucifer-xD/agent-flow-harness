@@ -300,7 +300,7 @@ class _RunLine extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 4, bottom: 6),
                   width: double.infinity,
                   height: 96,
-                  decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
+                  decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(16)),
                   child: SingleChildScrollView(
                     reverse: true,
                     padding: const EdgeInsets.all(12),
@@ -424,7 +424,7 @@ class _StepState extends State<_Step> {
     Widget box(Widget child) => Container(
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(15), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(18)),
       child: child,
     );
     final child = asList(widget.s.children).where((c) => '${c['id']}' == '${md['sessionID'] ?? md['child'] ?? md['sessionId']}').firstOrNull;

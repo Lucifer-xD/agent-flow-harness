@@ -436,7 +436,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                 )
                               : Panel(
                                   onTap: () => setState(() => _askOpen = true),
-                                  border: p.accent.withValues(alpha: .4),
                                   pad: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                                   child: Row(
                                     children: [

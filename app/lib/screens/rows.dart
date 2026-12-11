@@ -39,8 +39,7 @@ class WorkingCard extends StatelessWidget {
         dim: false,
         child: Container(
           clipBehavior: Clip.antiAlias,
-          decoration: GlassBox(p),
-          foregroundDecoration: waiting ? BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.accent.withValues(alpha: .46))) : null,
+          decoration: softBox(p),
           child: Stack(
             children: [
               Padding(

@@ -21,6 +21,8 @@ class RafiqLook {
     : body = _colour(raw['body'], 0xFF3FCF8E),
       body2 = _colour(raw['body2'], 0xFF1F9D6B),
       accentRaw = '${raw['accent'] ?? ''}',
+      mineRaw = '${raw['mine'] ?? ''}',
+      replyRaw = '${raw['reply'] ?? ''}',
       face = '${raw['face'] ?? 'plate'}',
       eyes = '${raw['eyes'] ?? 'pill'}',
       mouth = '${raw['mouth'] ?? 'smile'}',
@@ -39,7 +41,7 @@ class RafiqLook {
 
   /// [kind]: its body (box, ball, ghost, egg, robot, mushroom, cloud, pear); [wear]: what it wears; [persona]: how it moves and
   /// reacts; [preset]: the character it was picked from ("" = made by hand).
-  final String accentRaw, face, eyes, mouth, extra, shape, avatar, character, kind, wear, persona, preset;
+  final String accentRaw, mineRaw, replyRaw, face, eyes, mouth, extra, shape, avatar, character, kind, wear, persona, preset;
 
   /// A face of its own, alive: how its character moves in each moment (idle, listen, think, work, talk, wait, sleep; joy,
   /// oops, hello played once; trail). Empty for the built-in body, which has a rig of its own.
@@ -47,6 +49,17 @@ class RafiqLook {
   final J raw;
 
   int get accent => accentRaw.isEmpty ? body : _colour(accentRaw, body);
+
+  /// The messages' own colours in its chat, when one was given by its code: yours, and its own. Null: they follow its colour.
+  int? get mine => mineRaw.isEmpty ? null : _colour(mineRaw, body);
+  int? get reply => replyRaw.isEmpty ? null : _colour(replyRaw, body);
+
+  /// A colour as it is kept (#rrggbb) from what was typed: with or without the #, three digits, any case. Null when it is not one.
+  static String? code(String typed) {
+    var s = typed.trim().replaceFirst('#', '');
+    if (RegExp(r'^[0-9a-fA-F]{3}$').hasMatch(s)) s = s.split('').map((c) => '$c$c').join();
+    return RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(s) ? '#${s.toLowerCase()}' : null;
+  }
 
   static int _colour(Object? v, int fallback) {
     final s = '${v ?? ''}';
@@ -406,6 +419,20 @@ class Rafiq extends ChangeNotifier {
   Future<void> stop() => _do('stop');
   Future<void> pause(bool on) => _do('pause', {'on': on});
   Future<void> deskOp(String op, String id) => _do('desk', {'op': op, 'id': id});
+
+  /// The user's answer to what a task he sent waits on (a question, or a choice between designs), given in his
+  /// chat: it goes through him to the computer that task runs on.
+  Future<void> taskAnswer(String job, String rid, {String decision = 'answer', List<J>? answers}) async {
+    await _do('desk', {'op': 'answer', 'id': job, 'rid': rid, 'decision': decision, 'answers': ?answers});
+    _soon(400);
+  }
+
+  /// One screen of the designs that task is asking about, as HTML.
+  Future<String> taskFile(String job, String path) async {
+    final p = pc;
+    if (p == null) return '';
+    return '${asMap(await p.post('/api/agent/chat/desk', {'op': 'file', 'id': job, 'path': path}))['html'] ?? ''}';
+  }
 
   // ---- a live voice call ----
 

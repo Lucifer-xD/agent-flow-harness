@@ -509,11 +509,13 @@ class _RafiqScreenState extends State<RafiqScreen> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: mq.top + 116,
+                  height: mq.top + 132,
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.bg, p.bg.withValues(alpha: .93), p.bg.withValues(alpha: 0)], stops: const [0, .45, 1]),
+                        // the page is whole behind his picture and the round keys, and only then lets the chat through:
+                        // a message never shows through them
+                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.bg, p.bg, p.bg.withValues(alpha: 0)], stops: const [0, .74, 1]),
                       ),
                     ),
                   ),
@@ -874,14 +876,14 @@ class _Thread extends StatelessWidget {
   const _Thread({super.key, required this.title, required this.word, required this.kind, required this.onTap});
   final String title, word;
 
-  /// out | back | bad
+  /// out | back | bad | ask (it waits for the user) | said (what the user answered)
   final String kind;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final ink = kind == 'bad' ? p.bad : rafiqInk(rafiqAccent(Rafiq.i.look), p);
+    final ink = kind == 'bad' ? p.bad : kind == 'ask' ? p.warn : kind == 'said' ? p.good : rafiqInk(rafiqAccent(Rafiq.i.look), p);
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(26, 4, 20, 4),
       child: Press(
@@ -892,13 +894,27 @@ class _Thread extends StatelessWidget {
           children: [
             CustomPaint(size: const Size(16, 26), painter: _Curve(p.line2, Directionality.of(context) == TextDirection.rtl)),
             const SizedBox(width: 9),
-            Icon(kind == 'out' ? LucideIcons.arrowUpRight : (kind == 'bad' ? LucideIcons.circleAlert : LucideIcons.cornerDownLeft), size: 14, color: ink),
+            Icon(switch (kind) { 'out' => LucideIcons.arrowUpRight, 'bad' => LucideIcons.circleAlert, 'ask' => LucideIcons.hand, 'said' => LucideIcons.check, _ => LucideIcons.cornerDownLeft }, size: 14, color: ink),
             const SizedBox(width: 7),
-            Flexible(
-              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text2, fontWeight: FontWeight.w500, fontSize: 13.5)),
-            ),
-            const SizedBox(width: 8),
-            Text(word, maxLines: 1, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+            if (kind == 'ask' || kind == 'said')
+              // it waits for you, or what you answered: the name over a line of its own, so neither is cut short
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text2, fontWeight: FontWeight.w500, fontSize: 13.5, height: 1.35)),
+                    Text(word, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+                  ],
+                ),
+              )
+            else ...[
+              Flexible(
+                child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text2, fontWeight: FontWeight.w500, fontSize: 13.5)),
+              ),
+              const SizedBox(width: 8),
+              Text(word, maxLines: 1, style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+            ],
           ],
         ),
       ),
@@ -1181,7 +1197,47 @@ class _Chat extends StatelessWidget {
           ),
         );
       } else if (role == 'note') {
-        items.add(m['kind'] == 'fold' ? _FoldLine(m, accent: accent, key: ValueKey('f${m['id']}')) : _NoteLine('${m['text'] ?? ''}', kind: '${m['kind'] ?? ''}', key: ValueKey('n${m['id']}')));
+        final kind = '${m['kind'] ?? ''}';
+        if (kind == 'fold') {
+          items.add(_FoldLine(m, accent: accent, key: ValueKey('f${m['id']}')));
+        } else if (kind == 'task') {
+          // one of a sent task's marks. That it came back is already said by its own mark, with the time
+          final j = asMap(m['task']);
+          final state = '${j['state']}', at = (m['at'] as num?)?.toInt();
+          if (state != 'waiting' && state != 'answered') continue;
+          final when = at == null ? '' : clockOf(context, at);
+          final wants = switch ('${j['wants']}') {
+            'design' => t('brought designs for you to choose from'),
+            'question' => t('has a question for you'),
+            'step' => t('needs your yes for a step'),
+            _ => t('is waiting for your answer'),
+          };
+          // what you answered, said in this phone's language; your own words stay as you wrote them
+          final s = asMap(j['said']);
+          final note = '${s['notes'] ?? ''}'.isEmpty ? '' : ' “${s['notes']}”';
+          final mine = switch ('${s['kind']}') {
+            'design' => '${t('You chose design {}', '${s['letter']}')}${'${s['name'] ?? ''}'.isEmpty ? '' : ' · ${s['name']}'}$note',
+            'new' => '${t('You asked for new options')}$note',
+            'dismiss' => t('You left the choice to the session'),
+            'question' => '${t('You answered')}: ${asList(s['answers']).join(' · ')}',
+            _ => t('You {}', '${j['words'] ?? t('answered')}'),
+          };
+          items.add(
+            _Thread(
+              key: ValueKey('n${m['id']}'),
+              title: state == 'answered' ? mine : '${j['title'] ?? t('A session')}',
+              word: state == 'answered' ? when : '$wants $when'.trim(),
+              kind: state == 'answered' ? 'said' : 'ask',
+              onTap: () {
+                if ('${j['id'] ?? ''}'.isNotEmpty) rafiqTask(context, '${j['id']}');
+              },
+            ),
+          );
+        } else if (kind == 'lesson') {
+          items.add(_Lesson('${m['text'] ?? ''}', key: ValueKey('n${m['id']}')));
+        } else {
+          items.add(_NoteLine('${m['text'] ?? ''}', kind: kind, key: ValueKey('n${m['id']}')));
+        }
       } else {
         final faced = next == null ? !(r.state == 'working' && m['live'] != true) : next['role'] != 'agent';
         items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, chips: '${m['id']}' == chipsFor, key: ValueKey('a${m['id']}')));
@@ -1215,6 +1271,19 @@ class _Chat extends StatelessWidget {
           child: Rise(0, child: AskCard(ask, key: ValueKey('ask${w['id']}'))),
         ),
       );
+    }
+    // a task he sent that stopped to ask you something: its designs or its questions are shown here, in his chat, and
+    // answered here. Nobody has to go and open that session
+    if (r.hasBoard) {
+      for (final x in asList(r.board['queue']).where((q) => '${q['kind']}' == 'session' && !pile.gone.contains('${q['id']}'))) {
+        items.add(
+          Padding(
+            key: ValueKey('ws${x['id']}'),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            child: Rise(0, child: RafiqAsk(x, pile: pile, now: true, onChat: onWrite, onTask: (id) => rafiqTask(context, id), onScreen: onScreen)),
+          ),
+        );
+      }
     }
     if (r.loaded && r.online && r.model['ready'] == false) {
       // a fresh Rafiq (on a new server, say) has no model yet: say so where its reply would be, with the way to give it one
@@ -1437,7 +1506,8 @@ class _Mine extends StatelessWidget {
 
   Widget _bubble(BuildContext context, {bool flush = false}) {
     final p = context.p;
-    final on = p.text;
+    final own = Rafiq.i.look.mine;
+    final on = own == null ? p.text : p.on(Color(own)).text;
     final w = MediaQuery.sizeOf(context).width;
     final bubble = _bubbleOnly(context, p, on, w);
     return Padding(
@@ -1474,19 +1544,19 @@ class _Mine extends StatelessWidget {
                   constraints: BoxConstraints(maxWidth: w * .78),
                   padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                   decoration: BoxDecoration(
-                    color: Color.alphaBlend(accent.withValues(alpha: p.dark ? .26 : .3), p.dark ? p.raised : p.surface),
+                    color: Rafiq.i.look.mine != null ? Color(Rafiq.i.look.mine!) : Color.alphaBlend(accent.withValues(alpha: p.dark ? .26 : .3), p.dark ? p.raised : p.surface),
                     borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(8)),
                   ),
                   child: Stamped(
                     stamp: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (at != null) Text(clockOf(context, at!), style: T.tiny.copyWith(color: p.text3, fontSize: 10.5)),
+                        if (at != null) Text(clockOf(context, at!), style: T.tiny.copyWith(color: Rafiq.i.look.mine != null ? on.withValues(alpha: .62) : p.text3, fontSize: 10.5)),
                         const SizedBox(width: 3),
                         Icon(
                           tick == 'sending' ? LucideIcons.clock3 : LucideIcons.checkCheck,
                           size: 13,
-                          color: tick == 'seen' ? rafiqInk(accent, p) : p.text3,
+                          color: Rafiq.i.look.mine != null ? on.withValues(alpha: tick == 'seen' ? 1 : .55) : (tick == 'seen' ? rafiqInk(accent, p) : p.text3),
                         ),
                       ],
                     ),
@@ -1554,32 +1624,80 @@ class _NoteLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    final words = kind == 'checkin' ? t('Daily check-in') : kind == 'brief' ? t('Morning brief') : text;
+    // a quiet line between the messages: a small mark and the words, on the page itself (no chip around it)
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: gutter),
-      child: Center(
+      padding: const EdgeInsets.fromLTRB(34, 9, 34, 9),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 6),
+                child: Icon(
+                  switch (kind) {
+                    'checkin' || 'brief' => LucideIcons.sunrise,
+                    'routine' => LucideIcons.calendarClock,
+                    'trigger' => LucideIcons.radar,
+                    'health' => LucideIcons.triangleAlert,
+                    'memory' => LucideIcons.pin,
+                    'people' => LucideIcons.users,
+                    _ => LucideIcons.info,
+                  },
+                  size: 13,
+                  color: kind == 'health' ? p.warn : p.text3,
+                ),
+              ),
+            ),
+            TextSpan(text: words),
+          ],
+        ),
+        textAlign: TextAlign.center,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: T.tiny.copyWith(color: p.text3, fontSize: 12.5, height: 1.45, fontWeight: FontWeight.w400),
+      ),
+    );
+  }
+}
+
+/// A lesson he gave a session, kept in that project's book: a soft card of its own on his side, not a chip.
+class _Lesson extends StatelessWidget {
+  const _Lesson(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final words = text.replaceFirst(RegExp(r'^Lesson\s*·\s*'), '');
+    final ink = rafiqInk(rafiqAccent(Rafiq.i.look), p);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(gutter - 4, 8, 44, 6),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(13)),
+          padding: const EdgeInsetsDirectional.fromSTEB(11, 11, 16, 12),
+          decoration: BoxDecoration(color: p.dark ? p.raised : p.fill, borderRadius: BorderRadius.circular(22)),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                switch (kind) {
-                  'checkin' || 'brief' => LucideIcons.sunrise,
-                  'routine' => LucideIcons.calendarClock,
-                  'trigger' => LucideIcons.radar,
-                  'health' => LucideIcons.triangleAlert,
-                  'lesson' => LucideIcons.bookOpen,
-                  'memory' => LucideIcons.pin,
-                  'people' => LucideIcons.users,
-                  _ => LucideIcons.info,
-                },
-                size: 13,
-                color: kind == 'health' ? const Color(0xFFF2B33D) : kind == 'lesson' ? const Color(0xFFFF5F5A) : p.text3,
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(color: p.fill2, shape: BoxShape.circle),
+                child: Icon(LucideIcons.bookOpen, size: 15, color: ink),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 10),
               Flexible(
-                child: Text(kind == 'checkin' ? t('Daily check-in') : kind == 'brief' ? t('Morning brief') : text, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: p.text2)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t('Lesson kept for this project'), style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w600, fontSize: 11.5)),
+                    const SizedBox(height: 2),
+                    Text(words, textDirection: isRtl(words) ? TextDirection.rtl : TextDirection.ltr, style: T.body.copyWith(color: p.text, fontSize: 14, height: 1.45)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1747,8 +1865,12 @@ class _TheirsState extends State<_Theirs> {
                       child: Container(
                         width: _wide.hasMatch(b) ? double.infinity : null,
                         padding: const EdgeInsets.fromLTRB(16, 10, 16, 11),
-                        decoration: BoxDecoration(color: p.dark ? p.raised : p.fill, borderRadius: BorderRadius.circular(22)),
-                        child: _wide.hasMatch(b) ? Md(b, live: live && i == parts.length - 1, style: words) : IntrinsicWidth(child: Md(b, live: live && i == parts.length - 1, style: words)),
+                        decoration: BoxDecoration(color: Rafiq.i.look.reply != null ? Color(Rafiq.i.look.reply!) : (p.dark ? p.raised : p.fill), borderRadius: BorderRadius.circular(22)),
+                        child: () {
+                          final said = _wide.hasMatch(b) ? Md(b, live: live && i == parts.length - 1, style: words) : IntrinsicWidth(child: Md(b, live: live && i == parts.length - 1, style: words));
+                          final own = Rafiq.i.look.reply;
+                          return own == null ? said : Look(pal: p.on(Color(own)), child: said);
+                        }(),
                       ),
                     ),
                   ),

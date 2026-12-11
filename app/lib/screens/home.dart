@@ -175,7 +175,7 @@ class _Ask extends StatelessWidget {
       scale: .985,
       child: Container(
         padding: const EdgeInsetsDirectional.fromSTEB(22, 17, 14, 12),
-        decoration: GlassBox(p, r: 26),
+        decoration: softBox(p, r: 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -334,7 +334,7 @@ class RafiqCard extends StatelessWidget {
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(24),
           gradient: LinearGradient(
             begin: AlignmentDirectional.centerStart,
             end: AlignmentDirectional.centerEnd,
@@ -344,8 +344,7 @@ class RafiqCard extends StatelessWidget {
         ),
         child: Container(
         padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 14, 12),
-        foregroundDecoration: r.state == 'waiting' ? BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.accent.withValues(alpha: .46))) : null,
-        decoration: GlassBox(p, r: 22),
+        decoration: softBox(p, r: 24),
         child: Row(
           children: [
             ValueListenableBuilder<int>(

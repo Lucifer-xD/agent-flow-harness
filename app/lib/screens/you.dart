@@ -61,7 +61,7 @@ class YouTab extends StatelessWidget {
                     width: 50,
                     height: 50,
                     alignment: Alignment.center,
-                    decoration: GlassBox(p, r: 25, color: p.fill),
+                    decoration: softBox(p, r: 25, color: p.soft),
                     child: a.signedIn
                         ? Text(a.email.isEmpty ? '·' : a.email[0].toUpperCase(), style: T.h1.copyWith(color: p.text))
                         : Icon(LucideIcons.userRound, size: 22, color: p.text),

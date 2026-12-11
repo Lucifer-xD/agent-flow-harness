@@ -110,9 +110,13 @@
 #btn-agent.rq-btn[data-unread="1"]::after { top: -4px; right: -4px; width: 11px; height: 11px; background: var(--c1); }
 #btn-agent.rq-btn[data-motion="off"], #btn-agent.rq-btn[data-motion="off"] * { transition: none !important; animation: none !important; }
 /* what he just wrote, over his head */
-.rq-psst { position: fixed; z-index: 18; padding: 8px 13px; border: 0; border-radius: 16px 16px 16px 5px; background: #f3f4f6; color: #0b0c10; font: 550 13px/1.35 "Geist", var(--font, system-ui);
-  text-align: start; cursor: pointer; box-shadow: 0 14px 30px -14px rgba(0, 0, 0, 0.55); transform-origin: 12px 100%; transform: scale(0) rotate(-8deg); opacity: 0;
-  transition: transform 0.5s cubic-bezier(0.2, 1.45, 0.35, 1), opacity 0.2s; overflow-wrap: anywhere; }
+.rq-psst { position: fixed; z-index: 90; display: flex; flex-direction: column; gap: 2px; padding: 10px 15px 11px; border: 0; border-radius: 6px 20px 20px 20px; background: var(--text, #f3f4f6); color: var(--bg, #0b0c10);
+  font: 450 13.5px/1.45 "Geist", var(--font, system-ui); text-align: start; cursor: pointer; box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.6); transform-origin: 0 14px; transform: scale(0.6) translateX(-10px); opacity: 0;
+  transition: transform 0.45s cubic-bezier(0.2, 1.3, 0.35, 1), opacity 0.2s; overflow-wrap: anywhere; }
+.rq-psst > b { font-size: 11.5px; font-weight: 650; letter-spacing: 0.01em; opacity: 0.62; }
+.rq-psst > span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+:root[dir="rtl"] .rq-psst { border-radius: 20px 6px 20px 20px; transform-origin: 100% 14px; transform: scale(0.6) translateX(10px); }
+.rq-psst.under, :root[dir="rtl"] .rq-psst.under { border-radius: 20px; transform-origin: 30px 0; transform: scale(0.6) translateY(-8px); }
 .rq-psst.on { transform: none; opacity: 1; }
 
 /* ---- the way in: a ring of his colour opens from the button, his app opens just behind it ---- */
@@ -729,10 +733,19 @@ textarea.ac-field { height: auto; padding: 12px 16px; line-height: 1.5; resize: 
 .rq-face:hover img, .rq-face:hover .ac-av { transform: scale(1.16) rotate(-6deg); }
 .rq-face.on { border-color: var(--k); box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 28%, transparent); }
 .ac-colours { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
-.ac-colour { display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px 0 6px; border-radius: 21px; background: var(--card); border: 1px solid var(--line); font-weight: 560; font-size: 13.5px; cursor: pointer; }
-.ac-colour input { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.ac-colour { display: inline-flex; align-items: center; gap: 4px; height: 46px; padding: 0 6px; border-radius: 23px; background: var(--he, var(--card)); font-weight: 560; font-size: 13.5px; }
+.ac-colour > label { display: inline-flex; align-items: center; gap: 9px; height: 100%; padding-inline-end: 4px; cursor: pointer; }
+.ac-colour input[type="color"] { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; box-shadow: 0 0 0 1px var(--line2, var(--line)); }
 .ac-colour input::-webkit-color-swatch-wrapper { padding: 0; }
 .ac-colour input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.ac-colour.auto input[type="color"] { opacity: 0.45; }
+.ac-hex { width: 84px; height: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--card2, var(--card)); color: var(--fg); font: 500 12.5px var(--mono, ui-monospace, monospace); letter-spacing: 0.02em; text-transform: uppercase; direction: ltr; text-align: center; outline: 0; transition: box-shadow 0.2s, background 0.2s; }
+.ac-hex::placeholder { color: var(--mut); text-transform: none; }
+.ac-hex:focus { box-shadow: 0 0 0 2px var(--fg); }
+.ac-hex.bad { box-shadow: 0 0 0 2px var(--bad, #f2695c); }
+.ac-colour-x { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--mut); transition: background 0.2s, color 0.2s; }
+.ac-colour-x:hover { background: var(--card2, var(--card)); color: var(--fg); }
+.ac-colour-x svg { width: 13px; height: 13px; }
 .rq-moods { display: flex; flex-wrap: wrap; gap: 9px; }
 .rq-choices { display: flex; flex-direction: column; gap: 4px; padding: 10px 16px; border-radius: 26px; background: var(--he); border: 1px solid var(--he-line); box-shadow: var(--he-shadow); }
 .ac-choice { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 7px 0; }
