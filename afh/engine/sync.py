@@ -45,7 +45,8 @@ from . import config as provcfg
 
 log = logging.getLogger("afh.sync")
 
-DEVICE_ONLY = ("chatgpt-plan",)  # one sign-in per machine: a copied refresh token would end both
+DEVICE_ONLY = ("chatgpt-plan", "claude-code")  # one sign-in per machine: a copied refresh token would end both; the
+# Claude subscription is the Claude Code program installed and signed in on this computer, nothing that could travel
 CHOICES = ("defaultModel", "accounts", "delegation")  # the settings that are about models
 MODEL_PICKS = ("defaultModel", "rafiqModel")  # one model each: AFH's for new threads, and the one Rafiq thinks with
 # 1.74, what a person sets once and expects everywhere: settings of their own (not of one machine)

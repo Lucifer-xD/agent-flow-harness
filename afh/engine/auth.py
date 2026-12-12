@@ -1125,7 +1125,7 @@ async def _refresh(config: ProviderConfig) -> dict:
     return await _copilot_token(auth)
 
 
-SIGNED_IN = ("chatgpt-plan", "chatgpt", "copilot", "antigravity", "chatgpt-web", "gemini-web", "xai", "minimax")
+SIGNED_IN = ("chatgpt-plan", "chatgpt", "copilot", "antigravity", "chatgpt-web", "gemini-web", "xai", "minimax", "claude-code")
 
 
 def outdated_client(config: ProviderConfig, status: int, body: str) -> bool:

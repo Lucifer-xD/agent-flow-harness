@@ -56,6 +56,9 @@ def bundle(pid: str, include_secrets: bool = True, default_model: dict | None = 
     p = provcfg.entry(pid)
     if not p:
         raise KeyError(pid)
+    if p.get("kind") == "claude-code" or pid == "claude-code":
+        # the Claude Code program signed in on this computer: one person's own plan, nothing that can be handed on
+        raise ValueError("The Claude subscription can't be shared: it is Claude Code signed in on this computer, for you alone")
     entry = {k: copy.deepcopy(v) for k, v in p.items() if k not in LOCAL_ONLY}
     entry["id"] = pid
     if not include_secrets:

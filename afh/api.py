@@ -1748,6 +1748,59 @@ def auth_login_cancel(lid: str):
     return {"ok": True}
 
 
+# ---- Claude subscription: the user's own Claude Code (engine/claudecode.py) ----------------------------
+# AFH never handles the Claude sign-in: it asks `claude auth status`, and opens Claude Code's own installer and its own
+# sign-in in windows of their own.
+
+
+@app.get("/api/claude-code/status")
+async def claude_code_status():
+    from .engine import claudecode, config as provcfg
+
+    st = await claudecode.status()
+    st["connected"] = claudecode.PROVIDER_ID in (provcfg.load().get("providers") or {})
+    return st
+
+
+@app.post("/api/claude-code/install")
+async def claude_code_install():
+    from .engine import claudecode
+
+    return await asyncio.to_thread(claudecode.install)
+
+
+@app.post("/api/claude-code/sign-in")
+def claude_code_sign_in():
+    from .engine import claudecode
+
+    return claudecode.sign_in()
+
+
+@app.post("/api/claude-code/connect")
+async def claude_code_connect():
+    """Add the Claude plan's models to AFH once Claude Code is installed and signed in. Nothing secret is kept: the
+    provider only says "the user's own Claude Code runs these"."""
+    from .engine import claudecode, config as provcfg
+    from .engine.providers.catalog import entries
+
+    st = await claudecode.status()
+    if not st.get("installed"):
+        raise ValueError("Claude Code is not installed on this computer yet")
+    if not st.get("signedIn"):
+        raise ValueError("Claude Code is not signed in yet. Sign in in its window first")
+    cat = entries()[claudecode.PROVIDER_ID]
+    base = {"name": cat["name"], "kind": cat["kind"], "base_url": "", "headers": {}, "extra": {}, "fetch_models": False,
+            "catalog": claudecode.PROVIDER_ID, "enabled": True}
+    provcfg.add_account(claudecode.PROVIDER_ID, {"auth": {"type": "claude-code", "via": "claude-code"}}, base, activate=True)
+    engine.reload_providers()
+    try:
+        await engine.refresh_models(claudecode.PROVIDER_ID)
+    except Exception as err:
+        log.info("claude code models: %s", err)
+    engine.publish({"type": "model.updated", "data": {}})
+    return {"ok": True, "id": claudecode.PROVIDER_ID, "plan": st.get("plan") or ""}
+
+
 @app.post("/api/chatgpt-web/connect")
 async def chatgpt_web_connect(body: dict = Body(...)):
     """Connect the ChatGPT normal-chat lane. mode "chrome" imports the session from the browser's

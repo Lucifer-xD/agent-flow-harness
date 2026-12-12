@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.76.0 (2026-12-12)
+
+**Your Claude subscription in AFH, through the official Claude Code**
+
+- **Claude subscription.** A new way in under Settings → Models: AFH runs the official Claude Code program on your computer, unchanged, for your threads, and your Pro or Max plan pays. You sign in once in Claude Code's own window, on Anthropic's own page: AFH never sees, keeps or passes on that sign-in. This is the path Anthropic's own terms name for products that run Claude Code. Haiku, Sonnet, Opus and Fable are in the model picker, with effort levels.
+- **Everything it does shows as AFH.** Its thinking and answer stream into the thread as they are written, every file it reads or writes, search and command is an AFH card (the file it is writing fills the Live pane as it goes), edits come with their diff and undo puts them back, its to-do list is AFH's list, its questions are AFH question cards, and its plan waits for your yes.
+- **Your rules ask, not Claude Code's.** Every step Claude Code wants to take comes to AFH's own approval card under the thread's mode (Ask first, Full access, Read-only), with the diff on the card for an edit. A note you send while it works goes straight to it.
+- **One conversation per thread.** The next message continues the same Claude Code conversation; a thread that started on another model hands it the conversation so far once. Titles come from your first words, so naming a thread costs no turn of your plan.
+- **It stays yours.** The subscription never syncs to your other devices and can't be shared: it is Claude Code signed in on that computer. Threads you open on it can be driven from the phone as usual. Rafiq's own chat never runs on it, since Anthropic's plan limits assume one person's ordinary use.
+- **In the terminal app too:** Connect → Claude subscription, the same steps.
+
 ## 1.75.1 (2026-12-12)
 
 **Rafiq on a server no longer swells in memory, and a bot's key stays out of the log**

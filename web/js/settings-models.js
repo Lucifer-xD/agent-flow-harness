@@ -10,6 +10,7 @@ import { confirmDialog, copyText, el, fmtTokens, ico, icon, modal, modalityBadge
 const field = (label, input, help) => el("div.field", el("label", label), input, help ? el("div.help", help) : null);
 
 export const SIGN_INS = [
+  { method: "claude-code", provider: "claude-code", name: "Claude subscription", sub: "Your Pro or Max plan through the official Claude Code on this computer. You sign in in Claude Code's own window; AFH never sees the sign-in", icon: "sparkle", custom: true },
   { method: "chatgpt-plan", provider: "chatgpt-plan", name: "ChatGPT plan (official)", sub: "OpenAI's own sign-in for apps like AFH: your Go, Plus, Pro or Business plan pays. Best for Rafiq", icon: "sparkle", site: "OpenAI" },
   { method: "chatgpt", provider: "chatgpt", name: "ChatGPT (Codex)", sub: "Use your Plus, Pro or Team plan — no API key", icon: "sparkle", alt: "chatgpt-device" },
   { method: "chatgpt-web", provider: "chatgpt-chat", name: "ChatGPT (chat)", sub: "The real GPT-6 family (Astra, Sol, Terra…) from your browser login — uses your ChatGPT plan, not your Codex credits", icon: "sparkle", custom: true },
@@ -95,8 +96,104 @@ export async function signIn(method, { onDone, another = false, via = "/api/auth
 
 /** A sign-in that reads the browser's login (ChatGPT (chat), Gemini (web)). */
 export function connectBrowserLogin(method, onDone) {
+  if (method === "claude-code") return connectClaudeCode(onDone);
   if (method === "muse-web") return connectMuseWeb(onDone);
   return method === "gemini-web" ? connectGeminiWeb(onDone) : connectChatGPTWeb(onDone);
+}
+
+/** Claude subscription: the official Claude Code on this computer, signed in by the user in Claude Code's own window.
+ *  AFH only asks Claude Code whether it is installed and signed in; the sign-in itself never passes through AFH. */
+export function connectClaudeCode(onDone) {
+  const steps = el("div.cc-steps");
+  const status = el("div.signin-status");
+  const main = el("button.btn.primary", { hidden: true });
+  let timer = null;
+  let closed = false;
+  const dlg = modal(el("div.m-body.signin", { style: { padding: "24px" } },
+    el("h2", "Connect your Claude subscription"),
+    el("p.lead", "AFH runs the official Claude Code program on this computer for your threads, and shows everything it writes, reads, runs and asks "
+      + "right in the thread. You sign in in Claude Code's own window on Anthropic's own page: AFH never sees, keeps or passes on your sign-in, "
+      + "and every message is billed to your own plan."),
+    steps, status,
+    el("p.help", { style: { marginTop: "12px" } }, "Anthropic's own terms apply to your account: one person, your own plan, ordinary use. "
+      + "AFH does not change Claude Code or how it signs in."),
+    el("div.actions", el("span", { style: { flex: 1 } }), el("button.btn.ghost", { on: { click: () => dlg.close() } }, "Close"), main)),
+  { small: true, onClose: () => { closed = true; clearTimeout(timer); } });
+
+  const step = (n, title, done, help) => el(`div.cc-step${done ? ".done" : ""}`,
+    el("span.cc-num", done ? ico("check") : String(n)), el("div", el("b", title), help ? el("div.help", help) : null));
+
+  const draw = (st) => {
+    const installed = !!st.installed;
+    const signed = installed && !!st.signedIn;
+    steps.replaceChildren(
+      step(1, installed ? `Claude Code ${st.version || ""} is installed`.trim() : "Install Claude Code", installed,
+        installed ? null : "Anthropic's own installer runs in a window of its own."),
+      step(2, signed ? `Signed in${st.plan ? ` (${st.plan} plan)` : ""}` : "Sign in to Claude", signed,
+        signed ? (st.subscription ? null : "Signed in with an API key: your Console account pays, not a plan.")
+          : st.headless ? "This computer has no screen. Run this in its terminal, then come back:" : "A window opens with Claude Code's own sign-in, then Anthropic's sign-in page in your browser."),
+      st.headless && installed && !signed ? el("code.mv-code", st.signIn || "claude auth login") : null,
+      step(3, st.connected ? "Connected: the Claude models are in the model picker" : "Add the Claude models to AFH", !!st.connected && signed));
+    main.hidden = false;
+    main.disabled = false;
+    if (!installed) { main.replaceChildren(ico("download"), "Install Claude Code"); main.onclick = install; }
+    else if (!signed) { main.replaceChildren(ico("external"), "Sign in"); main.onclick = signInNow; main.hidden = !!st.headless; }
+    else if (!st.connected) { main.replaceChildren(ico("check"), "Connect"); main.onclick = connect; }
+    else { main.replaceChildren(ico("check"), "Done"); main.onclick = () => dlg.close(); }
+  };
+
+  const check = async (quiet) => {
+    if (!quiet) status.replaceChildren(el("span.spinner"), " Checking Claude Code…");
+    try {
+      const st = await api.get("/api/claude-code/status");
+      if (closed) return null;
+      draw(st);
+      status.replaceChildren();
+      return st;
+    } catch (e) {
+      status.replaceChildren(el("span.err-text", e.message));
+      return null;
+    }
+  };
+  // after a window opens, look again every few seconds until the step is done
+  const waitFor = (ok, label) => {
+    status.replaceChildren(el("span.spinner"), ` ${label}`);
+    const tick = async () => {
+      const st = await check(true);
+      if (closed) return;
+      if (st && ok(st)) { if (st.signedIn && !st.connected) connect(); return; }
+      status.replaceChildren(el("span.spinner"), ` ${label}`);
+      timer = setTimeout(tick, 3000);
+    };
+    timer = setTimeout(tick, 3000);
+  };
+  async function install() {
+    main.disabled = true;
+    try {
+      const r = await api.post("/api/claude-code/install");
+      if (r.window) waitFor((st) => st.installed, "Waiting for the installer to finish…");
+      else { status.replaceChildren(el("span.help", r.code ? "The installer stopped with an error" : "Installed")); check(true); }
+    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
+  }
+  async function signInNow() {
+    main.disabled = true;
+    try {
+      const r = await api.post("/api/claude-code/sign-in");
+      if (r.window) waitFor((st) => st.signedIn, "Finish signing in in Claude Code's window. AFH continues on its own…");
+      else status.replaceChildren(el("span.help", `Run ${r.command} in this computer's terminal, then press Check again.`));
+    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
+  }
+  async function connect() {
+    main.disabled = true;
+    status.replaceChildren(el("span.spinner"), " Adding the Claude models…");
+    try {
+      await api.post("/api/claude-code/connect");
+      toast("Claude subscription connected. Pick a Claude model for a thread", "ok");
+      dlg.close();
+      onDone?.({ providerID: "claude-code" });
+    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
+  }
+  check(false);
 }
 
 /** Connect the Muse lane (muse.ai): the warning first, then the browser's muse.ai login, else a paste. */
@@ -558,7 +655,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
 
   function accountsTab(p) {
     const wrap = el("div");
-    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web", "muse-web"].includes(p.login) ? p.login : null;
+    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web", "muse-web", "claude-code"].includes(p.login) ? p.login : null;
     const known = data.catalog.find((c) => c.id === p.catalog);
     const takesKey = !p.login || (known && known.needsKey !== false && known.login !== p.login) || p.accounts?.some((a) => a.kind === "key");
     const n = p.accounts?.length || 0;
@@ -741,7 +838,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
     if (signedIn) {
       wrap.append(el("div.card",
         el("div.card-head", el("div", el("h3", "Sign-in"), el("p", p.account ? `Signed in as ${p.account}${(p.accounts?.length || 0) > 1 ? `, plus ${plural(p.accounts.length - 1, "more account")}` : ""}.` : "Signed in."))),
-        row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (["chatgpt-web", "gemini-web", "muse-web"].includes(p.login) ? connectBrowserLogin(p.login, afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
+        row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (["chatgpt-web", "gemini-web", "muse-web", "claude-code"].includes(p.login) ? connectBrowserLogin(p.login, afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
         row("Address", null, el("code.mv-code", p.base_url || ""))));
     } else {
       const box = el("div.card");

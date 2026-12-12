@@ -1,0 +1,240 @@
+"""The Claude subscription: AFH runs the user's own Claude Code and shows what it does as AFH's own thread.
+
+Everything runs against tests/fake_claude.py, a stand-in that speaks Claude Code's print-mode stream. No network, no
+real Claude Code, no sign-in."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from afh.engine import claudecode
+from afh.engine.types import ModelInfo, ProviderConfig
+
+from test_engine_features import FakeProvider, home, make_engine  # noqa: F401 - home is a fixture
+
+FAKE = str(Path(__file__).with_name("fake_claude.py"))
+
+
+@pytest.fixture
+def cc(monkeypatch, tmp_path):
+    log = tmp_path / "claude-log.jsonl"
+    monkeypatch.setenv("AFH_CLAUDE_BIN", FAKE)
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "work")
+    return log
+
+
+def engine_with_claude():
+    e = make_engine(FakeProvider([]))
+    e.providers["claude-code"] = claudecode.ClaudeCodeProvider(ProviderConfig(id="claude-code", name="Claude subscription", kind="claude-code", base_url=""))
+    e.models["claude-code"] = [ModelInfo(id="haiku", name="Claude Haiku", context=200_000, output=64_000, tools=True)]
+    return e
+
+
+def lines(log: Path) -> list[dict]:
+    return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+async def answer_cards(e, picks):
+    """Answer every card the run shows: approvals with "once", questions with the next pick."""
+    seen = set()
+    while True:
+        for rid, req in list(e.pending.items()):
+            if rid in seen:
+                continue
+            seen.add(rid)
+            if req.action == "question":
+                req.reply("answer", None, [{"selected": [picks.pop(0)], "other": ""}])
+            else:
+                req.reply("once", None)
+        await asyncio.sleep(0.01)
+
+
+async def run(e, project, text, mode="ask", sid=None, picks=("Blue",)):
+    e.loop = asyncio.get_running_loop()
+    if sid is None:
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode=mode)["id"]
+    helper = asyncio.create_task(answer_cards(e, list(picks)))
+    try:
+        await e.prompt(sid, text)
+        await asyncio.wait_for(e.runs[sid].task, 30)
+    finally:
+        helper.cancel()
+    return sid
+
+
+def test_a_turn_shows_as_an_afh_thread(home, cc, tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    sid = asyncio.run(run(e, project, "write hello.txt then ask me a colour"))
+
+    # the program got the user's own model and the documented stream flags, in the thread's folder
+    args = next(x["data"] for x in lines(cc) if x["kind"] == "args")
+    assert args[:1] == ["-p"] and "--model" in args and args[args.index("--model") + 1] == "haiku"
+    assert {"--input-format", "--output-format", "--permission-prompt-tool"} <= set(args) and "--resume" not in args
+    sent = [x["data"] for x in lines(cc) if x["kind"] == "in"]
+    assert sent[0]["request"]["subtype"] == "initialize"
+    assert sent[1]["type"] == "user" and sent[1]["message"]["content"][0]["text"] == "write hello.txt then ask me a colour"
+
+    # the file was written after the user allowed it, and the card had the diff
+    assert (project / "hello.txt").read_text(encoding="utf-8") == "hello from claude\n"
+    asked = [ev for ev in e.events if ev["type"] == "permission.asked"]
+    assert asked and asked[0]["data"]["action"] == "edit" and asked[0]["data"]["metadata"]["files"][0]["status"] == "added"
+
+    msgs = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"]
+    assert len(msgs) == 4 and all(m["via"] == "claude-code" for m in msgs)
+    first = msgs[0]["content"]
+    assert [p["type"] for p in first] == ["reasoning", "text", "tool"]
+    assert first[0]["text"] == "Let me plan this." and first[1]["text"] == "I'll write the file."
+    write = first[2]
+    # Claude Code's Write shows as AFH's write card, with AFH's field names and a diff
+    assert write["name"] == "write" and write["state"]["status"] == "completed"
+    assert write["state"]["input"]["path"].endswith("hello.txt") and write["state"]["input"]["content"] == "hello from claude\n"
+    assert write["state"]["metadata"]["files"][0]["additions"] == 1
+    # streamed input was renamed on the fly too
+    streamed = "".join(ev["data"]["delta"] for ev in e.events if ev["type"] == "session.tool.input.delta" and ev["data"]["id"] == "tu_write")
+    assert json.loads(streamed)["path"].endswith("hello.txt")
+
+    # the question went to an AFH question card and the answer back to Claude Code
+    q = msgs[1]["content"][0]
+    assert q["name"] == "question" and q["state"]["status"] == "completed"
+    reply = next(x for x in sent if x.get("type") == "control_response" and x["response"]["response"].get("updatedInput", {}).get("answers"))
+    assert reply["response"]["response"]["updatedInput"]["answers"] == {"Which colour?": "Blue"}
+
+    # the to-do list is AFH's own list
+    todos = e.todos(sid)
+    assert [t["content"] for t in todos] == ["Write the file", "Pick a colour"] and todos[1]["status"] == "in_progress"
+
+    # the answer, the usage (no cost: the plan pays), and Claude Code's conversation kept for the next turn
+    assert msgs[3]["content"][0]["text"] == "Done. You picked Blue."
+    assert msgs[0]["tokens"]["input"] == 100 and msgs[0]["tokens"]["cache"]["read"] == 50 and msgs[0]["tokens"]["output"] == 40
+    assert e._afh(sid)["claudeCode"]["session"] == "11111111-2222-3333-4444-555555555555"
+    assert any(ev["type"] == "session.execution.succeeded" for ev in e.events)
+
+    # the next message resumes the same Claude Code conversation and sends only the new message
+    cc.write_text("", encoding="utf-8")
+    asyncio.run(run(e, project, "thanks", sid=sid, picks=("Red",)))
+    args = next(x["data"] for x in lines(cc) if x["kind"] == "args")
+    assert args[args.index("--resume") + 1] == "11111111-2222-3333-4444-555555555555"
+    user = [x["data"] for x in lines(cc) if x["kind"] == "in" and x["data"].get("type") == "user"]
+    assert [b["text"] for b in user[0]["message"]["content"]] == ["thanks"]
+
+
+def test_a_refused_edit_goes_back_as_a_denial(home, cc, tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="ask")["id"]
+
+        async def refuse():
+            while True:
+                for req in list(e.pending.values()):
+                    req.reply("reject", "not now")
+                await asyncio.sleep(0.01)
+
+        h = asyncio.create_task(refuse())
+        await e.prompt(sid, "write it")
+        await asyncio.wait_for(e.runs[sid].task, 30)
+        h.cancel()
+        return sid
+
+    sid = asyncio.run(go())
+    assert not (project / "hello.txt").exists()
+    deny = next(x["data"] for x in lines(cc) if x["kind"] == "in" and x["data"].get("type") == "control_response")
+    assert deny["response"]["response"]["behavior"] == "deny"
+    tool = next(p for m in e.store.list_messages(sid) if m.get("type") == "assistant" for p in m["content"] if p.get("type") == "tool")
+    assert tool["state"]["status"] == "error"
+
+
+def test_full_access_needs_no_card(home, cc, tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    asyncio.run(run(e, project, "go", mode="full"))
+    assert (project / "hello.txt").exists()
+    assert not [ev for ev in e.events if ev["type"] == "permission.asked" and ev["data"]["action"] != "question"]
+
+
+def test_signed_out_says_how_to_sign_in(home, cc, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "signed-out")
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    sid = asyncio.run(run(e, project, "hi"))
+    failed = [ev for ev in e.events if ev["type"] == "session.execution.failed"]
+    assert failed and "not signed in" in failed[0]["data"]["error"]["message"]
+    assert e.store.get_session(sid)
+
+
+def test_status_keeps_no_address(cc):
+    st = asyncio.run(claudecode.status())
+    assert st["installed"] and st["signedIn"] and st["plan"] == "max" and st["version"] == "9.9.9"
+    assert "example.com" not in json.dumps(st)
+
+
+def test_stream_renaming_waits_for_whole_keys():
+    tr = claudecode._Translator("Edit")
+    raw = json.dumps({"file_path": "a.py", "old_string": "x", "new_string": "y", "replace_all": True})
+    got = "".join(tr.feed(raw[i:i + 3]) for i in range(0, len(raw), 3)) + tr.finish()
+    assert json.loads(got) == {"path": "a.py", "oldString": "x", "newString": "y", "replaceAll": True}
+
+
+def test_titles_cost_no_turn_of_the_plan(home, cc, tmp_path):
+    from afh.engine.core import Engine
+
+    e = engine_with_claude()
+    e.after_run = Engine.after_run.__get__(e)
+    calls = []
+
+    async def no_complete(*a, **k):
+        calls.append(a)
+        return "should not be used"
+
+    e._complete = no_complete
+    project = tmp_path / "proj"
+    project.mkdir()
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="full")["id"]
+        await e.make_title(e.store.get_session(sid)) if hasattr(e, "make_title") else None
+        return sid
+
+    asyncio.run(go())
+    assert not calls
+
+
+def test_the_subscription_stays_on_this_computer():
+    from afh.engine import share, sync
+
+    assert not sync._syncs("claude-code", {"id": "claude-code", "kind": "claude-code", "catalog": "claude-code", "auth": {"type": "claude-code"}})
+    import afh.engine.config as provcfg
+
+    real = provcfg.entry
+    provcfg.entry = lambda pid: {"id": pid, "kind": "claude-code", "auth": {"type": "claude-code"}}
+    try:
+        with pytest.raises(ValueError):
+            share.bundle("claude-code")
+    finally:
+        provcfg.entry = real
+
+
+def test_rafiqs_own_chat_never_runs_on_it(home, cc, tmp_path, monkeypatch):
+    from afh.engine import companion
+
+    monkeypatch.setattr(companion, "is_rafiq", lambda e, s: True)
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    asyncio.run(run(e, project, "hi"))
+    failed = [ev for ev in e.events if ev["type"] == "session.execution.failed"]
+    assert failed and "Rafiq can't run on the Claude subscription" in failed[0]["data"]["error"]["message"]
+    assert not [x for x in lines(cc) if x["kind"] == "args"]  # Claude Code was never started

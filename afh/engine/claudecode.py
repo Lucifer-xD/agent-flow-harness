@@ -1,0 +1,1012 @@
+"""Your Claude subscription in AFH, through the official Claude Code program.
+
+Anthropic's rule (code.claude.com/docs/en/legal-and-compliance, "Authentication and credential use"): a Claude
+subscription signs in only to Anthropic's own apps, and other products must never offer a Claude.ai sign-in, route
+requests through plan credentials, or collect, store or pass on Claude credentials or session tokens. The same page
+says this does not prevent an end user from signing in to the unmodified Claude Code binary with their own
+subscription, also where another product runs Claude Code. So this is the only shape AFH uses:
+
+* the program is Claude Code itself, installed the way Anthropic publishes it, never changed or patched;
+* the user signs in with Claude Code's own command (``claude auth login``) in Claude Code's own window, on
+  Anthropic's own page. AFH never sees, reads, copies, stores or forwards the sign-in, and never removes or
+  disables any of the program's sign-in methods;
+* AFH starts the user's own ``claude`` for the user's own threads, on the user's own machine, and talks to it over
+  the documented print-mode stream (``-p --input-format stream-json --output-format stream-json``, the protocol
+  the official Agent SDK speaks), with permission questions coming back on that stream (``--permission-prompt-tool
+  stdio``). Nobody else's requests ever go through it; it is billed to the user's own plan.
+* AFH says in plain text that it runs Claude Code, and never names a feature of its own after Claude Code.
+
+What Claude Code does shows in the thread as AFH shows any model: streamed text and thinking, each tool call as it is
+written, permission cards from the thread's own rules, Claude Code's questions as AFH question cards, its to-do list
+in AFH's dock, file changes with diffs and undo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+from .runner import Interrupted, ProviderError, Run, _attached_at
+from .types import ChatRequest, ModelInfo, PermissionDenied, ProviderConfig, event, new_id, now_ms
+
+log = logging.getLogger("afh.claudecode")
+
+PROVIDER_ID = "claude-code"
+KIND = "claude-code"
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+STREAM_LIMIT = 64 * 1024 * 1024  # one stream line can carry a whole file Claude Code wrote
+
+
+INSTALL_WINDOWS = "irm https://claude.ai/install.ps1 | iex"
+INSTALL_UNIX = "curl -fsSL https://claude.ai/install.sh | bash"
+SIGN_IN = "claude auth login"
+
+
+# ---- the program ---------------------------------------------------------------------------------
+
+
+def command() -> list[str] | None:
+    """How to start the user's own Claude Code, or None when it is not installed. AFH_CLAUDE_BIN points tests at a
+    stand-in (a .py file runs with this Python)."""
+    given = os.environ.get("AFH_CLAUDE_BIN")
+    if given:
+        return [sys.executable, given] if given.endswith(".py") else [given]
+    found = shutil.which("claude")
+    if found:
+        return [found]
+    home = Path.home()
+    for p in (home / ".local" / "bin" / "claude.exe", home / ".local" / "bin" / "claude", home / ".claude" / "local" / "claude"):
+        if p.exists():
+            return [str(p)]
+    return None
+
+
+def _env() -> dict:
+    env = dict(os.environ)
+    env.pop("CLAUDECODE", None)  # AFH itself may have been started from a Claude Code terminal
+    return env
+
+
+def _quiet() -> dict:
+    return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
+
+async def _run(args: list[str], timeout: float = 20) -> tuple[int, str]:
+    proc = await asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE, env=_env(), **_quiet())
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return -1, "timed out"
+    return proc.returncode or 0, (out or b"").decode("utf-8", "replace") + (err or b"").decode("utf-8", "replace")
+
+
+async def status() -> dict:
+    """Is Claude Code installed, which version, is someone signed in and how. Only `claude auth status` is asked:
+    AFH never opens Claude Code's own files. The account's address is left out of what AFH keeps or shows."""
+    cmd = command()
+    if not cmd:
+        return {"installed": False, "signedIn": False, "install": INSTALL_WINDOWS if sys.platform == "win32" else INSTALL_UNIX}
+    code, out = await _run([*cmd, "--version"])
+    version = out.strip().split(" ")[0] if code == 0 else ""
+    code, out = await _run([*cmd, "auth", "status", "--json"])
+    try:
+        st = json.loads(out[out.index("{"): out.rindex("}") + 1])
+    except ValueError:
+        st = {}
+    method = str(st.get("authMethod") or "none")
+    plan = st.get("subscriptionType") or st.get("subscription") or ""
+    return {"installed": True, "version": version, "signedIn": bool(st.get("loggedIn")), "method": method,
+            "plan": str(plan) if plan else "", "subscription": method not in ("none", "api_key", "apiKey"),
+            "signIn": SIGN_IN, "headless": headless()}
+
+
+def headless() -> bool:
+    """No screen to open a window on (a server): the user runs the command in their own terminal."""
+    if sys.platform in ("win32", "darwin"):
+        return False
+    return not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def open_terminal(line: str, title: str) -> bool:
+    """Run `line` in a new visible terminal window that the user types into: Claude Code's own installer or its own
+    sign-in, in its own window. False on a machine with no screen."""
+    if sys.platform == "win32":
+        subprocess.Popen(["powershell", "-NoExit", "-NoProfile", "-Command", f"$Host.UI.RawUI.WindowTitle = '{title}'; {line}"],
+                         creationflags=subprocess.CREATE_NEW_CONSOLE, env=_env())
+        return True
+    if sys.platform == "darwin":
+        script = line.replace("\\", "\\\\").replace('"', '\\"')
+        subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{script}"', "-e", 'tell application "Terminal" to activate'])
+        return True
+    if headless():
+        return False
+    for term in (["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["konsole", "-e"], ["xterm", "-e"]):
+        if shutil.which(term[0]):
+            subprocess.Popen([*term, "bash", "-lc", f"{line}; exec bash"], env=_env())
+            return True
+    return False
+
+
+def install() -> dict:
+    """Anthropic's own installer, in a window the user watches. On a server it runs here and its output comes back."""
+    if sys.platform == "win32" or not headless():
+        line = INSTALL_WINDOWS if sys.platform == "win32" else INSTALL_UNIX
+        if open_terminal(line, "Install Claude Code"):
+            return {"started": True, "window": True, "command": line}
+    out = subprocess.run(["bash", "-lc", INSTALL_UNIX], capture_output=True, text=True, timeout=600)
+    return {"started": True, "window": False, "command": INSTALL_UNIX, "code": out.returncode, "output": (out.stdout + out.stderr)[-4000:]}
+
+
+def sign_in() -> dict:
+    """Claude Code's own sign-in in its own window: Anthropic's page opens, the user signs in there. AFH only waits
+    and asks `claude auth status` afterwards. On a server the user runs the command in their terminal."""
+    cmd = command()
+    if not cmd:
+        raise RuntimeError("Claude Code is not installed yet")
+    if sys.platform == "win32":
+        line = "& " + " ".join("'" + c.replace("'", "''") + "'" for c in cmd) + " auth login"
+    else:
+        line = " ".join(_sh(c) for c in [*cmd, "auth", "login"])
+    if open_terminal(line, "Sign in to Claude Code"):
+        return {"window": True, "command": SIGN_IN}
+    return {"window": False, "command": SIGN_IN}
+
+
+def _sh(s: str) -> str:
+    return s if re.fullmatch(r"[\w./:@=-]+", s) else "'" + s.replace("'", "'\\''") + "'"
+
+
+# ---- the provider: models, and plain completions for AFH's helpers -------------------------------
+
+
+class ClaudeCodeProvider:
+    """The models of the user's Claude plan. A thread on one of them runs as ClaudeCodeRun; `stream` is a plain answer
+    with no tools, for AFH's small helpers (it is never used for a thread's own steps)."""
+
+    def __init__(self, config: ProviderConfig):
+        self.config = config
+
+    async def list_models(self) -> list[ModelInfo]:
+        from .providers.catalog import STATIC_MODELS as KNOWN_MODELS
+
+        return [ModelInfo(**{**m.__dict__, "variants": list(m.variants), "input": list(m.input)}) for m in KNOWN_MODELS[PROVIDER_ID]]
+
+    async def stream(self, req: ChatRequest) -> AsyncIterator[dict]:
+        cmd = command()
+        if not cmd:
+            yield {"type": "error", "message": "Claude Code is not installed on this computer", "status": None, "kind": "auth", "response": ""}
+            return
+        text = "\n\n".join(f"{'User' if m.role in ('user', 'tool') else 'Assistant'}: {m.text}" for m in req.messages if m.text)
+        args = [*cmd, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", req.model,
+                "--tools", "", "--no-session-persistence", "--system-prompt", req.system or "Answer briefly."]
+        proc = await asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE, env=_env(), limit=STREAM_LIMIT, **_quiet())
+        try:
+            proc.stdin.write(text.encode("utf-8"))
+            await proc.stdin.drain()
+            proc.stdin.close()
+            async for line in proc.stdout:
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if obj.get("type") == "stream_event":
+                    ev = obj.get("event") or {}
+                    d = ev.get("delta") or {}
+                    if ev.get("type") == "content_block_delta" and d.get("type") == "text_delta":
+                        yield {"type": "text.delta", "text": d.get("text", "")}
+                elif obj.get("type") == "result":
+                    if obj.get("is_error"):
+                        yield {"type": "error", "message": friendly(str(obj.get("result") or "Claude Code failed")), "status": None, "kind": "auth", "response": ""}
+                    else:
+                        yield {"type": "finish", "reason": "stop"}
+            await proc.wait()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+
+
+def friendly(said: str) -> str:
+    low = said.lower()
+    if "not logged in" in low or "/login" in low or "authentication" in low:
+        return "Claude Code is not signed in. Sign in under Settings → Models → Claude subscription."
+    return said
+
+
+# ---- names: Claude Code's tools shown as AFH's own cards ----------------------------------------
+
+# Claude Code tool -> (AFH card, {Claude Code field: AFH field})
+TOOLS: dict[str, tuple[str, dict[str, str]]] = {
+    "Read": ("read", {"file_path": "path", "offset": "offset", "limit": "limit"}),
+    "Write": ("write", {"file_path": "path", "content": "content"}),
+    "Edit": ("edit", {"file_path": "path", "old_string": "oldString", "new_string": "newString", "replace_all": "replaceAll"}),
+    "Glob": ("glob", {"pattern": "pattern", "path": "path"}),
+    "Grep": ("grep", {"pattern": "pattern", "path": "path", "glob": "include"}),
+    "Bash": ("shell", {"command": "command", "description": "description", "timeout": "timeout", "run_in_background": "background"}),
+    "PowerShell": ("shell", {"command": "command", "description": "description", "timeout": "timeout", "run_in_background": "background"}),
+    "WebFetch": ("webfetch", {"url": "url"}),
+    "TodoWrite": ("todo", {"todos": "todos"}),
+    "AskUserQuestion": ("question", {"questions": "questions"}),
+}
+EDITS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+
+
+def afh_name(name: str) -> str:
+    return TOOLS[name][0] if name in TOOLS else name
+
+
+def afh_input(name: str, inp: dict) -> dict:
+    """The input as AFH's card for the same tool reads it. Fields AFH has no name for keep Claude Code's."""
+    if not isinstance(inp, dict):
+        return {}
+    if name not in TOOLS:
+        return dict(inp)
+    names = TOOLS[name][1]
+    out = {names.get(k, k): v for k, v in inp.items()}
+    if name == "AskUserQuestion":
+        out["questions"] = [{**q, "multiple": bool(q.get("multiSelect"))} for q in inp.get("questions") or [] if isinstance(q, dict)]
+    if name == "Grep" and inp.get("output_mode"):
+        out["output_mode"] = inp["output_mode"]
+    return out
+
+
+_KEY = re.compile(r'(?<!\\)"(' + "|".join(sorted({k for _, f in TOOLS.values() for k in f if k != f[k]}, key=len, reverse=True)) + r')"(?=\s*:)')
+
+
+class _Translator:
+    """A tool call's JSON as it streams, renamed to AFH's field names on the fly (so the Live pane follows a file
+    Claude Code is writing). The last few characters wait until a key name in them is complete."""
+
+    HOLD = 24
+
+    def __init__(self, name: str):
+        self.name = name
+        self.raw = ""
+        self.sent = 0
+
+    def feed(self, piece: str) -> str:
+        self.raw += piece
+        return self._take(final=False)
+
+    def finish(self) -> str:
+        return self._take(final=True)
+
+    def renamed(self) -> str:
+        if self.name not in TOOLS:
+            return self.raw
+        fields = TOOLS[self.name][1]
+        return _KEY.sub(lambda m: f'"{fields.get(m.group(1), m.group(1))}"', self.raw)
+
+    def _take(self, final: bool) -> str:
+        full = self.renamed()
+        upto = len(full) if final else max(self.sent, len(full) - self.HOLD)
+        out, self.sent = full[self.sent:upto], upto
+        return out
+
+
+# ---- permissions ----------------------------------------------------------------------------------
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _rel(path: str, directory: str) -> str:
+    try:
+        return os.path.relpath(path, directory).replace("\\", "/")
+    except ValueError:
+        return path.replace("\\", "/")
+
+
+def planned_change(name: str, inp: dict, directory: str) -> tuple[str, str | None, str | None] | None:
+    """(file, now, after) for an edit Claude Code asks to make, to show the diff on the card."""
+    path = str(inp.get("file_path") or inp.get("notebook_path") or "")
+    if not path:
+        return None
+    full = Path(path if os.path.isabs(path) else os.path.join(directory, path))
+    now = _read(full) if full.exists() else None
+    after = now
+    if name == "Write":
+        after = str(inp.get("content") or "")
+    elif name == "Edit" and now is not None:
+        old, new = str(inp.get("old_string") or ""), str(inp.get("new_string") or "")
+        after = now.replace(old, new) if inp.get("replace_all") else now.replace(old, new, 1)
+    elif name == "MultiEdit" and now is not None:
+        for e in inp.get("edits") or []:
+            old, new = str(e.get("old_string") or ""), str(e.get("new_string") or "")
+            after = after.replace(old, new) if e.get("replace_all") else after.replace(old, new, 1)
+    else:
+        return None
+    return str(full), now, after
+
+
+def classify(name: str, inp: dict, directory: str) -> tuple[str, list[str], dict]:
+    """A Claude Code tool → the AFH action its rules know (edit / shell / read / web / mcp / tool)."""
+    from .tools.files import make_diff
+
+    if name in ("Bash", "PowerShell"):
+        cmd = str(inp.get("command") or "")
+        return "shell", [cmd], {"command": cmd, "description": str(inp.get("description") or "")}
+    if name in EDITS:
+        change = planned_change(name, inp, directory)
+        path = str(inp.get("file_path") or inp.get("notebook_path") or "")
+        meta: dict = {"tool": name}
+        if change:
+            full, now, after = change
+            meta["files"] = [make_diff(_rel(full, directory), now, after).to_dict()]
+            path = full
+        return "edit", [path], meta
+    if name in ("Read", "Glob", "Grep", "LS", "NotebookRead"):
+        return "read", [str(inp.get("file_path") or inp.get("path") or inp.get("pattern") or "*")], {}
+    if name == "WebFetch":
+        return "web", [str(inp.get("url") or "")], {}
+    if name == "WebSearch":
+        return "web", ["search:" + str(inp.get("query") or "")], {}
+    if name.startswith("mcp__"):
+        server, _, tool = name[5:].partition("__")
+        return "mcp", [f"{server}/{tool}"], {"server": server, "tool": tool}
+    return "tool", [name], {"title": f"Claude Code wants to use {name}", "input": inp}
+
+
+# ---- the run ----------------------------------------------------------------------------------------
+
+
+class ClaudeCodeRun(Run):
+    """One run of a thread whose model is on the Claude plan: the user's own Claude Code does the work, AFH shows it."""
+
+    def __init__(self, engine: Any, session: dict):
+        super().__init__(engine, session)
+        self.proc: asyncio.subprocess.Process | None = None
+        self.parts: dict[str, tuple[dict, dict]] = {}  # tool_use id -> (step message, part)
+        self.blocks: dict[int, dict] = {}  # content index -> {"part", "kind", "tr"}
+        self.cc_names: dict[str, str] = {}  # tool_use id -> Claude Code's tool name
+        self.before: dict[str, tuple[str, str | None]] = {}  # tool_use id -> (file, content before the edit)
+        self.started_at: dict[str, float] = {}
+        self.turns = 0  # user turns sent and not yet answered (a "result" each)
+        self.asked: dict[str, asyncio.Task] = {}  # permission requests in hand, by request id
+        self.replies: dict[str, asyncio.Future] = {}
+        self.write_lock = asyncio.Lock()
+        self.error: dict | None = None
+        self.directory = session["location"]["directory"]
+        self.ordinal = {"text": 0, "reasoning": 0}
+
+    # ---- talking to the program
+
+    async def send(self, obj: dict) -> None:
+        if not self.proc or not self.proc.stdin or self.proc.stdin.is_closing():
+            return
+        async with self.write_lock:
+            self.proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+            await self.proc.stdin.drain()
+
+    async def request(self, sub: dict, timeout: float = 30) -> dict:
+        rid = new_id("req")
+        fut = asyncio.get_running_loop().create_future()
+        self.replies[rid] = fut
+        await self.send({"type": "control_request", "request_id": rid, "request": sub})
+        try:
+            return await asyncio.wait_for(fut, timeout)
+        finally:
+            self.replies.pop(rid, None)
+
+    def user_content(self, messages: list[dict]) -> list[dict]:
+        blocks: list[dict] = []
+        for m in messages:
+            text = m.get("text", "")
+            where = [w for w in (_attached_at(f) for f in m.get("files", []) if isinstance(f, dict)) if w]
+            if where:
+                text = (text + "\n\n" if text else "") + "\n".join(f"[Attached file: {w}]" for w in where)
+            if text:
+                blocks.append({"type": "text", "text": text})
+            for f in m.get("files", []) or []:
+                uri = str((f or {}).get("uri") or "")
+                if uri.startswith("data:") and ";base64," in uri:
+                    head, data = uri.split(",", 1)
+                    blocks.append({"type": "image", "source": {"type": "base64", "media_type": head[5:].split(";")[0], "data": data}})
+        return blocks
+
+    def opening(self, meta: dict) -> list[dict]:
+        """What goes to Claude Code when the run starts: the user's messages it has not had yet. A thread that began on
+        another model gets its earlier conversation once, as a transcript, so Claude Code knows what came before."""
+        msgs = self.engine.store.list_messages(self.sid)
+        upto = meta.get("upto")
+        start = 0
+        if upto:
+            start = next((i + 1 for i, m in enumerate(msgs) if m["id"] == upto), 0)
+        else:
+            last_reply = max((i for i, m in enumerate(msgs) if m.get("type") == "assistant"), default=-1)
+            start = last_reply + 1
+        new = [m for m in msgs[start:] if m.get("type") == "user" or (m.get("type") in ("synthetic", "system") and m.get("text"))]
+        blocks = self.user_content(new)
+        earlier = msgs[:start]
+        if not meta.get("session") and any(m.get("type") in ("user", "assistant") for m in earlier):
+            from .core import transcript_of
+
+            told = transcript_of(earlier)
+            if told.strip():
+                blocks.insert(0, {"type": "text", "text": "This conversation started in AFH on another model. What was said so far:\n\n"
+                                                         + told[-120_000:] + "\n\n(End of the earlier conversation.)"})
+        if msgs:
+            self.engine._patch_afh(self.sid, claudeCode={**meta, "upto": msgs[-1]["id"]})
+        return blocks
+
+    async def run(self) -> None:  # noqa: C901 - one loop over one stream
+        e = self.engine
+        store = e.store
+        self.emit("session.execution.started")
+        store.touch(self.sid)
+        failed = False
+        self.step_saved = False
+        notes: asyncio.Task | None = None
+        stderr: asyncio.Task | None = None
+        try:
+            agent = e.agent_for(self.session)
+            self.agent = agent
+            self.gate = e.gate_for(self.session, agent)
+            self.ref = e.model_ref_for(self.session, agent)
+            _, model = e.resolve_model(self.ref)
+            from . import companion
+
+            if companion.is_rafiq(e, self.session):
+                # Rafiq works all day on his own tools; Anthropic's plan limits assume one person's ordinary use of
+                # Claude Code, so his own chat never runs on it. Threads he opens for the user can.
+                raise ProviderError({"message": "Rafiq can't run on the Claude subscription. Pick another model for Rafiq; "
+                                                "threads you open can still use Claude.", "status": None, "kind": "auth", "response": ""})
+            cmd = command()
+            if not cmd:
+                raise ProviderError({"message": "Claude Code is not installed on this computer. Install it under Settings → Models → Claude subscription.",
+                                     "status": None, "kind": "auth", "response": ""})
+            meta = dict(e._afh(self.sid).get("claudeCode") or {})
+            if meta.get("directory") and meta.get("directory") != self.directory:
+                meta = {}  # Claude Code keeps conversations per folder
+            args = [*cmd, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--include-partial-messages", "--permission-prompt-tool", "stdio", "--model", model.id]
+            variant = self.ref.get("variant")
+            if variant and variant in (model.variants or []):
+                args += ["--effort", variant]
+            if agent.id == "plan":
+                args += ["--permission-mode", "plan"]
+            if meta.get("session"):
+                args += ["--resume", meta["session"]]
+            blocks = self.opening(meta)
+            self.proc = await asyncio.create_subprocess_exec(*args, cwd=self.directory, env=_env(), limit=STREAM_LIMIT,
+                                                             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                             stderr=asyncio.subprocess.PIPE, **_quiet())
+            stderr = asyncio.create_task(self._drain_stderr())
+            reader = asyncio.create_task(self._read())
+            try:
+                await self.request({"subtype": "initialize"}, timeout=60)
+            except asyncio.TimeoutError:
+                log.info("claude code: no answer to initialize")
+            if blocks:
+                self.turns += 1  # counted before it goes: the answer can come back before send() returns
+                await self.send({"type": "user", "message": {"role": "user", "content": blocks}, "parent_tool_use_id": None, "session_id": meta.get("session") or ""})
+            notes = asyncio.create_task(self._pass_notes())
+            if not self.turns:
+                self.proc.stdin.close()
+            await reader
+            if self.abort.is_set():
+                raise Interrupted()
+            if self.error:
+                raise ProviderError(self.error)
+            self.emit("session.execution.succeeded")
+        except (Interrupted, asyncio.CancelledError) as err:
+            if isinstance(err, asyncio.CancelledError):
+                if not self.abort.is_set():
+                    raise
+                asyncio.current_task().uncancel()
+            await self._interrupt()
+            self._mark_interrupted()
+            self.emit("session.execution.interrupted")
+        except ProviderError as err:
+            failed = True
+            if self.msg and not self.msg.get("error"):
+                self.msg["error"] = err.to_dict()
+                self.msg.setdefault("time", {})["completed"] = now_ms()
+                store.save_message(self.sid, self.msg)
+            self.emit("session.execution.failed", error=err.to_dict())
+            self._keep_failure(err.to_dict())
+        except Exception as err:
+            failed = True
+            log.exception("claude code run failed")
+            self.emit("session.execution.failed", error={"type": type(err).__name__, "message": str(err)})
+            self._keep_failure({"type": type(err).__name__, "message": str(err)})
+        finally:
+            for t in (notes, stderr):
+                if t and not t.done():
+                    t.cancel()
+            for t in list(self.asked.values()):
+                t.cancel()
+            await self._close()
+            store.touch(self.sid, idle=True)
+            e.runs.pop(self.sid, None)
+            for req in [r for r in e.pending.values() if r.session_id == self.sid]:
+                req.reply("reject", "The run ended")
+        if self.queued and not self.abort.is_set() and not failed:
+            e.start_run(self.session)  # a message sent just as Claude Code finished: it gets its own turn now
+            return
+        if not failed:
+            await e.after_run(self.session)
+
+    async def _drain_stderr(self) -> None:
+        self.stderr_tail = ""
+        async for line in self.proc.stderr:
+            self.stderr_tail = (self.stderr_tail + line.decode("utf-8", "replace"))[-4000:]
+
+    async def _pass_notes(self) -> None:
+        """Messages the user sends while Claude Code works go straight to it; it reads them when it can."""
+        while True:
+            await asyncio.sleep(0.3)
+            if self.queued and self.proc and self.proc.stdin and not self.proc.stdin.is_closing():
+                notes = list(self.queued)
+                self.take_notes()
+                blocks = self.user_content([{**m, "text": m.get("text", "")} for m in notes])
+                if blocks:
+                    self.turns += 1
+                    await self.send({"type": "user", "message": {"role": "user", "content": blocks}, "parent_tool_use_id": None, "session_id": ""})
+                    meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+                    self.engine._patch_afh(self.sid, claudeCode={**meta, "upto": notes[-1]["id"]})
+
+    async def _interrupt(self) -> None:
+        if self.proc and self.proc.returncode is None:
+            try:
+                await asyncio.wait_for(self.request({"subtype": "interrupt"}, timeout=3), 4)
+            except Exception:
+                pass
+
+    async def _close(self) -> None:
+        p = self.proc
+        if not p:
+            return
+        try:
+            if p.stdin and not p.stdin.is_closing():
+                p.stdin.close()
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(p.wait(), 8)
+        except (asyncio.TimeoutError, Exception):
+            try:
+                p.kill()
+                await asyncio.wait_for(p.wait(), 5)
+            except Exception:
+                pass
+
+    async def _read(self) -> None:
+        assert self.proc and self.proc.stdout
+        async for line in self.proc.stdout:
+            try:
+                obj = json.loads(line.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            try:
+                await self.handle(obj)
+            except (Interrupted, asyncio.CancelledError):
+                raise
+            except Exception:
+                log.exception("claude code: could not show %s", str(obj.get("type")))
+            if obj.get("type") == "result":
+                self.turns = max(0, self.turns - 1)
+                if not self.turns and not self.queued and self.proc.stdin and not self.proc.stdin.is_closing():
+                    self.proc.stdin.close()  # every message answered: Claude Code ends, and so does the run
+        try:
+            await asyncio.wait_for(self.proc.wait(), 10)
+        except asyncio.TimeoutError:
+            return
+        if self.proc.returncode not in (0, None) and not self.error and not self.abort.is_set() and not self.msg:
+            await asyncio.sleep(0.2)  # the last lines of its error output
+            said = (getattr(self, "stderr_tail", "") or "").strip().splitlines()
+            self.error = {"message": friendly(said[-1] if said else f"Claude Code stopped (exit {self.proc.returncode})"),
+                          "status": None, "kind": "stream", "response": ""}
+
+    # ---- what Claude Code says
+
+    async def handle(self, obj: dict) -> None:
+        t = obj.get("type")
+        if t == "control_response":
+            r = obj.get("response") or {}
+            fut = self.replies.get(str(r.get("request_id") or ""))
+            if fut and not fut.done():
+                fut.set_result(r)
+        elif t == "control_request":
+            rid, req = str(obj.get("request_id") or ""), obj.get("request") or {}
+            if req.get("subtype") == "can_use_tool":
+                self.asked[rid] = asyncio.create_task(self._permission(rid, req))
+            else:
+                await self.send({"type": "control_response", "response": {"subtype": "error", "request_id": rid,
+                                                                           "error": f"AFH does not handle {req.get('subtype')}"}})
+        elif t == "control_cancel_request":
+            task = self.asked.pop(str(obj.get("request_id") or ""), None)
+            if task:
+                task.cancel()
+        elif t == "system":
+            self._system(obj)
+        elif t == "stream_event":
+            if obj.get("parent_tool_use_id"):
+                return  # a helper agent inside Claude Code: its finished steps show on the card that started it
+            self._stream(obj.get("event") or {})
+        elif t == "assistant":
+            self._assistant(obj)
+        elif t == "user":
+            self._results(obj)
+        elif t == "result":
+            self._result(obj)
+
+    def _system(self, obj: dict) -> None:
+        sub = obj.get("subtype")
+        if sub == "init":
+            meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+            meta.update({"session": obj.get("session_id"), "directory": self.directory, "model": obj.get("model"),
+                         "version": obj.get("claude_code_version")})
+            self.engine._patch_afh(self.sid, claudeCode=meta)
+            self.emit("session.claudecode", model=obj.get("model"), version=obj.get("claude_code_version"), mode=obj.get("permissionMode"))
+        elif sub == "compact_boundary":
+            self._notice("compaction", "Claude Code summarised the earlier part of this conversation to make room")
+        elif sub == "status" and obj.get("status") == "compacting":
+            self.emit("session.notice", kind="compaction", label="Claude Code is summarising the conversation…")
+
+    def _new_step(self, mid: str | None = None) -> dict:
+        self._end_step()
+        msg = {"id": new_id("msg"), "type": "assistant", "agent": self.agent.id, "model": self.ref, "content": [],
+               "time": {"created": now_ms(), "streamed": now_ms()}, "via": "claude-code"}
+        if mid:
+            msg["ccMessage"] = mid
+        self.engine.store.add_message(self.sid, msg)
+        self.step_saved = True
+        self.msg = msg
+        self.blocks = {}
+        self.ordinal = {"text": 0, "reasoning": 0}
+        self.tokens = {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+        self.emit("session.step.started", assistantMessageID=msg["id"], agent=self.agent.id, model=self.ref, started=msg["time"]["created"])
+        return msg
+
+    def _end_step(self, stop: str | None = None) -> None:
+        msg = self.msg
+        if not msg or msg.get("time", {}).get("completed"):
+            return
+        for b in self.blocks.values():
+            if b["kind"] in ("text", "reasoning") and not b.get("closed"):
+                self._close_block(b)
+        tools = any(p.get("type") == "tool" for p in msg["content"])
+        msg["tokens"] = getattr(self, "tokens", None) or {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+        msg["finish"] = "tool-calls" if tools else ("length" if stop == "max_tokens" else "stop")
+        msg["time"]["completed"] = now_ms()
+        self.engine.store.save_message(self.sid, msg)
+        self.engine.add_usage(self.sid, msg["tokens"], None)  # the plan pays: no per-token cost
+        self.emit("session.step.ended", assistantMessageID=msg["id"], finish=msg["finish"], tokens=msg["tokens"], cost=None)
+        s = self.engine.store.get_session(self.sid) or {}
+        self.emit("session.usage.updated", tokens=s.get("tokens"), cost=s.get("cost", 0))
+
+    def _usage(self, u: dict | None) -> None:
+        if not u:
+            return
+        tk = self.tokens
+        if u.get("input_tokens") is not None:
+            tk["input"] = int(u.get("input_tokens") or 0)
+        if u.get("cache_read_input_tokens") is not None:
+            tk["cache"]["read"] = int(u.get("cache_read_input_tokens") or 0)
+        if u.get("cache_creation_input_tokens") is not None:
+            tk["cache"]["write"] = int(u.get("cache_creation_input_tokens") or 0)
+        if u.get("output_tokens") is not None:
+            tk["output"] = int(u.get("output_tokens") or 0)
+
+    def _close_block(self, b: dict) -> None:
+        b["closed"] = True
+        part, msg = b["part"], self.msg
+        if b["kind"] == "reasoning":
+            part.setdefault("time", {})["completed"] = now_ms()
+            self.emit("session.reasoning.ended", assistantMessageID=msg["id"], ordinal=part["ordinal"], text=part["text"])
+        else:
+            self.emit("session.text.ended", assistantMessageID=msg["id"], ordinal=part["ordinal"], text=part["text"])
+
+    def _stream(self, ev: dict) -> None:
+        et = ev.get("type")
+        if et == "message_start":
+            m = ev.get("message") or {}
+            self._new_step(m.get("id"))
+            self._usage(m.get("usage"))
+            return
+        msg = self.msg or self._new_step()
+        if et == "content_block_start":
+            idx, block = int(ev.get("index") or 0), ev.get("content_block") or {}
+            bt = block.get("type")
+            if bt in ("text", "thinking", "redacted_thinking"):
+                kind = "text" if bt == "text" else "reasoning"
+                if any(b["kind"] == kind for b in self.blocks.values()):
+                    self.ordinal[kind] += 1
+                part = {"type": kind, "text": block.get("text") or block.get("thinking") or "", "ordinal": self.ordinal[kind]}
+                if kind == "reasoning":
+                    part["time"] = {"created": now_ms()}
+                msg["content"].append(part)
+                self.blocks[idx] = {"part": part, "kind": kind}
+                self.emit("session.text.started" if kind == "text" else "session.reasoning.started", assistantMessageID=msg["id"], ordinal=part["ordinal"])
+            elif bt in ("tool_use", "server_tool_use", "mcp_tool_use"):
+                for b in self.blocks.values():
+                    if b["kind"] in ("text", "reasoning") and not b.get("closed"):
+                        self._close_block(b)
+                name = str(block.get("name") or "tool")
+                tid = str(block.get("id") or new_id("call"))
+                part = {"type": "tool", "id": tid, "name": afh_name(name), "state": {"status": "streaming", "input": ""},
+                        "time": {"created": now_ms()}, "cc": {"name": name}}
+                msg["content"].append(part)
+                self.parts[tid] = (msg, part)
+                self.cc_names[tid] = name
+                self.blocks[idx] = {"part": part, "kind": "tool", "tr": _Translator(name)}
+                self.emit("session.tool.input.started", assistantMessageID=msg["id"], id=tid, name=part["name"])
+        elif et == "content_block_delta":
+            b = self.blocks.get(int(ev.get("index") or 0))
+            d = ev.get("delta") or {}
+            if not b:
+                return
+            dt = d.get("type")
+            if dt == "text_delta" and b["kind"] == "text":
+                b["part"]["text"] += d.get("text", "")
+                self.emit("session.text.delta", assistantMessageID=msg["id"], ordinal=b["part"]["ordinal"], delta=d.get("text", ""))
+            elif dt == "thinking_delta" and b["kind"] == "reasoning":
+                b["part"]["text"] += d.get("thinking", "")
+                self.emit("session.reasoning.delta", assistantMessageID=msg["id"], ordinal=b["part"]["ordinal"], delta=d.get("thinking", ""))
+            elif dt == "input_json_delta" and b["kind"] == "tool":
+                piece = b["tr"].feed(d.get("partial_json", ""))
+                b["part"]["state"]["input"] = b["tr"].renamed()
+                if piece:
+                    self.emit("session.tool.input.delta", assistantMessageID=msg["id"], id=b["part"]["id"], delta=piece)
+        elif et == "content_block_stop":
+            b = self.blocks.get(int(ev.get("index") or 0))
+            if not b or b.get("closed"):
+                return
+            if b["kind"] in ("text", "reasoning"):
+                self._close_block(b)
+                return
+            b["closed"] = True
+            tr: _Translator = b["tr"]
+            rest = tr.finish()
+            part = b["part"]
+            if rest:
+                self.emit("session.tool.input.delta", assistantMessageID=msg["id"], id=part["id"], delta=rest)
+            try:
+                raw = json.loads(tr.raw) if tr.raw.strip() else {}
+            except ValueError:
+                raw = {}
+            self._called(msg, part, raw)
+        elif et == "message_delta":
+            self._usage(ev.get("usage"))
+            self.stop_reason = (ev.get("delta") or {}).get("stop_reason")
+        elif et == "message_stop":
+            self._end_step(getattr(self, "stop_reason", None))
+
+    def _called(self, msg: dict, part: dict, raw: dict) -> None:
+        """A tool call is written: show it as called, and keep what a file looked like before Claude Code changes it."""
+        name = part["cc"]["name"]
+        part["cc"]["input"] = raw
+        inp = afh_input(name, raw)
+        part["state"] = {"status": "running", "input": inp, "metadata": {}}
+        self.emit("session.tool.input.ended", assistantMessageID=msg["id"], id=part["id"], text=json.dumps(inp, ensure_ascii=False))
+        self.emit("session.tool.called", assistantMessageID=msg["id"], id=part["id"], input=inp, executed=False)
+        self.started_at[part["id"]] = time.time()
+        if name in EDITS:
+            path = str(raw.get("file_path") or raw.get("notebook_path") or "")
+            if path:
+                full = path if os.path.isabs(path) else os.path.join(self.directory, path)
+                existed = os.path.exists(full)
+                self.before[part["id"]] = (full, _read(Path(full)) if existed else None)
+                try:
+                    self.engine.snapshots_for(self.sid, msg["id"]).record(full)  # undo puts it back
+                except Exception:
+                    log.debug("snapshot", exc_info=True)
+        if name == "TodoWrite" and isinstance(raw.get("todos"), list):
+            self.engine.set_todos(self.sid, raw["todos"])
+        self.engine.store.save_message(self.sid, msg)
+
+    def _assistant(self, obj: dict) -> None:
+        """A whole message. Normally it was already shown as it streamed; a message that came only whole (an error
+        Claude Code wrote itself, a helper agent's step) is shown from here."""
+        m = obj.get("message") or {}
+        parent = obj.get("parent_tool_use_id")
+        if parent:
+            hit = self.parts.get(str(parent))
+            if hit:
+                pmsg, ppart = hit
+                lines = []
+                for c in m.get("content") or []:
+                    if c.get("type") == "tool_use":
+                        inp = c.get("input") or {}
+                        what = inp.get("file_path") or inp.get("command") or inp.get("pattern") or inp.get("url") or inp.get("query") or ""
+                        lines.append(f"{c.get('name')} {str(what)[:160]}".strip())
+                    elif c.get("type") == "text" and c.get("text"):
+                        lines.append(c["text"].strip().splitlines()[0][:200])
+                if lines:
+                    self.emit("session.tool.progress", assistantMessageID=pmsg["id"], id=ppart["id"], metadata={"live": "\n".join(lines)})
+            return
+        if obj.get("error") or m.get("model") == "<synthetic>":
+            said = "".join(c.get("text", "") for c in m.get("content") or [] if c.get("type") == "text") or str(obj.get("error"))
+            if obj.get("error"):
+                self.error = {"message": friendly(said), "status": None, "kind": "auth" if "auth" in str(obj.get("error")) else "stream",
+                              "response": str(obj.get("error"))}
+                return
+        if self.msg and self.msg.get("ccMessage") == m.get("id"):
+            # fill in any tool call whose streamed input was cut, from the whole message
+            for c in m.get("content") or []:
+                if c.get("type") == "tool_use":
+                    hit = self.parts.get(str(c.get("id")))
+                    if hit and hit[1]["state"].get("status") == "streaming":
+                        self._called(hit[0], hit[1], c.get("input") or {})
+            return
+        if any(mm.get("ccMessage") == m.get("id") for mm in [self.msg] if mm):
+            return
+        msg = self._new_step(m.get("id"))
+        for c in m.get("content") or []:
+            ct = c.get("type")
+            if ct == "text" and c.get("text"):
+                part = {"type": "text", "text": c["text"], "ordinal": self.ordinal["text"]}
+                self.ordinal["text"] += 1
+                msg["content"].append(part)
+                self.emit("session.text.started", assistantMessageID=msg["id"], ordinal=part["ordinal"])
+                self.emit("session.text.delta", assistantMessageID=msg["id"], ordinal=part["ordinal"], delta=part["text"])
+                self.emit("session.text.ended", assistantMessageID=msg["id"], ordinal=part["ordinal"], text=part["text"])
+            elif ct == "thinking" and c.get("thinking"):
+                part = {"type": "reasoning", "text": c["thinking"], "ordinal": self.ordinal["reasoning"], "time": {"created": now_ms(), "completed": now_ms()}}
+                self.ordinal["reasoning"] += 1
+                msg["content"].append(part)
+                self.emit("session.reasoning.started", assistantMessageID=msg["id"], ordinal=part["ordinal"])
+                self.emit("session.reasoning.delta", assistantMessageID=msg["id"], ordinal=part["ordinal"], delta=part["text"])
+                self.emit("session.reasoning.ended", assistantMessageID=msg["id"], ordinal=part["ordinal"], text=part["text"])
+            elif ct == "tool_use":
+                name, tid = str(c.get("name") or "tool"), str(c.get("id") or new_id("call"))
+                part = {"type": "tool", "id": tid, "name": afh_name(name), "state": {"status": "streaming", "input": ""}, "time": {"created": now_ms()}, "cc": {"name": name}}
+                msg["content"].append(part)
+                self.parts[tid] = (msg, part)
+                self.emit("session.tool.input.started", assistantMessageID=msg["id"], id=tid, name=part["name"])
+                self._called(msg, part, c.get("input") or {})
+        self._usage(m.get("usage"))
+        self._end_step(m.get("stop_reason"))
+
+    def _results(self, obj: dict) -> None:
+        if obj.get("parent_tool_use_id"):
+            return
+        m = obj.get("message") or {}
+        content = m.get("content")
+        if not isinstance(content, list):
+            return
+        structured = obj.get("tool_use_result")
+        for c in content:
+            if not isinstance(c, dict) or c.get("type") != "tool_result":
+                continue
+            tid = str(c.get("tool_use_id") or "")
+            hit = self.parts.get(tid)
+            if not hit:
+                continue
+            msg, part = hit
+            body = c.get("content")
+            out: list[dict] = []
+            if isinstance(body, str):
+                out.append({"type": "text", "text": body})
+            elif isinstance(body, list):
+                for x in body:
+                    if x.get("type") == "text":
+                        out.append({"type": "text", "text": x.get("text", "")})
+                    elif x.get("type") == "image" and (x.get("source") or {}).get("type") == "base64":
+                        s = x["source"]
+                        out.append({"type": "image", "uri": f"data:{s.get('media_type', 'image/png')};base64,{s.get('data', '')}"})
+            if not out:
+                out = [{"type": "text", "text": "(no output)"}]
+            meta: dict = {"via": "claude-code"}
+            name = part["cc"]["name"]
+            if tid in self.started_at:
+                meta["duration_ms"] = int((time.time() - self.started_at.pop(tid)) * 1000)
+            error = bool(c.get("is_error"))
+            if not error and tid in self.before:
+                from .tools.files import make_diff
+
+                full, old = self.before.pop(tid)
+                new = _read(Path(full)) if os.path.exists(full) else None
+                if new != old:
+                    meta["files"] = [make_diff(_rel(full, self.directory), old, new).to_dict()]
+            if name == "AskUserQuestion" and isinstance(structured, dict) and structured.get("answers"):
+                meta["answers"] = structured.get("answers")
+            text0 = out[0].get("text", "") if out and out[0].get("type") == "text" else ""
+            if error:
+                part["state"] = {"status": "error", "input": part["state"].get("input") or {}, "content": out, "metadata": meta,
+                                 "error": {"type": "ToolError", "message": text0[:500]}}
+                if "permission" in text0.lower() and ("denied" in text0.lower() or "reject" in text0.lower()):
+                    meta["rejected"] = True
+                self.emit("session.tool.failed", assistantMessageID=msg["id"], id=tid, error=part["state"]["error"], content=out, metadata=meta, executed=True)
+            else:
+                part["state"] = {"status": "completed", "input": part["state"].get("input") or {}, "content": out, "metadata": meta}
+                self.emit("session.tool.success", assistantMessageID=msg["id"], id=tid, content=out, metadata=meta, executed=True)
+            self.engine.store.save_message(self.sid, msg)
+
+    def _result(self, obj: dict) -> None:
+        self._end_step()
+        if obj.get("is_error") and not self.error:
+            said = str(obj.get("result") or obj.get("subtype") or "Claude Code stopped with an error")
+            if obj.get("subtype") not in ("success",) or obj.get("terminal_reason") == "api_error" or said:
+                self.error = {"message": friendly(said), "status": obj.get("api_error_status"), "kind": "stream", "response": str(obj.get("subtype") or "")}
+        denials = obj.get("permission_denials") or []
+        meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+        meta["turns"] = int(meta.get("turns") or 0) + int(obj.get("num_turns") or 0)
+        if obj.get("session_id"):
+            meta["session"] = obj["session_id"]
+        self.engine._patch_afh(self.sid, claudeCode=meta)
+        if denials:
+            log.info("claude code: %d tool call(s) not allowed", len(denials))
+
+    # ---- permission questions
+
+    async def _permission(self, rid: str, req: dict) -> None:
+        name = str(req.get("tool_name") or "")
+        inp = req.get("input") or {}
+        tid = str(req.get("tool_use_id") or "")
+        try:
+            if name == "AskUserQuestion":
+                resp = await self._question(inp)
+            elif name == "ExitPlanMode":
+                resp = await self._plan(inp)
+            else:
+                action, resources, meta = classify(name, inp, self.directory)
+                meta = {**meta, "via": "claude-code", "ccTool": name}
+                if req.get("description"):
+                    meta.setdefault("description", str(req["description"]))
+                if tid and tid in self.parts:
+                    meta["toolCallID"] = tid
+                await self.gate.require(action, resources, meta)
+                resp = {"behavior": "allow", "updatedInput": inp}
+        except PermissionDenied as err:
+            resp = {"behavior": "deny", "message": err.message or "The user did not allow this."}
+        except asyncio.CancelledError:
+            return
+        except Exception as err:
+            log.exception("claude code permission")
+            resp = {"behavior": "deny", "message": f"AFH could not ask the user: {err}"}
+        finally:
+            self.asked.pop(rid, None)
+        await self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": resp}})
+
+    async def _question(self, inp: dict) -> dict:
+        from . import questions as qmod
+
+        raw = [{**q, "multiple": bool(q.get("multiSelect"))} for q in inp.get("questions") or [] if isinstance(q, dict)]
+        qs = qmod.clean(raw)
+        decision, _, answers = await self.gate.ask_user("question", {"title": "Claude has a question", "questions": qs})
+        if decision == "reject" or not answers:
+            return {"behavior": "deny", "message": "The user dismissed the questions. Carry on with your best judgement or ask in plain text."}
+        _, norm = qmod.report(qs, answers)
+        out: dict[str, str] = {}
+        for q, a in zip(qs, norm):
+            said = ", ".join(a["selected"])
+            if a["other"]:
+                said = f"{said}, {a['other']}" if said else a["other"]
+            out[q["question"]] = said
+        return {"behavior": "allow", "updatedInput": {**inp, "answers": out}}
+
+    async def _plan(self, inp: dict) -> dict:
+        plan = str(inp.get("plan") or "")
+        decision, message, answers = await self.gate.ask_user("question", {"title": "Claude's plan", "questions": [{
+            "question": (plan[:900] + ("…" if len(plan) > 900 else "")) or "Claude Code has finished planning. Start the work?",
+            "header": "Plan", "options": [{"label": "Start the work", "description": "Claude Code leaves plan mode and does it"},
+                                          {"label": "Keep planning", "description": "Say what to change in the box below"}], "multiple": False}]})
+        picked = ((answers or [{}])[0] or {})
+        if decision != "reject" and "Start the work" in (picked.get("selected") or []):
+            return {"behavior": "allow", "updatedInput": inp}
+        why = str(picked.get("other") or message or "").strip()
+        return {"behavior": "deny", "message": "The user wants to keep planning." + (f" They said: {why}" if why else "")}
+
+
+def is_claude_code(provider: Any) -> bool:
+    return getattr(getattr(provider, "config", None), "kind", "") == KIND

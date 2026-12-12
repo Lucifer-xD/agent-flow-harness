@@ -1032,6 +1032,13 @@ class Engine:
 
     def start_run(self, session: dict) -> Run:
         run = Run(self, session)
+        try:  # a thread on the Claude plan: the user's own Claude Code does the work (engine/claudecode.py)
+            from . import claudecode
+
+            if claudecode.is_claude_code(self.resolve_model(self.model_ref_for(session, self.agent_for(session)))[0]):
+                run = claudecode.ClaudeCodeRun(self, session)
+        except Exception:  # no model yet: the ordinary run says so in its own words
+            pass
         self.runs[session["id"]] = run
         run.task = asyncio.create_task(run.run())
         run.task.add_done_callback(run.ended)
@@ -1390,6 +1397,10 @@ class Engine:
             return
         try:
             agent = self.agent_for(session)
+            from . import claudecode
+
+            if claudecode.is_claude_code(self.resolve_model(self.model_ref_for(session, agent))[0]):
+                raise RuntimeError("named from the first words: a title is not worth a turn of the user's Claude plan")
             title = await self._complete(self.model_ref_for(session, agent), "You name conversations. Reply with only a title of 3 to 6 words, plain text, no quotes, no trailing period.",
                                          f"Title this request:\n\n{first.get('text', '')[:1500]}", 40)
             title = title.splitlines()[0].strip().strip('"').strip("'").rstrip(".")[:80] if title else ""

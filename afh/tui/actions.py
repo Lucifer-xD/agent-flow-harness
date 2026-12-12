@@ -25,6 +25,8 @@ from .panels import all_done
 from .widgets import bar, diff_content
 
 SIGN_INS = [
+    {"method": "claude-code", "provider": "claude-code", "name": "Claude subscription", "custom": True,
+     "sub": "Your Pro or Max plan through the official Claude Code on this computer; you sign in in Claude Code's own window"},
     {"method": "chatgpt", "provider": "chatgpt", "name": "ChatGPT (Codex)", "sub": "Use your Plus, Pro or Team plan, no API key"},
     {"method": "chatgpt-device", "provider": "chatgpt", "name": "ChatGPT (Codex) with a code", "sub": "The same plan; type a code on any device. For SSH and servers", "site": "OpenAI"},
     {"method": "chatgpt-web", "provider": "chatgpt-chat", "name": "ChatGPT (chat)", "sub": "The normal chat models from your browser login", "custom": True},
@@ -426,7 +428,7 @@ class Actions:
         if x.get("warning") and not await self.push_screen_wait(Confirm(f"Sign in to {x['name']}?", x["warning"], "I understand, sign in", danger=True)):
             return
         if x.get("custom"):
-            await {"gemini-web": self.connect_gemini_web, "muse-web": self.connect_muse_web}.get(x["method"], self.connect_chatgpt_web)()
+            await {"gemini-web": self.connect_gemini_web, "muse-web": self.connect_muse_web, "claude-code": self.connect_claude_code}.get(x["method"], self.connect_chatgpt_web)()
             return
         login = await self.api("POST", "/api/auth/login", {"method": x["method"], "another": another})
         if login.get("url"):
@@ -454,6 +456,47 @@ class Actions:
                 self.fail(state.get("error") or "Sign-in failed")
                 return
         await self.api("DELETE", f"/api/auth/login/{login['id']}")
+
+    async def connect_claude_code(self) -> None:
+        """The official Claude Code, signed in by the user in its own window (or its own command on a server). AFH only
+        asks whether it is installed and signed in, then adds the Claude models."""
+        st = await self.get("/api/claude-code/status")
+        if not st.get("installed"):
+            if not await self.push_screen_wait(Confirm("Install Claude Code?", "Anthropic's own installer runs in a window of its own:\n\n    "
+                                                       + (st.get("install") or ""), "Install")):
+                return
+            out = await self.api("POST", "/api/claude-code/install", {}, timeout=900)
+            if not out.get("window"):
+                self.say("Claude Code installer finished" if not out.get("code") else "The installer stopped with an error", 5)
+            st = await self.wait_claude_code(lambda s: s.get("installed"), "Installing Claude Code", "Waiting for Anthropic's installer to finish.")
+            if not st:
+                return
+        if not st.get("signedIn"):
+            out = await self.api("POST", "/api/claude-code/sign-in", {})
+            body = ("Finish signing in in Claude Code's window and on Anthropic's page it opens. AFH continues on its own."
+                    if out.get("window") else f"Run this in this computer's terminal, sign in there, and AFH continues on its own:\n\n    {out.get('command')}")
+            st = await self.wait_claude_code(lambda s: s.get("signedIn"), "Sign in to Claude", body)
+            if not st:
+                return
+        out = await self.api("POST", "/api/claude-code/connect", {})
+        if out.get("ok"):
+            self.say("Claude subscription connected. Pick a Claude model for a thread", 5)
+            await self.load_catalog()
+            self.draw_status()
+        else:
+            self.fail(out.get("error") or "Couldn't connect")
+
+    async def wait_claude_code(self, ok, title: str, body: str):
+        waiting = Viewer(title, body + "\n\nAFH never sees your Claude sign-in; Anthropic's own terms apply to your account.", hint="Esc cancels")
+        task = asyncio.ensure_future(self.push_screen_wait(waiting))
+        while not task.done():
+            await asyncio.sleep(3)
+            st = await self.get("/api/claude-code/status")
+            if ok(st):
+                waiting.dismiss(None)
+                await task
+                return st
+        return None
 
     async def connect_chatgpt_web(self) -> None:
         out = await self.api("POST", "/api/chatgpt-web/connect", {"mode": "chrome"}, timeout=120)

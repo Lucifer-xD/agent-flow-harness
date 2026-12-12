@@ -1,0 +1,155 @@
+"""A stand-in for the `claude` program in the Claude subscription tests: it speaks the same print-mode stream (stream-json
+in and out, permission questions on the stream) with a scripted turn. FAKE_CLAUDE_LOG gets the arguments and every line
+AFH sent; FAKE_CLAUDE_SCRIPT picks the turn ("work", "deny", "signed-out")."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+LOG = os.environ.get("FAKE_CLAUDE_LOG")
+SCRIPT = os.environ.get("FAKE_CLAUDE_SCRIPT", "work")
+SID = "11111111-2222-3333-4444-555555555555"
+n = 0
+
+
+def log(kind, obj):
+    if LOG:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"kind": kind, "data": obj}) + "\n")
+
+
+def out(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def read():
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return None
+        if line.strip():
+            obj = json.loads(line)
+            log("in", obj)
+            return obj
+
+
+def ask(name, inp, tid):
+    """A permission question; returns AFH's answer."""
+    global n
+    n += 1
+    rid = f"perm-{n}"
+    out({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": name, "input": inp, "tool_use_id": tid}})
+    while True:
+        obj = read()
+        if obj is None:
+            sys.exit(0)
+        if obj.get("type") == "control_response" and obj["response"].get("request_id") == rid:
+            return obj["response"]["response"]
+
+
+def ev(e):
+    out({"type": "stream_event", "event": e, "parent_tool_use_id": None, "session_id": SID})
+
+
+def tool_message(mid, tid, name, inp, text=None):
+    ev({"type": "message_start", "message": {"id": mid, "usage": {"input_tokens": 100, "cache_read_input_tokens": 50, "output_tokens": 1}}})
+    i = 0
+    if text:
+        ev({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}})
+        ev({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Let me plan this."}})
+        ev({"type": "content_block_stop", "index": 0})
+        ev({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}})
+        for piece in (text[:5], text[5:]):
+            ev({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": piece}})
+        ev({"type": "content_block_stop", "index": 1})
+        i = 2
+    ev({"type": "content_block_start", "index": i, "content_block": {"type": "tool_use", "id": tid, "name": name, "input": {}}})
+    raw = json.dumps(inp)
+    for k in range(0, len(raw), 7):  # cut mid-key, as the real stream does
+        ev({"type": "content_block_delta", "index": i, "delta": {"type": "input_json_delta", "partial_json": raw[k:k + 7]}})
+    ev({"type": "content_block_stop", "index": i})
+    ev({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 40}})
+    ev({"type": "message_stop"})
+    out({"type": "assistant", "message": {"id": mid, "model": "claude-haiku", "content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}]},
+         "parent_tool_use_id": None, "session_id": SID})
+
+
+def result(tid, text, error=False, structured=None):
+    obj = {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": error}]},
+           "parent_tool_use_id": None, "session_id": SID}
+    if structured is not None:
+        obj["tool_use_result"] = structured
+    out(obj)
+
+
+def turn():
+    out({"type": "system", "subtype": "init", "session_id": SID, "model": "claude-haiku-test", "claude_code_version": "9.9.9", "permissionMode": "default",
+         "tools": ["Read", "Write", "Edit", "Bash", "AskUserQuestion", "TodoWrite"]})
+    if SCRIPT == "signed-out":
+        out({"type": "assistant", "message": {"id": "x", "model": "<synthetic>", "content": [{"type": "text", "text": "Not logged in · Please run /login"}]},
+             "error": "authentication_failed", "parent_tool_use_id": None, "session_id": SID})
+        out({"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login", "session_id": SID, "num_turns": 1})
+        return
+    # 1. write a file, after asking
+    path = os.path.join(os.getcwd(), "hello.txt")
+    inp = {"file_path": path, "content": "hello from claude\n"}
+    tool_message("msg_1", "tu_write", "Write", inp, text="I'll write the file.")
+    answer = ask("Write", inp, "tu_write")
+    if answer["behavior"] == "allow":
+        Path(path).write_text(answer["updatedInput"]["content"], encoding="utf-8")
+        result("tu_write", f"File created successfully at: {path}")
+    else:
+        result("tu_write", f"Permission to use Write has been denied. {answer.get('message', '')}", error=True)
+        out({"type": "result", "subtype": "success", "is_error": False, "result": "stopped", "session_id": SID, "num_turns": 1,
+             "permission_denials": [{"tool_name": "Write"}]})
+        return
+    # 2. a question for the user
+    q = {"questions": [{"question": "Which colour?", "header": "Colour", "options": [{"label": "Red", "description": ""}, {"label": "Blue", "description": ""}], "multiSelect": False}]}
+    tool_message("msg_2", "tu_q", "AskUserQuestion", q)
+    answer = ask("AskUserQuestion", q, "tu_q")
+    picked = answer.get("updatedInput", {}).get("answers", {})
+    result("tu_q", f"User has answered your questions: {json.dumps(picked)}", structured={"questions": q["questions"], "answers": picked})
+    # 3. a to-do list (Claude Code doesn't ask for this one)
+    todos = {"todos": [{"content": "Write the file", "status": "completed", "activeForm": "Writing the file"},
+                       {"content": "Pick a colour", "status": "in_progress", "activeForm": "Picking a colour"}]}
+    tool_message("msg_3", "tu_todo", "TodoWrite", todos)
+    result("tu_todo", "Todos have been modified successfully")
+    # 4. the answer
+    ev({"type": "message_start", "message": {"id": "msg_4", "usage": {"input_tokens": 120, "output_tokens": 1}}})
+    ev({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+    ev({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": f"Done. You picked {picked.get('Which colour?', '?')}."}})
+    ev({"type": "content_block_stop", "index": 0})
+    ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 12}})
+    ev({"type": "message_stop"})
+    out({"type": "result", "subtype": "success", "is_error": False, "result": "Done.", "session_id": SID, "num_turns": 4, "total_cost_usd": 0.01})
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # the real program writes UTF-8
+    sys.stdin.reconfigure(encoding="utf-8")
+    log("args", sys.argv[1:])
+    if sys.argv[1:3] == ["auth", "status"]:
+        print(json.dumps({"loggedIn": SCRIPT != "signed-out", "authMethod": "claude.ai", "subscriptionType": "max", "email": "someone@example.com"}))
+        return
+    if sys.argv[1:2] == ["--version"]:
+        print("9.9.9 (Claude Code)")
+        return
+    while True:
+        obj = read()
+        if obj is None:
+            return
+        if obj.get("type") == "control_request":
+            sub = obj["request"].get("subtype")
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": obj["request_id"], "response": {} if sub != "initialize" else {"models": []}}})
+            if sub == "interrupt":
+                return
+        elif obj.get("type") == "user":
+            turn()
+
+
+if __name__ == "__main__":
+    main()

@@ -1513,6 +1513,13 @@ body.resizing-drawer .workbench, body.resizing-drawer .app { transition: none !i
 .st-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .st-icon svg { width: 18px; height: 18px; }
 .signin-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin: 6px 0 14px; }
+.cc-steps { display: grid; gap: 10px; margin: 14px 0 12px; }
+.cc-step { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); }
+.cc-step b { font-weight: 600; }
+.cc-step .help { margin-top: 2px; }
+.cc-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--panel-3); color: var(--text-2); }
+.cc-step.done .cc-num { background: var(--accent); color: var(--accent-fg, #fff); }
+.cc-step.done .cc-num svg { width: 14px; height: 14px; }
 .signin-status { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; min-height: 22px; }
 .signin-status .err-text { color: #ff6b6b; display: grid; gap: 4px; line-height: 1.45; }
 /* Gemini (web): the Google accounts the browser is signed in to (/u/0 … /u/7), to sign in all or some */

@@ -128,6 +128,13 @@ KNOWN: dict[str, dict] = {
         "env": [], "docs": "https://muse.ai",
         "extra": {}, "login": "muse-web", "login_only": True, "needs_key": False,
     },
+    # Your Claude plan through the official Claude Code program on this computer (engine/claudecode.py): AFH runs
+    # the user's own unmodified `claude`, signed in by the user in Claude Code's own window. No key, no token in AFH.
+    "claude-code": {
+        "name": "Claude subscription", "kind": "claude-code", "base_url": "",
+        "env": [], "docs": "https://code.claude.com/docs/en/legal-and-compliance",
+        "extra": {}, "login": "claude-code", "login_only": True, "needs_key": False, "fetch_models": False,
+    },
     "github-copilot": {
         "name": "GitHub Copilot", "kind": "openai", "base_url": "https://api.githubcopilot.com",
         "env": [], "docs": "https://docs.github.com/en/copilot", "extra": {"max_tokens_param": "max_tokens"},
@@ -351,6 +358,13 @@ _LMH = ["low", "medium", "high"]
 STATIC_MODELS: dict[str, list[ModelInfo]] = {
     # Before the gateway's own list arrives (or when it can't be reached): its free router, which is always there.
     "kilo": [_m("kilo-auto/free", "Auto Free", 256_000, 32_768, reasoning=True, image=False)],
+    # Claude Code's own model names: it runs the newest model of each family the user's plan has.
+    "claude-code": [
+        _m("haiku", "Claude Haiku", 200_000, 64_000, reasoning=True),
+        _m("sonnet", "Claude Sonnet", 200_000, 64_000, reasoning=True, variants=["low", "medium", "high", "xhigh", "max"]),
+        _m("opus", "Claude Opus", 200_000, 64_000, reasoning=True, variants=["low", "medium", "high", "xhigh", "max"]),
+        _m("fable", "Claude Fable", 200_000, 64_000, reasoning=True, variants=["low", "medium", "high", "xhigh", "max"]),
+    ],
     # Until the account's own list arrives (fetchAvailableModels replaces these).
     "antigravity": [
         _m("gemini-3.1-pro", "Gemini 3.1 Pro", 1_048_576, 65_535, reasoning=True, variants=["low", "high"]),  # sent as -low / -high
@@ -587,6 +601,10 @@ def make_provider(config: ProviderConfig, transport: httpx.AsyncBaseTransport | 
         from afh.engine.providers.muse_web import MuseWebProvider
 
         return MuseWebProvider(config, transport=transport)
+    if config.kind == "claude-code":
+        from afh.engine.claudecode import ClaudeCodeProvider
+
+        return ClaudeCodeProvider(config)
     if config.kind == "anthropic":
         return AnthropicProvider(config, transport=transport)
     if config.kind == "gemini":
