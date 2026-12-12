@@ -1,9 +1,9 @@
 {
-  "version": "1.75.0",
+  "version": "1.77.4",
   "sha256": {
-    "afh-linux-x64.tar.gz": "9c7ac7a9d261bcc8928cd2a38ffddd3dd0478c7e68551febce7fabbd16afd45c",
-    "afh-macos-arm64.tar.gz": "0f1f6e749abaa481ac2d4a5b21c10b08af65c8c67620fd37e7843e81a244b82f",
-    "afh-macos-x64.tar.gz": "3290788678fc288acc6788b65bf74d1a6dd1b49889cb3feeebf9256491f57add",
-    "afh-windows-x64.zip": "438c65eb52f7278b949ae9269eee87d4aa6b0143884f4226c67a96d1ebc9f095"
+    "afh-linux-x64.tar.gz": "82048cf955e2defd627a62608bd945c8ed8cf2f7156dcffd1d5944f8a739ec2a",
+    "afh-macos-arm64.tar.gz": "d67d8e10a3fd26932a95277f5c334759eb9f3341c46ce9af12b7656669b8ebad",
+    "afh-macos-x64.tar.gz": "d223eb60b54a771574bbc53ec5496f9d4bcb5b421fdce543ca9a5705fa2cd509",
+    "afh-windows-x64.zip": "b37230fe764a16b96e3044ce8bf80ae264c83c49a647e898792485f8a1b646db"
   }
 }
