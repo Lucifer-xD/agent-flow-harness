@@ -37,6 +37,7 @@ COMMANDS: list[dict] = [
     {"name": "copy", "description": "Copy this thread as Markdown", "label": "Copy as Markdown"},
     {"name": "export", "description": "Save this thread to a file", "label": "Export thread"},
     {"name": "import", "description": "Bring in a thread from a file", "args": "[path]", "label": "Import thread"},
+    {"name": "bring", "description": "Bring Claude Code sessions (terminal or Claude app) to carry on here", "label": "Bring Claude Code sessions"},
     {"name": "archive", "description": "Archive this thread", "label": "Archive thread"},
     {"name": "delete", "description": "Delete this thread", "label": "Delete thread"},
     {"name": "open", "description": "Open another project folder", "args": "[path]", "label": "Open folder"},

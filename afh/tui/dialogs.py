@@ -227,6 +227,56 @@ class Picker(Dialog):
                 return
 
 
+class MultiPicker(Picker):
+    """A list to pick several from: Tab picks or unpicks the highlighted one, Ctrl+A every one shown, Enter goes on
+    with the picked ones (or the highlighted one when none is picked). Dismisses with a list of values."""
+
+    BINDINGS = [
+        *Picker.BINDINGS,
+        Binding("tab", "toggle", show=False, priority=True),
+        Binding("ctrl+a", "all", show=False, priority=True),
+    ]
+
+    def __init__(self, title: str, items: Iterable[Item], *, go: str = "go on", **kw: Any):
+        kw.setdefault("hint", f"↑↓ move   Tab pick   Ctrl+A all   Enter {go}   Esc close")
+        super().__init__(title, items, **kw)
+
+    def _again(self) -> None:
+        box = self.query_one("#list", OptionList)
+        at = box.highlighted
+        self.fill(self.query_one("#filter", Input).value if self.search else "")
+        if at is not None and at < len(self.shown):
+            box.highlighted = at
+
+    def action_toggle(self) -> None:
+        item = self.current()
+        if item and not item.style:
+            item.checked = not item.checked
+            self._again()
+
+    def action_all(self) -> None:
+        free = [i for i in self.shown if i is not None and not i.style]
+        on = not all(i.checked for i in free)
+        for i in free:
+            i.checked = on
+        self._again()
+
+    def action_choose(self) -> None:
+        picked = [i.value for i in self.items if i.checked]
+        if not picked:
+            item = self.current()
+            picked = [item.value] if item and not item.style else []
+        if picked:
+            self.dismiss(picked)
+
+    @on(OptionList.OptionSelected)
+    def clicked(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        if event.option_index < len(self.shown) and self.shown[event.option_index] and not self.shown[event.option_index].style:
+            self.shown[event.option_index].checked = not self.shown[event.option_index].checked
+            self._again()
+
+
 class Confirm(Dialog):
     BINDINGS = [Binding("escape", "cancel", show=False), Binding("y", "yes", show=False), Binding("n", "cancel", show=False)]
 

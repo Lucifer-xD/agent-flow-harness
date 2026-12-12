@@ -632,7 +632,15 @@ class Panes:
     async def share(self, p: dict) -> None:
         """Copy one code that adds this provider, as it is here, to another AFH (engine/share.py)."""
         ui = self.ui
-        n = len(p.get("accounts") or [])
+        claude = p.get("kind") == "claude-code" or p.get("login") == "claude-code" or p.get("id") == "claude-code"
+        if claude and not await self.wait(Confirm(
+                "A Claude plan is for one person",
+                "If someone else signs in with your Claude account, that is account sharing. Anthropic's terms forbid it, and the account "
+                "can be limited or banned. The code carries only AFH's settings, never your sign-in: share it only with a computer of "
+                "your own, or with someone who signs in with their own Claude account.",
+                "I understand, share", danger=True)):
+            return
+        n = 0 if claude else len(p.get("accounts") or [])
         fields = [Field("secrets", "Include keys and sign-ins", "switch", True)] if n else []
         fields.append(Field("password", "Password (optional)", "password", "", help="They type it when they paste the code."))
         out = await self.wait(Form(f"Share {p.get('name') or p['id']}", fields, save="Copy code",
@@ -641,7 +649,8 @@ class Panes:
         if out is None:
             return
         try:
-            got = await ui.api("POST", f"/api/providers/{p['id']}/share", {"secrets": bool(out.get("secrets", False)), "password": out.get("password") or ""})
+            got = await ui.api("POST", f"/api/providers/{p['id']}/share", {"secrets": bool(out.get("secrets", False)), "password": out.get("password") or "",
+                                                                           **({"acceptRisk": True} if claude else {})})
         except Exception as err:
             ui.fail(err)
             return

@@ -51,21 +51,40 @@ class NeedsPassword(ValueError):
 # ---- making a code ------------------------------------------------------------------------------
 
 
-def bundle(pid: str, include_secrets: bool = True, default_model: dict | None = None) -> dict:
+CLAUDE_RISK = ("A Claude plan is for one person. This code carries only AFH's settings for it, never your sign-in: "
+               "on the other computer Claude Code has to be signed in there. If someone else signs in with your Claude "
+               "account, that is account sharing, which Anthropic's terms forbid, and the account can be limited or banned.")
+
+
+class ShareRisk(ValueError):
+    """Sharing this provider needs the user to accept a warning first (``accept_risk``)."""
+
+    def __init__(self, warning: str):
+        super().__init__(warning)
+        self.warning = warning
+
+
+def bundle(pid: str, include_secrets: bool = True, default_model: dict | None = None, accept_risk: bool = False) -> dict:
     """The provider as a share bundle (a plain dict; ``encode`` turns it into a code)."""
     p = provcfg.entry(pid)
     if not p:
         raise KeyError(pid)
-    if p.get("kind") == "claude-code" or pid == "claude-code":
-        # the Claude Code program signed in on this computer: one person's own plan, nothing that can be handed on
-        raise ValueError("The Claude subscription can't be shared: it is Claude Code signed in on this computer, for you alone")
+    claude = p.get("kind") == "claude-code" or pid == "claude-code"
+    if claude and not accept_risk:
+        raise ShareRisk(CLAUDE_RISK)
     entry = {k: copy.deepcopy(v) for k, v in p.items() if k not in LOCAL_ONLY}
     entry["id"] = pid
+    if claude:
+        # Claude Code signed in on this computer: AFH holds no Claude sign-in to give, so the code carries the settings
+        # (models shown, effort levels, the tool-server switch) and the other AFH connects its own Claude Code
+        for k in ("accounts", "active", *SECRET_FIELDS):
+            entry.pop(k, None)
+        entry["fetched"] = []
     if not include_secrets:
         for k in SECRET_FIELDS:
             entry.pop(k, None)
         entry["headers"] = {k: v for k, v in (entry.get("headers") or {}).items() if not SECRET_HEADER.search(str(k))}
-    out: dict[str, Any] = {"format": FORMAT, "version": VERSION, "app": __version__, "made": int(time.time()), "secrets": bool(include_secrets), "provider": entry}
+    out: dict[str, Any] = {"format": FORMAT, "version": VERSION, "app": __version__, "made": int(time.time()), "secrets": bool(include_secrets) and not claude, "provider": entry}  # a Claude plan's sign-in never travels
     if default_model and default_model.get("providerID") == pid and default_model.get("id"):
         out["defaultModel"] = {k: default_model[k] for k in ("id", "variant") if default_model.get(k)}
     return out
@@ -82,8 +101,8 @@ def encode(data: dict, password: str = "") -> str:
     return LOCKED + _b64(salt + nonce + tag + body)
 
 
-def export(pid: str, include_secrets: bool = True, password: str = "", default_model: dict | None = None) -> dict:
-    data = bundle(pid, include_secrets, default_model)
+def export(pid: str, include_secrets: bool = True, password: str = "", default_model: dict | None = None, accept_risk: bool = False) -> dict:
+    data = bundle(pid, include_secrets, default_model, accept_risk)
     code = encode(data, password)
     return {"code": code, "chars": len(code), "locked": bool(password), "secrets": data["secrets"], **_summary(data["provider"])}
 
@@ -123,10 +142,10 @@ def _agree(private: bytes, theirs: str) -> str:
     return _b64(hashlib.sha256(shared + SEAL_INFO).digest())
 
 
-def export_sealed(pid: str, to: str, include_secrets: bool = True, default_model: dict | None = None) -> dict:
+def export_sealed(pid: str, to: str, include_secrets: bool = True, default_model: dict | None = None, accept_risk: bool = False) -> dict:
     """The provider as a code only the holder of ``to``'s private key can open, and our public key for it."""
     private, public = _pair()
-    out = export(pid, include_secrets, _agree(private, to), default_model)
+    out = export(pid, include_secrets, _agree(private, to), default_model, accept_risk)
     return {**out, "key": _b64(public)}
 
 

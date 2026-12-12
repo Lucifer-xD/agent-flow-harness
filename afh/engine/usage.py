@@ -333,9 +333,35 @@ async def _moonshot(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
     return {"windows": [], "balance": {"amount": float(d.get("available_balance") or 0), "currency": "CNY" if ".cn" in config.base_url else "USD"}}
 
 
+async def _claude_code(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
+    """The Claude plan's limits, as the user's own Claude Code reports them (no message is sent)."""
+    from . import claudecode
+
+    data = await claudecode.plan_usage()
+    windows = []
+    for lim in data.get("limits") or []:
+        kind = str(lim.get("kind") or "")
+        model = (((lim.get("scope") or {}).get("model") or {}).get("display_name")) or ""
+        label = "5-hour" if lim.get("group") == "session" else (f"Weekly · {model}" if model else "Weekly")
+        wid = "5h" if lim.get("group") == "session" else (f"week-{model.lower()}" if model else "week")
+        windows.append(_window(wid, label, lim.get("percent_precise", lim.get("percent")), lim.get("resets_at")))
+    if not windows:
+        rl = data.get("rate_limits") or {}
+        for slot, wid, label in (("five_hour", "5h", "5-hour"), ("seven_day", "week", "Weekly")):
+            w = rl.get(slot) or {}
+            if w.get("utilization") is not None:
+                windows.append(_window(wid, label, w.get("utilization_precise", w.get("utilization")), w.get("resets_at")))
+    out: dict = {"windows": windows, "plan": str(data.get("subscription_type") or "")}
+    if any((lim.get("severity") == "critical" and (lim.get("percent") or 0) >= 100) for lim in data.get("limits") or []):
+        out["limited"] = True
+    return out
+
+
 def live_source(config: ProviderConfig):
     """The live usage reader for this provider, or None."""
     kind = (config.auth or {}).get("type")
+    if kind == "claude-code" or config.kind == "claude-code":
+        return _claude_code
     if kind == "chatgpt":
         return _chatgpt
     if kind == "chatgpt-web":

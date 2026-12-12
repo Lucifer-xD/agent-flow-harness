@@ -635,7 +635,10 @@ export async function modelsPane(pane, ctx, opts = {}) {
     page.append(back,
       el("div.pv-hero", mono(p.name, p.id, "lg", p.base_url, familyLogo(shownModels(p))),
         el("div.pv-hero-text", el("h2", p.name), el("div.pv-hero-sub", el(`span.pv-state.${st}`, el("i"), stText), el("span", howConnected(p)), el("code", p.base_url || ""))),
-        el("div.pv-hero-actions", el("button.btn.sm", { type: "button", title: "Copy one code that adds this provider, with its settings and accounts, to another AFH", on: { click: () => shareProvider(p) } }, ico("share"), "Share"), copyBtn, testBtn, more)),
+        el("div.pv-hero-actions",
+          p.kind === "claude-code" || p.id === "claude-code" ? el("button.btn.sm", { type: "button", title: "Pick Claude Code sessions from the terminal or the Claude app to carry on in AFH",
+            on: { click: () => document.dispatchEvent(new CustomEvent("afh:claude-import")) } }, ico("arrow-down"), "Bring sessions") : null,
+          el("button.btn.sm", { type: "button", title: "Copy one code that adds this provider, with its settings and accounts, to another AFH", on: { click: () => shareProvider(p) } }, ico("share"), "Share"), copyBtn, testBtn, more)),
       tabs, body);
     drawTab();
     return page;
@@ -832,10 +835,30 @@ export async function modelsPane(pane, ctx, opts = {}) {
 
   // ---- Connection -----------------------------------------------------------------------
 
+  /** The Claude subscription: Claude Code's version and plan, the sign-in, and whether AFH's tool servers and skills go along. */
+  function claudeCodeCard(p) {
+    const head = el("p", "Asking Claude Code…");
+    const tools = el("span");
+    const card = el("div.card",
+      el("div.card-head", el("div", el("h3", "Claude Code on this computer"), head)),
+      row("Sign in again", "Claude Code's own sign-in opens in its own window.", el("button.btn.sm", { type: "button", on: { click: () => connectBrowserLogin("claude-code", afterSignIn) } }, ico("refresh"), "Sign in again")),
+      row("Bring AFH's tool servers and skills", "Claude Code uses the MCP servers, connectors and skills you have in AFH, as well as its own. AFH stays connected to them; Claude Code only gets a local address.", tools),
+      row("Bring Claude Code sessions", "Pick sessions from the terminal or the Claude app and carry them on here.", el("button.btn.sm", { type: "button", on: { click: () => document.dispatchEvent(new CustomEvent("afh:claude-import")) } }, ico("arrow-down"), "Pick sessions")));
+    api.get("/api/claude-code/status").then((st) => {
+      const plan = st.plan ? `${st.plan[0].toUpperCase()}${st.plan.slice(1)} plan` : "";
+      head.textContent = st.signedIn ? [`Signed in${plan ? ` · ${plan}` : ""}`, st.version ? `Claude Code ${st.version}` : ""].filter(Boolean).join(" · ")
+        : st.installed ? "Installed, not signed in. Sign in again to go on." : "Claude Code is not installed on this computer.";
+      tools.replaceChildren(toggle(st.afhTools !== false, async (on) => { await guard(() => api.post("/api/claude-code/afh-tools", { enabled: on }), on ? "Claude Code gets AFH's tools" : "Claude Code uses only its own tools"); }));
+    }).catch(() => { head.textContent = "Couldn't ask Claude Code."; });
+    return card;
+  }
+
   function connectionTab(p) {
     const wrap = el("div");
     const signedIn = p.signedIn && p.login && p.login !== "openrouter";
-    if (signedIn) {
+    if (p.kind === "claude-code" || p.id === "claude-code") {
+      wrap.append(claudeCodeCard(p));
+    } else if (signedIn) {
       wrap.append(el("div.card",
         el("div.card-head", el("div", el("h3", "Sign-in"), el("p", p.account ? `Signed in as ${p.account}${(p.accounts?.length || 0) > 1 ? `, plus ${plural(p.accounts.length - 1, "more account")}` : ""}.` : "Signed in."))),
         row("Sign in again", "If the sign-in stopped working or expired.", el("button.btn.sm", { type: "button", on: { click: () => (["chatgpt-web", "gemini-web", "muse-web", "claude-code"].includes(p.login) ? connectBrowserLogin(p.login, afterSignIn) : signIn(p.login, { onDone: afterSignIn })) } }, ico("refresh"), "Sign in again")),
@@ -1036,10 +1059,15 @@ export async function modelsPane(pane, ctx, opts = {}) {
     const shown = p.models.filter((m) => !m.hidden);
     const efforts = shown.filter((m) => m.variants?.length).length;
     const custom = p.models.filter((m) => m.overridden).length;
-    let secrets = n > 0;
+    // The Claude subscription: AFH has no Claude sign-in to give, and a plan is for one person, so the code carries
+    // only the settings and is made only after the user has read what sharing an account can cost
+    const claude = p.kind === "claude-code" || p.login === "claude-code" || p.id === "claude-code";
+    let secrets = n > 0 && !claude;
+    let accepted = !claude;
     const pw = el("input.inp", { type: "password", placeholder: "No password", autocomplete: "new-password" });
     const accLine = el("span");
-    const drawAcc = () => accLine.replaceChildren(n ? (secrets ? `${plural(n, "account")}, keys and sign-ins included` : `${plural(n, "account")} left out: they add their own`) : "No account: they add their own key");
+    const drawAcc = () => accLine.replaceChildren(claude ? "Never included: the other computer signs in to its own Claude Code"
+      : n ? (secrets ? `${plural(n, "account")}, keys and sign-ins included` : `${plural(n, "account")} left out: they add their own`) : "No account: they add their own key");
     drawAcc();
     const warn = el("div.sh-warn", { hidden: !secrets }, ico("alert"),
       el("span", "Anyone with this code can use these accounts as you do, until you remove the key or sign out. Send it only to people you trust, and lock it with a password when it goes through a chat app."));
@@ -1049,13 +1077,19 @@ export async function modelsPane(pane, ctx, opts = {}) {
         efforts ? `${efforts} with effort levels` : null, custom ? `${custom} you changed` : null].filter(Boolean).join(" · "))),
       el("div.sh-what-row", ico("key"), el("b", "Accounts"), accLine));
     const result = el("div.sh-done", { hidden: true });
-    const copyBtn = el("button.btn.primary", { type: "button" }, ico("copy"), "Copy share code");
+    const copyBtn = el("button.btn.primary", { type: "button", disabled: !accepted }, ico("copy"), "Copy share code");
+    const risk = claude ? el("div.sh-bad.sh-risk", ico("alert"), el("div",
+      el("b", "A Claude plan is for one person"),
+      el("span", "If someone else signs in with your Claude account, that is account sharing. Anthropic's terms forbid it, and the account can be limited or banned. Share this only with a computer of your own, or with someone who signs in with their own Claude account."),
+      el("label.sh-accept", el("input", { type: "checkbox", on: { change: (e) => { accepted = e.target.checked; copyBtn.disabled = !accepted; } } }),
+        el("span", "I understand. Only I use my Claude account")))) : null;
     let last = "";
     const reset = () => { if (last) { last = ""; result.hidden = true; copyBtn.replaceChildren(ico("copy"), "Copy share code"); } };
     pw.addEventListener("input", reset);
     copyBtn.addEventListener("click", async () => {
       copyBtn.disabled = true;
-      const out = await guard(() => api.post(`/api/providers/${p.id}/share`, { secrets, password: pw.value }));
+      if (!accepted) return;
+      const out = await guard(() => api.post(`/api/providers/${p.id}/share`, { secrets, password: pw.value, ...(claude ? { acceptRisk: true } : {}) }));
       copyBtn.disabled = false;
       if (!out?.code) return;
       last = out.code;
@@ -1071,7 +1105,8 @@ export async function modelsPane(pane, ctx, opts = {}) {
       el("div.sh-head", mono(p.name, p.id, "lg", p.base_url, familyLogo(shownModels(p))), el("div", el("h2", `Share ${p.name}`),
         el("p.lead", "One code that adds this provider to another AFH exactly as you have it: the logo, the address, the models, the effort levels and every setting."))),
       what,
-      n ? el("div.sh-opt", el("div", el("b", "Include keys and sign-ins"), el("span", "Off shares only the settings.")),
+      risk,
+      n && !claude ? el("div.sh-opt", el("div", el("b", "Include keys and sign-ins"), el("span", "Off shares only the settings.")),
         toggle(secrets, (v) => { secrets = v; warn.hidden = !v; drawAcc(); reset(); })) : null,
       el("div.sh-opt", el("div", el("b", ico("lock"), "Password"), el("span", "Optional. They type it when they paste the code.")), pw),
       warn, result,

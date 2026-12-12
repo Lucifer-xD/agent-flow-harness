@@ -21,6 +21,7 @@ import '../ui/badge.dart';
 import '../ui/zero.dart';
 import 'account.dart';
 import 'chatgpt_signin.dart';
+import 'claude_code.dart';
 import 'rafiq.dart' show rafiqAccent;
 import 'rafiq_device.dart' show RafiqDeviceScreen;
 
@@ -101,6 +102,19 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                 ],
               ),
               if (ready.isNotEmpty) Group(title: t('Connected'), children: [for (final p in ready) _tile(p)]),
+              Group(
+                title: t('On your computer'),
+                children: [
+                  Tile(
+                    t('Claude subscription'),
+                    sub: t('Your Pro or Max plan through Claude Code, on one of your computers or servers'),
+                    subMax: 2,
+                    lead: const LogoBox('anthropic', name: 'Claude'),
+                    arrow: true,
+                    onTap: () => go(context, const ClaudeCodeScreen()),
+                  ),
+                ],
+              ),
               if (free.isNotEmpty) Group(title: t('Free, no account and no key'), children: [for (final p in free) _tile(p)]),
               Group(title: t('Popular'), children: [for (final p in popular) _tile(p)]),
               if (_all)

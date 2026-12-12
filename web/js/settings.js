@@ -193,8 +193,13 @@ export function openSettings(tab = "general", ctx, opts = {}) {
     if (current === "connectors" && (String(type || "").startsWith("connectors.") || String(type || "").startsWith("mcp."))) { clearTimeout(timer); timer = setTimeout(() => ctx.onConnectorsChanged?.(), 250); }
   };
   ctx.redraw = (id, o) => show(id, o);
-  instance = { show };
+  instance = { show, close: () => m.close() };
   show(tab, opts);
+}
+
+/** Closes the settings window if it is open (a page in it handed the user on to something else). */
+export function closeSettings() {
+  instance?.close();
 }
 
 /** Long pages get a row of their sections under the title; it stays at the top and follows the scroll. */

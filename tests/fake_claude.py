@@ -128,6 +128,33 @@ def turn():
     out({"type": "result", "subtype": "success", "is_error": False, "result": "Done.", "session_id": SID, "num_turns": 4, "total_cost_usd": 0.01})
 
 
+MODELS = [
+    {"value": "default", "displayName": "Default (recommended)", "description": "Use the default model"},
+    {"value": "opus", "resolvedModel": "claude-opus-test", "displayName": "Opus 9", "description": "Most capable",
+     "supportsEffort": True, "supportedEffortLevels": ["low", "medium", "high", "max"]},
+    {"value": "claude-old-1", "displayName": "Old 1", "description": "Older model", "supportsEffort": False},
+]
+WINDOWS = {"opus": 1_000_000, "claude-old-1": 200_000, "haiku": 1_000_000}
+current = {"model": "haiku"}
+
+
+def control(sub, req):
+    """Answers to AFH's control questions (no message is sent for any of them)."""
+    if sub == "initialize":
+        return {"models": MODELS, "commands": [{"name": "review", "description": "Review the change"}], "account": {"email": "someone@example.com"}}
+    if sub == "set_model":
+        current["model"] = req.get("model")
+        return {}
+    if sub == "get_context_usage":
+        return {"totalTokens": 41_234, "maxTokens": WINDOWS.get(current["model"], 200_000), "categories": []}
+    if sub == "get_usage":
+        return {"subscription_type": "max", "limits": [
+            {"kind": "session", "group": "session", "percent": 36, "resets_at": "2030-01-01T10:00:00Z"},
+            {"kind": "weekly_all", "group": "weekly", "percent": 59, "resets_at": "2030-01-05T10:00:00Z"},
+            {"kind": "weekly_scoped", "group": "weekly", "percent": 77, "scope": {"model": {"display_name": "Opus"}}, "resets_at": "2030-01-05T10:00:00Z"}]}
+    return {}
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # the real program writes UTF-8
     sys.stdin.reconfigure(encoding="utf-8")
@@ -144,7 +171,7 @@ def main():
             return
         if obj.get("type") == "control_request":
             sub = obj["request"].get("subtype")
-            out({"type": "control_response", "response": {"subtype": "success", "request_id": obj["request_id"], "response": {} if sub != "initialize" else {"models": []}}})
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": obj["request_id"], "response": control(sub, obj["request"])}})
             if sub == "interrupt":
                 return
         elif obj.get("type") == "user":

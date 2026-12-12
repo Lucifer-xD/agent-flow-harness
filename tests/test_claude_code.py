@@ -219,12 +219,36 @@ def test_the_subscription_stays_on_this_computer():
     import afh.engine.config as provcfg
 
     real = provcfg.entry
-    provcfg.entry = lambda pid: {"id": pid, "kind": "claude-code", "auth": {"type": "claude-code"}}
+    provcfg.entry = lambda pid: {"id": pid, "kind": "claude-code", "catalog": "claude-code", "hidden": ["claude-old-1"],
+                                 "accounts": [{"id": "a1", "auth": {"type": "claude-code", "via": "claude-code"}, "label": "max"}], "active": "a1"}
     try:
-        with pytest.raises(ValueError):
+        # shared only once the user accepted the warning, and then without any account in it
+        with pytest.raises(share.ShareRisk) as risk:
             share.bundle("claude-code")
+        assert "banned" in risk.value.warning
+        b = share.bundle("claude-code", accept_risk=True)
+        assert "accounts" not in b["provider"] and "active" not in b["provider"]
+        assert b["secrets"] is False  # the code says so too: no sign-in travels
+        assert b["provider"]["hidden"] == ["claude-old-1"]
+        out = share.decode(share.export("claude-code", accept_risk=True)["code"])
+        assert out["provider"]["kind"] == "claude-code" and not out["provider"].get("accounts")
     finally:
         provcfg.entry = real
+
+
+def test_share_endpoint_asks_first(home, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import afh.engine.config as provcfg
+    from afh import api
+
+    monkeypatch.setattr(provcfg, "entry", lambda pid: {"id": pid, "kind": "claude-code", "accounts": []})
+    c = TestClient(api.app)
+    h = {"authorization": f"Bearer {api.ACCESS['token']}"} if api.ACCESS.get("token") else {}
+    r = c.post("/api/providers/claude-code/share", json={"secrets": True}, headers=h)
+    assert r.status_code == 409 and r.json()["needsAccept"]
+    r = c.post("/api/providers/claude-code/share", json={"secrets": True, "acceptRisk": True}, headers=h)
+    assert r.status_code == 200 and r.json()["code"]
 
 
 def test_rafiqs_own_chat_never_runs_on_it(home, cc, tmp_path, monkeypatch):
@@ -238,3 +262,12 @@ def test_rafiqs_own_chat_never_runs_on_it(home, cc, tmp_path, monkeypatch):
     failed = [ev for ev in e.events if ev["type"] == "session.execution.failed"]
     assert failed and "Rafiq can't run on the Claude subscription" in failed[0]["data"]["error"]["message"]
     assert not [x for x in lines(cc) if x["kind"] == "args"]  # Claude Code was never started
+
+
+def test_sessions_it_starts_do_not_claim_another_app(monkeypatch):
+    from afh.engine import claudecode
+
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+    env = claudecode._env()
+    assert "CLAUDECODE" not in env and "CLAUDE_CODE_ENTRYPOINT" not in env and "PATH" in env

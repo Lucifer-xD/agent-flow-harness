@@ -176,6 +176,12 @@ export function applyEvent(t, ev) {
       else m.error = d.error?.message;
       return { msg: m.id };
     }
+    case "session.context": {
+      // a bridged harness (Claude Code) counted its own context after the turn
+      const m = assistant(t, d.assistantMessageID);
+      m.context = { used: d.used, max: d.max };
+      return { status: true };
+    }
     case "session.step.ended": {
       const m = assistant(t, d.assistantMessageID);
       m.retrying = false;

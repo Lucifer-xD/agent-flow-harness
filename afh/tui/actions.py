@@ -20,7 +20,7 @@ from ..cli import CliError
 from . import state as S
 from . import themes
 from .commands import COMMANDS, LOCAL
-from .dialogs import Confirm, Field, Form, Item, Picker, Prompt, Question, Viewer
+from .dialogs import Confirm, Field, Form, Item, MultiPicker, Picker, Prompt, Question, Viewer
 from .panels import all_done
 from .widgets import bar, diff_content
 
@@ -895,6 +895,32 @@ class Actions:
         session = await self.api("POST", "/api/import/file", {"path": path.strip().strip('"'), "directory": self.dir}, timeout=120)
         self.say(f"Imported {session.get('title') or 'thread'}", 3)
         await self.show_thread(session["id"])
+
+    async def cmd_bring(self, args: str) -> None:
+        """Pick Claude Code sessions kept on this computer and carry them on here (engine/ccimport.py)."""
+        self.say("Reading your Claude Code sessions…", 2)
+        got = (await self.get("/api/claude-code/sessions")).get("sessions") or []
+        if not got:
+            self.say("No Claude Code sessions on this computer yet", 4)
+            return
+        app = {"desktop": "Claude app", "terminal": "Terminal"}
+        items = []
+        for s in got:
+            folder = Path(s.get("directory") or "").name or "no folder"
+            when = time.strftime("%d %b %H:%M", time.localtime((s.get("modified") or 0) / 1000))
+            hint = " · ".join(x for x in (app.get(s.get("app"), ""), when, "in AFH" if s.get("thread") else "", "" if s.get("exists") else "folder gone") if x)
+            items.append(Item(s.get("title") or s["id"], s["id"], hint=hint, group=folder, keywords=s.get("directory") or "",
+                              style="$afh-text3" if s.get("thread") else ""))
+        picked = await self.push_screen_wait(MultiPicker("Bring Claude Code sessions", items, go="import", width=96,
+                                                         sub="From the terminal or the Claude app. Each one opens as a thread in its folder and goes on in the same Claude Code session."))
+        if not picked:
+            return
+        out = await self.api("POST", "/api/claude-code/import", {"ids": picked}, timeout=600)
+        done, failed = out.get("imported") or [], out.get("failed") or []
+        self.say(f"{len(done)} session{'s' if len(done) != 1 else ''} imported" + (f", {len(failed)} not: {failed[0].get('error')}" if failed else ""), 5)
+        first = (done or out.get("existing") or [{}])[0].get("thread")
+        if first:
+            await self.show_thread(first)
 
     async def cmd_open(self, args: str) -> None:
         path = args or await self.push_screen_wait(Prompt("Open a folder", value=self.dir, save="Open"))

@@ -472,6 +472,11 @@
   background: color-mix(in srgb, var(--text) 4%, transparent); }
 .sh-warn, .sh-note.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .sh-bad { background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent); }
+.sh-risk > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sh-risk b { color: var(--text); font-size: 12.8px; }
+.sh-risk .ico { color: var(--danger, #e5484d); }
+.sh-accept { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text); font-weight: 560; cursor: pointer; }
+.sh-accept input { width: 15px; height: 15px; margin: 0; accent-color: var(--danger, #e5484d); }
 .sh-warn .ico, .sh-note .ico, .sh-bad .ico { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .sh-warn .ico, .sh-note.warn .ico { color: var(--warn); }
 .sh-done { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; margin: 10px 0 0; border-radius: 11px; animation: m-rise 0.3s var(--ease-out) both;
@@ -850,3 +855,40 @@ button.conn-step:hover { background: var(--panel-2); border-color: var(--border-
 .sync-item b { font-size: 13px; font-weight: 600; }
 .sync-item small { font-size: 12px; line-height: 1.45; color: var(--text-2); }
 .sync-fine { margin: 8px 16px 0; font-size: 12px; line-height: 1.5; color: var(--text-3, var(--text-2)); }
+
+/* ---- Bring Claude Code sessions (claude-import.js) ---- */
+.modal.cci-box { width: min(760px, calc(100vw - 48px)); height: min(720px, calc(100vh - 48px)); display: flex; grid-template-columns: none; }
+.cci { display: flex; flex-direction: column; min-height: 0; width: 100%; padding: 24px 26px 20px; box-sizing: border-box; }
+.cci h2 { margin: 0 0 4px; font-size: 19px; letter-spacing: -0.02em; }
+.cci .lead { margin: 0; font-size: 12.8px; line-height: 1.5; color: var(--text-3); }
+.cci-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.cci-head > div { min-width: 0; }
+.cci-icon { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 13px; background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+.cci-icon .ico { width: 22px; height: 22px; }
+.cci-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.cci-search { flex: 1 1 220px; min-width: 0; }
+.cci-check { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); cursor: pointer; user-select: none; }
+.cci-check input, .cci-row > input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); flex: none; }
+.cci-list { flex: 1; min-height: 120px; overflow: auto; border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); padding: 6px; }
+.cci-folder { display: flex; align-items: baseline; gap: 10px; padding: 12px 10px 6px; min-width: 0; }
+.cci-folder:first-child { padding-top: 6px; }
+.cci-folder b { font-size: 12.5px; color: var(--text); }
+.cci-folder > span { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cci-row { display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 9px; cursor: pointer; transition: background 0.15s; }
+.cci-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.cci-row.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cci-row.done { cursor: default; opacity: 0.7; }
+.cci-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.cci-main b { font-size: 13px; font-weight: 560; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cci-main > span { font-size: 11.5px; color: var(--text-3); }
+.cci-main .cci-warn { display: flex; align-items: center; gap: 5px; color: var(--warn); }
+.cci-warn .ico { width: 12px; height: 12px; }
+.cci-empty { padding: 40px 12px; text-align: center; color: var(--text-3); font-size: 13px; }
+.cci-status { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; padding: 11px 13px; border-radius: 11px; font-size: 12.5px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.cci-status > div { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.cci-status.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.cci-status.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.cci-status.bad { background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent); }
+.cci-status > .ico { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.cci .actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.cci-count { margin-right: auto; font-size: 12.5px; color: var(--text-3); }

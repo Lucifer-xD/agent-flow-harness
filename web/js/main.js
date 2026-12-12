@@ -12,7 +12,7 @@ import { openContextEditor } from "./context.js";
 import { dictate, intoBox } from "./dictate.js";
 import { initLive, liveState, onLiveEvent, renderLive } from "./livefile.js";
 import { logoNode, setWorking } from "./logo.js";
-import { SETTINGS_TABS, openSettings } from "./settings.js";
+import { SETTINGS_TABS, closeSettings, openSettings } from "./settings.js";
 import { effortLabel, modelPicker, modelsChanged, providerMark } from "./model-picker.js";
 import { modelLogo } from "./provider-logos.js";
 import { fileIcon } from "./fileicons.js";
@@ -20,6 +20,7 @@ import { openAccount, refreshAccountButton } from "./settings-remote.js";
 import { vaultDialog } from "./vault.js";
 import { onAgentEvent, onAppsEvent, openAgent, refreshAgentButton, startAgentPulse } from "./agent.js";
 import { exportThread, openImportDialog } from "./transfer-ui.js";
+import { openClaudeImport } from "./claude-import.js";
 import { initUpdates } from "./updates.js";
 import "./one-dock.js";
 import { initUsage, refreshUsage, renderUsage } from "./usage.js";
@@ -222,6 +223,7 @@ async function boot() {
   $("input").focus();
   document.addEventListener("afh:continue", () => retryLast("Continue. Pick up where you left off."));
   document.addEventListener("afh:settings", (e) => openSettings(e.detail, ctx));
+  document.addEventListener("afh:claude-import", () => claudeImport());
   // afh://plugin/<id> and afh://connector/<id> (the website's "Install in AFH" buttons): open that page; the user still clicks
   const takeLink = async () => {
     const link = await window.afh?.takeLink?.().catch(() => null);
@@ -670,6 +672,7 @@ function projectMenu(e) {
   if (S.settings.projects.length) items.push({ sep: true });
   items.push({ title: "Open folder…", icon: "folder-plus", onSelect: chooseFolder });
   if (project()) items.push({ title: "Import thread…", sub: "From an export file, OpenCode or Zadloop", icon: "arrow-down", onSelect: importThread });
+  items.push({ title: "Bring Claude Code sessions…", sub: "From the terminal or the Claude app, to carry on here", icon: "arrow-down", onSelect: claudeImport });
   if (project()) items.push({ title: "Remove from list", sub: basename(project()), icon: "x", danger: true, onSelect: removeProject });
   const anchor = e?.currentTarget?.isConnected && e.currentTarget.offsetParent ? e.currentTarget : $("project-picker"); // Paper opens it from its tab bar
   popover(anchor, items, { width: 300 });
@@ -1038,6 +1041,10 @@ function editContext() {
   });
 }
 
+function claudeImport() {
+  openClaudeImport({ onOpen: (id) => { closeSettings(); openThread(id); } });
+}
+
 async function importThread() {
   if (!project()) return chooseFolder();
   openImportDialog(ctx, async (session) => {
@@ -1282,6 +1289,7 @@ function showPalette() {
     ...($("btn-browser").hidden ? [] : [{ group: "Actions", title: "Browser", icon: "globe", sub: "Ctrl+Shift+B", keywords: "web page internet tab", run: () => openDrawer("browser") }]),
     { group: "Actions", title: "Open folder…", icon: "folder-plus", run: chooseFolder },
     { group: "Actions", title: "Import thread…", icon: "arrow-down", run: importThread },
+    { group: "Actions", title: "Bring Claude Code sessions…", icon: "arrow-down", keywords: "import claude code cli desktop resume", run: claudeImport },
     ...(t ? [
       { group: "Thread", title: "Compact now", icon: "archive", sub: "Summarise older messages", run: () => localCommand("/compact") },
       { group: "Thread", title: "Live", icon: "eye", run: () => openDrawer("live") },
@@ -1826,9 +1834,10 @@ function renderComposerState() {
   // Context meter: the latest step's prompt size against the model's window. Click for details.
   const ctxm = $("ctx-meter");
   const last = t && [...t.messages].reverse().find((m) => m.type === "assistant" && m.tokens);
-  const limit = findModel(ref)?.context;
+  const counted = last?.context?.used ? last.context : null; // a bridged harness's own count (Claude Code)
+  const limit = counted?.max || findModel(ref)?.context;
   if (t && (last || t.messages.length)) {
-    const used = last ? (last.tokens.input || 0) + (last.tokens.cache?.read || 0) + (last.tokens.cache?.write || 0) : 0;
+    const used = counted ? counted.used : last ? (last.tokens.input || 0) + (last.tokens.cache?.read || 0) + (last.tokens.cache?.write || 0) : 0;
     ctxm.className = "ctx on";
     ctxm.innerHTML = contextRing(limit ? used / limit : 0);
     ctxm.title = limit ? `Context: ${fmtTokens(used)} of ${fmtTokens(limit)} tokens — click for details` : "Context details";
@@ -2111,7 +2120,7 @@ function drawSlash() {
   box.replaceChildren(el("div.slash-head", ico("slash"), "Commands", el("span.slash-keys", "↑↓ choose · Enter run · Esc close")),
     ...slash.items.map((c, i) => el(`button.slash-item${i === slash.index ? ".on" : ""}`, { type: "button", on: { mousedown: (e) => { e.preventDefault(); pickSlash(c); }, mousemove: () => { if (slash.index !== i) { slash.index = i; drawSlash(); } } } },
       el("span.slash-name", `/${c.name}`), c.args ? el("span.slash-args", c.args) : null, el("span.slash-desc", c.description || ""),
-      el("span.slash-src", c.builtin ? "built-in" : c.source === "plugin" ? "plugin" : c.source === "skill" ? "skill" : c.source === "mcp" || c.source === "mcp-prompt" ? "MCP" : c.source === "project" ? "project" : c.source === "global" ? "global" : "yours"))));
+      el("span.slash-src", c.builtin ? "built-in" : c.source === "plugin" ? "plugin" : c.source === "skill" ? "skill" : c.source === "claude-code" ? "Claude Code" : c.source === "mcp" || c.source === "mcp-prompt" ? "MCP" : c.source === "project" ? "project" : c.source === "global" ? "global" : "yours"))));
   // right above the message box, never taller than the room there (the welcome screen puts the box mid-window
   // inside a wrapper that fills the page, so the stylesheet's "above the wrapper" was off the top of the window)
   const wrap = (box.offsetParent || box.parentElement).getBoundingClientRect(), form = $("composer").getBoundingClientRect();

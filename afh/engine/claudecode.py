@@ -73,7 +73,10 @@ def command() -> list[str] | None:
 
 def _env() -> dict:
     env = dict(os.environ)
-    env.pop("CLAUDECODE", None)  # AFH itself may have been started from a Claude Code terminal
+    # AFH itself may have been started from inside Claude Code or its desktop app: what those set says who started a
+    # session, and a session AFH starts must not claim to come from them
+    for k in [k for k in env if k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_ENTRYPOINT") or k.startswith("CLAUDE_AGENT_SDK")]:
+        env.pop(k, None)
     return env
 
 
@@ -168,6 +171,250 @@ def _sh(s: str) -> str:
     return s if re.fullmatch(r"[\w./:@=-]+", s) else "'" + s.replace("'", "'\\''") + "'"
 
 
+# ---- asking Claude Code itself (no message is sent: nothing is spent from the plan) ---------------
+
+
+class _Talk:
+    """A short-lived Claude Code process for control questions only: its models, a model's window, the plan's usage."""
+
+    def __init__(self, cwd: str | None = None):
+        self.cwd = cwd or str(Path.home())
+        self.proc: asyncio.subprocess.Process | None = None
+        self.n = 0
+
+    async def __aenter__(self) -> "_Talk":
+        cmd = command()
+        if not cmd:
+            raise RuntimeError("Claude Code is not installed")
+        self.proc = await asyncio.create_subprocess_exec(*cmd, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                                                         "--model", "haiku", cwd=self.cwd, env=_env(), limit=STREAM_LIMIT, stdin=asyncio.subprocess.PIPE,
+                                                         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, **_quiet())
+        return self
+
+    async def ask(self, req: dict, timeout: float = 30) -> dict:
+        assert self.proc and self.proc.stdin and self.proc.stdout
+        self.n += 1
+        rid = f"afh-{self.n}"
+        self.proc.stdin.write((json.dumps({"type": "control_request", "request_id": rid, "request": req}) + "\n").encode("utf-8"))
+        await self.proc.stdin.drain()
+
+        async def answer() -> dict:
+            async for line in self.proc.stdout:  # type: ignore[union-attr]
+                try:
+                    obj = json.loads(line.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                r = obj.get("response") or {}
+                if obj.get("type") == "control_response" and r.get("request_id") == rid:
+                    if r.get("subtype") == "error":
+                        raise RuntimeError(str(r.get("error") or "Claude Code refused"))
+                    return r.get("response") or {}
+            raise RuntimeError("Claude Code stopped")
+
+        return await asyncio.wait_for(answer(), timeout)
+
+    async def __aexit__(self, *exc) -> None:
+        p = self.proc
+        if not p:
+            return
+        try:
+            p.stdin.close()  # type: ignore[union-attr]
+            await asyncio.wait_for(p.wait(), 5)
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+
+def _home_dir() -> Path:
+    from .. import store as appstore
+
+    d = Path(appstore.AFH_DIR) / "claude-code"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+async def version() -> str:
+    cmd = command()
+    if not cmd:
+        return ""
+    code, out = await _run([*cmd, "--version"])
+    return out.strip().split(" ")[0] if code == 0 else ""
+
+
+_commands: list[dict] = []  # Claude Code's own slash commands and skills, as its last start listed them
+
+
+async def probe_models() -> list[dict]:
+    """The models the signed-in account can use, as Claude Code lists them, each with its real context window (asked
+    model by model: a model's window depends on the plan). Saved for this Claude Code version."""
+    async with _Talk() as talk:
+        init = await talk.ask({"subtype": "initialize"}, timeout=60)
+        _commands[:] = [{"name": str(c.get("name")), "description": str(c.get("description") or "")[:200], "hint": str(c.get("argumentHint") or "")}
+                        for c in init.get("commands") or [] if isinstance(c, dict) and c.get("name")]
+        out = []
+        for m in init.get("models") or []:
+            if not isinstance(m, dict) or not m.get("value") or m.get("value") == "default":
+                continue
+            window = 0
+            try:
+                await talk.ask({"subtype": "set_model", "model": m["value"]})
+                window = int((await talk.ask({"subtype": "get_context_usage"})).get("maxTokens") or 0)
+            except Exception as err:
+                log.info("claude code: no window for %s: %s", m.get("value"), err)
+            out.append({**{k: m.get(k) for k in ("value", "resolvedModel", "displayName", "description", "supportedEffortLevels", "supportsFastMode")},
+                        "context": window})
+    if not out:
+        raise RuntimeError("Claude Code listed no models: is it signed in?")
+    return out
+
+
+def _cached_models() -> dict:
+    try:
+        return json.loads((_home_dir() / "models.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+async def models(force: bool = False) -> list[dict]:
+    have = _cached_models()
+    v = await version()
+    if not force and have.get("models") and have.get("version") == v and time.time() - float(have.get("at") or 0) < 7 * 86400:
+        return have["models"]
+    got = await probe_models()
+    (_home_dir() / "models.json").write_text(json.dumps({"version": v, "at": time.time(), "models": got, "commands": list(_commands)},
+                                                        ensure_ascii=False), encoding="utf-8")
+    return got
+
+
+def slash_commands() -> list[dict]:
+    """Claude Code's own commands and skills for AFH's / menu. Typed in a Claude thread they reach Claude Code as they
+    are, and it runs them itself."""
+    from . import commands as cmdmod
+
+    out = []
+    for c in _commands or _cached_models().get("commands") or []:
+        name = str(c.get("name") or "").lstrip("/")
+        if not name or ":" not in name and not cmdmod.NAME.match(name):
+            continue
+        out.append({"name": name, "description": f"Claude Code: {c.get('description') or name}", "source": "claude-code",
+                    **({"args": c["hint"]} if c.get("hint") else {})})
+    return out
+
+
+def model_info(m: dict) -> ModelInfo:
+    efforts = [e for e in (m.get("supportedEffortLevels") or []) if isinstance(e, str)]
+    return ModelInfo(id=str(m["value"]), name="Claude " + str(m.get("displayName") or m["value"]), context=int(m.get("context") or 200_000),
+                     output=64_000, tools=True, reasoning=True, variants=efforts, input=["text", "image"])
+
+
+async def plan_usage() -> dict:
+    """The plan's limits as Claude Code reports them: the 5-hour session, the week, and any model's own weekly cap."""
+    async with _Talk() as talk:
+        await talk.ask({"subtype": "initialize"}, timeout=60)
+        return await talk.ask({"subtype": "get_usage"})
+
+
+# ---- AFH's tool servers and skills, for Claude Code ------------------------------------------------
+#
+# The tool servers stay AFH's: AFH keeps them connected and signed in (and renews their tokens), and serves each one
+# to Claude Code at a local address of AFH's own (/mcp-bridge/<name>, api.py). Claude Code is only told the address
+# and a key that works for nothing else. Every call still asks the thread's rules first, on Claude Code's question.
+# AFH's skills go as a plugin folder Claude Code loads for that run (--plugin-dir); skills Claude Code already finds
+# itself (~/.claude/skills, the project's .claude/skills) are not sent twice.
+
+BRIDGE_KEY = base64.urlsafe_b64encode(os.urandom(24)).decode().rstrip("=")
+_SAFE = re.compile(r"[^A-Za-z0-9_-]")
+
+
+def bridge_name(name: str) -> str:
+    return (_SAFE.sub("_", name).strip("_") or "server")[:40]
+
+
+def mcp_config(engine: Any) -> str | None:
+    """A config file naming AFH's connected tool servers for Claude Code, or None when there are none."""
+    try:
+        from ..api import ACCESS
+
+        port = ACCESS.get("port")
+    except Exception:
+        port = None
+    mgr = getattr(engine, "mcp", None)
+    if not port or not mgr:
+        return None
+    servers = {}
+    for s in mgr.status():
+        if s.get("status") != "connected" or not s.get("tools"):
+            continue
+        from urllib.parse import quote
+
+        servers[bridge_name(s["name"])] = {"type": "http", "url": f"http://127.0.0.1:{port}/mcp-bridge/{quote(s['name'], safe='')}",
+                                           "headers": {"Authorization": f"Bearer {BRIDGE_KEY}"}}
+    if not servers:
+        return None
+    f = _home_dir() / "mcp.json"
+    f.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    try:
+        os.chmod(f, 0o600)
+    except OSError:
+        pass
+    return str(f)
+
+
+OWN_SKILL_SOURCES = ("global:claude", "project:claude")  # Claude Code reads these itself
+
+
+def skills_plugin(engine: Any, directory: str) -> str | None:
+    """A plugin folder with AFH's skills for this folder (a copy, refreshed when a skill changes), or None."""
+    import hashlib
+
+    try:
+        skills = [sk for sk in engine.skills_for(directory) if sk.source not in OWN_SKILL_SOURCES]
+    except Exception:
+        return None
+    if not skills:
+        return None
+    sig = hashlib.sha1()
+    for sk in skills:
+        for f in sorted(Path(sk.dir).rglob("*")):
+            if f.is_file() and not any(part in (".git", "node_modules", "__pycache__", ".venv") for part in f.parts):
+                st = f.stat()
+                sig.update(f"{f}|{st.st_mtime_ns}|{st.st_size}".encode())
+    key = hashlib.sha1(directory.encode("utf-8", "replace")).hexdigest()[:12]
+    root = _home_dir() / "plugins" / key
+    if (root / ".sig").exists() and (root / ".sig").read_text() == sig.hexdigest():
+        return str(root)
+    if root.exists():
+        shutil.rmtree(root, ignore_errors=True)
+    (root / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "afh", "version": "1.0.0",
+                                                                     "description": "Skills from Agent Flow Harness"}), encoding="utf-8")
+    for sk in skills:
+        dest = root / "skills" / bridge_name(sk.id.replace("/", "-"))
+        try:
+            shutil.copytree(sk.dir, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".venv"))
+        except OSError as err:
+            log.info("claude code: skill %s not copied: %s", sk.id, err)
+    (root / ".sig").write_text(sig.hexdigest())
+    return str(root)
+
+
+def plan_label(plan: Any) -> str:
+    plan = str(plan or "").strip()
+    return f"Claude {plan[:1].upper()}{plan[1:]}" if plan else "Claude"
+
+
+def brings_afh_tools(engine: Any) -> bool:
+    """The user's switch (Settings → the Claude subscription → Connection): on unless turned off."""
+    try:
+        from . import config as provcfg
+
+        return (provcfg.entry(PROVIDER_ID) or {}).get("extra", {}).get("afhTools", True) is not False
+    except Exception:
+        return True
+
+
 # ---- the provider: models, and plain completions for AFH's helpers -------------------------------
 
 
@@ -179,9 +426,8 @@ class ClaudeCodeProvider:
         self.config = config
 
     async def list_models(self) -> list[ModelInfo]:
-        from .providers.catalog import STATIC_MODELS as KNOWN_MODELS
-
-        return [ModelInfo(**{**m.__dict__, "variants": list(m.variants), "input": list(m.input)}) for m in KNOWN_MODELS[PROVIDER_ID]]
+        """Straight from Claude Code: the models this account has, their real names, effort levels and windows."""
+        return [model_info(m) for m in await models()]
 
     async def stream(self, req: ChatRequest) -> AsyncIterator[dict]:
         cmd = command()
@@ -358,8 +604,10 @@ def classify(name: str, inp: dict, directory: str) -> tuple[str, list[str], dict
     if name == "WebSearch":
         return "web", ["search:" + str(inp.get("query") or "")], {}
     if name.startswith("mcp__"):
+        from .mcp import sanitize_tool_name
+
         server, _, tool = name[5:].partition("__")
-        return "mcp", [f"{server}/{tool}"], {"server": server, "tool": tool}
+        return "mcp", [sanitize_tool_name(server, tool)], {"server": server, "tool": tool, "input": inp}
     return "tool", [name], {"title": f"Claude Code wants to use {name}", "input": inp}
 
 
@@ -381,6 +629,8 @@ class ClaudeCodeRun(Run):
         self.asked: dict[str, asyncio.Task] = {}  # permission requests in hand, by request id
         self.replies: dict[str, asyncio.Future] = {}
         self.write_lock = asyncio.Lock()
+        self.last_msg: dict | None = None
+        self.closing: asyncio.Task | None = None
         self.error: dict | None = None
         self.directory = session["location"]["directory"]
         self.ordinal = {"text": 0, "reasoning": 0}
@@ -483,6 +733,13 @@ class ClaudeCodeRun(Run):
                 args += ["--permission-mode", "plan"]
             if meta.get("session"):
                 args += ["--resume", meta["session"]]
+            if brings_afh_tools(e):
+                cfg = mcp_config(e)
+                if cfg:
+                    args += ["--mcp-config", cfg]
+                plugin = skills_plugin(e, self.directory)
+                if plugin:
+                    args += ["--plugin-dir", plugin]
             blocks = self.opening(meta)
             self.proc = await asyncio.create_subprocess_exec(*args, cwd=self.directory, env=_env(), limit=STREAM_LIMIT,
                                                              stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -605,7 +862,8 @@ class ClaudeCodeRun(Run):
             if obj.get("type") == "result":
                 self.turns = max(0, self.turns - 1)
                 if not self.turns and not self.queued and self.proc.stdin and not self.proc.stdin.is_closing():
-                    self.proc.stdin.close()  # every message answered: Claude Code ends, and so does the run
+                    # every message answered: ask how full the context is, then Claude Code ends, and so does the run
+                    self.closing = asyncio.create_task(self._context_then_close())
         try:
             await asyncio.wait_for(self.proc.wait(), 10)
         except asyncio.TimeoutError:
@@ -709,6 +967,8 @@ class ClaudeCodeRun(Run):
 
     def _close_block(self, b: dict) -> None:
         b["closed"] = True
+        if b.get("hidden"):
+            return  # a thinking block that never had words was never shown
         part, msg = b["part"], self.msg
         if b["kind"] == "reasoning":
             part.setdefault("time", {})["completed"] = now_ms()
@@ -734,9 +994,14 @@ class ClaudeCodeRun(Run):
                 part = {"type": kind, "text": block.get("text") or block.get("thinking") or "", "ordinal": self.ordinal[kind]}
                 if kind == "reasoning":
                     part["time"] = {"created": now_ms()}
-                msg["content"].append(part)
                 self.blocks[idx] = {"part": part, "kind": kind}
-                self.emit("session.text.started" if kind == "text" else "session.reasoning.started", assistantMessageID=msg["id"], ordinal=part["ordinal"])
+                if kind == "reasoning" and not part["text"]:
+                    # shown only once it has words: a model may think without saying (its thinking left out of the
+                    # stream), and an empty "Thought" would only be noise
+                    self.blocks[idx]["hidden"] = True
+                else:
+                    msg["content"].append(part)
+                    self.emit("session.text.started" if kind == "text" else "session.reasoning.started", assistantMessageID=msg["id"], ordinal=part["ordinal"])
             elif bt in ("tool_use", "server_tool_use", "mcp_tool_use"):
                 for b in self.blocks.values():
                     if b["kind"] in ("text", "reasoning") and not b.get("closed"):
@@ -760,6 +1025,11 @@ class ClaudeCodeRun(Run):
                 b["part"]["text"] += d.get("text", "")
                 self.emit("session.text.delta", assistantMessageID=msg["id"], ordinal=b["part"]["ordinal"], delta=d.get("text", ""))
             elif dt == "thinking_delta" and b["kind"] == "reasoning":
+                if not d.get("thinking"):
+                    return
+                if b.pop("hidden", False):
+                    msg["content"].append(b["part"])
+                    self.emit("session.reasoning.started", assistantMessageID=msg["id"], ordinal=b["part"]["ordinal"])
                 b["part"]["text"] += d.get("thinking", "")
                 self.emit("session.reasoning.delta", assistantMessageID=msg["id"], ordinal=b["part"]["ordinal"], delta=d.get("thinking", ""))
             elif dt == "input_json_delta" and b["kind"] == "tool":
@@ -932,7 +1202,26 @@ class ClaudeCodeRun(Run):
                 self.emit("session.tool.success", assistantMessageID=msg["id"], id=tid, content=out, metadata=meta, executed=True)
             self.engine.store.save_message(self.sid, msg)
 
+    async def _context_then_close(self) -> None:
+        """Claude Code's own count of what its context holds now (system prompt, tools, skills, the conversation), shown
+        on the meter by the message box instead of a guess from the last step's tokens."""
+        last = self.last_msg
+        try:
+            if last is not None:
+                r = (await self.request({"subtype": "get_context_usage"}, timeout=8)).get("response") or {}
+                used, top = int(r.get("totalTokens") or 0), int(r.get("maxTokens") or 0)
+                if used:
+                    last["context"] = {"used": used, "max": top}
+                    self.engine.store.save_message(self.sid, last)
+                    self.emit("session.context", assistantMessageID=last["id"], used=used, max=top)
+        except Exception as err:
+            log.info("claude code: context not read: %s", err)
+        finally:
+            if self.proc and self.proc.stdin and not self.proc.stdin.is_closing() and not self.turns:
+                self.proc.stdin.close()
+
     def _result(self, obj: dict) -> None:
+        self.last_msg = self.msg or self.last_msg
         self._end_step()
         if obj.get("is_error") and not self.error:
             said = str(obj.get("result") or obj.get("subtype") or "Claude Code stopped with an error")

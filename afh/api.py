@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -1573,15 +1574,20 @@ def provider_share(pid: str, request: Request, body: dict = Body(default={})):
     and, with secrets, every account's key or sign-in. Only on this computer, like Copy key."""
     from .engine import share
 
-    if body.get("to"):
-        # for the user's own phone (or another computer of theirs): sealed to the key it sent, so the AFH server
-        # in between only passes it on
-        out = share.export_sealed(pid, str(body["to"]), include_secrets=bool(body.get("secrets", True)), default_model=engine.settings().get("defaultModel"))
-        return JSONResponse(out, headers={"Cache-Control": "no-store"})
-    if _away(request):
-        return JSONResponse({"error": "A provider can only be shared on the computer AFH runs on"}, status_code=403)
-    out = share.export(pid, include_secrets=bool(body.get("secrets", True)), password=str(body.get("password") or ""),
-                       default_model=engine.settings().get("defaultModel"))
+    accept = body.get("acceptRisk") is True  # a provider with a warning (the Claude subscription) is shared only after the user read it
+    try:
+        if body.get("to"):
+            # for the user's own phone (or another computer of theirs): sealed to the key it sent, so the AFH server
+            # in between only passes it on
+            out = share.export_sealed(pid, str(body["to"]), include_secrets=bool(body.get("secrets", True)),
+                                      default_model=engine.settings().get("defaultModel"), accept_risk=accept)
+            return JSONResponse(out, headers={"Cache-Control": "no-store"})
+        if _away(request):
+            return JSONResponse({"error": "A provider can only be shared on the computer AFH runs on"}, status_code=403)
+        out = share.export(pid, include_secrets=bool(body.get("secrets", True)), password=str(body.get("password") or ""),
+                           default_model=engine.settings().get("defaultModel"), accept_risk=accept)
+    except share.ShareRisk as risk:
+        return JSONResponse({"error": risk.warning, "warning": risk.warning, "needsAccept": True}, status_code=409)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
@@ -1759,7 +1765,25 @@ async def claude_code_status():
 
     st = await claudecode.status()
     st["connected"] = claudecode.PROVIDER_ID in (provcfg.load().get("providers") or {})
+    st["afhTools"] = claudecode.brings_afh_tools(engine)
+    if st["connected"] and st.get("signedIn") and st.get("plan"):
+        # the account's name in AFH is the plan (AFH never reads the Claude account's address)
+        for acc in provcfg.accounts(claudecode.PROVIDER_ID):
+            if not acc.get("label"):
+                provcfg.update_account(claudecode.PROVIDER_ID, acc["id"], {"label": claudecode.plan_label(st["plan"])})
     return st
+
+
+@app.post("/api/claude-code/afh-tools")
+def claude_code_afh_tools(body: dict = Body(...)):
+    """The switch: hand AFH's tool servers and skills to Claude Code on every run (on), or let it use only its own."""
+    from .engine import claudecode, config as provcfg
+
+    cur = provcfg.entry(claudecode.PROVIDER_ID)
+    if not cur:
+        raise KeyError(claudecode.PROVIDER_ID)
+    provcfg.upsert(claudecode.PROVIDER_ID, {"extra": {**(cur.get("extra") or {}), "afhTools": bool(body.get("enabled", True))}})
+    return {"ok": True}
 
 
 @app.post("/api/claude-code/install")
@@ -1776,6 +1800,85 @@ def claude_code_sign_in():
     return claudecode.sign_in()
 
 
+@app.get("/api/claude-code/sessions")
+async def claude_code_sessions():
+    """The user's Claude Code sessions on this computer (terminal and the Claude app's Code tab), for the import picker."""
+    from .engine import ccimport
+
+    return {"sessions": await asyncio.to_thread(ccimport.list_sessions, engine)}
+
+
+@app.post("/api/claude-code/import")
+async def claude_code_import(body: dict = Body(default={})):
+    """The picked Claude Code sessions as AFH threads; each one's next message resumes it in Claude Code."""
+    from .engine import ccimport
+    from .engine.types import event
+
+    ids = [str(x) for x in (body.get("ids") or []) if isinstance(x, str)][:500]
+    if not ids:
+        raise ValueError("Pick at least one session")
+    out = await asyncio.to_thread(ccimport.import_sessions, engine, ids)
+    for x in out["imported"]:
+        s = engine.store.get_session(x["thread"]) or {}
+        engine.publish(event("session.created", x["thread"], title=s.get("title"), agent=s.get("agent"), model=s.get("model"), location=s.get("location")))
+    return out
+
+
+@app.api_route("/mcp-bridge/{name}", methods=["GET", "POST", "DELETE"])
+async def mcp_bridge(name: str, request: Request):
+    """One of AFH's tool servers, served to the user's Claude Code (engine/claudecode.py): AFH stays connected and
+    signed in to the server, Claude Code only gets this address and a key that opens nothing else. Plain JSON
+    answers (the streamable HTTP transport allows them); never through the remote listener."""
+    from .engine import claudecode
+
+    auth = request.headers.get("authorization") or ""
+    if _through_remote(request) or not hmac.compare_digest(auth, f"Bearer {claudecode.BRIDGE_KEY}"):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    if request.method == "GET":
+        return FastResponse(status_code=405)
+    if request.method == "DELETE":
+        return FastResponse(status_code=200)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
+    if isinstance(body, list):  # a batch: answer each request in it
+        out = [r for r in [await _bridge_one(name, x) for x in body] if r is not None]
+        return JSONResponse(out) if out else FastResponse(status_code=202)
+    r = await _bridge_one(name, body)
+    return JSONResponse(r) if r is not None else FastResponse(status_code=202)
+
+
+async def _bridge_one(name: str, msg: dict) -> dict | None:
+    mgr = engine.mcp
+    if not isinstance(msg, dict) or "id" not in msg:
+        return None  # a notification
+    rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+
+    def ok(result: dict) -> dict:
+        return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+    srv = mgr.server(name) if mgr else None
+    if method == "initialize":
+        if srv is None:
+            return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": f"MCP server '{name}' is not connected in AFH"}}
+        info: dict = {"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {"listChanged": False}},
+                      "serverInfo": {"name": name, "version": __version__}}
+        if srv.instructions:
+            info["instructions"] = srv.instructions
+        return ok(info)
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": mgr.raw_tools(name) if mgr else []})
+    if method == "tools/call":
+        return ok(await mgr.call_raw(name, str(params.get("name") or ""), params.get("arguments") or {}) if mgr else
+                  {"content": [{"type": "text", "text": "AFH has no tool servers running"}], "isError": True})
+    if method in ("resources/list", "resources/templates/list", "prompts/list"):
+        return ok({method.split("/")[0] if method != "resources/templates/list" else "resourceTemplates": []})
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+
+
 @app.post("/api/claude-code/connect")
 async def claude_code_connect():
     """Add the Claude plan's models to AFH once Claude Code is installed and signed in. Nothing secret is kept: the
@@ -1789,11 +1892,14 @@ async def claude_code_connect():
     if not st.get("signedIn"):
         raise ValueError("Claude Code is not signed in yet. Sign in in its window first")
     cat = entries()[claudecode.PROVIDER_ID]
-    base = {"name": cat["name"], "kind": cat["kind"], "base_url": "", "headers": {}, "extra": {}, "fetch_models": False,
+    base = {"name": cat["name"], "kind": cat["kind"], "base_url": "", "headers": {}, "extra": {}, "fetch_models": True,
             "catalog": claudecode.PROVIDER_ID, "enabled": True}
-    provcfg.add_account(claudecode.PROVIDER_ID, {"auth": {"type": "claude-code", "via": "claude-code"}}, base, activate=True)
+    provcfg.add_account(claudecode.PROVIDER_ID, {"auth": {"type": "claude-code", "via": "claude-code", "plan": st.get("plan") or ""}}, base,
+                        label=claudecode.plan_label(st.get("plan")), activate=True)
+    provcfg.upsert(claudecode.PROVIDER_ID, {"fetch_models": True})
     engine.reload_providers()
     try:
+        await claudecode.models(force=True)
         await engine.refresh_models(claudecode.PROVIDER_ID)
     except Exception as err:
         log.info("claude code models: %s", err)

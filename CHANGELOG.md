@@ -2,6 +2,28 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.77.0 (2026-12-12)
+
+**The Claude subscription gets its real models, your tool servers and skills, and your old Claude Code sessions**
+
+- **The real model list.** The Claude subscription's models now come from Claude Code itself, as your plan offers them: every model it lists, older ones such as Sonnet 4.6 and Opus 4.6 included, with their real names and effort levels. Each model's context window is asked from Claude Code model by model (1M for most, 200k where that is the size), so the meter by the box is right.
+- **The meter counts what Claude Code counts.** After each answer AFH asks Claude Code how full the conversation is and shows that number.
+- **Your plan's limits in Usage.** The 5-hour and weekly limits of your Claude plan, and a model's own weekly limit where your plan has one, show with when they reset, read from Claude Code.
+- **AFH's tool servers and skills work in Claude threads.** The MCP servers you added in AFH and the skills AFH has reach Claude Code on their own: no adding them again in Claude Code. AFH stays the one connected to each server and hands Claude Code only a local address that works while AFH runs, with a key made fresh at each start. Skills show in Claude Code as afh:name. A switch on the Claude subscription page turns this off.
+- **Claude Code's own commands are in the / menu** of a Claude thread, marked Claude Code.
+- **Bring your Claude Code sessions.** "Bring Claude Code sessions…" in the project menu, the command palette and on the Claude subscription page opens a list of every session from the terminal and the Claude desktop app, grouped by folder, with search, Select all and "Hide ones already in AFH". Each one you pick becomes an AFH thread with its messages, thinking and steps, and the next message you send carries on that same Claude Code session. A session whose folder is gone opens in the home folder as a new conversation with the old one to read. In the terminal app: the /bring command.
+- **Sharing with a warning.** Share works for the Claude subscription like for any provider, after a warning you have to tick: a Claude plan is for one person, and someone else signing in with your account can get it banned. The code carries only AFH's settings for it, never your sign-in.
+- **On the phone.** Providers → Claude subscription shows each of your computers and servers: whether Claude Code is installed and signed in there, sign-in on a server from the phone, and bringing that machine's sessions.
+- **Fixed:** an empty "Thought" no longer shows when a model thinks without saying; a session AFH starts no longer looks like it came from the Claude desktop app when AFH itself was started from there.
+
+## Phone app 3.1.0 (2026-12-12)
+
+**Claude Code on your computer or server, from the phone**
+
+- **Claude subscription.** Claude Code does not run on a phone, so the phone uses it on a computer or server of yours that runs AFH. Providers → Claude subscription lists them, each with what it needs: install Claude Code, sign in, or ready to use.
+- **Sign in on a server from the phone.** On a server the phone reaches over its own line, Sign in starts Claude Code's sign-in there and gives you the page to open and a box for the code it shows. The sign-in stays on that server, Anthropic's own page does it, and AFH never sees it.
+- **Bring that machine's Claude Code sessions** into AFH, every one or the ones you pick, and open them.
+
 ## 1.76.0 (2026-12-12)
 
 **Your Claude subscription in AFH, through the official Claude Code**

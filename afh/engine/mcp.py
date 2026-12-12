@@ -362,6 +362,31 @@ class McpManager:
             meta["structured"] = result.structured_content
         return ToolResult(text=text, metadata=meta, is_error=bool(result.is_error))
 
+    # -- for Claude Code (claudecode.py): one server as it is, tools and raw results ---------------
+
+    def server(self, name: str):
+        srv = self._servers.get(name)
+        return srv if srv is not None and srv.status == "connected" and srv.client is not None else None
+
+    def raw_tools(self, name: str) -> list[dict]:
+        srv = self.server(name)
+        return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in (srv.tools if srv else [])]
+
+    async def call_raw(self, name: str, tool: str, arguments: dict) -> dict:
+        """The server's own answer (text, pictures, structured content), for a client that shows it itself."""
+        srv = self.server(name)
+        if srv is None:
+            return {"content": [{"type": "text", "text": f"MCP server '{name}' is not connected in AFH"}], "isError": True}
+        try:
+            result = await srv.client.call_tool(tool, arguments or {}, read_timeout_seconds=srv.execution_timeout)
+        except MCPError as exc:
+            return {"content": [{"type": "text", "text": f"MCP error from '{name}': {_describe(exc)}"}], "isError": True}
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            return {"content": [{"type": "text", "text": f"MCP call to '{name}' failed: {_describe(exc)}"}], "isError": True}
+        return result.model_dump(mode="json", by_alias=True, exclude_none=True)
+
     # -- internals --
 
     def _rebuild_tools(self) -> None:

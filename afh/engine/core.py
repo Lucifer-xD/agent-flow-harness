@@ -421,7 +421,7 @@ class Engine:
         """ChatGPT (chat) lists are fetched again in the background at every start: what a plan offers changes
         (a Go account replaced by Plus, models added or retired), and a list saved by an older AFH is replaced."""
         for pid, p in self.providers.items():
-            if getattr(p.config, "kind", "") == "chatgpt-web" and p.config.fetch_models:
+            if getattr(p.config, "kind", "") in ("chatgpt-web", "claude-code") and p.config.fetch_models:
                 async def again(pid=pid):
                     try:
                         await self.refresh_models(pid)
@@ -993,6 +993,10 @@ class Engine:
         if self.mcp:
             extra += cmdmod.mcp_commands(self.mcp.status(), self.mcp.prompts())
         extra = PLUGINS.command_list() + extra + [dict(cmdmod.MAKE_PLUGIN)]
+        if "claude-code" in self.providers:
+            from . import claudecode
+
+            extra += claudecode.slash_commands()  # only on Claude threads do they mean anything: there they go as typed
         return cmdmod.merge(cmdmod.all_commands(directory, self.settings()), extra)
 
     JOB_WAKES = 3  # finished jobs that may wake an idle thread before the user writes again (a crash loop ends here)

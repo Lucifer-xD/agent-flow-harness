@@ -133,7 +133,7 @@ KNOWN: dict[str, dict] = {
     "claude-code": {
         "name": "Claude subscription", "kind": "claude-code", "base_url": "",
         "env": [], "docs": "https://code.claude.com/docs/en/legal-and-compliance",
-        "extra": {}, "login": "claude-code", "login_only": True, "needs_key": False, "fetch_models": False,
+        "extra": {}, "login": "claude-code", "login_only": True, "needs_key": False, "fetch_models": True,
     },
     "github-copilot": {
         "name": "GitHub Copilot", "kind": "openai", "base_url": "https://api.githubcopilot.com",
