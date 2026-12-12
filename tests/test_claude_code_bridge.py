@@ -342,3 +342,48 @@ def test_a_session_belongs_to_the_folder_it_began_in(home, cc, tmp_path, monkeyp
     assert got["location"]["directory"] == str(project) and got["time"]["updated"] == 123
     assert got["metadata"]["afh"]["claudeCode"]["directory"] == str(project)
     assert str(project.resolve()) in appstore.load_settings()["projects"]
+
+
+def test_one_conversation_in_many_files_is_listed_once(home, cc, tmp_path, monkeypatch):
+    """The Claude app goes on in a new file each time it compacts a conversation; the new file names the ones before
+    it. The picker lists that conversation once, by its newest file (the one Claude Code goes on with), even when the
+    summary at its start is longer than the part of the file read for the list; a session started from inside it
+    in another folder stays a conversation of its own."""
+    root = tmp_path / "claude-home"
+    project = tmp_path / "work"
+    project.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
+    old = write_session(root, project)
+    new_id = "cccccccc-1111-2222-3333-444444444444"
+    rows = [
+        {"type": "custom-title", "customTitle": "Fix the build", "sessionId": new_id},
+        {"type": "derived-from", "v": 1, "sessionId": new_id,
+         "sessions": [{"type": "claude_code_session", "id": old.stem, "via": "compact"}, {"type": "unknown", "id": None, "via": "launch"}]},
+        {"type": "system", "subtype": "compact_boundary", "uuid": "b1", "parentUuid": None, "logicalParentUuid": "m3", "cwd": str(project),
+         "entrypoint": "claude-desktop", "sessionId": new_id, "timestamp": "2030-01-02T10:00:00Z"},
+        {"type": "user", "uuid": "s1", "parentUuid": "b1", "isCompactSummary": True, "timestamp": "2030-01-02T10:00:00Z",
+         "message": {"role": "user", "content": "SUMMARY of the build work. " + "x" * (ccimport.HEAD_BYTES + 10)}},
+        {"type": "user", "uuid": "u2", "parentUuid": "s1", "timestamp": "2030-01-02T10:01:00Z", "message": {"role": "user", "content": "Now ship it"}},
+        {"type": "assistant", "uuid": "m4", "parentUuid": "u2", "timestamp": "2030-01-02T10:01:05Z",
+         "message": {"id": "msg_9", "model": "claude-opus-test", "content": [{"type": "text", "text": "Shipped."}]}},
+    ]
+    new = old.parent / f"{new_id}.jsonl"
+    new.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    # started from inside it, in another folder: it names the conversation too
+    other = write_session(root, tmp_path / "elsewhere", "dddddddd-1111-2222-3333-444444444444")
+    lines_ = other.read_text(encoding="utf-8").splitlines()
+    lines_.insert(0, json.dumps({"type": "derived-from", "v": 1, "sessionId": other.stem,
+                                 "sessions": [{"type": "claude_code_session", "id": new_id, "via": "launch"}]}))
+    other.write_text("\n".join(lines_) + "\n", encoding="utf-8")
+
+    e = engine_with_claude()
+    listed = {s["id"]: s for s in ccimport.list_sessions(e)}
+    assert set(listed) == {new_id, other.stem}
+    assert listed[new_id]["title"] == "Fix the build" and listed[new_id]["parts"] == 2 and listed[new_id]["first"] == "Now ship it"
+    assert "parts" not in listed[other.stem]
+
+    # brought in, Claude Code's summary of the earlier part shows where it stood, folded like AFH's own
+    out = ccimport.import_sessions(e, [new_id])
+    msgs = e.store.list_messages(out["imported"][0]["thread"])
+    assert [m["type"] for m in msgs][:2] == ["compaction", "user"] and msgs[0]["text"].startswith("SUMMARY")
+    assert e._afh(out["imported"][0]["thread"])["claudeCode"]["session"] == new_id

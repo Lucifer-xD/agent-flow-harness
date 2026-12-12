@@ -44,7 +44,9 @@ export function openClaudeImport({ onOpen, onImported } = {}) {
   function row(s) {
     const box = el("input", { type: "checkbox", checked: picked.has(s.id), disabled: !!s.thread,
       on: { change: (e) => { e.target.checked ? picked.add(s.id) : picked.delete(s.id); draw(); } } });
-    const meta = [APP[s.app] || null, s.model ? s.model.replace(/^claude-/, "") : null, ago(s.modified), size(s.size)].filter(Boolean).join(" · ");
+    // a conversation the Claude app went on with in new files (each time it compacted it): listed once, by its newest file
+    const parts = s.parts > 1 ? `latest of ${s.parts} parts` : null;
+    const meta = [APP[s.app] || null, s.model ? s.model.replace(/^claude-/, "") : null, ago(s.modified), parts, size(s.size)].filter(Boolean).join(" · ");
     return el(`label.cci-row${s.thread ? ".done" : ""}${picked.has(s.id) ? ".on" : ""}`, { title: s.first },
       box,
       el("div.cci-main", el("b", s.title),

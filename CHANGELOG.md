@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.77.3 (2026-12-12)
+
+**A Claude app conversation is one session in the picker**
+
+- The Claude app goes on in a new Claude Code file each time it compacts a long conversation, and the new file names the ones before it. The picker listed each file as a session of its own, so one conversation showed up many times under the same name. Now it is listed once, by its newest file (the one Claude Code goes on with), marked "latest of N parts". A session started from inside it in another folder stays a session of its own.
+- That newest file was missing from the list when the summary at its start was long. It shows now.
+- Brought in, Claude Code's summaries of the earlier part show folded where they were made, as AFH shows its own.
+
 ## 1.77.2 (2026-12-12)
 
 **Claude Code compacts its own conversations**

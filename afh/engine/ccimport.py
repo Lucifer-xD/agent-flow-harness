@@ -99,27 +99,35 @@ def _summary(f: Path) -> dict | None:
             fh.seek(max(HEAD_BYTES, st.st_size - TAIL_BYTES))
             tail = _lines(fh.read(), True)
     cwd = branch = app = first = ""
+    earlier: list[str] = []  # the files this one goes on from (see list_sessions)
     for d in head:
+        if d.get("type") == "derived-from" and isinstance(d.get("sessions"), list):
+            earlier += [str(x["id"]) for x in d["sessions"] if isinstance(x, dict) and x.get("type") == "claude_code_session" and x.get("id")]
         cwd = cwd or str(d.get("cwd") or "")
         branch = branch or str(d.get("gitBranch") or "")
         app = app or str(d.get("entrypoint") or "")
         if not first and d.get("type") == "user" and not d.get("isMeta") and not d.get("isSidechain") and not d.get("isCompactSummary"):
             first = _user_text((d.get("message") or {}).get("content"))
-    if not first:
-        return None  # nothing was ever asked in it
-    title = model = ""
+    title = model = latest = ""
     last = 0
     for d in head + tail:
         if d.get("type") == "custom-title" and d.get("customTitle"):
             title = str(d["customTitle"])
         if d.get("type") == "assistant" and not d.get("isSidechain"):
             model = str((d.get("message") or {}).get("model") or model)
+        if d.get("type") == "user" and not d.get("isMeta") and not d.get("isSidechain") and not d.get("isCompactSummary"):
+            latest = _user_text((d.get("message") or {}).get("content")) or latest
         last = max(last, _ms(d.get("timestamp")) or 0)
+    # A file that goes on from a compacted one opens with the summary and what came with it, often more than the
+    # head read here: its first own words are then further in. The newest words stand in for them.
+    first = first or latest
+    if not first and not (title and earlier):
+        return None  # nothing was ever asked in it
     title = title or first.strip().splitlines()[0][:90]
     return {"id": f.stem, "title": title, "first": first[:240], "directory": cwd, "exists": bool(cwd) and os.path.isdir(cwd),
             "branch": branch, "app": "desktop" if app == "claude-desktop" else "terminal",  # cli, sdk-cli and the rest run in a terminal
             "model": model if model and not model.startswith("<") else "", "modified": last or int(st.st_mtime * 1000),
-            "size": st.st_size, "file": str(f)}
+            "size": st.st_size, "file": str(f), "earlier": sorted(set(earlier) - {f.stem})}
 
 
 def list_sessions(engine: Any = None) -> list[dict]:
@@ -139,9 +147,26 @@ def list_sessions(engine: Any = None) -> list[dict]:
             log.info("claude code session %s not read: %s", f.name, err)
             continue
         if s:
-            out.append({k: v for k, v in s.items() if k != "file"} | {"thread": done.get(s["id"])})
-    out.sort(key=lambda s: s["modified"], reverse=True)
-    return out
+            out.append({k: v for k, v in s.items() if k not in ("file", "earlier")}
+                       | {"thread": done.get(s["id"]), "_earlier": s.get("earlier") or [], "_folder": f.parent.name})
+    # The Claude app goes on in a new file each time it compacts a conversation (or forks, or starts it again), and
+    # the new file names the ones before it. They are one conversation, the one the app shows once: only its newest
+    # file is listed, the one Claude Code goes on with, and how many files came before it.
+    # Only files in the same folder: a session started from inside another one (by a tool, a script, another app)
+    # names that one too, and is a conversation of its own.
+    folder = {s["id"]: s["_folder"] for s in out}
+    for s in out:
+        s["_earlier"] = [e for e in s["_earlier"] if folder.get(e) == s["_folder"]]
+    older = {e for s in out for e in s["_earlier"]}
+    shown = []
+    for s in out:
+        parts = s.pop("_earlier")
+        s.pop("_folder")
+        if s["id"] in older:  # an older part, also when it was brought in before this was known
+            continue
+        shown.append(s | ({"parts": len(parts) + 1} if parts else {}))
+    shown.sort(key=lambda s: s["modified"], reverse=True)
+    return shown
 
 
 def imported(engine: Any) -> dict[str, str]:
@@ -322,7 +347,15 @@ def convert(f: Path, ref: dict) -> tuple[list[dict], dict]:
             info["directory"] = info["directory"] or str(d.get("cwd") or "")
             m = d.get("message") or {}
             if d.get("type") == "user":
-                if d.get("isMeta") or d.get("isCompactSummary"):
+                if d.get("isCompactSummary"):
+                    # what Claude Code read in place of the conversation before it (in earlier files when it went on in
+                    # a new one): shown as AFH shows its own summaries, folded
+                    said = _user_text(m.get("content"))
+                    if said:
+                        msgs.append({"id": new_id("msg"), "type": "compaction", "text": said, "time": {"created": when},
+                                     "metadata": {"via": "claude-code", "imported": True}})
+                    continue
+                if d.get("isMeta"):
                     continue
                 content = m.get("content")
                 if isinstance(content, list):
@@ -380,7 +413,7 @@ def convert(f: Path, ref: dict) -> tuple[list[dict], dict]:
                         cur["content"].append(part)
                         cur["finish"] = "tool-calls"
                         tools[tid] = part
-    msgs = [x for x in msgs if x["type"] == "user" or x["content"]]
+    msgs = [x for x in msgs if x["type"] in ("user", "compaction") or x["content"]]
     return msgs, info
 
 
