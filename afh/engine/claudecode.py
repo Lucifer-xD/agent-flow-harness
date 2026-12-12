@@ -73,10 +73,14 @@ def command() -> list[str] | None:
 
 def _env() -> dict:
     env = dict(os.environ)
-    # AFH itself may have been started from inside Claude Code or its desktop app: what those set says who started a
-    # session, and a session AFH starts must not claim to come from them
-    for k in [k for k in env if k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_ENTRYPOINT") or k.startswith("CLAUDE_AGENT_SDK")]:
-        env.pop(k, None)
+    # AFH itself may have been started from inside a Claude Code session (its terminal, or its desktop app). That session
+    # hands its children its own ids, its sockets, its app name and even the address it talks to Claude through: a
+    # Claude Code AFH starts would take them as its own (wrong app on its sessions, another session's server and
+    # limits). Started that way, none of it goes on; started any other way, your own settings are left alone.
+    inside = "CLAUDECODE" in env or "CLAUDE_CODE_SESSION_ID" in env or "CLAUDE_CODE_ENTRYPOINT" in env
+    for k in list(env):
+        if k == "CLAUDECODE" or (inside and (k.startswith("CLAUDE_") or k.startswith("ANTHROPIC_"))):
+            env.pop(k, None)
     return env
 
 
@@ -283,9 +287,27 @@ async def models(force: bool = False) -> list[dict]:
     if not force and have.get("models") and have.get("version") == v and time.time() - float(have.get("at") or 0) < 7 * 86400:
         return have["models"]
     got = await probe_models()
-    (_home_dir() / "models.json").write_text(json.dumps({"version": v, "at": time.time(), "models": got, "commands": list(_commands)},
-                                                        ensure_ascii=False), encoding="utf-8")
+    (_home_dir() / "models.json").write_text(json.dumps({"version": v, "at": time.time(), "models": got, "commands": list(_commands),
+                                                         "learned": have.get("learned") or {}}, ensure_ascii=False), encoding="utf-8")
     return got
+
+
+def learn_window(model: str, window: int) -> bool:
+    """The real context window of a model, which Claude Code knows only after a turn: before one it says a default
+    (1M for Haiku 5.5, where the account's real window was 400k). Kept per model; True when it changed."""
+    if not model or window <= 0:
+        return False
+    have = _cached_models()
+    learned = dict(have.get("learned") or {})
+    if learned.get(model) == window:
+        return False
+    learned[model] = window
+    have["learned"] = learned
+    try:
+        (_home_dir() / "models.json").write_text(json.dumps(have, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        return False
+    return True
 
 
 def slash_commands() -> list[dict]:
@@ -303,9 +325,11 @@ def slash_commands() -> list[dict]:
     return out
 
 
-def model_info(m: dict) -> ModelInfo:
+def model_info(m: dict, learned: dict | None = None) -> ModelInfo:
     efforts = [e for e in (m.get("supportedEffortLevels") or []) if isinstance(e, str)]
-    return ModelInfo(id=str(m["value"]), name="Claude " + str(m.get("displayName") or m["value"]), context=int(m.get("context") or 200_000),
+    learned = _cached_models().get("learned") or {} if learned is None else learned
+    window = learned.get(str(m.get("resolvedModel") or "")) or learned.get(str(m["value"])) or m.get("context")
+    return ModelInfo(id=str(m["value"]), name="Claude " + str(m.get("displayName") or m["value"]), context=int(window or 200_000),
                      output=64_000, tools=True, reasoning=True, variants=efforts, input=["text", "image"])
 
 
@@ -1214,6 +1238,15 @@ class ClaudeCodeRun(Run):
                     last["context"] = {"used": used, "max": top}
                     self.engine.store.save_message(self.sid, last)
                     self.emit("session.context", assistantMessageID=last["id"], used=used, max=top)
+                real = str(r.get("model") or "")
+                if top and learn_window(real, top):
+                    # the picker and every meter take the real window from now on
+                    ids = {str(m["value"]) for m in _cached_models().get("models") or [] if m.get("resolvedModel") == real or m.get("value") == real}
+                    ids.add(str(self.ref.get("id") or ""))  # the model this run used is that one
+                    for mi in self.engine.models.get(str(self.ref.get("providerID") or "claude-code"), []):
+                        if mi.id in ids:
+                            mi.context = top
+                    self.engine.publish(event("model.updated"))
         except Exception as err:
             log.info("claude code: context not read: %s", err)
         finally:

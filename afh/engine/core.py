@@ -162,6 +162,12 @@ class Engine:
             self.regroup_models()
             self.reload_providers()
             self._refresh_old_chatgpt_lists()
+            try:
+                from . import ccimport
+
+                ccimport.show_folders_once(self)
+            except Exception:
+                log.exception("claude code folders")
             await self.start_mcp()
             self.error = None
         except Exception as err:

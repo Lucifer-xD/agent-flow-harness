@@ -135,6 +135,8 @@ MODELS = [
     {"value": "claude-old-1", "displayName": "Old 1", "description": "Older model", "supportsEffort": False},
 ]
 WINDOWS = {"opus": 1_000_000, "claude-old-1": 200_000, "haiku": 1_000_000}
+REAL = {"haiku": 400_000}  # like the real one: a default before the first turn, the account's real window after it
+RESOLVED = {"haiku": "claude-haiku-test", "opus": "claude-opus-test"}
 current = {"model": "haiku"}
 
 
@@ -146,7 +148,9 @@ def control(sub, req):
         current["model"] = req.get("model")
         return {}
     if sub == "get_context_usage":
-        return {"totalTokens": 41_234, "maxTokens": WINDOWS.get(current["model"], 200_000), "categories": []}
+        m = current["model"]
+        top = REAL.get(m, WINDOWS.get(m, 200_000)) if current.get("turned") else WINDOWS.get(m, 200_000)
+        return {"totalTokens": 41_234, "maxTokens": top, "model": RESOLVED.get(m, m), "categories": []}
     if sub == "get_usage":
         return {"subscription_type": "max", "limits": [
             {"kind": "session", "group": "session", "percent": 36, "resets_at": "2030-01-01T10:00:00Z"},
@@ -175,6 +179,7 @@ def main():
             if sub == "interrupt":
                 return
         elif obj.get("type") == "user":
+            current["turned"] = True
             turn()
 
 

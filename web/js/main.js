@@ -1042,7 +1042,19 @@ function editContext() {
 }
 
 function claudeImport() {
-  openClaudeImport({ onOpen: (id) => { closeSettings(); openThread(id); } });
+  openClaudeImport({
+    // a session lands in the thread list of its own folder, which import made a project if it was none
+    onImported: async () => {
+      try { S.settings = await api.get("/api/settings"); } catch {}
+      await loadSessions();
+    },
+    onOpen: async (id) => {
+      closeSettings();
+      let dir;
+      try { dir = (await api.get(`/api/sessions/${id}`))?.location?.directory; } catch {}
+      await openThreadIn(id, dir);
+    },
+  });
 }
 
 async function importThread() {

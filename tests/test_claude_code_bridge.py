@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -152,15 +153,21 @@ def test_context_meter_uses_claude_codes_own_count(home, cc, tmp_path):
     e = engine_with_claude()
     sid = asyncio.run(run(e, project, "write hello.txt then ask me a colour"))
     last = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"][-1]
-    assert last["context"] == {"used": 41_234, "max": 1_000_000}
+    assert last["context"] == {"used": 41_234, "max": 400_000}
     assert any(ev["type"] == "session.context" and ev["data"]["used"] == 41_234 for ev in e.events)
+    # Claude Code said 1M before the turn; the real window it learned is kept, and the picker shows it from now on
+    from afh.engine import claudecode
+
+    assert claudecode._cached_models()["learned"] == {"claude-haiku-test": 400_000}
+    assert e.models["claude-code"][0].context == 400_000 and any(ev["type"] == "model.updated" for ev in e.events)
+    assert claudecode.model_info({"value": "haiku", "resolvedModel": "claude-haiku-test", "context": 1_000_000}).context == 400_000
 
 
 # ---- Claude Code sessions into AFH ---------------------------------------------------------------
 
 
 def write_session(root: Path, cwd: Path, sid: str = "aaaaaaaa-1111-2222-3333-444444444444") -> Path:
-    folder = root / "projects" / ("C--" + cwd.name)
+    folder = root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))  # where Claude Code files it
     folder.mkdir(parents=True, exist_ok=True)
     rows = [
         {"type": "user", "uuid": "u1", "parentUuid": None, "cwd": str(cwd), "entrypoint": "cli", "gitBranch": "main", "sessionId": sid,
@@ -193,7 +200,7 @@ def test_sessions_are_listed_and_imported_to_go_on(home, cc, tmp_path, monkeypat
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
     write_session(root, project)
     write_session(root, tmp_path / "gone", "bbbbbbbb-1111-2222-3333-444444444444")
-    (root / "projects" / "C--work" / "empty.jsonl").write_text(json.dumps({"type": "summary"}) + "\n", encoding="utf-8")
+    (write_session(root, project).parent / "empty.jsonl").write_text(json.dumps({"type": "summary"}) + "\n", encoding="utf-8")
 
     e = engine_with_claude()
     listed = ccimport.list_sessions(e)
@@ -246,6 +253,59 @@ def test_import_endpoints(home, tmp_path, monkeypatch):
     c = TestClient(api.app)
     got = c.get("/api/claude-code/sessions").json()["sessions"]
     assert got[0]["title"] == "Fix the build" and "file" not in got[0]
+    from afh import store as appstore
+
+    before = appstore.load_settings()["projects"]
     out = c.post("/api/claude-code/import", json={"ids": [got[0]["id"]]}).json()
     assert out["imported"][0]["messages"] == 3
+    # its folder was no project, so the sidebar would never list the thread: import makes it one
+    assert out["projectsAdded"] == [str(project.resolve())] and out["imported"][0]["directory"] == str(project)
+    assert appstore.load_settings()["projects"] == before + [str(project.resolve())]
+    assert c.post("/api/claude-code/import", json={"ids": [got[0]["id"]]}).json()["projectsAdded"] == []
     assert c.post("/api/claude-code/import", json={"ids": []}).status_code >= 400
+
+
+def test_threads_imported_before_get_their_folders_once(home, cc, tmp_path, monkeypatch):
+    from afh import store as appstore
+    from afh.engine import ccimport
+
+    e = engine_with_claude()
+    folder = tmp_path / "old"
+    folder.mkdir()
+    gone = tmp_path / "gone"
+    meta = {"afh": {"claudeCode": {"importedFrom": "x1"}, "importedFrom": "claude-code"}}
+    e.store.create_session(str(folder), title="brought by 1.77.0", metadata=meta)
+    e.store.create_session(str(gone), title="folder deleted since", metadata=meta)
+    e.store.create_session(str(tmp_path), title="an ordinary thread", metadata={"afh": {"claudeCode": {"session": "y"}}})
+    ccimport.show_folders_once(e)
+    assert appstore.load_settings()["projects"][-1] == str(folder.resolve())
+    assert str(tmp_path.resolve()) not in appstore.load_settings()["projects"]
+    # once only: a folder you take out of the list afterwards stays out
+    appstore.save_settings({"projects": []})
+    ccimport.show_folders_once(e)
+    assert appstore.load_settings()["projects"] == []
+
+
+def test_a_session_belongs_to_the_folder_it_began_in(home, cc, tmp_path, monkeypatch):
+    from afh import store as appstore
+    from afh.engine import ccimport
+
+    root = tmp_path / "claude-home"
+    project = tmp_path / "work"
+    later = project / "sub"
+    later.mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
+    f = write_session(root, project)
+    # the work moved to a sub folder later on; the session stays filed (and resumable) under the first one
+    assert ccimport._started_in(f, str(later), str(project)) == str(project)
+    assert ccimport._started_in(f, str(later)) == str(later)
+    # a thread 1.77.0 put in the later folder moves back once, keeping its place in the list
+    e = engine_with_claude()
+    meta = {"afh": {"claudeCode": {"importedFrom": f.stem, "session": f.stem, "directory": str(later)}, "importedFrom": "claude-code"}}
+    s = e.store.create_session(str(later), title="moved", metadata=meta)
+    e.store.update_session(s["id"], updated=123)
+    ccimport.show_folders_once(e)
+    got = e.store.get_session(s["id"])
+    assert got["location"]["directory"] == str(project) and got["time"]["updated"] == 123
+    assert got["metadata"]["afh"]["claudeCode"]["directory"] == str(project)
+    assert str(project.resolve()) in appstore.load_settings()["projects"]

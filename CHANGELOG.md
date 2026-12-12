@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.77.1 (2026-12-12)
+
+**Claude Code sessions you bring show up in the sidebar, and the meter shows each model's real window**
+
+- **Brought sessions show up.** A session landed in AFH but in no list when its folder was not one of your projects yet. Bringing sessions now adds their folders to your projects, and when you open AFH after this update the sessions you brought with 1.77.0 get their folders too. With no folder open yet, the first one opens. The picker and the sidebar refresh at once, and Open goes to the thread in its own folder.
+- **The right folder.** A session belongs to the folder it began in, also when the work moved to another folder later: Claude Code goes on with it only from there. One that 1.77.0 put in the later folder moves back.
+- **The real window.** Before its first answer Claude Code shows a default window for a model (a million for Haiku 5.5); after an answer it knows the real one for your account (400k for Haiku 5.5 here). AFH now keeps the real one after each answer, and the picker and the meter show it from then on.
+- **Started from inside Claude Code.** When AFH itself was opened from a Claude Code terminal or the Claude app, the Claude Code it starts no longer takes that session's ids, app name and server address as its own.
+- **Easier to tell apart.** In the picker each session shows its first words under its name, since many sessions carry the same name. "[Request interrupted by user]" notes from Claude Code no longer show as your messages.
+
 ## 1.77.0 (2026-12-12)
 
 **The Claude subscription gets its real models, your tool servers and skills, and your old Claude Code sessions**

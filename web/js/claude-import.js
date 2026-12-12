@@ -10,7 +10,7 @@ const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n 
 const APP = { desktop: "Claude app", terminal: "Terminal" };
 
 /** Opens the picker. `onOpen(threadId)` opens a thread (the first imported one, or one already in AFH). */
-export function openClaudeImport({ onOpen } = {}) {
+export function openClaudeImport({ onOpen, onImported } = {}) {
   const body = el("div.m-body.dlg.cci");
   const dlg = modal(body, {});
   dlg.box.classList.add("cci-box");
@@ -47,7 +47,10 @@ export function openClaudeImport({ onOpen } = {}) {
     const meta = [APP[s.app] || null, s.model ? s.model.replace(/^claude-/, "") : null, ago(s.modified), size(s.size)].filter(Boolean).join(" · ");
     return el(`label.cci-row${s.thread ? ".done" : ""}${picked.has(s.id) ? ".on" : ""}`, { title: s.first },
       box,
-      el("div.cci-main", el("b", s.title), el("span", meta),
+      el("div.cci-main", el("b", s.title),
+        // several sessions may carry the same name: their first words tell them apart
+        s.first && s.first.trim() !== (s.title || "").trim() ? el("span.cci-first", s.first) : null,
+        el("span", meta),
         !s.exists ? el("span.cci-warn", ico("alert"), "Its folder is gone: the thread opens in your home folder and starts a new Claude Code session") : null),
       s.thread ? el("button.btn.sm.ghost", { type: "button", on: { click: (e) => { e.preventDefault(); dlg.close(); onOpen?.(s.thread); } } }, "Open") : null);
   }
@@ -108,11 +111,16 @@ export function openClaudeImport({ onOpen } = {}) {
     }
     for (const x of out.existing || []) picked.delete(x.id);
     draw();
+    onImported?.(out);
+    const added = (out.projectsAdded || []).map((p) => basename(p));
     const failed = out.failed || [];
     status.className = `cci-status ${failed.length ? "warn" : "ok"}`;
     status.replaceChildren(ico(failed.length ? "alert" : "check"), el("div",
       el("b", got.length ? `${got.length} session${got.length === 1 ? "" : "s"} now in AFH` : "Nothing new imported"),
-      failed.length ? el("span", `${failed.length} not imported: ${failed.slice(0, 3).map((f) => f.error).join(" · ")}`) : el("span", "Each one goes on in its Claude Code session when you send a message."),
+      failed.length ? el("span", `${failed.length} not imported: ${failed.slice(0, 3).map((f) => f.error).join(" · ")}`) : null,
+      el("span", (got.length === 1 ? "It is in the sidebar under its folder" : "They are in the sidebar under their folders")
+        + (added.length ? `, now in your projects: ${added.slice(0, 4).join(", ")}${added.length > 4 ? ` and ${added.length - 4} more` : ""}.`
+          : `. ${got.length === 1 ? "It goes" : "Each one goes"} on in its Claude Code session when you send a message.`)),
       got.length ? el("button.btn.sm", { type: "button", on: { click: () => { dlg.close(); onOpen?.(got[0].thread); } } }, ico("arrow-up"), "Open the first one") : null));
     if (got.length) toast(`${got.length} Claude Code session${got.length === 1 ? "" : "s"} imported`, "ok", 2200);
   }

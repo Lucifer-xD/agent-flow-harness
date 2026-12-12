@@ -918,9 +918,13 @@ class Actions:
         out = await self.api("POST", "/api/claude-code/import", {"ids": picked}, timeout=600)
         done, failed = out.get("imported") or [], out.get("failed") or []
         self.say(f"{len(done)} session{'s' if len(done) != 1 else ''} imported" + (f", {len(failed)} not: {failed[0].get('error')}" if failed else ""), 5)
-        first = (done or out.get("existing") or [{}])[0].get("thread")
-        if first:
-            await self.show_thread(first)
+        first = (done or out.get("existing") or [{}])[0]
+        if first.get("thread"):
+            if first.get("directory") and first["directory"] != self.dir:
+                self.dir = first["directory"]  # its folder, now one of your projects, so the thread list holds it
+                self.composer.file_cache = None
+                await self.load_commands()
+            await self.show_thread(first["thread"])
 
     async def cmd_open(self, args: str) -> None:
         path = args or await self.push_screen_wait(Prompt("Open a folder", value=self.dir, save="Open"))

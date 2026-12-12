@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -267,7 +268,14 @@ def test_rafiqs_own_chat_never_runs_on_it(home, cc, tmp_path, monkeypatch):
 def test_sessions_it_starts_do_not_claim_another_app(monkeypatch):
     from afh.engine import claudecode
 
+    for k in list(os.environ):
+        if k.startswith(("CLAUDE", "ANTHROPIC_")):
+            monkeypatch.delenv(k)  # the suite itself may run inside a Claude Code session
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/mine")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://mine")
+    assert claudecode._env()["CLAUDE_CONFIG_DIR"] == "/mine"  # your own settings stay when AFH was started normally
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "the-parents")
     env = claudecode._env()
-    assert "CLAUDECODE" not in env and "CLAUDE_CODE_ENTRYPOINT" not in env and "PATH" in env
+    assert not [k for k in env if k.startswith(("CLAUDE", "ANTHROPIC_"))] and "PATH" in env

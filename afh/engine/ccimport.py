@@ -51,6 +51,9 @@ def _ms(ts: Any) -> int | None:
         return None
 
 
+_INTERRUPTED = re.compile(r"\[Request interrupted by user[^\]]*\]")  # Claude Code's own note when you stopped it, not your words
+
+
 def _user_text(content: Any) -> str:
     """What the person typed, without the notes Claude Code adds around it."""
     if isinstance(content, str):
@@ -64,7 +67,7 @@ def _user_text(content: Any) -> str:
         if not isinstance(t, str) or _WRAPPED.match(t):
             continue
         t = _REMINDER.sub("", t).strip()
-        if t and not t.startswith("Caveat: The messages below"):
+        if t and not t.startswith("Caveat: The messages below") and not _INTERRUPTED.fullmatch(t):
             out.append(t)
     return "\n\n".join(out)
 
@@ -157,6 +160,78 @@ def imported(engine: Any) -> dict[str, str]:
             if cc.get(key):
                 out.setdefault(str(cc[key]), sid)
     return out
+
+
+def show_folders(directories) -> list[str]:
+    """Put these folders in the sidebar's project list, where AFH shows a folder's threads. A thread brought in from a
+    folder that is not a project yet would be in AFH but in no list. Returns the folders it added."""
+    from .. import store as appstore
+
+    settings = appstore.load_settings()
+    projects = list(settings.get("projects") or [])
+    have = {os.path.normcase(p) for p in projects}
+    added = []
+    for d in directories:
+        if not d or not os.path.isdir(d):
+            continue
+        d = str(Path(d).resolve())
+        if os.path.normcase(d) not in have:
+            have.add(os.path.normcase(d))
+            added.append(d)
+    if added:
+        patch: dict[str, Any] = {"projects": projects + added}
+        if not settings.get("lastProject"):
+            patch["lastProject"] = added[0]  # AFH just installed: no folder open yet, so the sidebar shows that one
+        appstore.save_settings(patch)
+    return added
+
+
+SHOWN_KEY = "claudeImportFolders"
+
+
+def show_folders_once(engine: Any) -> None:
+    """Threads brought in by 1.77.0 went to folders that were no project, so the sidebar never showed them: once,
+    put those folders in the list."""
+    from .. import store as appstore
+
+    if (appstore.load_settings().get("flags") or {}).get(SHOWN_KEY):
+        return
+    dirs = []
+    try:
+        rows = engine.store.db.execute("SELECT id, directory, metadata, updated FROM session WHERE metadata LIKE '%claudeCode%' AND archived = 0").fetchall()
+    except Exception:
+        return
+    for sid, directory, meta, updated in rows:
+        try:
+            m = json.loads(meta or "{}")
+        except ValueError:
+            continue
+        afh = m.get("afh") or {}
+        if afh.get("importedFrom") != "claude-code":
+            continue
+        cc = afh.get("claudeCode") or {}
+        f = _find(str(cc.get("importedFrom") or ""))
+        if f is not None and cc.get("session"):
+            # 1.77.0 took the folder the work ended in; Claude Code resumes the session only in the one it began in
+            right = _started_in(f, (_summary(f) or {}).get("directory"))
+            if right and right != directory and os.path.isdir(right):
+                cc["directory"] = right
+                engine.store.update_session(sid, directory=right, metadata=m, updated=updated)
+                directory = right
+        dirs.append(directory)
+    show_folders(dirs)
+    appstore.save_settings({"flags": {SHOWN_KEY: True}})
+
+
+def _started_in(f: Path, *folders: str | None) -> str:
+    """The folder a session belongs to. Claude Code files a session under the folder it started in
+    (projects/<that path with every other character as ->) and resumes it only from there, even when the work moved
+    to another folder later on; the first of these that matches it, else the first one given."""
+    given = [d for d in folders if d]
+    for d in given:
+        if re.sub(r"[^A-Za-z0-9]", "-", d) == f.parent.name:
+            return d
+    return given[0] if given else ""
 
 
 def _find(session_id: str) -> Path | None:
@@ -356,7 +431,7 @@ def import_sessions(engine: Any, ids: list[str]) -> dict:
             for x in msgs:
                 if x["type"] == "assistant":
                     x["model"] = ref
-            directory = info["directory"] or summary.get("directory") or str(Path.home())
+            directory = _started_in(f, summary.get("directory"), info["directory"]) or str(Path.home())
             here = os.path.isdir(directory)
             cc: dict[str, Any] = {"importedFrom": cid, "directory": directory, "upto": msgs[-1]["id"]}
             if here:
@@ -378,4 +453,11 @@ def import_sessions(engine: Any, ids: list[str]) -> dict:
         except Exception as err:
             log.warning("claude code session %s not imported: %s", cid, err)
             out["failed"].append({"id": cid, "error": str(err) or err.__class__.__name__})
+    folders = []
+    for item in out["imported"] + out["existing"]:
+        s = engine.store.get_session(item["thread"])
+        if s:
+            item["directory"] = s["location"]["directory"]
+            folders.append(item["directory"])
+    out["projectsAdded"] = show_folders(folders)  # so every thread it brings is in the sidebar, under its folder
     return out
