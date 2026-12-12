@@ -2838,3 +2838,31 @@ body.electron .app.sb-hidden.sb-open .sidebar { top: 38px; }
 .vault-mark .ico, .vault-mark svg { width: 17px; height: 17px; }
 .vault-catch { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 .vault-dialog .lead { margin: 0 0 4px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+
+/* ---- a picture or video a tool makes: one card, live while it is made, the media inside when it is ready ---- */
+.gen-card { width: min(100%, 560px); margin: 6px 0 4px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--panel); overflow: hidden; }
+.gen-stage { display: grid; gap: 2px; background: var(--panel-2); }
+.gen-stage.many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gen-slot { position: relative; min-width: 0; }
+.gen-slot[data-state="busy"], .gen-slot[data-state="left"], .gen-slot:not([data-state]), .gen-slot[data-state="failed"] { aspect-ratio: var(--gen-ratio, 16 / 9); max-height: 380px; width: 100%; }
+.gen-slot[data-state="busy"]::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 70% at 50% 0%, var(--accent-soft), transparent 62%); animation: gen-breathe 2.4s ease-in-out infinite; }
+@keyframes gen-breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .gen-slot[data-state="busy"]::before { animation: none; } }
+.gen-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-2); font-size: 13px; text-align: center; padding: 16px; }
+.gen-wait .gen-what { font-weight: 600; color: var(--text); }
+.gen-wait .dur { font-variant-numeric: tabular-nums; color: var(--text-3); font-size: 12px; }
+.gen-wait.bad { color: var(--bad); }
+.gen-wait.bad .gen-what { color: var(--bad); font-weight: 500; }
+.gen-media { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; background: #000; }
+img.gen-media { cursor: zoom-in; background: transparent; }
+.gen-foot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--border); }
+.gen-ico { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--panel-3); color: var(--text-2); }
+.gen-ico svg { width: 18px; height: 18px; }
+.gen-text { flex: 1; min-width: 0; }
+.gen-title { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gen-title.long { cursor: pointer; }
+.gen-card.prompt-open .gen-title { white-space: normal; font-weight: 500; line-height: 1.5; }
+.gen-sub { margin-top: 2px; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gen-open { flex: none; }
+.gen-wait .gen-hint { font-size: 12px; color: var(--text-3); }

@@ -2104,4 +2104,12 @@ const Map<String, String> ar = {
   "Open Antigravity there": "افتح Antigravity هناك",
   // pictures and videos under a reply (ui/md.dart)
   "Play the video": "شغّل الفيديو",
+  // a picture or video a tool makes (ui/gen.dart)
+  "It didn't make it": "ماتعملتش",
+  "Still being made": "لسه بتتعمل",
+  "Waiting in line": "مستنية دورها",
+  "Generating": "بتتعمل دلوقتي",
+  "Ask to check on it and it shows here": "اطلب تتابعها وهتظهر هنا",
+  "Video": "فيديو",
+  "Picture": "صورة",
 };

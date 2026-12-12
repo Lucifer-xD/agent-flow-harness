@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.78.1 (2026-12-12) Pictures and videos the model makes show as cards
+
+- **One card per picture or video.** When the model makes a picture or a video (Higgsfield through your Claude plan, or any connector shaped like it), the chat shows one card: the prompt, the model, the size and length, and a live "Generating" with a clock while it waits. When the picture or video is ready it appears inside the card; click it to see it large, or open the original.
+- **No more rows of "waiting" steps.** The model's asking again and again whether the job is done only moves the card along; those steps aren't listed one by one, and they don't count as work.
+- **No bare links.** A link to a picture or video in the reply isn't printed: the picture or video shows instead.
+- **If the reply ends before the job does**, the card says it's still being made and stops moving. Ask the model to check on it and the same card fills in.
+- **Connector steps read clearly**: "Higgsfield · Estimate image cost" instead of the tool's raw name.
+
+## Phone app 3.2.1 (2026-12-12)
+
+- **The same picture and video card** in replies: live while it's made, the picture inside when ready (tap to zoom), a play button that opens a video.
+
 ## 1.78.0 (2026-12-12)
 
 **Your Google AI plan through Antigravity**

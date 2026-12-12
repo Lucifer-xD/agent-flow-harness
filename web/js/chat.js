@@ -8,6 +8,7 @@ import { withVaultChips } from "./vault.js";
 import { fileIcon } from "./fileicons.js";
 import { tidyOutput, shortCommand, commandKind } from "./tidy.js";
 import { effortLabel } from "./model-picker.js";
+import { logoNode } from "./logo.js";
 
 // ---- state ----------------------------------------------------------------------
 
@@ -346,6 +347,13 @@ export function describeTool(p) {
   if (name === "read") return { icon: "file", label: "Read", target: short(path) };
   if (/^(shell|bash|exec|command)$/.test(name)) return { icon: "terminal", label: "Run", target: pick(input, "command", "cmd") || "" };
   if (/^(grep|glob|search|find|list|ls)$/.test(name)) return { icon: "search", label: name[0].toUpperCase() + name.slice(1), target: pick(input, "pattern", "query", "path") || "" };
+  if (name.startsWith("mcp__")) { // a connector's tool through Claude Code: "Higgsfield · Estimate image cost", not its raw name
+    const [srv, ...rest] = String(p.name).slice(5).split("__");
+    const words = rest.join(" ").replace(/_/g, " ").trim();
+    const inner = input.params && typeof input.params === "object" ? input.params : input;
+    const target = pick(inner, "prompt", "query", "url", "name", "title", "text") || Object.values(inner).find((v) => typeof v === "string") || "";
+    return { icon: "plug", label: `${srv.replace(/^claude_ai_/i, "").replace(/_/g, " ")} · ${words ? words[0].toUpperCase() + words.slice(1) : "tool"}`, target };
+  }
   if (name === "browser") return { icon: "eye", label: "Browser", target: pick(input, "url", "target", "key", "script", "direction") || "" };
   if (name === "chrome") return { icon: "globe", label: "Your browser", target: pick(input, "url", "tab", "target", "key", "script", "direction") || "" };
   if (/web|fetch|browse/.test(name)) return { icon: "globe", label: name === "websearch" ? "Search web" : "Fetch", target: pick(input, "url", "query") || "" };
@@ -984,6 +992,7 @@ export class ChatView {
   }
 
   renderAll(quiet = false) {
+    this._media = null;
     const t = this.thread;
     this.wasLive.clear(); // a reply that ended while the thread was out of view folds without motion
     const seen = new Set(this.nodes.keys());
@@ -1063,6 +1072,7 @@ export class ChatView {
     this.frame = 1;
     setTimeout(() => requestAnimationFrame(() => {
       this.frame = 0;
+      this._media = null; // what the thread's media steps know, worked out again once per redraw
       this.painted = performance.now();
       if (this.needAll) {
         this.needAll = this.needTail = false;
@@ -1141,6 +1151,7 @@ export class ChatView {
     else if (old) old.remove();
     if (fresh) this.nodes.set(id, fresh);
     else this.nodes.delete(id);
+    if (m?.type === "assistant" && m.content.some((p) => p.type === "tool" && isPollStep(p))) syncGenCards(this.root, this.threadMedia(), this.turnOf(m).live);
   }
 
   /** Update the streaming parts of a message in place. False when a full re-render is needed. */
@@ -1300,7 +1311,7 @@ export class ChatView {
     // The last message of the reply that shows anything: a final step with nothing in it (the model closed its
     // to-do list and had nothing more to say) draws nothing, so the one before it carries the answer and footer.
     const shows = (x) => x.live || x.retrying || x.error || x.stopped || x.retries?.length ||
-      x.content.some((p) => p.type === "tool" || (p.type === "text" && (p.live || p.text)) || (p.type === "reasoning" && settings.ui.showReasoning && (p.live || p.text)));
+      x.content.some((p) => (p.type === "tool" && !isPollStep(p)) || (p.type === "text" && (p.live || p.text)) || (p.type === "reasoning" && settings.ui.showReasoning && (p.live || p.text)));
     let after = i + 1;
     while (list[after]?.type === "assistant" && !shows(list[after])) after++;
     const last = list[after]?.type !== "assistant";
@@ -1313,6 +1324,9 @@ export class ChatView {
     const add = (node, kind) => { parts.push(node); kinds.push(kind); srcs.push(at); };
     const lastText = [...m.content].reverse().find((p) => p.type === "text");
     let joins = null; // Onyx: worked out once per draw, when the first step needs it
+    let movedCard = false; // a step that only moved a media card along: the card shows it, not a "Working" line
+    const MT = m.content.some((p) => p.type === "tool") || m.content.some((p) => p.type === "text") ? this.turnOf(m) : null;
+    const shownMedia = new Set(MT ? [...MT.media.values()].filter(jobDone).map((x) => x.url) : []);
     for (const [ci, p] of m.content.entries()) {
       at = ci;
       if (p.type === "reasoning") {
@@ -1329,9 +1343,16 @@ export class ChatView {
       } else if (p.type === "text") {
         if (!p.text && !p.live) continue;
         const md = el("div.md", { html: p.live ? markdown(p.text) : markdownDone(p.text), dataset: { part: `text:${p.ordinal}` } });
-        if (!p.live) { const media = mediaStrip(md, this.thread?.session?.location?.directory || this.thread?.session?.directory || this.thread?.location?.directory); if (media) md.append(media); }
+        if (!p.live) {
+          const media = mediaStrip(md, this.thread?.session?.location?.directory || this.thread?.session?.directory || this.thread?.location?.directory, shownMedia);
+          if (media) md.append(media);
+          if (!md.textContent.trim() && !md.querySelector("img,video,pre,table")) continue; // it was only the link
+        }
         if (p.live && p === lastText) md.lastElementChild ? md.lastElementChild.classList.add("caret") : md.classList.add("caret");
         add(md, "text");
+      } else if (p.type === "tool" && MT && mediaStep(p, MT.media)) {
+        if (genKind(p)) add(genCard(p, MT.media, MT.live), "media"); // asking again (jobs_wait) only moves that card along
+        else movedCard = true;
       } else if (p.type === "tool") {
         // (keyed by message too: some providers number their calls from 1 in every reply)
         const flow = rich && isFlowUI();
@@ -1352,7 +1373,7 @@ export class ChatView {
     const last2 = this.thread.messages[this.thread.messages.length - 1] === m;
     if (m.error && !stopped && !(last2 && this.thread.error)) add(errorCard(m.error, { model: this.opts.modelName(m.model) }), "note");
     if (stopped) add(el("div.sys-note", "Stopped"), "note");
-    if (!parts.length && !m.live && !m.retries?.length) return null;
+    if (!parts.length && (!m.live || movedCard) && !m.retries?.length) return null;
     if (!parts.length && (m.live || m.retrying)) add(el("div.think.live", el("span.think-head", el("span.think-label", m.retrying ? "Waiting to retry" : "Working"))), "think");
     if (m.retries?.length) { parts.unshift(retryNote(m)); kinds.unshift("note"); srcs.unshift(-1); }
 
@@ -1395,7 +1416,7 @@ export class ChatView {
     if (T && T.tools.length) {
       const A = this.answerFrom(T);
       const mk = T.msgs.indexOf(m);
-      const isAnswer = (q) => !!A && (kinds[q] === "text" || kinds[q] === "note") && (mk > A.k || (mk === A.k && srcs[q] >= A.at));
+      const isAnswer = (q) => !!A && (kinds[q] === "media" || ((kinds[q] === "text" || kinds[q] === "note") && (mk > A.k || (mk === A.k && srcs[q] >= A.at))));
       const work = [], workKinds = [], answer = [];
       parts.forEach((node, q) => { if (isAnswer(q)) answer.push(node); else { work.push(node); workKinds.push(kinds[q]); } });
       workOnly = cont && work.length > 0 && !answer.length;
@@ -1473,6 +1494,12 @@ export class ChatView {
     }));
   }
 
+  /** Every picture or video job the thread's steps started or asked about (a job started in one reply can be
+   *  asked about again in a later one). Worked out once per redraw. */
+  threadMedia() {
+    return (this._media ||= mediaJobs(this.thread.messages.flatMap((x) => x.type === "assistant" ? x.content.filter((p) => p.type === "tool") : [])));
+  }
+
   /** The reply `m` belongs to: its messages, its steps, whether it is still running and folded. */
   turnOf(m) {
     const msgs = this.thread.messages;
@@ -1481,11 +1508,13 @@ export class ChatView {
     while (a > 0 && msgs[a - 1].type !== "user") a--;
     while (b < msgs.length - 1 && msgs[b + 1].type !== "user") b++;
     const turn = msgs.slice(a, b + 1).filter((x) => x.type === "assistant");
-    const tools = turn.flatMap((x) => x.content.filter((p) => p.type === "tool"));
+    const all = turn.flatMap((x) => x.content.filter((p) => p.type === "tool"));
+    const media = this.threadMedia();
+    const tools = media.size || all.some(genKind) ? all.filter((p) => !mediaStep(p, media)) : all;
     const id = turn[0]?.id || m.id;
     const live = turn.some((x) => x.live) || (!!this.thread.busy && b === msgs.length - 1);
     const collapsed = this.openTools.has("tc:" + id) ? true : this.openTools.has("t:" + id) ? false : !live && tools.length >= 3;
-    return { id, msgs: turn, tools, live, collapsed };
+    return { id, msgs: turn, tools, media, live, collapsed };
   }
 
   /** Where a finished reply's answer starts: right after its last real step. Updating the to-do list or the goal
@@ -1496,7 +1525,7 @@ export class ChatView {
     if (T.live) return null;
     let k = 0, at = 0;
     T.msgs.forEach((x, mi) => x.content.forEach((p, ci) => {
-      if (p.type === "tool" && !/^(todo|todowrite|todoread|goal)$/.test((p.name || "").toLowerCase())) { k = mi; at = ci + 1; }
+      if (p.type === "tool" && !/^(todo|todowrite|todoread|goal)$/.test((p.name || "").toLowerCase()) && !mediaStep(p, T.media)) { k = mi; at = ci + 1; }
     }));
     let first = -1;
     for (let mi = k; mi < T.msgs.length && first < 0; mi++) {
@@ -1999,9 +2028,191 @@ const MEDIA_EXT = /\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)(?=$|[?#])/i;
 const VIDEO_EXT = /\.(mp4|m4v|webm|mov)(?=$|[?#])/i;
 const LOCAL_MEDIA = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?[^<>"|*?\n:]+\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)$/i;
 
-function mediaStrip(md, dir) {
+// ---- pictures and videos a tool makes (Higgsfield through Claude Code, or any server shaped like it) ----------
+// A "make it" step (generate_image, generate_video…) answers at once with job ids; the model then asks again and
+// again (jobs_wait) until each job has a link. The chat shows that as ONE card: the prompt, the model and the
+// size, a live "Generating" while it waits, and the picture or video itself once it is ready. The asking-again
+// steps are not drawn: they only move the card along.
+const GEN_TOOL = /(?:^|_)generate_(image|video|audio)s?(?:_batch)?$/i;
+const POLL_TOOL = /(?:^|_)(?:jobs_wait|wait_for_jobs?|job_status|jobs_status)$/i;
+const parsedOut = new WeakMap(); // a step's state -> [how much output it had, its output read as JSON]
+
+function stepJson(p) {
+  const st = p.state;
+  if (!st || typeof st !== "object") return null;
+  const parts = Array.isArray(st.content) ? st.content : [];
+  const raw = parts.find((x) => x?.type === "text")?.text ?? (typeof st.output === "string" ? st.output : "");
+  const hit = parsedOut.get(st);
+  if (hit && hit[0] === raw.length) return hit[1];
+  let j = null;
+  if (/^\s*\{/.test(raw)) { try { j = JSON.parse(raw); } catch { j = null; } }
+  parsedOut.set(st, [raw.length, j]);
+  return j;
+}
+
+const genKind = (p) => (GEN_TOOL.exec(p.name || "") || [])[1]?.toLowerCase() || null;
+const isPollStep = (p) => POLL_TOOL.test(p.name || "");
+
+/** Every job the reply's steps started or asked about: id -> {type, status, url, model, params, gen}. */
+function mediaJobs(tools) {
+  const jobs = new Map();
+  for (const p of tools) {
+    if (genKind(p)) {
+      const j = stepJson(p);
+      for (const r of (Array.isArray(j?.results) ? j.results : Array.isArray(j?.jobs) ? j.jobs : [])) {
+        const id = String(r?.id || r?.job_id || "");
+        if (!id) continue;
+        jobs.set(id, { ...(jobs.get(id) || {}), id, gen: p.id, type: r.type || genKind(p), status: r.status || "pending", model: r.model, params: r.params || {},
+          url: r.result_url || r.url || jobs.get(id)?.url || "" });
+      }
+    } else if (isPollStep(p)) {
+      const j = stepJson(p);
+      for (const r of Array.isArray(j?.jobs) ? j.jobs : []) {
+        const id = String(r?.job_id || r?.id || "");
+        if (!id) continue;
+        const was = jobs.get(id) || { id, gen: null, params: {} };
+        jobs.set(id, { ...was, type: r.type || was.type, status: r.status || was.status, model: r.model || was.model,
+          url: r.result_url || r.url || was.url || "", error: r.error || r.message || was.error });
+      }
+    }
+  }
+  return jobs;
+}
+
+/** A step drawn as (or folded into) a media card instead of a card of its own. */
+function mediaStep(p, jobs) {
+  if (genKind(p)) return true;
+  if (!isPollStep(p)) return false;
+  const j = stepJson(p);
+  const ids = (Array.isArray(j?.jobs) ? j.jobs : (p.state?.input?.jobs || [])).map((r) => String(r?.job_id || r?.id || "")).filter(Boolean);
+  return ids.length ? ids.every((id) => jobs.get(id)?.gen) : [...jobs.values()].some((x) => x.gen);
+}
+
+const jobDone = (x) => !!x?.url && !/fail|error|cancel|nsfw|reject/i.test(x.status || "");
+const jobFailed = (x) => /fail|error|cancel|nsfw|reject/i.test(x?.status || "");
+const VIDEO_URL = /\.(mp4|m4v|webm|mov)(\?|#|$)/i;
+
+function serverOf(name) {
+  const n = String(name || "");
+  const s = n.startsWith("mcp__") ? n.slice(5).split("__")[0] : n.replace(/_?generate_.*$/i, "");
+  return s.replace(/^claude_ai_/i, "").replace(/_/g, " ").trim();
+}
+
+function mediaSrc(url) {
+  return /^https:/i.test(url) && /\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)(\?|#|$)/i.test(new URL(url, location.href).pathname + "?") ? api.url("/api/media", { url }) : url;
+}
+
+function ratioOf(params, kind) {
+  const m = /^(\d+(?:\.\d+)?)\s*[:x/]\s*(\d+(?:\.\d+)?)$/.exec(String(params?.aspect_ratio || params?.aspect || ""));
+  return m ? `${m[1]} / ${m[2]}` : kind === "video" ? "16 / 9" : "1 / 1";
+}
+
+/** What one job's place in the card holds: the media when ready, else a live "Generating". */
+function fillSlot(slot, x, kind, started, live = true) {
+  const state = jobDone(x) ? "done" : jobFailed(x) ? "failed" : live ? "busy" : "left";
+  if (slot.dataset.state === state && state !== "busy") return;
+  if (state === "busy" && slot.dataset.state === "busy") { // only the words change while it waits
+    const w = slot.querySelector(".gen-what");
+    const said = /wait|queue/i.test(x?.status || "") ? "Waiting in line" : "Generating";
+    if (w && w.textContent !== said) w.textContent = said;
+    return;
+  }
+  slot.dataset.state = state;
+  slot.replaceChildren();
+  if (state === "done") {
+    const src = mediaSrc(x.url);
+    const video = (x.type || kind) === "video" || VIDEO_URL.test(x.url);
+    if (video) {
+      const v = el("video.gen-media", { src, preload: "metadata" });
+      v.controls = true;
+      v.playsInline = true;
+      slot.append(v);
+    } else {
+      slot.append(el("img.gen-media", { src, alt: "", loading: "lazy", on: { click: () => viewImage(src) } }));
+    }
+    slot.closest(".gen-card")?.classList.add("has-media");
+    return;
+  }
+  if (state === "failed") {
+    slot.append(el("div.gen-wait.bad", ico("alert"), el("span.gen-what", x?.error ? String(x.error).slice(0, 160) : "It didn't make it")));
+    return;
+  }
+  if (state === "left") { // the reply ended before the job did: nothing asks about it now, so nothing moves
+    slot.append(el("div.gen-wait", logoNode({ size: 30 }), el("span.gen-what", "Still being made"), el("span.gen-hint", "Ask to check on it and it shows here")));
+    return;
+  }
+  slot.append(el("div.gen-wait", logoNode({ size: 30, working: true }),
+    el("span.gen-what", /wait|queue/i.test(x?.status || "") ? "Waiting in line" : "Generating"),
+    started ? el("span.dur.live-dur", { dataset: { start: String(started) } }, fmtDur(Date.now() - started)) : null));
+}
+
+function genCard(p, jobs, live = true) {
+  const kind = genKind(p) || "image";
+  const input = p.state?.input && typeof p.state.input === "object" ? p.state.input : {};
+  const params = input.params && typeof input.params === "object" ? input.params : input;
+  const mine = [...jobs.values()].filter((x) => x.gen === p.id);
+  const first = mine[0] || {};
+  const prompt = String(first.params?.prompt || params.prompt || params.text || "").trim();
+  const failed = stepFailed(p);
+  const started = p.time?.created || p.state?.time?.start || null;
+  const bits = [serverOf(p.name), first.model || (params.model && params.model !== "auto" ? params.model : ""),
+    params.aspect_ratio && params.aspect_ratio !== "auto" ? params.aspect_ratio : "", params.resolution || params.quality || "",
+    params.duration ? `${params.duration} s` : ""].filter(Boolean);
+  const stage = el(`div.gen-stage${mine.length > 1 ? ".many" : ""}`, { style: { "--gen-ratio": ratioOf(first.params?.aspect_ratio ? first.params : params, kind) } });
+  if (failed) {
+    const msg = p.state?.error?.message || "";
+    stage.append(el("div.gen-slot", { dataset: { state: "failed" } }, el("div.gen-wait.bad", ico("alert"), el("span.gen-what", msg ? msg.slice(0, 200) : "It didn't start"))));
+  } else if (!mine.length) {
+    const slot = el("div.gen-slot");
+    fillSlot(slot, { status: "starting" }, kind, started, live);
+    stage.append(slot);
+  } else {
+    for (const x of mine) {
+      const slot = el("div.gen-slot", { dataset: { job: x.id, kind } });
+      fillSlot(slot, x, kind, started, live);
+      stage.append(slot);
+    }
+  }
+  const card = el(`div.gen-card.${kind}${mine.some(jobDone) ? ".has-media" : ""}`, { dataset: { tool: p.id } }, stage);
+  const title = el("div.gen-title", { title: prompt }, prompt || (kind === "video" ? "Video" : kind === "audio" ? "Sound" : "Picture"));
+  const open = mine.length === 1 && jobDone(first) ? el("a.icon-btn.gen-open", { href: first.url, target: "_blank", rel: "noopener", title: "Open the original" }, ico("external")) : null;
+  card.append(el("div.gen-foot",
+    el("span.gen-ico", ico(kind === "video" ? "video" : "image")),
+    el("div.gen-text", title, bits.length ? el("div.gen-sub", bits.join(" · ")) : null),
+    open));
+  if (prompt.length > 90) {
+    title.classList.add("long");
+    title.addEventListener("click", () => card.classList.toggle("prompt-open"));
+  }
+  return card;
+}
+
+/** A card drawn earlier moves along when a later step learns more about its jobs (no redraw of its message). */
+function syncGenCards(root, jobs, live = true) {
+  for (const slot of root.querySelectorAll(".gen-slot[data-job]")) {
+    const x = jobs.get(slot.dataset.job);
+    if (!x) continue;
+    const card = slot.closest(".gen-card");
+    if (!jobDone(x) && !jobFailed(x) && slot.dataset.state !== "busy" && !live) continue;
+    fillSlot(slot, x, slot.dataset.kind || "image", Number(slot.querySelector(".live-dur")?.dataset.start) || Date.now(), live);
+    if (jobDone(x) && card && !card.querySelector(".gen-open") && card.querySelectorAll(".gen-slot").length === 1) {
+      card.querySelector(".gen-foot")?.append(el("a.icon-btn.gen-open", { href: x.url, target: "_blank", rel: "noopener", title: "Open the original" }, ico("external")));
+    }
+  }
+}
+
+function mediaStrip(md, dir, shown = null) {
   const found = [];
   const add = (src, name) => { if (found.length < 8 && !found.some((f) => f.src === src)) found.push({ src, video: VIDEO_EXT.test(name) }); };
+  // a bare link to a picture or video (the text is the link itself) is not shown as a link: the media is
+  for (const a of [...md.querySelectorAll("a[href]")]) {
+    const href = a.getAttribute("href") || "";
+    if (!/^https:\/\//i.test(href) || !MEDIA_EXT.test(href) || a.textContent.trim() !== href) continue;
+    if (!shown?.has(href)) add(api.url("/api/media", { url: href }), href);
+    const box = a.parentElement;
+    a.remove();
+    if (box && box !== md && /^(P|LI)$/.test(box.tagName) && !box.textContent.replace(/[\s:：.،,-]+/g, "") && !box.querySelector("img,code")) box.remove();
+  }
   const local = (path) => api.url("/api/media", { path, dir: dir || "" });
   for (const img of md.querySelectorAll("img")) { // ![...](a/path.png): the file on this computer
     const src = img.getAttribute("src") || "";
@@ -2011,7 +2222,7 @@ function mediaStrip(md, dir) {
   }
   for (const a of md.querySelectorAll("a[href]")) {
     const href = a.getAttribute("href") || "";
-    if (/^https?:\/\//i.test(href) && MEDIA_EXT.test(href) && !md.querySelector(`img[src="${CSS.escape(href)}"]`)) add(/^https:/i.test(href) ? api.url("/api/media", { url: href }) : href, href);
+    if (/^https?:\/\//i.test(href) && MEDIA_EXT.test(href) && !shown?.has(href) && !md.querySelector(`img[src="${CSS.escape(href)}"]`)) add(/^https:/i.test(href) ? api.url("/api/media", { url: href }) : href, href);
     else if (!/^[a-z]{2,}:/i.test(href)) {
       let path = href;
       try { path = decodeURI(href); } catch {}

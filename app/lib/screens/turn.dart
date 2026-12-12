@@ -12,6 +12,7 @@ import '../ui/diff.dart';
 import '../ui/zero.dart';
 import '../ui/md.dart';
 import '../ui/media.dart';
+import '../ui/gen.dart';
 import 'thread.dart' show openThread;
 
 bool _running(J part) => const {'pending', 'running'}.contains('${asMap(part['state'])['status']}');
@@ -116,17 +117,25 @@ class Turn extends StatelessWidget {
       out.add(_RunLine(s, steps, live: live && end));
     }
 
+    // pictures and videos a tool makes: one card each, the asking-again steps only move it along
+    final jobs = genJobs([for (final m in msgs) for (final x in m.parts) if (x['type'] == 'tool') x]);
+    final shown = {for (final j in jobs.values) if (genDone(j)) '${j['url']}'};
     for (final m in msgs) {
       for (final x in m.parts) {
         if (x['type'] == 'text') {
-          if ('${x['text']}'.trim().isEmpty) continue;
+          final text = withoutLinks('${x['text']}', shown).trim();
+          if (text.isEmpty) continue;
           flush();
           out.add(
             Padding(
               padding: EdgeInsets.only(top: out.isEmpty ? 2 : 6, bottom: 4),
-              child: FlowText('${x['text']}'.trim(), live: live && m.live && x['live'] != false && identical(m, msgs.last)),
+              child: FlowText(text, live: live && m.live && x['live'] != false && identical(m, msgs.last)),
             ),
           );
+        } else if (x['type'] == 'tool' && genStep(x, jobs)) {
+          if (genKind(x) == null) continue;
+          flush();
+          out.add(Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: GenCard(x, jobs, live: live)));
         } else if (x['type'] == 'reasoning') {
           if ('${x['text']}'.trim().isNotEmpty || (live && x['live'] == true)) run.add(x);
         } else if (x['type'] == 'tool') {
