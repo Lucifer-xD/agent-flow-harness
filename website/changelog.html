@@ -56,8 +56,96 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="vPhone-app-3.0.1">
-          <header class="cl-side"><h2><a href="#vPhone-app-3.0.1">Phone app 3.0.1</a></h2><time datetime="2026-12-11">Dec 11, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.77.3">
+          <header class="cl-side"><h2><a href="#v1.77.3">1.77.3</a></h2><time datetime="2026-12-12">Dec 12, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">A Claude app conversation is one session in the picker</p>
+            <ul>
+              <li>The Claude app goes on in a new Claude Code file each time it compacts a long conversation, and the new file names the ones before it. The picker listed each file as a session of its own, so one conversation showed up many times under the same name. Now it is listed once, by its newest file (the one Claude Code goes on with), marked "latest of N parts". A session started from inside it in another folder stays a session of its own.</li>
+              <li>That newest file was missing from the list when the summary at its start was long. It shows now.</li>
+              <li>Brought in, Claude Code's summaries of the earlier part show folded where they were made, as AFH shows its own.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="v1.77.2">
+          <header class="cl-side"><h2><a href="#v1.77.2">1.77.2</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Claude Code compacts its own conversations</p>
+            <ul>
+              <li>On a thread that runs on your Claude plan, Claude Code keeps the conversation in its own session and summarises it itself when it nears the window, as it always does. AFH never summarised those threads on its own, but <b>Compact now</b> and <b>/compact</b> still made AFH write its own summary: one that changed nothing Claude Code reads, and cost a turn of your plan. Both now go to Claude Code as /compact, the way you would type it there. The thread shows Claude Code summarising and when it is done, and the meter shows its new count.</li>
+              <li>After a turn with no reply (a /compact) Claude Code says its default window again; the real one AFH learned stays.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="v1.77.1">
+          <header class="cl-side"><h2><a href="#v1.77.1">1.77.1</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Claude Code sessions you bring show up in the sidebar, and the meter shows each model's real window</p>
+            <ul>
+              <li><b>Brought sessions show up.</b> A session landed in AFH but in no list when its folder was not one of your projects yet. Bringing sessions now adds their folders to your projects, and when you open AFH after this update the sessions you brought with 1.77.0 get their folders too. With no folder open yet, the first one opens. The picker and the sidebar refresh at once, and Open goes to the thread in its own folder.</li>
+              <li><b>The right folder.</b> A session belongs to the folder it began in, also when the work moved to another folder later: Claude Code goes on with it only from there. One that 1.77.0 put in the later folder moves back.</li>
+              <li><b>The real window.</b> Before its first answer Claude Code shows a default window for a model (a million for Haiku 5.5); after an answer it knows the real one for your account (400k for Haiku 5.5 here). AFH now keeps the real one after each answer, and the picker and the meter show it from then on.</li>
+              <li><b>Started from inside Claude Code.</b> When AFH itself was opened from a Claude Code terminal or the Claude app, the Claude Code it starts no longer takes that session's ids, app name and server address as its own.</li>
+              <li><b>Easier to tell apart.</b> In the picker each session shows its first words under its name, since many sessions carry the same name. "[Request interrupted by user]" notes from Claude Code no longer show as your messages.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="v1.77.0">
+          <header class="cl-side"><h2><a href="#v1.77.0">1.77.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">The Claude subscription gets its real models, your tool servers and skills, and your old Claude Code sessions</p>
+            <ul>
+              <li><b>The real model list.</b> The Claude subscription's models now come from Claude Code itself, as your plan offers them: every model it lists, older ones such as Sonnet 4.6 and Opus 4.6 included, with their real names and effort levels. Each model's context window is asked from Claude Code model by model (1M for most, 200k where that is the size), so the meter by the box is right.</li>
+              <li><b>The meter counts what Claude Code counts.</b> After each answer AFH asks Claude Code how full the conversation is and shows that number.</li>
+              <li><b>Your plan's limits in Usage.</b> The 5-hour and weekly limits of your Claude plan, and a model's own weekly limit where your plan has one, show with when they reset, read from Claude Code.</li>
+              <li><b>AFH's tool servers and skills work in Claude threads.</b> The MCP servers you added in AFH and the skills AFH has reach Claude Code on their own: no adding them again in Claude Code. AFH stays the one connected to each server and hands Claude Code only a local address that works while AFH runs, with a key made fresh at each start. Skills show in Claude Code as afh:name. A switch on the Claude subscription page turns this off.</li>
+              <li><b>Claude Code's own commands are in the / menu</b> of a Claude thread, marked Claude Code.</li>
+              <li><b>Bring your Claude Code sessions.</b> "Bring Claude Code sessions…" in the project menu, the command palette and on the Claude subscription page opens a list of every session from the terminal and the Claude desktop app, grouped by folder, with search, Select all and "Hide ones already in AFH". Each one you pick becomes an AFH thread with its messages, thinking and steps, and the next message you send carries on that same Claude Code session. A session whose folder is gone opens in the home folder as a new conversation with the old one to read. In the terminal app: the /bring command.</li>
+              <li><b>Sharing with a warning.</b> Share works for the Claude subscription like for any provider, after a warning you have to tick: a Claude plan is for one person, and someone else signing in with your account can get it banned. The code carries only AFH's settings for it, never your sign-in.</li>
+              <li><b>On the phone.</b> Providers → Claude subscription shows each of your computers and servers: whether Claude Code is installed and signed in there, sign-in on a server from the phone, and bringing that machine's sessions.</li>
+              <li><b>Fixed:</b> an empty "Thought" no longer shows when a model thinks without saying; a session AFH starts no longer looks like it came from the Claude desktop app when AFH itself was started from there.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="vPhone-app-3.1.0">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.1.0">Phone app 3.1.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Claude Code on your computer or server, from the phone</p>
+            <ul>
+              <li><b>Claude subscription.</b> Claude Code does not run on a phone, so the phone uses it on a computer or server of yours that runs AFH. Providers → Claude subscription lists them, each with what it needs: install Claude Code, sign in, or ready to use.</li>
+              <li><b>Sign in on a server from the phone.</b> On a server the phone reaches over its own line, Sign in starts Claude Code's sign-in there and gives you the page to open and a box for the code it shows. The sign-in stays on that server, Anthropic's own page does it, and AFH never sees it.</li>
+              <li><b>Bring that machine's Claude Code sessions</b> into AFH, every one or the ones you pick, and open them.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="v1.76.0">
+          <header class="cl-side"><h2><a href="#v1.76.0">1.76.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Your Claude subscription in AFH, through the official Claude Code</p>
+            <ul>
+              <li><b>Claude subscription.</b> A new way in under Settings → Models: AFH runs the official Claude Code program on your computer, unchanged, for your threads, and your Pro or Max plan pays. You sign in once in Claude Code's own window, on Anthropic's own page: AFH never sees, keeps or passes on that sign-in. This is the path Anthropic's own terms name for products that run Claude Code. Haiku, Sonnet, Opus and Fable are in the model picker, with effort levels.</li>
+              <li><b>Everything it does shows as AFH.</b> Its thinking and answer stream into the thread as they are written, every file it reads or writes, search and command is an AFH card (the file it is writing fills the Live pane as it goes), edits come with their diff and undo puts them back, its to-do list is AFH's list, its questions are AFH question cards, and its plan waits for your yes.</li>
+              <li><b>Your rules ask, not Claude Code's.</b> Every step Claude Code wants to take comes to AFH's own approval card under the thread's mode (Ask first, Full access, Read-only), with the diff on the card for an edit. A note you send while it works goes straight to it.</li>
+              <li><b>One conversation per thread.</b> The next message continues the same Claude Code conversation; a thread that started on another model hands it the conversation so far once. Titles come from your first words, so naming a thread costs no turn of your plan.</li>
+              <li><b>It stays yours.</b> The subscription never syncs to your other devices and can't be shared: it is Claude Code signed in on that computer. Threads you open on it can be driven from the phone as usual. Rafiq's own chat never runs on it, since Anthropic's plan limits assume one person's ordinary use.</li>
+              <li><b>In the terminal app too:</b> Connect → Claude subscription, the same steps.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="v1.75.1">
+          <header class="cl-side"><h2><a href="#v1.75.1">1.75.1</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Rafiq on a server no longer swells in memory, and a bot's key stays out of the log</p>
+            <ul>
+              <li><b>Memory on a server stays small.</b> Rafiq on a server held 857 MB after nine quiet hours, with 40 MB of it in use. Every look for your account's set (one each 20 seconds) built a whole new TLS setup, about half a megabyte, and the system kept every page it got back. AFH now builds that setup once and shares it between those looks, the model calls, web reads, triggers and usage checks. Measured on the same server over a thousand looks: 191 MB before, 75 MB after.</li>
+              <li><b>Freed memory goes back to the system.</b> On Linux, every ten minutes AFH collects what waits to be collected and hands its free pages back. On the running Rafiq this brought 859 MB down to 167 MB at once.</li>
+              <li><b>A Telegram bot's key no longer reaches the log.</b> The request log wrote every address in full, and a bot's address has its key in it. Those lines are off. Lines written before this update stay in a server's journal until it rolls over.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.0.1">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.0.1">Phone app 3.0.1</a></h2><time datetime="2026-12-11">Dec 11, 2026</time></header>
           <div class="cl-body">
             <p class="title">Arabic with English words in it reads the right way, and the devices pill is full</p>
             <ul>
