@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from afh import net
 from afh.engine.types import ChatMessage, ProviderEvent
 
 # Connect fast, wait generously between chunks, never cap the whole call (long generations).
@@ -40,7 +41,7 @@ class ProviderError(Exception):
 def make_client(headers: dict[str, str], transport: httpx.AsyncBaseTransport | None = None,
                 timeout: httpx.Timeout | None = None) -> httpx.AsyncClient:
     # ``transport`` exists so tests can plug in httpx.MockTransport.
-    return httpx.AsyncClient(timeout=timeout or TIMEOUT, headers=headers, transport=transport, follow_redirects=True)
+    return httpx.AsyncClient(timeout=timeout or TIMEOUT, headers=headers, transport=transport, follow_redirects=True, verify=net.tls())
 
 
 def join_url(base: str, path: str) -> str:

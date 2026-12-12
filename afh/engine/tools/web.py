@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from afh import net
 from afh.engine.types import ToolContext, ToolResult, ToolSpec
 from afh.engine.tools.files import BaseTool, ToolError, int_arg, str_arg
 
@@ -36,7 +37,7 @@ def make_client(timeout: float = DEFAULT_TIMEOUT) -> httpx.AsyncClient:
         "Accept-Language": "en-US,en;q=0.9",
         "Upgrade-Insecure-Requests": "1",
     }
-    return httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=timeout)
+    return httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=timeout, verify=net.tls())
 
 
 def search_api_key(settings: dict | None) -> tuple[str, str] | None:

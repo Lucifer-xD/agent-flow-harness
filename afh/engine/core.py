@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import cloud, reports
+from .. import cloud, net, reports
 from .. import store as appstore
 from . import agents as agentmod
 from . import chatgpt_context as chatctx
@@ -171,6 +171,8 @@ class Engine:
             await PLUGINS.start(self)  # after MCP: a plugin's MCP servers join the running manager
         except Exception:
             log.exception("plugins start")
+        if getattr(self, "_tidy", None) is None:
+            self._tidy = self.loop.create_task(net.keep_tidy())  # freed memory goes back to the system (Linux; afh/net.py)
         self.ready.set()
         self.publish(event("afh.ready"))
         asyncio.ensure_future(self._refresh_catalog())
@@ -305,6 +307,10 @@ class Engine:
         from . import line
 
         line.close_all()  # the SSH lines to Rafiq on a server
+        tidy = getattr(self, "_tidy", None)
+        if tidy is not None:
+            tidy.cancel()
+            self._tidy = None
         task = getattr(self, "_companion", None)
         if task is not None:
             task.cancel()

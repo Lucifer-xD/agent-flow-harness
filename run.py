@@ -132,6 +132,9 @@ def main() -> None:
     if sys.stderr is None:  # pythonw.exe has no console; keep a log file instead
         sys.stdout = sys.stderr = open(store.AFH_DIR / "afh.log", "w", encoding="utf-8", buffering=1)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format="%(name)s: %(message)s")
+    # httpx writes one line per request with its whole address, and some addresses carry a key (a Telegram bot's
+    # is in the path): never in the log, also not with --debug
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     kind = os.environ.get("AFH_CLI_BACKEND")
     for_cli = kind == "1"  # a private backend for one afh command
     for_terminal_app = kind == "2"  # the terminal app's own: everything, but each window keeps its own backend

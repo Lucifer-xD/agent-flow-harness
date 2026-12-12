@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 
+from .. import net
 from . import auth
 from .types import ProviderConfig
 
@@ -402,7 +403,7 @@ async def report(config: ProviderConfig, store: Any = None, force: bool = False)
                 live = hit[1]
             else:
                 try:
-                    async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+                    async with httpx.AsyncClient(timeout=15, follow_redirects=True, verify=net.tls()) as client:
                         live = await reader(config, client)
                 except Exception as exc:
                     live = {"error": str(exc) or exc.__class__.__name__}

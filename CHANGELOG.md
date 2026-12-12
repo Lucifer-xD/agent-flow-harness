@@ -2,6 +2,14 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.75.1 (2026-12-12)
+
+**Rafiq on a server no longer swells in memory, and a bot's key stays out of the log**
+
+- **Memory on a server stays small.** Rafiq on a server held 857 MB after nine quiet hours, with 40 MB of it in use. Every look for your account's set (one each 20 seconds) built a whole new TLS setup, about half a megabyte, and the system kept every page it got back. AFH now builds that setup once and shares it between those looks, the model calls, web reads, triggers and usage checks. Measured on the same server over a thousand looks: 191 MB before, 75 MB after.
+- **Freed memory goes back to the system.** On Linux, every ten minutes AFH collects what waits to be collected and hands its free pages back. On the running Rafiq this brought 859 MB down to 167 MB at once.
+- **A Telegram bot's key no longer reaches the log.** The request log wrote every address in full, and a bot's address has its key in it. Those lines are off. Lines written before this update stay in a server's journal until it rolls over.
+
 ## Phone app 3.0.1 (2026-12-11)
 
 **Arabic with English words in it reads the right way, and the devices pill is full**

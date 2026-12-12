@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from .. import net
 from .types import ToolContext, ToolResult, ToolSpec, event
 
 if TYPE_CHECKING:
@@ -296,7 +297,7 @@ def page_lines(body: str) -> list[str]:
 
 
 async def read_page(url: str) -> list[str]:
-    async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(25, connect=10),
+    async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(25, connect=10), verify=net.tls(),
                                  headers={"user-agent": "Mozilla/5.0 (AFH; a page the user asked their agent to watch)", "accept-language": "en,*;q=0.5"}) as client:
         async with client.stream("GET", url) as r:
             if r.status_code >= 400:

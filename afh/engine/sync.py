@@ -40,7 +40,7 @@ from typing import Any
 
 import httpx
 
-from .. import __version__, store
+from .. import __version__, net, store
 from . import config as provcfg
 
 log = logging.getLogger("afh.sync")
@@ -491,7 +491,8 @@ async def _call(http: httpx.AsyncClient, method: str, path: str, body: dict | No
 
 
 def _client(base: str, token: str) -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=base, headers={"authorization": f"Bearer {token}", "user-agent": f"AFH/{__version__}"}, timeout=30)
+    # a look every 20 seconds: the app's one TLS setup, never a new one each time (afh/net.py says what that cost)
+    return httpx.AsyncClient(base_url=base, headers={"authorization": f"Bearer {token}", "user-agent": f"AFH/{__version__}"}, timeout=30, verify=net.tls())
 
 
 async def sync_once() -> dict:
