@@ -56,8 +56,20 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.77.3">
-          <header class="cl-side"><h2><a href="#v1.77.3">1.77.3</a></h2><time datetime="2026-12-12">Dec 12, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.77.4">
+          <header class="cl-side"><h2><a href="#v1.77.4">1.77.4</a></h2><time datetime="2026-12-12">Dec 12, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Claude Code keeps working when AFH closes, and your Claude subscription is on every device</p>
+            <ul>
+              <li><b>Claude Code outlives AFH.</b> A thread on your Claude plan no longer stops when AFH closes: an update, a restart, the window. Claude Code now runs under a small keeper of its own, so it goes on with what it was doing, and when AFH starts again the thread shows what it did meanwhile and goes on talking to it. A question it asked while AFH was closed comes up then. Ask it to install an update and the install runs to the end. Stop still stops it.</li>
+              <li><b>Updates don&#x27;t wait for it.</b> Installing an update waited for every running thread to finish, so a Claude Code thread that started the update waited on itself. A thread that goes on by itself is not waited for any more.</li>
+              <li><b>On every device.</b> The Claude subscription was kept on the one computer or server it was set up on. It holds no sign-in, only “use the Claude Code here”, so now it goes to all your devices like your other providers. Each device runs its own Claude Code, signed in there, and lists the models that one offers. A device without Claude Code lists none, and its Claude page says what it needs.</li>
+              <li><b>Brought sessions never run on their own.</b> A thread brought in from Claude Code was kept as if a run were going in it, so if AFH restarted within 12 hours of the session&#x27;s last message, it sent that session a turn by itself. Brought threads are now marked finished, and the ones brought before are fixed once.</li>
+            </ul>
+          </div>
+        </article>
+        <article class="cl-rel" id="v1.77.3">
+          <header class="cl-side"><h2><a href="#v1.77.3">1.77.3</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
             <p class="title">A Claude app conversation is one session in the picker</p>
             <ul>

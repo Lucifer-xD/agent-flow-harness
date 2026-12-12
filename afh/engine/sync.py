@@ -45,8 +45,14 @@ from . import config as provcfg
 
 log = logging.getLogger("afh.sync")
 
-DEVICE_ONLY = ("chatgpt-plan", "claude-code")  # one sign-in per machine: a copied refresh token would end both; the
-# Claude subscription is the Claude Code program installed and signed in on this computer, nothing that could travel
+DEVICE_ONLY = ("chatgpt-plan",)  # one sign-in per machine: a copied refresh token would end both
+# The Claude subscription travels (1.77.4): it holds no sign-in, only "use the Claude Code on this computer". Each device
+# runs its own Claude Code, signed in there, and lists the models that one offers; one without it lists none.
+OWN_LIST = ("claude-code",)  # kinds whose model list is each device's own: never sent, never taken from the set
+
+
+def _own_list(p: dict) -> bool:
+    return p.get("kind") in OWN_LIST or p.get("catalog") in OWN_LIST
 CHOICES = ("defaultModel", "accounts", "delegation")  # the settings that are about models
 MODEL_PICKS = ("defaultModel", "rafiqModel")  # one model each: AFH's for new threads, and the one Rafiq thinks with
 # 1.74, what a person sets once and expects everywhere: settings of their own (not of one machine)
@@ -166,7 +172,7 @@ def _syncs(pid: str, p: dict) -> bool:
 
 def shared_entry(p: dict) -> dict:
     """A provider as the set keeps it: all of it but what is this computer's (the account in use and its copy)."""
-    e = {k: copy.deepcopy(v) for k, v in p.items() if k not in ("api_key", "auth", "active")}
+    e = {k: copy.deepcopy(v) for k, v in p.items() if k not in ("api_key", "auth", "active") and not (k == "fetched" and _own_list(p))}
     e["enabled"] = p.get("enabled", True) is not False
     e["accounts"] = [{k: v for k, v in a.items() if k in ("id", "enabled", "label", "api_key", "auth")} for a in (p.get("accounts") or []) if isinstance(a, dict)]
     return e
@@ -218,6 +224,10 @@ def _put_here(pid: str, e: dict) -> str:
     p = copy.deepcopy(e)
     if cur.get("active"):
         p["active"] = cur["active"]  # which account is in use stays this computer's (replace_entry mends one that left)
+    if _own_list(p):
+        p.pop("fetched", None)
+        if cur.get("fetched"):
+            p["fetched"] = cur["fetched"]  # what this computer's own Claude Code lists
     provcfg.replace_entry(pid, p)
     now = provcfg.entry(pid)
     return fingerprint(shared_entry(now)) if isinstance(now, dict) else fingerprint(e)
@@ -596,6 +606,15 @@ async def sync_once() -> dict:
     return view()
 
 
+async def _list_here(engine, pid: str) -> None:
+    """The models this computer's own Claude Code offers; none when it is not installed or not signed in here."""
+    try:
+        await engine.refresh_models(pid)
+        engine.publish({"type": "model.updated", "data": {}})
+    except Exception as exc:  # noqa: BLE001 - no Claude Code on this computer: the subscription lists nothing here
+        log.info("%s lists no models on this computer: %s", pid, exc)
+
+
 def _tell(here: list[str], picked: bool, vault_here: list[str] | None = None) -> None:
     """The app shows what came from another device at once."""
     try:
@@ -603,6 +622,10 @@ def _tell(here: list[str], picked: bool, vault_here: list[str] | None = None) ->
 
         if here:
             engine.reload_providers()
+            for pid in here:  # a Claude subscription that just came: this computer's own Claude Code says its models
+                p = engine.providers.get(pid)
+                if p is not None and getattr(p.config, "kind", "") in OWN_LIST and not engine.models.get(pid):
+                    engine.on_loop(_list_here(engine, pid))
         if here or picked:
             engine.publish({"type": "model.updated", "data": {}})
         engine.publish({"type": "sync.applied", "data": {"providers": here, "choices": picked, "took": list(state.get("took") or []),

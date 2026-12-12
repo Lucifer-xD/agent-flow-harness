@@ -134,6 +134,11 @@ class Store:
         with self.lock:
             self.db.execute("UPDATE session SET updated=?, idle=? WHERE id=?", (t, t if idle else None, sid))
 
+    def mark_finished(self, sid: str) -> None:
+        """Nothing is running in it (a thread brought in from elsewhere): its time stays as it is."""
+        with self.lock:
+            self.db.execute("UPDATE session SET idle=COALESCE(idle, updated) WHERE id=?", (sid,))
+
     def unfinished_sessions(self, since_ms: int) -> list[str]:
         """Threads whose last run started after `since_ms` and never finished (idle is set when a run ends)."""
         rows = self.db.execute("SELECT id FROM session WHERE idle IS NULL AND archived=0 AND parent_id IS NULL AND updated>=? ORDER BY updated DESC", (since_ms,))
@@ -221,6 +226,10 @@ class Store:
 
     def messages_from(self, sid: str, seq: int) -> list[dict]:
         return [json.loads(r["data"]) for r in self.db.execute("SELECT data FROM message WHERE session_id=? AND seq>=? ORDER BY seq", (sid, seq))]
+
+    def delete_message(self, sid: str, mid: str) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM message WHERE session_id=? AND id=?", (sid, mid))
 
     def delete_messages_from(self, sid: str, seq: int) -> None:
         with self.lock:

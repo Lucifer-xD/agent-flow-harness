@@ -2,6 +2,15 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.77.4 (2026-12-12)
+
+**Claude Code keeps working when AFH closes, and your Claude subscription is on every device**
+
+- **Claude Code outlives AFH.** A thread on your Claude plan no longer stops when AFH closes: an update, a restart, the window. Claude Code now runs under a small keeper of its own, so it goes on with what it was doing, and when AFH starts again the thread shows what it did meanwhile and goes on talking to it. A question it asked while AFH was closed comes up then. Ask it to install an update and the install runs to the end. Stop still stops it.
+- **Updates don't wait for it.** Installing an update waited for every running thread to finish, so a Claude Code thread that started the update waited on itself. A thread that goes on by itself is not waited for any more.
+- **On every device.** The Claude subscription was kept on the one computer or server it was set up on. It holds no sign-in, only "use the Claude Code here", so now it goes to all your devices like your other providers. Each device runs its own Claude Code, signed in there, and lists the models that one offers. A device without Claude Code lists none, and its Claude page says what it needs.
+- **Brought sessions never run on their own.** A thread brought in from Claude Code was kept as if a run were going in it, so if AFH restarted within 12 hours of the session's last message, it sent that session a turn by itself. Brought threads are now marked finished, and the ones brought before are fixed once.
+
 ## 1.77.3 (2026-12-12)
 
 **A Claude app conversation is one session in the picker**

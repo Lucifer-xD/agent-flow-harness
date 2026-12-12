@@ -14,6 +14,12 @@ from pathlib import Path
 # The standalone download is one program called afh: it is the command, and its own backend with --headless.
 STANDALONE = getattr(sys, "frozen", False) and Path(sys.executable).stem.lower() == "afh" and "--headless" not in sys.argv
 
+if __name__ == "__main__" and sys.argv[1:2] == ["--claude-keeper"]:
+    # the keeper of one Claude Code run (afh/cckeeper.py): Claude Code outlives AFH's closing
+    from afh import cckeeper
+
+    sys.exit(cckeeper.main(sys.argv[2:]))
+
 if __name__ == "__main__" and any(a.startswith("chrome-extension://") for a in sys.argv[1:3]):
     # Chrome started us for the AFH browser extension: only relay to the running app (afh/nativehost.py)
     from afh import nativehost

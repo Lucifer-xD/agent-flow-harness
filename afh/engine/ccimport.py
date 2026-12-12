@@ -212,6 +212,27 @@ def show_folders(directories) -> list[str]:
 
 
 SHOWN_KEY = "claudeImportFolders"
+FINISHED_KEY = "claudeImportFinished"
+
+
+def finished_once(engine: Any) -> None:
+    """Threads brought in before 1.77.4 were left as if a run were going in them, so a restart within 12 hours of the
+    session's last message ran a turn of its own in it: once, every brought thread with nothing running is finished."""
+    from .. import store as appstore
+
+    if (appstore.load_settings().get("flags") or {}).get(FINISHED_KEY):
+        return
+    appstore.save_settings({"flags": {FINISHED_KEY: True}})
+    try:
+        rows = engine.store.db.execute("SELECT id, metadata FROM session WHERE idle IS NULL AND metadata LIKE '%claude-code%'").fetchall()
+    except Exception:
+        return
+    for sid, meta in rows:
+        try:
+            if ((json.loads(meta or "{}").get("afh") or {}).get("importedFrom")) == "claude-code" and sid not in engine.runs:
+                engine.store.mark_finished(sid)
+        except ValueError:
+            continue
 
 
 def show_folders_once(engine: Any) -> None:
@@ -482,6 +503,8 @@ def import_sessions(engine: Any, ids: list[str]) -> dict:
                     for k in ("read", "write"):
                         tokens["cache"][k] += t["cache"].get(k, 0)
             engine.store.update_session(s["id"], tokens=tokens, created=info["created"] or now_ms(), updated=info["updated"] or now_ms())
+            # nothing ran here: never taken for a run that AFH's closing cut off (resumed on its own at the next start)
+            engine.store.mark_finished(s["id"])
             out["imported"].append({"id": cid, "thread": s["id"], "messages": len(msgs), "folderMissing": not here})
         except Exception as err:
             log.warning("claude code session %s not imported: %s", cid, err)

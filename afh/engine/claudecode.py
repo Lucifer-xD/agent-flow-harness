@@ -439,6 +439,299 @@ def brings_afh_tools(engine: Any) -> bool:
         return True
 
 
+# ---- the keeper: Claude Code outlives AFH (1.77.4, afh/cckeeper.py) ------------------------------
+
+
+def runs_dir() -> Path:
+    d = _home_dir() / "runs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _keeper_command() -> list[str]:
+    """How to start the keeper. The installed Windows app runs a copy of its backend kept in AFH's own folder: the
+    keeper may outlive this version, and an update must be able to replace every installed file meanwhile."""
+    if not getattr(sys, "frozen", False):
+        return [sys.executable, "-I", str(Path(__file__).resolve().parent.parent / "cckeeper.py")]
+    if sys.platform != "win32":
+        return [sys.executable, "--claude-keeper"]
+    from .. import __version__, store as appstore
+
+    base = Path(appstore.AFH_DIR) / "keeper"
+    here = base / __version__
+    exe = here / "afh-keeper.exe"
+    if not exe.exists():
+        src = Path(sys.executable).parent
+        tmp = base / f"{__version__}.new-{os.getpid()}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(src, tmp)
+        os.replace(tmp / Path(sys.executable).name, tmp / "afh-keeper.exe")
+        shutil.rmtree(here, ignore_errors=True)
+        os.replace(tmp, here)
+        for old in base.iterdir():  # older copies: gone once no keeper runs from them
+            if old.name != __version__:
+                shutil.rmtree(old, ignore_errors=True)
+    return [str(exe), "--claude-keeper"]
+
+
+class _Input:
+    def __init__(self, kept: "Kept"):
+        self.kept = kept
+        self.closed = False
+
+    def write(self, data: bytes) -> None:
+        if not self.closed and self.kept.writer is not None:
+            self.kept.writer.write(data)
+
+    async def drain(self) -> None:
+        if self.kept.writer is not None:
+            try:
+                await self.kept.writer.drain()
+            except (ConnectionError, OSError):
+                self.kept.gone()
+
+    def close(self) -> None:
+        if not self.closed:
+            self.write(b'{"afh": "close"}\n')
+            self.closed = True
+
+    def is_closing(self) -> bool:
+        return self.closed or self.kept.writer is None or self.kept.writer.is_closing()
+
+
+class _Nothing:
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+
+class Kept:
+    """Claude Code held by its keeper, with what ClaudeCodeRun uses of a process: stdin, stdout lines, wait, kill.
+    `offset` counts the bytes of out.jsonl read so far; with no keeper left (it ended while AFH was closed), the lines
+    come from the file alone."""
+
+    def __init__(self, folder: Path, offset: int = 0):
+        self.folder = folder
+        self.offset = offset
+        self.reader: asyncio.StreamReader | None = None
+        self.writer: asyncio.StreamWriter | None = None
+        self.stdin = _Input(self)
+        self.stdout = self
+        self.stderr = _Nothing()
+        self.returncode: int | None = None
+        self.done = asyncio.Event()
+        self.file = None
+
+    @property
+    def pid(self) -> int:
+        return int(self.state().get("child") or 0)
+
+    def state(self) -> dict:
+        try:
+            return json.loads((self.folder / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @classmethod
+    async def start(cls, args: list[str], cwd: str, sid: str) -> "Kept":
+        from .. import cckeeper
+
+        folder = runs_dir() / new_id("ccr")
+        folder.mkdir(parents=True)
+        (folder / "spec.json").write_text(json.dumps({"args": args, "cwd": cwd}), encoding="utf-8")
+        (folder / "thread.json").write_text(json.dumps({"session": sid, "started": now_ms()}), encoding="utf-8")
+        cmd = await asyncio.to_thread(_keeper_command)
+        cckeeper.own_line([*cmd, "--own", str(folder)], _env())
+        for _ in range(300):  # it says where it listens once Claude Code is running
+            if (folder / "state.json").exists() or (folder / "exit.json").exists():
+                break
+            await asyncio.sleep(0.05)
+        kept = cls(folder)
+        if not await kept.connect():
+            gone = kept.exit_info()
+            raise RuntimeError(gone.get("error") or "Claude Code could not be started")
+        return kept
+
+    async def connect(self) -> bool:
+        st = self.state()
+        if st.get("port"):
+            try:
+                self.reader, self.writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", int(st["port"]), limit=STREAM_LIMIT), 5)
+                self.writer.write((json.dumps({"token": st.get("token"), "from": self.offset}) + "\n").encode())
+                await self.writer.drain()
+                return True
+            except (OSError, asyncio.TimeoutError):
+                self.reader = self.writer = None
+        if (self.folder / "out.jsonl").exists():  # the keeper is gone: what Claude Code said is all in the file
+            self.file = open(self.folder / "out.jsonl", "rb")
+            self.file.seek(self.offset)
+            self.stdin.closed = True
+            return True
+        return False
+
+    def exit_info(self) -> dict:
+        try:
+            return json.loads((self.folder / "exit.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def err_tail(self) -> str:
+        try:
+            return (self.folder / "err.txt").read_bytes().decode("utf-8", "replace")
+        except OSError:
+            return ""
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self) -> bytes:
+        if self.file is not None:
+            line = self.file.readline()
+            if not line or not line.endswith(b"\n"):
+                self._end()
+                raise StopAsyncIteration
+        else:
+            try:
+                line = await self.reader.readline() if self.reader else b""
+            except (ConnectionError, OSError, ValueError):
+                line = b""
+            if not line or not line.endswith(b"\n"):
+                self._end()
+                raise StopAsyncIteration
+        self.offset += len(line)
+        return line
+
+    def _end(self) -> None:
+        if self.file is not None:
+            self.file.close()
+            self.file = None
+        self.gone()
+        if not self.done.is_set():
+            self.done.set()
+
+    def gone(self) -> None:
+        w, self.writer = self.writer, None
+        if w is not None:
+            try:
+                w.close()
+            except Exception:
+                pass
+
+    async def wait(self) -> int:
+        await self.done.wait()
+        for _ in range(40):  # exit.json is written just after the last line
+            info = self.exit_info()
+            if info:
+                self.returncode = int(info.get("code") if info.get("code") is not None else -1)
+                return self.returncode
+            if self.alive():
+                await asyncio.sleep(0.25)
+                continue
+            break
+        self.returncode = -1 if not self.alive() else None
+        return self.returncode if self.returncode is not None else 0
+
+    def alive(self) -> bool:
+        pid = int(self.state().get("pid") or 0)
+        return bool(pid) and _pid_alive(pid)
+
+    def kill(self) -> None:
+        if self.writer is not None and not self.writer.is_closing():
+            self.writer.write(b'{"afh": "kill"}\n')
+            return
+        pid = self.pid
+        if pid and _pid_alive(pid):
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+
+    def answered(self) -> set[str]:
+        """The questions of Claude Code that AFH already answered (they are in in.jsonl)."""
+        out: set[str] = set()
+        try:
+            for line in (self.folder / "in.jsonl").read_bytes().splitlines():
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("type") == "control_response":
+                    out.add(str((obj.get("response") or {}).get("request_id") or ""))
+        except OSError:
+            pass
+        return out
+
+    async def finish(self) -> None:
+        """All of it is shown: the folder goes (marked done first: a folder Windows would not let go of yet is never
+        shown again, only removed on a later start)."""
+        self.gone()
+        try:
+            (self.folder / "done").write_text("1", encoding="utf-8")
+        except OSError:
+            pass
+        for _ in range(40):  # the keeper ends a moment after Claude Code
+            if not self.alive():
+                break
+            await asyncio.sleep(0.1)
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def _pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        import ctypes
+
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(h)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def kept_runs() -> list[tuple[Path, dict]]:
+    out = []
+    for d in sorted(runs_dir().iterdir()) if runs_dir().exists() else []:
+        if (d / "done").exists():
+            shutil.rmtree(d, ignore_errors=True)
+            continue
+        try:
+            out.append((d, json.loads((d / "thread.json").read_text(encoding="utf-8"))))
+        except (OSError, ValueError):
+            if time.time() - d.stat().st_mtime > 3600:
+                shutil.rmtree(d, ignore_errors=True)
+    return out
+
+
+def reattach_all(engine: Any) -> list[str]:
+    """After AFH restarts: every Claude Code run that went on without it is shown again, from where AFH stopped
+    reading, and AFH talks to it again (a question it asked meanwhile comes up now)."""
+    back: list[str] = []
+    for folder, info in kept_runs():
+        sid = str(info.get("session") or "")
+        session = engine.store.get_session(sid) if sid else None
+        if not session or sid in engine.runs:
+            k = Kept(folder)
+            if session is None:
+                k.kill()
+                shutil.rmtree(folder, ignore_errors=True)
+            continue
+        run = ClaudeCodeRun(engine, session)
+        run.kept_folder = folder
+        engine.runs[sid] = run
+        run.task = asyncio.ensure_future(run.run())
+        run.task.add_done_callback(run.ended)
+        back.append(sid)
+    return back
+
+
 # ---- the provider: models, and plain completions for AFH's helpers -------------------------------
 
 
@@ -658,6 +951,67 @@ class ClaudeCodeRun(Run):
         self.error: dict | None = None
         self.directory = session["location"]["directory"]
         self.ordinal = {"text": 0, "reasoning": 0}
+        self.kept_folder: Path | None = None  # set when AFH comes back to a run its keeper held meanwhile
+        self.detached = False  # AFH is closing: Claude Code goes on with its keeper
+        self.answered: set[str] = set()
+
+    def detach(self) -> bool:
+        """AFH is closing: let go of Claude Code without stopping it (its keeper holds it until AFH is back)."""
+        if not isinstance(self.proc, Kept) or self.abort.is_set():
+            return False
+        self.detached = True
+        if self.task and not self.task.done():
+            self.task.cancel()
+        return True
+
+    def keeps(self) -> bool:
+        """Closing AFH does not stop this run."""
+        return isinstance(self.proc, Kept)
+
+    def _checkpoint(self) -> None:
+        """Where a run that AFH comes back to goes on from: after a whole line, with no step half shown."""
+        k = self.proc
+        if not isinstance(k, Kept) or (self.msg and not (self.msg.get("time") or {}).get("completed")) or self.asked:
+            return  # a question still open is asked again when AFH comes back, so the checkpoint stays before it
+        before = {t: v for t, v in self.before.items() if v[1] is None or len(v[1]) < 2_000_000}
+        data = {"offset": k.offset, "turns": self.turns, "at": now_ms(), "parts": {t: [m["id"], p["id"]] for t, (m, p) in self.parts.items()},
+                "names": self.cc_names, "before": before, "startedAt": self.started_at, "last": (self.last_msg or {}).get("id")}
+        try:
+            tmp = k.folder / "check.tmp"
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, k.folder / "check.json")
+        except OSError:
+            log.debug("checkpoint", exc_info=True)
+
+    def _come_back(self, folder: Path) -> Kept:
+        """Back after AFH was closed: the state at the last checkpoint, and the half-shown step after it removed (it
+        is shown again, whole, from the file)."""
+        try:
+            c = json.loads((folder / "check.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            c = {}
+        store = self.engine.store
+        msgs = {m["id"]: m for m in store.list_messages(self.sid)}
+        at = int(c.get("at") or 0)
+        keep = {mid for mid, _ in (c.get("parts") or {}).values()} | {c.get("last")}
+        for m in list(msgs.values()):
+            if m.get("type") == "assistant" and m.get("via") == "claude-code" and m["id"] not in keep \
+                    and int((m.get("time") or {}).get("created") or 0) > at:
+                store.delete_message(self.sid, m["id"])
+                msgs.pop(m["id"], None)
+        for tid, (mid, pid) in (c.get("parts") or {}).items():
+            m = msgs.get(mid)
+            part = next((p for p in (m or {}).get("content") or [] if p.get("id") == pid), None)
+            if m and part:
+                self.parts[tid] = (m, part)
+        self.cc_names = dict(c.get("names") or {})
+        self.before = {t: tuple(v) for t, v in (c.get("before") or {}).items()}
+        self.started_at = {t: float(v) for t, v in (c.get("startedAt") or {}).items()}
+        self.turns = int(c.get("turns") or 0)
+        self.last_msg = msgs.get(c.get("last")) if c.get("last") else None
+        kept = Kept(folder, int(c.get("offset") or 0))
+        self.answered = kept.answered()
+        return kept
 
     # ---- talking to the program
 
@@ -669,6 +1023,8 @@ class ClaudeCodeRun(Run):
             await self.proc.stdin.drain()
 
     async def request(self, sub: dict, timeout: float = 30) -> dict:
+        if not self.proc or not self.proc.stdin or self.proc.stdin.is_closing():
+            raise RuntimeError("Claude Code is not listening")
         rid = new_id("req")
         fut = asyncio.get_running_loop().create_future()
         self.replies[rid] = fut
@@ -764,21 +1120,39 @@ class ClaudeCodeRun(Run):
                 plugin = skills_plugin(e, self.directory)
                 if plugin:
                     args += ["--plugin-dir", plugin]
-            blocks = self.opening(meta)
-            self.proc = await asyncio.create_subprocess_exec(*args, cwd=self.directory, env=_env(), limit=STREAM_LIMIT,
-                                                             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                                                             stderr=asyncio.subprocess.PIPE, **_quiet())
+            if self.kept_folder is not None:
+                # AFH was closed while Claude Code worked: show what it did meanwhile, then talk to it again
+                self.proc = self._come_back(self.kept_folder)
+                if not await self.proc.connect():
+                    await self.proc.finish()
+                    raise ProviderError({"message": "Claude Code's work while AFH was closed could not be read", "status": None, "kind": "stream", "response": ""})
+                self._notice("resume", "AFH was closed — Claude Code kept working; here is what it did")
+                blocks = []
+                msgs = self.engine.store.list_messages(self.sid)
+                upto = meta.get("upto")
+                after = next((i + 1 for i, m in enumerate(msgs) if m["id"] == upto), len(msgs)) if upto else len(msgs)
+                self.queued.extend(m for m in msgs[after:] if m.get("type") == "user")  # sent while AFH was closing
+            else:
+                blocks = self.opening(meta)
+                try:
+                    self.proc = await Kept.start(args, self.directory, self.sid)
+                except Exception as err:  # no keeper: Claude Code as AFH's own child, as before 1.77.4
+                    log.warning("claude code keeper: %s", err)
+                    self.proc = await asyncio.create_subprocess_exec(*args, cwd=self.directory, env=_env(), limit=STREAM_LIMIT,
+                                                                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                                     stderr=asyncio.subprocess.PIPE, **_quiet())
             stderr = asyncio.create_task(self._drain_stderr())
             reader = asyncio.create_task(self._read())
-            try:
-                await self.request({"subtype": "initialize"}, timeout=60)
-            except asyncio.TimeoutError:
-                log.info("claude code: no answer to initialize")
+            if self.kept_folder is None:
+                try:
+                    await self.request({"subtype": "initialize"}, timeout=60)
+                except asyncio.TimeoutError:
+                    log.info("claude code: no answer to initialize")
             if blocks:
                 self.turns += 1  # counted before it goes: the answer can come back before send() returns
                 await self.send({"type": "user", "message": {"role": "user", "content": blocks}, "parent_tool_use_id": None, "session_id": meta.get("session") or ""})
             notes = asyncio.create_task(self._pass_notes())
-            if not self.turns:
+            if not self.turns and not self.queued:
                 self.proc.stdin.close()
             await reader
             if self.abort.is_set():
@@ -788,6 +1162,14 @@ class ClaudeCodeRun(Run):
             self.emit("session.execution.succeeded")
         except (Interrupted, asyncio.CancelledError) as err:
             if isinstance(err, asyncio.CancelledError):
+                if self.detached:  # AFH is closing: Claude Code goes on with its keeper, this run is picked up later
+                    for t in (notes, stderr):
+                        if t and not t.done():
+                            t.cancel()
+                    if isinstance(self.proc, Kept):
+                        self.proc.gone()
+                    e.runs.pop(self.sid, None)
+                    return
                 if not self.abort.is_set():
                     raise
                 asyncio.current_task().uncancel()
@@ -813,8 +1195,11 @@ class ClaudeCodeRun(Run):
                     t.cancel()
             for t in list(self.asked.values()):
                 t.cancel()
-            await self._close()
-            store.touch(self.sid, idle=True)
+            if not self.detached:
+                await self._close()
+                if isinstance(self.proc, Kept):
+                    await self.proc.finish()
+                store.touch(self.sid, idle=True)
             e.runs.pop(self.sid, None)
             for req in [r for r in e.pending.values() if r.session_id == self.sid]:
                 req.reply("reject", "The run ended")
@@ -860,11 +1245,15 @@ class ClaudeCodeRun(Run):
         except Exception:
             pass
         try:
-            await asyncio.wait_for(p.wait(), 8)
+            if isinstance(p, Kept):
+                await asyncio.wait_for(p.done.wait(), 8)
+            else:
+                await asyncio.wait_for(p.wait(), 8)
         except (asyncio.TimeoutError, Exception):
             try:
                 p.kill()
-                await asyncio.wait_for(p.wait(), 5)
+                if not isinstance(p, Kept):
+                    await asyncio.wait_for(p.wait(), 5)
             except Exception:
                 pass
 
@@ -883,6 +1272,8 @@ class ClaudeCodeRun(Run):
                 raise
             except Exception:
                 log.exception("claude code: could not show %s", str(obj.get("type")))
+            if obj.get("type") not in ("stream_event", "control_response"):
+                self._checkpoint()
             if obj.get("type") == "result":
                 self.turns = max(0, self.turns - 1)
                 if not self.turns and not self.queued and self.proc.stdin and not self.proc.stdin.is_closing():
@@ -894,7 +1285,8 @@ class ClaudeCodeRun(Run):
             return
         if self.proc.returncode not in (0, None) and not self.error and not self.abort.is_set() and not self.msg:
             await asyncio.sleep(0.2)  # the last lines of its error output
-            said = (getattr(self, "stderr_tail", "") or "").strip().splitlines()
+            tail = self.proc.err_tail() if isinstance(self.proc, Kept) else getattr(self, "stderr_tail", "")
+            said = (tail or "").strip().splitlines()
             self.error = {"message": friendly(said[-1] if said else f"Claude Code stopped (exit {self.proc.returncode})"),
                           "status": None, "kind": "stream", "response": ""}
 
@@ -909,6 +1301,8 @@ class ClaudeCodeRun(Run):
                 fut.set_result(r)
         elif t == "control_request":
             rid, req = str(obj.get("request_id") or ""), obj.get("request") or {}
+            if rid in self.answered:
+                return  # answered before AFH was closed
             if req.get("subtype") == "can_use_tool":
                 self.asked[rid] = asyncio.create_task(self._permission(rid, req))
             else:

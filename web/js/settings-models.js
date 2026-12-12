@@ -113,7 +113,7 @@ export function connectClaudeCode(onDone) {
     el("h2", "Connect your Claude subscription"),
     el("p.lead", "AFH runs the official Claude Code program on this computer for your threads, and shows everything it writes, reads, runs and asks "
       + "right in the thread. You sign in in Claude Code's own window on Anthropic's own page: AFH never sees, keeps or passes on your sign-in, "
-      + "and every message is billed to your own plan."),
+      + "and every message is billed to your own plan. Your other computers and servers get it too: each one uses its own Claude Code, signed in there."),
     steps, status,
     el("p.help", { style: { marginTop: "12px" } }, "Anthropic's own terms apply to your account: one person, your own plan, ordinary use. "
       + "AFH does not change Claude Code or how it signs in."),

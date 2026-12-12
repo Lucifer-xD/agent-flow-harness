@@ -264,6 +264,8 @@ def test_sessions_are_listed_and_imported_to_go_on(home, cc, tmp_path, monkeypat
     # imported once: the list says where it is, and importing again opens it instead
     assert next(s for s in ccimport.list_sessions(e) if s["id"].startswith("a"))["thread"] == tid
     assert ccimport.import_sessions(e, ["aaaaaaaa-1111-2222-3333-444444444444"])["existing"][0]["thread"] == tid
+    # nothing runs in a brought thread: AFH's next start never takes it for a run its closing cut off
+    assert tid not in e.store.unfinished_sessions(0)
 
     # the next message resumes that very Claude Code session and sends only the new message
     asyncio.run(run(e, project, "and now the tests", sid=tid))

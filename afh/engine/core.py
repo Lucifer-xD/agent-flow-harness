@@ -166,6 +166,7 @@ class Engine:
                 from . import ccimport
 
                 ccimport.show_folders_once(self)
+                ccimport.finished_once(self)
             except Exception:
                 log.exception("claude code folders")
             await self.start_mcp()
@@ -242,6 +243,14 @@ class Engine:
         from .runner import close_interrupted
 
         resumed: list[str] = []
+        try:  # Claude Code runs that went on while AFH was closed: shown again and talked to (engine/claudecode.py)
+            from . import claudecode
+
+            back = claudecode.reattach_all(self)
+            if back:
+                log.info("came back to %d Claude Code run(s)", len(back))
+        except Exception as err:
+            log.warning("claude code runs after restart: %s", err)
         try:
             settings = self.settings()
             resume = (settings.get("agent") or {}).get("resumeOnRestart", True)
@@ -328,6 +337,8 @@ class Engine:
         await browser.shutdown()
         await CHROME.shutdown()  # disconnects only: the user's browser and its tabs stay as they are
         for run in list(self.runs.values()):
+            if getattr(run, "detach", None) and run.detach():
+                continue  # Claude Code goes on with its keeper; AFH shows it again on the next start
             run.abort.set()  # not stop(): a thread cut off by closing AFH is resumed on the next start
         await self.jobs.stop_all()
         if self.mcp:
@@ -1065,6 +1076,11 @@ class Engine:
 
     def is_running(self, sid: str) -> bool:
         return sid in self.runs
+
+    def keeps_running(self, sid: str) -> bool:
+        """A run that closing AFH does not stop (Claude Code with its keeper): an update need not wait for it."""
+        run = self.runs.get(sid)
+        return bool(run and getattr(run, "keeps", None) and run.keeps())
 
     def pause(self, sid: str) -> bool:
         """Pause a run between two steps (runner.Run.pause). False when nothing is running."""

@@ -146,7 +146,8 @@ function Get-RunningThreads {
         $info = Get-Content $file -Raw | ConvertFrom-Json
         $url = ([string]$info.url).TrimEnd('/')
         $rows = Invoke-RestMethod -Uri "$url/api/sessions?limit=500" -Headers @{ "x-afh-token" = [string]$info.key } -TimeoutSec 5
-        return @($rows | Where-Object { $_.running }).Count
+        # a Claude Code thread goes on by itself while AFH is closed (its keeper holds it): nothing to wait for
+        return @($rows | Where-Object { $_.running -and -not $_.keeps }).Count
     } catch { return -1 }
 }
 

@@ -338,7 +338,8 @@ def screen(display: int = 0, edge: int = 1600):
 def with_running(s: dict) -> dict:
     running = engine.is_running(s["id"])
     # "waiting": it is open on your answer (an approval or a question), so a list can say so without opening it
-    return {**s, "running": running, "waiting": running and any(r.session_id == s["id"] for r in engine.pending.values()),
+    return {**s, "running": running, "keeps": running and bool(getattr(engine, "keeps_running", lambda sid: False)(s["id"])),
+            "waiting": running and any(r.session_id == s["id"] for r in engine.pending.values()),
             "paused": running and bool(getattr(engine, "is_paused", lambda sid: False)(s["id"]))}
 
 

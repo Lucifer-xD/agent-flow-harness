@@ -149,6 +149,27 @@ def test_the_plan_sign_in_stays_on_its_machine_and_a_broken_file_removes_nothing
     assert set(providers()) == {"chatgpt-plan", "openai"}
 
 
+def test_the_claude_subscription_reaches_every_device_and_each_keeps_its_own_models(account, monkeypatch):
+    """Added once, on the PC: the laptop has it too, with no sign-in in it, and each lists what its own Claude Code offers."""
+    computer, go, *_ = account
+    pc, laptop = computer("PC"), computer("Laptop")
+    pc.use(monkeypatch)
+    provcfg.upsert("claude-code", {"name": "Claude subscription", "kind": "claude-code", "catalog": "claude-code", "base_url": "",
+                                   "fetch_models": True, "auth": {"type": "claude-code", "via": "claude-code", "plan": "max"},
+                                   "fetched": [{"id": "opus"}, {"id": "haiku"}]})
+    for d in (pc, laptop, pc, laptop):  # the laptop is let into the set on the PC's next look
+        go(d)
+    got = providers()["claude-code"]
+    assert got["kind"] == "claude-code" and not got.get("fetched")  # the PC's list is the PC's
+    provcfg.replace_entry("claude-code", {**got, "fetched": [{"id": "haiku"}]})  # what the laptop's own Claude Code lists
+    go(laptop)
+    go(pc)
+    go(laptop)
+    assert [m["id"] for m in providers()["claude-code"]["fetched"]] == ["haiku"]
+    pc.use(monkeypatch)
+    assert [m["id"] for m in providers()["claude-code"]["fetched"]] == ["opus", "haiku"]
+
+
 def test_when_no_device_holds_the_key_any_more_the_next_one_starts_the_set_again(account, monkeypatch):
     computer, go, web, session, relay = account  # noqa: F811
     pc, laptop = computer("PC"), computer("Laptop")

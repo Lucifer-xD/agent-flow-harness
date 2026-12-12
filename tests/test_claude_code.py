@@ -213,10 +213,12 @@ def test_titles_cost_no_turn_of_the_plan(home, cc, tmp_path):
     assert not calls
 
 
-def test_the_subscription_stays_on_this_computer():
+def test_the_subscription_goes_to_every_device_with_its_own_list():
+    """It holds no sign-in, so it travels with the set; each device lists the models its own Claude Code offers."""
     from afh.engine import share, sync
 
-    assert not sync._syncs("claude-code", {"id": "claude-code", "kind": "claude-code", "catalog": "claude-code", "auth": {"type": "claude-code"}})
+    entry = {"id": "claude-code", "kind": "claude-code", "catalog": "claude-code", "auth": {"type": "claude-code"}, "fetched": [{"id": "haiku"}]}
+    assert sync._syncs("claude-code", entry) and "fetched" not in sync.shared_entry(entry)
     import afh.engine.config as provcfg
 
     real = provcfg.entry
@@ -279,3 +281,50 @@ def test_sessions_it_starts_do_not_claim_another_app(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "the-parents")
     env = claudecode._env()
     assert not [k for k in env if k.startswith(("CLAUDE", "ANTHROPIC_"))] and "PATH" in env
+
+
+def test_claude_code_keeps_working_while_afh_is_closed(home, cc, tmp_path):
+    """1.77.4: AFH closes mid-turn (an update): Claude Code goes on with its keeper, the question it asks meanwhile
+    waits, and the AFH that starts next shows what it did, once, and answers it."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+
+    async def first():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="ask")["id"]
+        await e.prompt(sid, "write hello.txt then ask me a colour")
+        run_ = e.runs[sid]
+        for _ in range(200):  # the first approval card: Claude Code waits on it
+            if e.pending:
+                break
+            await asyncio.sleep(0.05)
+        assert e.pending and run_.keeps()
+        # AFH closes now (engine.stop): nothing stopped, nothing answered
+        await e.stop()
+        await asyncio.wait_for(asyncio.shield(run_.task), 10)
+        e.pending.clear()
+        return sid, run_.proc.folder
+
+    sid, folder = asyncio.run(first())
+    assert sid not in e.runs and folder.exists()
+    kept = claudecode.Kept(folder)
+    assert kept.alive()  # the keeper, and Claude Code with it, still there
+    assert not (project / "hello.txt").exists()  # still waiting on the user's yes
+
+    async def again():  # the next AFH
+        e.loop = asyncio.get_running_loop()
+        assert claudecode.reattach_all(e) == [sid]
+        helper = asyncio.create_task(answer_cards(e, ["Blue"]))
+        try:
+            await asyncio.wait_for(e.runs[sid].task, 30)
+        finally:
+            helper.cancel()
+
+    asyncio.run(again())
+    assert (project / "hello.txt").read_text(encoding="utf-8") == "hello from claude\n"
+    msgs = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"]
+    assert len(msgs) == 4  # every step once: none doubled by showing them again
+    assert msgs[0]["content"][2]["state"]["status"] == "completed"
+    assert any((m.get("metadata") or {}).get("notice") == "resume" for m in e.store.list_messages(sid))
+    assert not folder.exists()  # all shown: the keeper's folder is gone
