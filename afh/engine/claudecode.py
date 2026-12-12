@@ -1230,16 +1230,21 @@ class ClaudeCodeRun(Run):
         """Claude Code's own count of what its context holds now (system prompt, tools, skills, the conversation), shown
         on the meter by the message box instead of a guess from the last step's tokens."""
         last = self.last_msg
+        replied = last is not None  # a turn the model answered: only then is Claude Code's window the real one
+        if last is None:  # a turn with no reply (/compact): the meter sits on the thread's last answer
+            last = next((m for m in reversed(self.engine.store.list_messages(self.sid)) if m.get("type") == "assistant"), None)
         try:
             if last is not None:
                 r = (await self.request({"subtype": "get_context_usage"}, timeout=8)).get("response") or {}
                 used, top = int(r.get("totalTokens") or 0), int(r.get("maxTokens") or 0)
+                real = str(r.get("model") or "")
+                if not replied:  # it says its default again then (1M for Haiku 5.5): the window learned stays
+                    top = int((_cached_models().get("learned") or {}).get(real) or top)
                 if used:
                     last["context"] = {"used": used, "max": top}
                     self.engine.store.save_message(self.sid, last)
                     self.emit("session.context", assistantMessageID=last["id"], used=used, max=top)
-                real = str(r.get("model") or "")
-                if top and learn_window(real, top):
+                if replied and top and learn_window(real, top):
                     # the picker and every meter take the real window from now on
                     ids = {str(m["value"]) for m in _cached_models().get("models") or [] if m.get("resolvedModel") == real or m.get("value") == real}
                     ids.add(str(self.ref.get("id") or ""))  # the model this run used is that one

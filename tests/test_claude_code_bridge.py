@@ -163,6 +163,39 @@ def test_context_meter_uses_claude_codes_own_count(home, cc, tmp_path):
     assert claudecode.model_info({"value": "haiku", "resolvedModel": "claude-haiku-test", "context": 1_000_000}).context == 400_000
 
 
+def test_compact_on_a_claude_thread_goes_to_claude_code(home, cc, tmp_path):
+    """Claude Code keeps the conversation and compacts it itself: Compact now (and /compact) is handed to it, never
+    summarised by AFH (a summary here would change nothing Claude Code reads, and would cost a turn of the plan)."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    sid = asyncio.run(run(e, project, "write hello.txt then ask me a colour"))
+    summaries = []
+
+    async def no_summary(*a, **k):
+        summaries.append(a)
+        return "a summary"
+
+    e.maybe_compact = no_summary
+
+    async def compact():
+        e.loop = asyncio.get_running_loop()
+        assert await e.compact_now(sid) is True
+        await asyncio.wait_for(e.runs[sid].task, 30)
+
+    asyncio.run(compact())
+    assert (project / "compacted.txt").read_text(encoding="utf-8") == "compact\n" and not summaries
+    msgs = e.store.list_messages(sid)
+    assert any(m.get("metadata", {}).get("notice") == "compaction" for m in msgs if m.get("type") == "synthetic")
+    assert not any(m.get("type") == "compaction" for m in msgs)
+    # no reply came, and the meter still shows Claude Code's count after it (on the thread's last answer)
+    assert sum(1 for x in lines(cc) if x["kind"] == "in" and x["data"].get("request", {}).get("subtype") == "get_context_usage") == 2
+    # Claude Code says its default window after a turn with no reply: the real one learned before stays
+    assert claudecode._cached_models()["learned"] == {"claude-haiku-test": 400_000}
+    last = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"][-1]
+    assert last["context"]["max"] == 400_000
+
+
 # ---- Claude Code sessions into AFH ---------------------------------------------------------------
 
 

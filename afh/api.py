@@ -632,8 +632,9 @@ async def shell(sid: str, body: dict = Body(...)):
 
 @app.post("/api/sessions/{sid}/compact")
 async def compact(sid: str):
-    session_or_404(sid)
-    return {"ok": await engine.compact_now(sid)}
+    session = session_or_404(sid)
+    claude = engine.on_claude_code(session)  # then Claude Code compacts its own session, shown in the thread as it goes
+    return {"ok": await engine.compact_now(sid), **({"claudeCode": True} if claude else {})}
 
 
 # ---- to-do list & goal ------------------------------------------------------------------------

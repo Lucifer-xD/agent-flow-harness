@@ -180,6 +180,16 @@ def main():
                 return
         elif obj.get("type") == "user":
             current["turned"] = True
+            said = obj["message"]["content"]
+            said = said if isinstance(said, str) else " ".join(b.get("text", "") for b in said if isinstance(b, dict))
+            if said.strip() == "/compact":  # like the real one: it summarises its own session, no model reply
+                current["turned"] = False  # and says its default window again
+                with open(os.path.join(os.getcwd(), "compacted.txt"), "a", encoding="utf-8") as f:
+                    f.write("compact\n")
+                out({"type": "system", "subtype": "status", "status": "compacting", "session_id": SID})
+                out({"type": "system", "subtype": "compact_boundary", "session_id": SID, "compact_metadata": {"trigger": "manual", "pre_tokens": 50_000}})
+                out({"type": "result", "subtype": "success", "is_error": False, "result": "", "session_id": SID, "num_turns": 0})
+                continue
             turn()
 
 

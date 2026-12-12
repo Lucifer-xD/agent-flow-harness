@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.77.2 (2026-12-12)
+
+**Claude Code compacts its own conversations**
+
+- On a thread that runs on your Claude plan, Claude Code keeps the conversation in its own session and summarises it itself when it nears the window, as it always does. AFH never summarised those threads on its own, but **Compact now** and **/compact** still made AFH write its own summary: one that changed nothing Claude Code reads, and cost a turn of your plan. Both now go to Claude Code as /compact, the way you would type it there. The thread shows Claude Code summarising and when it is done, and the meter shows its new count.
+- After a turn with no reply (a /compact) Claude Code says its default window again; the real one AFH learned stays.
+
 ## 1.77.1 (2026-12-12)
 
 **Claude Code sessions you bring show up in the sidebar, and the meter shows each model's real window**

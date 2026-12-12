@@ -2209,6 +2209,7 @@ async function localCommand(text) {
     try {
       toast("Compacting…", "info", 1500);
       const r = await api.post(`/api/sessions/${t.id}/compact`);
+      if (r.claudeCode) return true;  // Claude Code compacts its own session: the thread shows it as it happens
       toast(r.ok ? "Older messages summarised" : "Nothing to compact yet", r.ok ? "ok" : "info");
       if (r.ok) reloadCurrent(t.id);
     } catch (e) { toast(e.message, "err"); }

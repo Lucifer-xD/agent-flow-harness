@@ -1022,6 +1022,9 @@ class Actions:
             return
         self.say("Compacting…", 1.5)
         out = await self.api("POST", f"/api/sessions/{self.thread.id}/compact", timeout=300)
+        if (out or {}).get("claudeCode"):
+            self.say("Claude Code is compacting its session", 3)
+            return
         self.say("Older messages summarised" if (out or {}).get("ok") else "Nothing to compact yet", 3)
         if (out or {}).get("ok"):
             await self.reload_thread()

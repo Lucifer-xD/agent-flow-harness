@@ -911,8 +911,10 @@ class Engine:
                 self.set_goal(sid, args, autopilot=self.settings().get("goals", {}).get("autopilot", True))
                 text, command = f"Work toward the goal of this thread:\n\n{args}", {"name": "goal", "args": args}
             elif name == "compact":
-                await self.compact_now(sid)
-                return {"command": "compact"}
+                if not self.on_claude_code(session):
+                    await self.compact_now(sid)
+                    return {"command": "compact"}
+                command = {"name": "compact", "args": args, "source": "claude-code"}  # it compacts its own session: sent as typed
             else:
                 found = next((c for c in self.commands(session["location"]["directory"]) if c["name"] == name), None)
                 if found and found.get("prompt"):
@@ -1673,12 +1675,27 @@ class Engine:
         text = (out or b"").decode("utf-8", "replace")[-SHELL_OUTPUT:]
         return self.store.add_message(sid, {"type": "shell", "command": command, "output": text, "exitCode": code})
 
+    def on_claude_code(self, session: dict) -> bool:
+        """The thread runs on the user's own Claude Code (engine/claudecode.py)."""
+        from . import claudecode
+
+        try:
+            return claudecode.is_claude_code(self.resolve_model(self.model_ref_for(session, self.agent_for(session)))[0])
+        except Exception:
+            return False
+
     async def compact_now(self, sid: str) -> bool:
         session = self.store.get_session(sid)
         if not session:
             raise KeyError(sid)
         if self.is_running(sid):
             raise ValueError("Wait for the thread to finish (or stop it) before compacting")
+        if self.on_claude_code(session):
+            # Claude Code keeps the conversation in its own session and compacts it itself (on its own when it nears the
+            # window, or when told with /compact). A summary written here would change nothing it reads, and would
+            # spend a turn of the plan on it: the request goes to Claude Code as the user would type it there.
+            await self.prompt(sid, "/compact")
+            return True
         return await self.maybe_compact(session, self.agent_for(session), force=True)
 
     # ---- undo (revert) ------------------------------------------------------------------------------
