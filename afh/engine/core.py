@@ -251,6 +251,14 @@ class Engine:
                 log.info("came back to %d Claude Code run(s)", len(back))
         except Exception as err:
             log.warning("claude code runs after restart: %s", err)
+        try:  # the same for Antigravity, which went on in its own service (engine/agapp.py)
+            from . import agapp
+
+            back = agapp.reattach_all(self)
+            if back:
+                log.info("came back to %d Antigravity run(s)", len(back))
+        except Exception as err:
+            log.warning("antigravity runs after restart: %s", err)
         try:
             settings = self.settings()
             resume = (settings.get("agent") or {}).get("resumeOnRestart", True)
@@ -340,6 +348,13 @@ class Engine:
             if getattr(run, "detach", None) and run.detach():
                 continue  # Claude Code goes on with its keeper; AFH shows it again on the next start
             run.abort.set()  # not stop(): a thread cut off by closing AFH is resumed on the next start
+        try:  # AFH's own Antigravity service stops with AFH unless it is still working on a thread
+            from . import agapp
+
+            if not any(isinstance(r, agapp.AntigravityRun) and r.detached for r in self.runs.values()) and not self._antigravity_detached():
+                agapp.stop_service()
+        except Exception as err:
+            log.info("antigravity service: %s", err)
         await self.jobs.stop_all()
         if self.mcp:
             try:
@@ -438,7 +453,7 @@ class Engine:
         """ChatGPT (chat) lists are fetched again in the background at every start: what a plan offers changes
         (a Go account replaced by Plus, models added or retired), and a list saved by an older AFH is replaced."""
         for pid, p in self.providers.items():
-            if getattr(p.config, "kind", "") in ("chatgpt-web", "claude-code") and p.config.fetch_models:
+            if getattr(p.config, "kind", "") in ("chatgpt-web", "claude-code", "antigravity-app") and p.config.fetch_models:
                 async def again(pid=pid):
                     try:
                         await self.refresh_models(pid)
@@ -922,6 +937,8 @@ class Engine:
                 self.set_goal(sid, args, autopilot=self.settings().get("goals", {}).get("autopilot", True))
                 text, command = f"Work toward the goal of this thread:\n\n{args}", {"name": "goal", "args": args}
             elif name == "compact":
+                if self.on_antigravity_app(session):
+                    raise ValueError("Antigravity keeps this conversation and shortens it itself when it needs to")
                 if not self.on_claude_code(session):
                     await self.compact_now(sid)
                     return {"command": "compact"}
@@ -1058,8 +1075,13 @@ class Engine:
         try:  # a thread on the Claude plan: the user's own Claude Code does the work (engine/claudecode.py)
             from . import claudecode
 
-            if claudecode.is_claude_code(self.resolve_model(self.model_ref_for(session, self.agent_for(session)))[0]):
+            from . import agapp
+
+            provider = self.resolve_model(self.model_ref_for(session, self.agent_for(session)))[0]
+            if claudecode.is_claude_code(provider):
                 run = claudecode.ClaudeCodeRun(self, session)
+            elif agapp.is_antigravity_app(provider):  # the user's own Antigravity does the work (engine/agapp.py)
+                run = agapp.AntigravityRun(self, session)
         except Exception:  # no model yet: the ordinary run says so in its own words
             pass
         self.runs[session["id"]] = run
@@ -1076,6 +1098,13 @@ class Engine:
 
     def is_running(self, sid: str) -> bool:
         return sid in self.runs
+
+    def _antigravity_detached(self) -> bool:
+        """A thread Antigravity is still working on while AFH closes (its run let go of it a moment ago)."""
+        try:
+            return any((self._afh(sid).get("antigravity") or {}).get("running") for sid in self.store.unfinished_sessions(now_ms() - 24 * 3600 * 1000))
+        except Exception:
+            return False
 
     def keeps_running(self, sid: str) -> bool:
         """A run that closing AFH does not stop (Claude Code with its keeper): an update need not wait for it."""
@@ -1427,8 +1456,11 @@ class Engine:
             agent = self.agent_for(session)
             from . import claudecode
 
-            if claudecode.is_claude_code(self.resolve_model(self.model_ref_for(session, agent))[0]):
-                raise RuntimeError("named from the first words: a title is not worth a turn of the user's Claude plan")
+            from . import agapp
+
+            provider = self.resolve_model(self.model_ref_for(session, agent))[0]
+            if claudecode.is_claude_code(provider) or agapp.is_antigravity_app(provider):
+                raise RuntimeError("named from the first words: a title is not worth a turn of the user's own plan")
             title = await self._complete(self.model_ref_for(session, agent), "You name conversations. Reply with only a title of 3 to 6 words, plain text, no quotes, no trailing period.",
                                          f"Title this request:\n\n{first.get('text', '')[:1500]}", 40)
             title = title.splitlines()[0].strip().strip('"').strip("'").rstrip(".")[:80] if title else ""
@@ -1691,6 +1723,15 @@ class Engine:
         text = (out or b"").decode("utf-8", "replace")[-SHELL_OUTPUT:]
         return self.store.add_message(sid, {"type": "shell", "command": command, "output": text, "exitCode": code})
 
+    def on_antigravity_app(self, session: dict) -> bool:
+        """The thread runs on the user's own Antigravity app (engine/agapp.py)."""
+        from . import agapp
+
+        try:
+            return agapp.is_antigravity_app(self.resolve_model(self.model_ref_for(session, self.agent_for(session)))[0])
+        except Exception:
+            return False
+
     def on_claude_code(self, session: dict) -> bool:
         """The thread runs on the user's own Claude Code (engine/claudecode.py)."""
         from . import claudecode
@@ -1706,6 +1747,8 @@ class Engine:
             raise KeyError(sid)
         if self.is_running(sid):
             raise ValueError("Wait for the thread to finish (or stop it) before compacting")
+        if self.on_antigravity_app(session):
+            raise ValueError("Antigravity keeps this conversation and shortens it itself when it needs to")
         if self.on_claude_code(session):
             # Claude Code keeps the conversation in its own session and compacts it itself (on its own when it nears the
             # window, or when told with /compact). A summary written here would change nothing it reads, and would

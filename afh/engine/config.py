@@ -296,7 +296,7 @@ def _model(d: dict) -> ModelInfo:
 
 
 OVERRIDABLE = ("name", "context", "output", "variants", "input", "reasoning")
-SELF_DESCRIBING = {"chatgpt", "chatgpt-plan", "antigravity", "kilo", "claude-code"}  # providers whose model list carries context, effort levels and inputs
+SELF_DESCRIBING = {"chatgpt", "chatgpt-plan", "antigravity", "kilo", "claude-code", "antigravity-app"}  # providers whose model list carries context, effort levels and inputs
 
 
 def _keyless_free(p: dict, catalog: str | None) -> bool:
@@ -385,7 +385,7 @@ def _configs(account: str = "", only: str = "", all_: bool = False) -> list[Prov
         base = render_url(p.get("base_url", ""), p.get("params"))  # ${VAR} parts come from the setup fields or the environment
         key = src.get("api_key") or env_key(p.get("catalog"))
         out.append(ProviderConfig(id=pid, name=p.get("name") or pid, kind=p.get("kind", "openai"), base_url=base, api_key=key,
-                                  headers=dict(p.get("headers") or {}), models=models_of(p, pid), fetch_models=p.get("fetch_models", True) or p.get("kind") == "claude-code",
+                                  headers=dict(p.get("headers") or {}), models=models_of(p, pid), fetch_models=p.get("fetch_models", True) or p.get("kind") in ("claude-code", "antigravity-app"),
                                   extra=dict(p.get("extra") or {}), auth=dict(src.get("auth") or {}), account_id=acc["id"] if acc else "",
                                   account_label=account_label(acc) if acc else ""))
     return out

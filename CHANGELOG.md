@@ -2,6 +2,27 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.78.0 (2026-12-12)
+
+**Your Google AI plan through Antigravity**
+
+- **Antigravity app.** A new sign-in, next to the Claude subscription: AFH runs Google's own Antigravity on this computer for a thread, so the thread uses the models and quota of your Google AI plan. You sign in in Antigravity's own window, on Google's own page; AFH never sees, keeps or passes on that sign-in. Settings → Providers → Add → Antigravity app checks that Antigravity is installed and signed in, opens its window when it is not, and adds its models to the picker.
+- **One model, its effort levels.** Antigravity lists the same model several times, once per effort. AFH shows it once, with its levels in the effort step of the picker, and sends the one you pick.
+- **Everything shows as an AFH thread.** Its thinking, its replies, the files it reads and writes (with their diffs and Undo), the commands it runs and their output come in live, as AFH's own cards. Stop stops Antigravity too. Notes you send mid-run go to it. Rafiq's own chat never runs on it.
+- **It asks you here.** With Antigravity's window open, Antigravity asks before each command, and the question comes to the thread like AFH's own, under the thread's rules: Ask, Auto, Full access. With the window closed, Antigravity acts under its own permission setting, and the thread says so once.
+- **Closing AFH doesn't stop it.** Antigravity's service runs as a program of its own. When AFH starts again, a thread that was running picks up what it did meanwhile. When nothing runs on it, AFH closes its copy.
+- **Quota.** The provider's page shows what the plan has left, as Antigravity reports it, and the usage meter shows it too.
+- **On every device, each with its own.** Like the Claude subscription, each computer uses its own Antigravity and lists the models that one offers. A share code carries the settings only, never the sign-in.
+- **In the terminal app** the same sign-in is under Providers.
+- **Pictures and videos show in the chat.** When a reply links to a picture or a video (one made with Higgsfield, say) or names a file it saved, the picture now shows under the reply and the video plays right there, instead of a bare link. Click a picture to see it large. AFH keeps a copy of a linked one, so it stays in the thread after the link runs out.
+
+## Phone app 3.2.0 (2026-12-12)
+
+**Antigravity on your computer, from the phone**
+
+- **Pictures under replies.** A picture a reply links to shows under it; a video gets a button that plays it.
+- **Providers → Antigravity app** lists your computers: whether Antigravity is installed and signed in there, a button that opens its window there to sign in, and what the plan has left. Once it is on, its models are in the model list of that computer's threads.
+
 ## 1.77.4 (2026-12-12)
 
 **Claude Code keeps working when AFH closes, and your Claude subscription is on every device**

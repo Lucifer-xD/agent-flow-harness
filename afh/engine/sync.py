@@ -48,7 +48,7 @@ log = logging.getLogger("afh.sync")
 DEVICE_ONLY = ("chatgpt-plan",)  # one sign-in per machine: a copied refresh token would end both
 # The Claude subscription travels (1.77.4): it holds no sign-in, only "use the Claude Code on this computer". Each device
 # runs its own Claude Code, signed in there, and lists the models that one offers; one without it lists none.
-OWN_LIST = ("claude-code",)  # kinds whose model list is each device's own: never sent, never taken from the set
+OWN_LIST = ("claude-code", "antigravity-app")  # kinds whose model list is each device's own: never sent, never taken from the set
 
 
 def _own_list(p: dict) -> bool:

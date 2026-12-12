@@ -1427,6 +1427,11 @@ body.resizing-drawer .workbench, body.resizing-drawer .app { transition: none !i
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .file-chip.img-chip { padding-left: 4px; }
 .chip-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; cursor: zoom-in; flex: none; }
+.md-media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.md-media .md-img, .md-media .md-video { max-width: min(100%, 520px); max-height: 420px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-2, rgba(127,127,127,.08)); }
+.md-media.many .md-img, .md-media.many .md-video { max-width: min(100%, 300px); max-height: 260px; }
+.md-media .md-img, .md .md-img { cursor: zoom-in; object-fit: contain; }
+.md img.md-img { max-width: min(100%, 520px); max-height: 420px; border-radius: 12px; }
 .msg-img { max-width: 220px; max-height: 160px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; object-fit: cover; }
 .bubble .att { display: flex; flex-wrap: wrap; gap: 6px; }
 #btn-mic.rec { color: #fff; background: var(--bad); animation: mic-pulse 1.2s ease-in-out infinite; }

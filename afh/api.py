@@ -468,6 +468,85 @@ async def upload(request: Request):
     return {"path": str(path), "name": name, "size": len(data)}
 
 
+MEDIA_TYPES = {**IMAGE_TYPES, ".avif": "image/avif", ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
+
+
+MEDIA_CACHE_LIMIT = 300_000_000
+
+
+async def _cached_media(url: str) -> Path:
+    """A picture or video a reply links to, kept once it has been seen: links from image and video services often
+    stop working after a while (signed for an hour or a day), and the chat should keep showing what was made."""
+    import hashlib
+    import ipaddress
+    import time
+    from urllib.parse import urlsplit
+
+    import httpx
+
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not host or host == "localhost" or host.endswith(".local"):
+        raise KeyError(url)
+    try:
+        if not ipaddress.ip_address(host).is_global:
+            raise KeyError(url)
+    except ValueError:
+        pass  # a name, not an address
+    ext = (re.search(r"\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)$", parts.path, re.I) or [None, None])[1]
+    if not ext:
+        raise KeyError(url)
+    folder = store.AFH_DIR / "media-cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    f = folder / f"{hashlib.sha256(url.encode()).hexdigest()[:32]}.{ext.lower()}"
+    if f.is_file():
+        return f
+    cutoff = time.time() - 60 * 86400  # kept two months after it was fetched
+    for old in folder.iterdir():
+        try:
+            if old.stat().st_mtime < cutoff:
+                old.unlink()
+        except OSError:
+            pass
+    part = f.with_suffix(f.suffix + ".part")
+    got = 0
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(20, read=120)) as client:
+            async with client.stream("GET", url) as r:
+                kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
+                if r.status_code != 200 or not kind.startswith(("image/", "video/")) or kind == "image/svg+xml":
+                    raise KeyError(url)
+                with open(part, "wb") as out:
+                    async for chunk in r.aiter_bytes():
+                        got += len(chunk)
+                        if got > MEDIA_CACHE_LIMIT:
+                            raise KeyError(url)
+                        out.write(chunk)
+        part.replace(f)
+    except httpx.HTTPError:
+        raise KeyError(url) from None
+    finally:
+        part.unlink(missing_ok=True)
+    return f
+
+
+@app.get("/api/media")
+async def media(path: str = "", dir: str = "", url: str = ""):
+    """A picture or video a reply names by its path (absolute, or inside the thread's folder) or links to, shown in
+    the chat."""
+    if url:
+        f = await _cached_media(url)
+        return FileResponse(f, media_type=MEDIA_TYPES.get(f.suffix.lower(), "application/octet-stream"),
+                            headers={"Cache-Control": "max-age=86400", "Content-Security-Policy": "default-src 'none'"})
+    p = Path(path).expanduser()
+    if not p.is_absolute() and dir:
+        p = Path(dir) / p
+    mime = MEDIA_TYPES.get(p.suffix.lower())
+    if not mime or not p.is_file():
+        raise KeyError(path)
+    return FileResponse(p, media_type=mime, headers={"Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'none'"})
+
+
 @app.get("/api/image")
 def image(path: str):
     """An image file for attachment thumbnails."""
@@ -1907,6 +1986,60 @@ async def claude_code_connect():
         log.info("claude code models: %s", err)
     engine.publish({"type": "model.updated", "data": {}})
     return {"ok": True, "id": claudecode.PROVIDER_ID, "plan": st.get("plan") or ""}
+
+
+# ---- Google AI plan: the user's own Antigravity app (engine/agapp.py) ----------------------------------
+# AFH never handles the Google sign-in: the user signs in inside Antigravity's own window; AFH asks its service.
+
+
+@app.get("/api/antigravity-app/status")
+async def antigravity_app_status():
+    from .engine import agapp, config as provcfg
+
+    st = await agapp.status()
+    st["connected"] = agapp.PROVIDER_ID in (provcfg.load().get("providers") or {})
+    st["quotaLine"] = agapp.quota_line(st.get("quota") or {})
+    return st
+
+
+@app.post("/api/antigravity-app/open")
+async def antigravity_app_open():
+    """Antigravity's own window: the user signs in there, on Google's own page."""
+    from .engine import agapp
+
+    if not agapp.service_command():
+        return {"window": False, "download": agapp.DOWNLOAD}
+    if not any(isinstance(r, agapp.AntigravityRun) for r in engine.runs.values()):
+        agapp.stop_service()  # AFH's own copy is started again after the sign-in, and reads it
+    return {"window": agapp.open_app(), "download": agapp.DOWNLOAD}
+
+
+@app.post("/api/antigravity-app/connect")
+async def antigravity_app_connect():
+    """Add the plan's models to AFH once Antigravity is installed and signed in. Nothing secret is kept: the provider
+    only says "the user's own Antigravity runs these"."""
+    from .engine import agapp, config as provcfg
+    from .engine.providers.catalog import entries
+
+    st = await agapp.status()
+    if not st.get("installed"):
+        raise ValueError("Antigravity is not installed on this computer yet")
+    if not st.get("signedIn"):
+        raise ValueError("Antigravity is not signed in yet. Sign in in its window first")
+    cat = entries()[agapp.PROVIDER_ID]
+    base = {"name": cat["name"], "kind": cat["kind"], "base_url": "", "headers": {}, "extra": {}, "fetch_models": True,
+            "catalog": agapp.PROVIDER_ID, "enabled": True}
+    if not provcfg.accounts(agapp.PROVIDER_ID):
+        provcfg.add_account(agapp.PROVIDER_ID, {"auth": {"type": "antigravity-app", "via": "antigravity-app"}}, base,
+                            label="Google AI plan", activate=True)
+    provcfg.upsert(agapp.PROVIDER_ID, {"fetch_models": True})
+    engine.reload_providers()
+    try:
+        await engine.refresh_models(agapp.PROVIDER_ID)
+    except Exception as err:
+        log.info("antigravity models: %s", err)
+    engine.publish({"type": "model.updated", "data": {}})
+    return {"ok": True, "id": agapp.PROVIDER_ID, "models": st.get("models") or 0}
 
 
 @app.post("/api/chatgpt-web/connect")

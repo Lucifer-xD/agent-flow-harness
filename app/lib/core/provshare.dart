@@ -147,8 +147,8 @@ Future<List<Map<String, dynamic>>> computerProviders(Pc pc) async {
   final got = await pc.get('/api/providers');
   return [
     for (final x in ((got as Map?)?['configured'] as List? ?? const []))
-      // the Claude subscription is Claude Code signed in on that computer: it works there (and from here on its threads), never moves
-      if (x is Map && x['enabled'] != false && x['kind'] != 'claude-code' && x['id'] != 'claude-code') Map<String, dynamic>.from(x),
+      // the Claude subscription and the Antigravity app are programs signed in on that computer: they work there (and from here on its threads), never move
+      if (x is Map && x['enabled'] != false && !const {'claude-code', 'antigravity-app'}.contains(x['kind']) && !const {'claude-code', 'antigravity-app'}.contains(x['id'])) Map<String, dynamic>.from(x),
   ];
 }
 

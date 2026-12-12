@@ -2089,4 +2089,19 @@ const Map<String, String> ar = {
   "Folder gone": "المجلد غير موجود",
   "Import {} sessions": "إحضار {} جلسات",
   "Import": "إحضار",
+  // the Antigravity app (screens/antigravity_app.dart)
+  "Antigravity app": "تطبيق Antigravity",
+  "Your Google AI plan through Antigravity, on one of your computers": "باقة Google AI الخاصة بك عن طريق Antigravity على أحد أجهزتك",
+  "Your Google AI plan, through Google's own Antigravity on one of your computers.": "باقة Google AI الخاصة بك عن طريق برنامج Antigravity الرسمي من Google على أحد أجهزتك.",
+  "Antigravity can't run on a phone. It runs on a computer with AFH, signed in there with your own Google account. Then its models show in the model list of that computer's threads here.": "Antigravity لا يعمل على الهاتف. يعمل على جهاز عليه AFH، وتسجّل الدخول فيه بحساب Google الخاص بك. بعدها تظهر نماذجه في قائمة النماذج لمحادثات ذلك الجهاز هنا.",
+  "Install AFH on your computer and sign in with the same AFH account.": "ثبّت AFH على جهازك وسجّل الدخول بنفس حساب AFH.",
+  "This AFH is too old for Antigravity. Update it first.": "نسخة AFH هذه قديمة على Antigravity. حدّثها أولًا.",
+  "Antigravity is not installed there. Get it on that computer from Google's own page.": "Antigravity غير مثبّت هناك. نزّله على ذلك الجهاز من صفحة Google الرسمية.",
+  "Copy link": "انسخ الرابط",
+  "Antigravity's window opened on {}. Sign in there with your own Google account.": "فُتحت نافذة Antigravity على {}. سجّل الدخول هناك بحساب Google الخاص بك.",
+  "Couldn't open Antigravity on {}. Open it there yourself.": "تعذّر فتح Antigravity على {}. افتحه هناك بنفسك.",
+  "Antigravity is ready on {}. Pick it in the model list of that computer's threads.": "Antigravity جاهز على {}. اختره من قائمة النماذج في محادثات ذلك الجهاز.",
+  "Open Antigravity there": "افتح Antigravity هناك",
+  // pictures and videos under a reply (ui/md.dart)
+  "Play the video": "شغّل الفيديو",
 };

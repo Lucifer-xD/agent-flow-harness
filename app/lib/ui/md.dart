@@ -150,9 +150,73 @@ class _MdState extends State<Md> {
         checkbox: T.body.copyWith(color: p.accent),
       ),
     );
-    return Directionality(
+    final aligned = Directionality(
       textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       child: Align(alignment: rtl ? Alignment.topRight : Alignment.topLeft, child: body),
+    );
+    final media = widget.live ? const <String>[] : _mediaLinks(b);
+    if (media.isEmpty) return aligned;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [aligned, for (final u in media) Padding(padding: const EdgeInsets.only(top: 10), child: _MediaLink(u))],
+    );
+  }
+
+  // A picture or video a reply links to is shown under the text, as in a chat app.
+  static final _link = RegExp(r'https://[^\s<>()\]"]+?\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)(\?[^\s<>()\]"]*)?(?=$|[\s<>()\]"])', caseSensitive: false);
+
+  static List<String> _mediaLinks(String b) {
+    final out = <String>[];
+    for (final m in _link.allMatches(b)) {
+      final u = m.group(0)!;
+      if (b.contains('![') && b.contains('($u')) continue; // already a picture in the markdown
+      if (!out.contains(u) && out.length < 6) out.add(u);
+    }
+    return out;
+  }
+}
+
+class _MediaLink extends StatelessWidget {
+  const _MediaLink(this.url);
+  final String url;
+  static final _video = RegExp(r'\.(mp4|m4v|webm|mov)(\?|$)', caseSensitive: false);
+
+  void _open() => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    if (_video.hasMatch(url)) {
+      return Material(
+        color: p.card,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _open,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Icon(LucideIcons.circlePlay, size: 22, color: p.accent),
+              const SizedBox(width: 10),
+              Expanded(child: Text(t('Play the video'), style: T.body.copyWith(color: p.text))),
+              Icon(LucideIcons.externalLink, size: 16, color: p.text3),
+            ]),
+          ),
+        ),
+      );
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: GestureDetector(
+        onTap: _open,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 360),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Image.network(url, fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox()),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -213,13 +213,24 @@ async def _copilot(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
     return {"windows": windows, "plan": data.get("copilot_plan") or ""}
 
 
-_FAMILIES = (("claude", "Claude"), ("flash", "Gemini Flash"), ("gemini", "Gemini Pro"), ("gpt-oss", "GPT-OSS"))
+_FAMILIES = (("claude", "Claude"), ("flash", "Gemini Flash"), ("hydrogen", "Gemini Hydrogen"), ("gemini", "Gemini Pro"), ("gpt-oss", "GPT-OSS"))
 
 
 async def _antigravity(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
     from .providers.antigravity import AntigravityProvider
 
-    data = await AntigravityProvider(config).available()
+    return _quota_windows(await AntigravityProvider(config).available())
+
+
+async def _antigravity_app(config: ProviderConfig, client: httpx.AsyncClient) -> dict:
+    """The same quota, as the user's own Antigravity app reports it (engine/agapp.py)."""
+    from . import agapp
+
+    svc = await agapp.service(start=True)
+    return _quota_windows((await svc.call(agapp.LS, "GetAvailableModels")).get("response") or {})
+
+
+def _quota_windows(data: dict) -> dict:
     groups: dict[str, dict] = {}
     for mid, m in (data.get("models") or {}).items():
         q = (m or {}).get("quotaInfo") if isinstance(m, dict) else None
@@ -362,6 +373,8 @@ def live_source(config: ProviderConfig):
     kind = (config.auth or {}).get("type")
     if kind == "claude-code" or config.kind == "claude-code":
         return _claude_code
+    if kind == "antigravity-app" or config.kind == "antigravity-app":
+        return _antigravity_app
     if kind == "chatgpt":
         return _chatgpt
     if kind == "chatgpt-web":

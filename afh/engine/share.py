@@ -74,7 +74,9 @@ def bundle(pid: str, include_secrets: bool = True, default_model: dict | None = 
         raise ShareRisk(CLAUDE_RISK)
     entry = {k: copy.deepcopy(v) for k, v in p.items() if k not in LOCAL_ONLY}
     entry["id"] = pid
-    if claude:
+    # Antigravity signed in on this computer is the same: the other AFH uses its own Antigravity
+    bridged = claude or p.get("kind") == "antigravity-app" or pid == "antigravity-app"
+    if bridged:
         # Claude Code signed in on this computer: AFH holds no Claude sign-in to give, so the code carries the settings
         # (models shown, effort levels, the tool-server switch) and the other AFH connects its own Claude Code
         for k in ("accounts", "active", *SECRET_FIELDS):
@@ -84,7 +86,7 @@ def bundle(pid: str, include_secrets: bool = True, default_model: dict | None = 
         for k in SECRET_FIELDS:
             entry.pop(k, None)
         entry["headers"] = {k: v for k, v in (entry.get("headers") or {}).items() if not SECRET_HEADER.search(str(k))}
-    out: dict[str, Any] = {"format": FORMAT, "version": VERSION, "app": __version__, "made": int(time.time()), "secrets": bool(include_secrets) and not claude, "provider": entry}  # a Claude plan's sign-in never travels
+    out: dict[str, Any] = {"format": FORMAT, "version": VERSION, "app": __version__, "made": int(time.time()), "secrets": bool(include_secrets) and not bridged, "provider": entry}  # a Claude plan's or Antigravity's sign-in never travels
     if default_model and default_model.get("providerID") == pid and default_model.get("id"):
         out["defaultModel"] = {k: default_model[k] for k in ("id", "variant") if default_model.get(k)}
     return out

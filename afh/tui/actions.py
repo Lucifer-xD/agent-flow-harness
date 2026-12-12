@@ -25,6 +25,8 @@ from .panels import all_done
 from .widgets import bar, diff_content
 
 SIGN_INS = [
+    {"method": "antigravity-app", "provider": "antigravity-app", "name": "Antigravity app", "custom": True,
+     "sub": "Your Google AI plan through Google's own Antigravity on this computer; you sign in in Antigravity's window"},
     {"method": "claude-code", "provider": "claude-code", "name": "Claude subscription", "custom": True,
      "sub": "Your Pro or Max plan through the official Claude Code on this computer; you sign in in Claude Code's own window"},
     {"method": "chatgpt", "provider": "chatgpt", "name": "ChatGPT (Codex)", "sub": "Use your Plus, Pro or Team plan, no API key"},
@@ -428,7 +430,8 @@ class Actions:
         if x.get("warning") and not await self.push_screen_wait(Confirm(f"Sign in to {x['name']}?", x["warning"], "I understand, sign in", danger=True)):
             return
         if x.get("custom"):
-            await {"gemini-web": self.connect_gemini_web, "muse-web": self.connect_muse_web, "claude-code": self.connect_claude_code}.get(x["method"], self.connect_chatgpt_web)()
+            await {"gemini-web": self.connect_gemini_web, "muse-web": self.connect_muse_web, "claude-code": self.connect_claude_code,
+                   "antigravity-app": self.connect_antigravity_app}.get(x["method"], self.connect_chatgpt_web)()
             return
         login = await self.api("POST", "/api/auth/login", {"method": x["method"], "another": another})
         if login.get("url"):
@@ -492,6 +495,44 @@ class Actions:
         while not task.done():
             await asyncio.sleep(3)
             st = await self.get("/api/claude-code/status")
+            if ok(st):
+                waiting.dismiss(None)
+                await task
+                return st
+        return None
+
+    async def connect_antigravity_app(self) -> None:
+        """Google's own Antigravity, signed in by the user in its own window. AFH only asks whether it is installed
+        and signed in, then adds the plan's models."""
+        st = await self.get("/api/antigravity-app/status")
+        if not st.get("installed"):
+            webbrowser.open("https://antigravity.google/download")
+            st = await self.wait_antigravity(lambda s: s.get("installed"), "Get Antigravity",
+                                             "Download Antigravity from Google's own page (it just opened in your browser) and install it. AFH continues on its own.\n\n"
+                                             "    https://antigravity.google/download")
+            if not st:
+                return
+        if not st.get("signedIn"):
+            out = await self.api("POST", "/api/antigravity-app/open", {})
+            body = ("Sign in in Antigravity's window with your Google account. AFH continues on its own."
+                    if out.get("window") else "Open Antigravity yourself and sign in there. AFH continues on its own.")
+            st = await self.wait_antigravity(lambda s: s.get("signedIn"), "Sign in to Antigravity", body)
+            if not st:
+                return
+        out = await self.api("POST", "/api/antigravity-app/connect", {})
+        if out.get("ok"):
+            self.say("Antigravity connected. Pick an Antigravity model for a thread", 5)
+            await self.load_catalog()
+            self.draw_status()
+        else:
+            self.fail(out.get("error") or "Couldn't connect")
+
+    async def wait_antigravity(self, ok, title: str, body: str):
+        waiting = Viewer(title, body + "\n\nAFH never sees your Google sign-in; Google's own terms apply to your account.", hint="Esc cancels")
+        task = asyncio.ensure_future(self.push_screen_wait(waiting))
+        while not task.done():
+            await asyncio.sleep(3)
+            st = await self.get("/api/antigravity-app/status")
             if ok(st):
                 waiting.dismiss(None)
                 await task

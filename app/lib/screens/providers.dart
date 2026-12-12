@@ -20,6 +20,7 @@ import '../core/sync.dart';
 import '../ui/badge.dart';
 import '../ui/zero.dart';
 import 'account.dart';
+import 'antigravity_app.dart';
 import 'chatgpt_signin.dart';
 import 'claude_code.dart';
 import 'rafiq.dart' show rafiqAccent;
@@ -112,6 +113,14 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                     lead: const LogoBox('anthropic', name: 'Claude'),
                     arrow: true,
                     onTap: () => go(context, const ClaudeCodeScreen()),
+                  ),
+                  Tile(
+                    t('Antigravity app'),
+                    sub: t('Your Google AI plan through Antigravity, on one of your computers'),
+                    subMax: 2,
+                    lead: const LogoBox('antigravity', name: 'Antigravity'),
+                    arrow: true,
+                    onTap: () => go(context, const AntigravityAppScreen()),
                   ),
                 ],
               ),

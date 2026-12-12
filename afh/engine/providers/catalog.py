@@ -135,6 +135,13 @@ KNOWN: dict[str, dict] = {
         "env": [], "docs": "https://code.claude.com/docs/en/legal-and-compliance",
         "extra": {}, "login": "claude-code", "login_only": True, "needs_key": False, "fetch_models": True,
     },
+    # Your Google AI plan through the official Antigravity app on this computer (engine/agapp.py): AFH talks to the
+    # user's own Antigravity, signed in by the user in Antigravity's own window. No key, no token in AFH.
+    "antigravity-app": {
+        "name": "Antigravity app", "kind": "antigravity-app", "base_url": "",
+        "env": [], "docs": "https://antigravity.google",
+        "extra": {}, "login": "antigravity-app", "login_only": True, "needs_key": False, "fetch_models": True,
+    },
     "github-copilot": {
         "name": "GitHub Copilot", "kind": "openai", "base_url": "https://api.githubcopilot.com",
         "env": [], "docs": "https://docs.github.com/en/copilot", "extra": {"max_tokens_param": "max_tokens"},
@@ -605,6 +612,10 @@ def make_provider(config: ProviderConfig, transport: httpx.AsyncBaseTransport | 
         from afh.engine.claudecode import ClaudeCodeProvider
 
         return ClaudeCodeProvider(config)
+    if config.kind == "antigravity-app":
+        from afh.engine.agapp import AntigravityAppProvider
+
+        return AntigravityAppProvider(config)
     if config.kind == "anthropic":
         return AnthropicProvider(config, transport=transport)
     if config.kind == "gemini":

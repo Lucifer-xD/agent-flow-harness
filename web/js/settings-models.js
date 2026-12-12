@@ -11,6 +11,7 @@ const field = (label, input, help) => el("div.field", el("label", label), input,
 
 export const SIGN_INS = [
   { method: "claude-code", provider: "claude-code", name: "Claude subscription", sub: "Your Pro or Max plan through the official Claude Code on this computer. You sign in in Claude Code's own window; AFH never sees the sign-in", icon: "sparkle", custom: true },
+  { method: "antigravity-app", provider: "antigravity-app", name: "Antigravity app", sub: "Your Google AI plan through Google's own Antigravity on this computer. You sign in in Antigravity's window; AFH never sees the sign-in", icon: "sparkle", custom: true },
   { method: "chatgpt-plan", provider: "chatgpt-plan", name: "ChatGPT plan (official)", sub: "OpenAI's own sign-in for apps like AFH: your Go, Plus, Pro or Business plan pays. Best for Rafiq", icon: "sparkle", site: "OpenAI" },
   { method: "chatgpt", provider: "chatgpt", name: "ChatGPT (Codex)", sub: "Use your Plus, Pro or Team plan — no API key", icon: "sparkle", alt: "chatgpt-device" },
   { method: "chatgpt-web", provider: "chatgpt-chat", name: "ChatGPT (chat)", sub: "The real GPT-6 family (Astra, Sol, Terra…) from your browser login — uses your ChatGPT plan, not your Codex credits", icon: "sparkle", custom: true },
@@ -97,6 +98,7 @@ export async function signIn(method, { onDone, another = false, via = "/api/auth
 /** A sign-in that reads the browser's login (ChatGPT (chat), Gemini (web)). */
 export function connectBrowserLogin(method, onDone) {
   if (method === "claude-code") return connectClaudeCode(onDone);
+  if (method === "antigravity-app") return connectAntigravityApp(onDone);
   if (method === "muse-web") return connectMuseWeb(onDone);
   return method === "gemini-web" ? connectGeminiWeb(onDone) : connectChatGPTWeb(onDone);
 }
@@ -191,6 +193,94 @@ export function connectClaudeCode(onDone) {
       toast("Claude subscription connected. Pick a Claude model for a thread", "ok");
       dlg.close();
       onDone?.({ providerID: "claude-code" });
+    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
+  }
+  check(false);
+}
+
+/** Antigravity app: Google's own Antigravity on this computer, signed in by the user in its own window. AFH runs
+ *  Antigravity's agent for a thread and shows every step; the sign-in never passes through AFH. */
+export function connectAntigravityApp(onDone) {
+  const steps = el("div.cc-steps");
+  const status = el("div.signin-status");
+  const main = el("button.btn.primary", { hidden: true });
+  let timer = null;
+  let closed = false;
+  const dlg = modal(el("div.m-body.signin", { style: { padding: "24px" } },
+    el("h2", "Connect Antigravity"),
+    el("p.lead", "AFH runs Google's own Antigravity on this computer for your threads, and shows everything it writes, reads, runs and asks "
+      + "right in the thread. You sign in in Antigravity's own window on Google's own page: AFH never sees, keeps or passes on your sign-in, "
+      + "and every message counts against your own Google AI plan. Other computers connect their own Antigravity."),
+    steps, status,
+    el("p.help", { style: { marginTop: "12px" } }, "Google's own terms apply to your account. AFH does not change Antigravity, its files or its settings. "
+      + "With Antigravity's window open it asks you here before each command; with the window closed it follows its own permission setting."),
+    el("div.actions", el("span", { style: { flex: 1 } }), el("button.btn.ghost", { on: { click: () => dlg.close() } }, "Close"), main)),
+  { small: true, onClose: () => { closed = true; clearTimeout(timer); } });
+
+  const step = (n, title, done, help) => el(`div.cc-step${done ? ".done" : ""}`,
+    el("span.cc-num", done ? ico("check") : String(n)), el("div", el("b", title), help ? el("div.help", help) : null));
+
+  const draw = (st) => {
+    const installed = !!st.installed;
+    const signed = installed && !!st.signedIn;
+    steps.replaceChildren(
+      step(1, installed ? `Antigravity ${st.version || ""} is installed`.trim() : "Get Antigravity", installed,
+        installed ? null : "Download it from Google's own page, install it, then come back."),
+      step(2, signed ? "Signed in" : "Sign in to Antigravity", signed,
+        signed ? (st.quotaLine || null) : "Antigravity's window opens. Sign in there with your Google account, then close it or leave it open."),
+      step(3, st.connected ? "Connected: the Antigravity models are in the model picker" : "Add the Antigravity models to AFH", !!st.connected && signed));
+    main.hidden = false;
+    main.disabled = false;
+    if (!installed) { main.replaceChildren(ico("external"), "Get Antigravity"); main.onclick = download; }
+    else if (!signed) { main.replaceChildren(ico("external"), "Open Antigravity"); main.onclick = openApp; }
+    else if (!st.connected) { main.replaceChildren(ico("check"), "Connect"); main.onclick = connect; }
+    else { main.replaceChildren(ico("check"), "Done"); main.onclick = () => dlg.close(); }
+  };
+
+  const check = async (quiet) => {
+    if (!quiet) status.replaceChildren(el("span.spinner"), " Checking Antigravity…");
+    try {
+      const st = await api.get("/api/antigravity-app/status");
+      if (closed) return null;
+      draw(st);
+      status.replaceChildren();
+      return st;
+    } catch (e) {
+      status.replaceChildren(el("span.err-text", e.message));
+      return null;
+    }
+  };
+  const waitFor = (ok, label) => {
+    status.replaceChildren(el("span.spinner"), ` ${label}`);
+    const tick = async () => {
+      const st = await check(true);
+      if (closed) return;
+      if (st && ok(st)) { if (st.signedIn && !st.connected) connect(); return; }
+      status.replaceChildren(el("span.spinner"), ` ${label}`);
+      timer = setTimeout(tick, 3000);
+    };
+    timer = setTimeout(tick, 3000);
+  };
+  function download() {
+    window.open("https://antigravity.google/download", "_blank", "noopener");
+    waitFor((st) => st.installed, "Waiting for Antigravity to be installed…");
+  }
+  async function openApp() {
+    main.disabled = true;
+    try {
+      const r = await api.post("/api/antigravity-app/open");
+      if (r.window) waitFor((st) => st.signedIn, "Sign in in Antigravity's window. AFH continues on its own…");
+      else { status.replaceChildren(el("span.err-text", "Couldn't open Antigravity. Open it yourself, sign in, then press the button again.")); main.disabled = false; }
+    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
+  }
+  async function connect() {
+    main.disabled = true;
+    status.replaceChildren(el("span.spinner"), " Adding the Antigravity models…");
+    try {
+      await api.post("/api/antigravity-app/connect");
+      toast("Antigravity connected. Pick an Antigravity model for a thread", "ok");
+      dlg.close();
+      onDone?.({ providerID: "antigravity-app" });
     } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
   }
   check(false);
@@ -658,7 +748,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
 
   function accountsTab(p) {
     const wrap = el("div");
-    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web", "muse-web", "claude-code"].includes(p.login) ? p.login : null;
+    const signInMethod = p.login && !["openrouter", "poe", "digitalocean", "chatgpt-web", "gemini-web", "muse-web", "claude-code", "antigravity-app"].includes(p.login) ? p.login : null;
     const known = data.catalog.find((c) => c.id === p.catalog);
     const takesKey = !p.login || (known && known.needsKey !== false && known.login !== p.login) || p.accounts?.some((a) => a.kind === "key");
     const n = p.accounts?.length || 0;
@@ -853,11 +943,29 @@ export async function modelsPane(pane, ctx, opts = {}) {
     return card;
   }
 
+  /** Antigravity on this computer: its version, the sign-in, the plan's quota, and opening its window. */
+  function antigravityCard(p) {
+    const head = el("p", "Asking Antigravity…");
+    const quota = el("span.help");
+    const card = el("div.card",
+      el("div.card-head", el("div", el("h3", "Antigravity on this computer"), head)),
+      row("Quota left", "What your Google AI plan has left for these models, as Antigravity reports it.", quota),
+      row("Open Antigravity", "Sign in again there, or keep it open so it asks you here before each command.", el("button.btn.sm", { type: "button", on: { click: () => connectBrowserLogin("antigravity-app", afterSignIn) } }, ico("external"), "Open")));
+    api.get("/api/antigravity-app/status").then((st) => {
+      head.textContent = st.signedIn ? ["Signed in", st.version ? `Antigravity ${st.version}` : "", st.window ? "window open: it asks you here first" : "window closed"].filter(Boolean).join(" · ")
+        : st.installed ? "Installed, not signed in. Open Antigravity to sign in." : "Antigravity is not installed on this computer.";
+      quota.textContent = st.quotaLine || "—";
+    }).catch(() => { head.textContent = "Couldn't ask Antigravity."; });
+    return card;
+  }
+
   function connectionTab(p) {
     const wrap = el("div");
     const signedIn = p.signedIn && p.login && p.login !== "openrouter";
     if (p.kind === "claude-code" || p.id === "claude-code") {
       wrap.append(claudeCodeCard(p));
+    } else if (p.kind === "antigravity-app" || p.id === "antigravity-app") {
+      wrap.append(antigravityCard(p));
     } else if (signedIn) {
       wrap.append(el("div.card",
         el("div.card-head", el("div", el("h3", "Sign-in"), el("p", p.account ? `Signed in as ${p.account}${(p.accounts?.length || 0) > 1 ? `, plus ${plural(p.accounts.length - 1, "more account")}` : ""}.` : "Signed in."))),
@@ -1062,11 +1170,13 @@ export async function modelsPane(pane, ctx, opts = {}) {
     // The Claude subscription: AFH has no Claude sign-in to give, and a plan is for one person, so the code carries
     // only the settings and is made only after the user has read what sharing an account can cost
     const claude = p.kind === "claude-code" || p.login === "claude-code" || p.id === "claude-code";
-    let secrets = n > 0 && !claude;
+    const bridged = claude || p.kind === "antigravity-app" || p.id === "antigravity-app";
+    let secrets = n > 0 && !bridged;
     let accepted = !claude;
     const pw = el("input.inp", { type: "password", placeholder: "No password", autocomplete: "new-password" });
     const accLine = el("span");
     const drawAcc = () => accLine.replaceChildren(claude ? "Never included: the other computer signs in to its own Claude Code"
+      : bridged ? "Never included: the other computer signs in to its own Antigravity"
       : n ? (secrets ? `${plural(n, "account")}, keys and sign-ins included` : `${plural(n, "account")} left out: they add their own`) : "No account: they add their own key");
     drawAcc();
     const warn = el("div.sh-warn", { hidden: !secrets }, ico("alert"),
@@ -1106,7 +1216,7 @@ export async function modelsPane(pane, ctx, opts = {}) {
         el("p.lead", "One code that adds this provider to another AFH exactly as you have it: the logo, the address, the models, the effort levels and every setting."))),
       what,
       risk,
-      n && !claude ? el("div.sh-opt", el("div", el("b", "Include keys and sign-ins"), el("span", "Off shares only the settings.")),
+      n && !bridged ? el("div.sh-opt", el("div", el("b", "Include keys and sign-ins"), el("span", "Off shares only the settings.")),
         toggle(secrets, (v) => { secrets = v; warn.hidden = !v; drawAcc(); reset(); })) : null,
       el("div.sh-opt", el("div", el("b", ico("lock"), "Password"), el("span", "Optional. They type it when they paste the code.")), pw),
       warn, result,

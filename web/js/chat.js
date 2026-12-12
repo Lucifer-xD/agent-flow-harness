@@ -1329,6 +1329,7 @@ export class ChatView {
       } else if (p.type === "text") {
         if (!p.text && !p.live) continue;
         const md = el("div.md", { html: p.live ? markdown(p.text) : markdownDone(p.text), dataset: { part: `text:${p.ordinal}` } });
+        if (!p.live) { const media = mediaStrip(md, this.thread?.session?.location?.directory || this.thread?.session?.directory || this.thread?.location?.directory); if (media) md.append(media); }
         if (p.live && p === lastText) md.lastElementChild ? md.lastElementChild.classList.add("caret") : md.classList.add("caret");
         add(md, "text");
       } else if (p.type === "tool") {
@@ -1993,6 +1994,50 @@ export function collectEdits(t) {
 }
 
 /** A full-size look at an image (browser screenshots, pasted images). */
+// Pictures and videos a reply points to (a link, a path of a file it made) are shown under it, as in a chat app.
+const MEDIA_EXT = /\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)(?=$|[?#])/i;
+const VIDEO_EXT = /\.(mp4|m4v|webm|mov)(?=$|[?#])/i;
+const LOCAL_MEDIA = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])?[^<>"|*?\n:]+\.(png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)$/i;
+
+function mediaStrip(md, dir) {
+  const found = [];
+  const add = (src, name) => { if (found.length < 8 && !found.some((f) => f.src === src)) found.push({ src, video: VIDEO_EXT.test(name) }); };
+  const local = (path) => api.url("/api/media", { path, dir: dir || "" });
+  for (const img of md.querySelectorAll("img")) { // ![...](a/path.png): the file on this computer
+    const src = img.getAttribute("src") || "";
+    if (src && !/^(https?:|data:|blob:)/i.test(src)) img.src = local(src.replace(/^file:\/\/\/?/i, ""));
+    img.classList.add("md-img");
+    img.addEventListener("click", () => viewImage(img.src));
+  }
+  for (const a of md.querySelectorAll("a[href]")) {
+    const href = a.getAttribute("href") || "";
+    if (/^https?:\/\//i.test(href) && MEDIA_EXT.test(href) && !md.querySelector(`img[src="${CSS.escape(href)}"]`)) add(/^https:/i.test(href) ? api.url("/api/media", { url: href }) : href, href);
+    else if (!/^[a-z]{2,}:/i.test(href)) {
+      let path = href;
+      try { path = decodeURI(href); } catch {}
+      if (LOCAL_MEDIA.test(path)) add(local(path), path);
+    }
+  }
+  // a full path written as plain text (C:\…\picture.png)
+  for (const m of (md.textContent || "").matchAll(/[A-Za-z]:\\[^\s<>"|*?]+\.(?:png|jpe?g|gif|webp|avif|mp4|m4v|webm|mov)\b/gi)) add(local(m[0]), m[0]);
+  for (const c of md.querySelectorAll("code")) {
+    if (c.closest("pre")) continue;
+    const t = c.textContent.trim();
+    if (LOCAL_MEDIA.test(t) && !/^[a-z]+:\/\//i.test(t)) add(local(t), t);
+  }
+  if (!found.length) return null;
+  return el(`div.md-media${found.length > 1 ? ".many" : ""}`, found.map(({ src, video }) => {
+    if (video) {
+      const v = el("video.md-video", { src, preload: "metadata", on: { error: () => v.remove() } });
+      v.controls = true;
+      v.playsInline = true;
+      return v;
+    }
+    const img = el("img.md-img", { src, alt: "", loading: "lazy", on: { click: () => viewImage(src), error: () => img.remove() } });
+    return img;
+  }));
+}
+
 export function viewImage(src) {
   const box = el("div.image-view", { on: { click: () => box.remove() } }, el("img", { src, alt: "" }));
   document.body.append(box);
