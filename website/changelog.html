@@ -56,18 +56,154 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.77.4">
-          <header class="cl-side"><h2><a href="#v1.77.4">1.77.4</a></h2><time datetime="2026-12-12">Dec 12, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.81.1">
+          <header class="cl-side"><h2><a href="#v1.81.1">1.81.1</a></h2><time datetime="2026-12-13">Dec 13, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Rafiq hands work to your computers again on Claude</p>
+            <ul>
+              <li><b>Sending work to another computer works on Claude.</b> With Rafiq on your Claude plan, every "send it to the laptop" failed with an error from AFH itself ("'str' object has no attribute 'get'"), so he gave up and offered to do the work himself. The answers you give to Claude's questions were kept in a different shape from AFH's, and the check of which model you chose for the work tripped on them. They are now kept in AFH's shape, and older ones still in the conversation are read as well.</li>
+              <li><b>Claude's questions show your answers.</b> On the Windows app and in the terminal app, a question Claude asked showed no answer under it. It now shows what you picked.</li>
+              <li><b>The terminal app's account list no longer crashes.</b> Opening a provider's accounts could stop with an error (reported 14 times); the dialog now waits for your choice wherever it is opened from.</li>
+              <li><b>Shutting Windows down is not a crash.</b> When Windows closed AFH at shut down or sign out, the app reported the backend as crashed and could show an error box. It now just closes.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.81.0">
+          <header class="cl-side"><h2><a href="#v1.81.0">1.81.0</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Rafiq's steps in plain words, and a Rafiq who comes to you</p>
+            <ul>
+              <li><b>Every step says what it does.</b> While Rafiq works, the line under his picture and the steps in his chat now read as short sentences: "Opened booking.com", "Searched the web for “flights to Rome”", "Sent work to Work laptop: fix the cart". Before, they only named the tool.</li>
+              <li><b>In his own words, live.</b> Rafiq now says in a few words what each step is for, in your language ("بشوف سعر الأوضة على بوكينج"), and you see it the moment the step starts. AFH takes those words out before the step runs, so they never reach a site or a tool. When he gives none, AFH words the step itself.</li>
+              <li><b>What he types stays hidden.</b> A typed step says where he typed ("Typed into “Password”"), never what.</li>
+              <li><b>Rafiq is more proactive.</b> When you mention something coming up (a trip, a bill, an appointment), he sets himself a reminder to follow up and tells you. When he finishes something, he offers the next step. Work he sent to another computer that comes back, he reads and tells you about without being asked. And when he notices a problem on the way, he says it once.</li>
+              <li><b>A daily check-in out of the box.</b> Where you never chose one, Rafiq checks in at 7 in the evening, and only writes when he has something worth your time: something coming up tomorrow, work that came back or is stuck, a question still waiting. Quiet hours and the daily limit still apply; turn it off or move it on his page.</li>
+              <li><b>Rafiq's chat stays in Rafiq.</b> His conversation no longer shows up among your threads on any device. It lives only on his own screen.</li>
+              <li><b>In the terminal app too</b>: what Rafiq is doing shows as the same sentence.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.3.1">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.3.1">Phone app 3.3.1</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">The keyboard in Rafiq's chat</p>
+            <ul>
+              <li><b>Typing to Rafiq works again.</b> In 3.3.0 the keyboard closed the moment it opened in Rafiq's chat, on iPhone and Android. That was a mistake in 3.3.0's new line above the box; it is fixed, and a test now catches it if it ever comes back.</li>
+              <li><b>Steps you can read.</b> Rafiq's steps show as short sentences, in his own words when he gives them, and in Arabic when your phone is in Arabic.</li>
+              <li><b>Rafiq's chat is only in Rafiq.</b> It no longer shows in the threads list, the device pages, or as a finished-thread notification. Tapping it anywhere opens Rafiq.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.80.0">
+          <header class="cl-side"><h2><a href="#v1.80.0">1.80.0</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Claude set up from the app, on any device</p>
+            <ul>
+              <li><b>Set up your Claude plan without a terminal.</b> Settings → Models → Claude subscription is now three steps in one box: put Claude Code on the machine, sign in, add the models. AFH does each step and moves to the next by itself.</li>
+              <li><b>On a server: a link and a code.</b> A server has no screen, so AFH runs Claude Code's own sign-in there, shows you its link, and you bring back the code Anthropic's page shows. AFH hands the code to Claude Code and nowhere else, and doesn't keep it. A wrong code says so and asks again.</li>
+              <li><b>Asked when Rafiq moves to a server.</b> "Put it on a server" has a new tick: set up my Claude plan there too. Right after the install the same three steps show in the same window. Later it is one press away in Rafiq's settings, under where he lives.</li>
+              <li><b>In the terminal app too</b>: Connect Claude subscription shows the link and asks for the code on a machine with no screen.</li>
+              <li><b>Projects by name, for the phone.</b> The phone app can now make a project from a name alone; AFH makes its folder in the Projects folder of your home.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.3.0">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.3.0">Phone app 3.3.0</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">One home</p>
+            <ul>
+              <li><b>One home instead of a page per device.</b> Everything is on one page: what needs you, what is working, your devices by name, and the latest chats and threads from all of them in one list. The row of icons at the bottom is gone.</li>
+              <li><b>Your devices by name.</b> Each device is a card with its name and how it stands. Press one to go inside: its threads, its projects, its screen.</li>
+              <li><b>Start a thread yourself.</b> One box at the bottom starts anything new. Pick the device by its name, pick a project or make a new one from a name alone (no path to type), and write. Every device's page has "New thread on …" at the top.</li>
+              <li><b>Rafiq's model in his chat.</b> A line above the box shows the model Rafiq is working with and how hard he thinks; press either to change it there.</li>
+              <li><b>Claude plan from the phone.</b> Install, sign in with a link and a code, and add the models, for a computer or for Rafiq's server, without a terminal. Putting Rafiq on a server asks whether to set it up too.</li>
+              <li><b>A shorter menu</b>: your account, models, assistants, automations, devices, all threads, the archive and settings.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.79.0">
+          <header class="cl-side"><h2><a href="#v1.79.0">1.79.0</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Rafiq on Claude</p>
+            <ul>
+              <li><b>Rafiq can run on your Claude plan.</b> Pick a Claude model for Rafiq like any other. Claude Code does the thinking; Rafiq stays Rafiq: his name, his character, his memory and his rules go with him.</li>
+              <li><b>He keeps all his hands.</b> His own browser (the one you watch live and take over), AFH itself, his vault, memory, reminders and triggers, the people he talks to, and your other computers all work on Claude as they do on any model. Each one still asks under his rules, and vault items are filled in only for the tool and never shown to the model.</li>
+              <li><b>He wakes up on his own.</b> Reminders, triggers and the daily check-in start him on Claude the same way.</li>
+              <li><b>Claude Code's own steps stay out of the way.</b> Claude Code loading its tool list isn't shown as one of Rafiq's steps.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.78.1">
+          <header class="cl-side"><h2><a href="#v1.78.1">1.78.1</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Pictures and videos the model makes show as cards</p>
+            <ul>
+              <li><b>One card per picture or video.</b> When the model makes a picture or a video (Higgsfield through your Claude plan, or any connector shaped like it), the chat shows one card: the prompt, the model, the size and length, and a live "Generating" with a clock while it waits. When the picture or video is ready it appears inside the card; click it to see it large, or open the original.</li>
+              <li><b>No more rows of "waiting" steps.</b> The model's asking again and again whether the job is done only moves the card along; those steps aren't listed one by one, and they don't count as work.</li>
+              <li><b>No bare links.</b> A link to a picture or video in the reply isn't printed: the picture or video shows instead.</li>
+              <li><b>If the reply ends before the job does</b>, the card says it's still being made and stops moving. Ask the model to check on it and the same card fills in.</li>
+              <li><b>Connector steps read clearly</b>: "Higgsfield · Estimate image cost" instead of the tool's raw name.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.2.1">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.2.1">Phone app 3.2.1</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <ul>
+              <li><b>The same picture and video card</b> in replies: live while it's made, the picture inside when ready (tap to zoom), a play button that opens a video.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.78.0">
+          <header class="cl-side"><h2><a href="#v1.78.0">1.78.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Your Google AI plan through Antigravity</p>
+            <ul>
+              <li><b>Antigravity app.</b> A new sign-in, next to the Claude subscription: AFH runs Google's own Antigravity on this computer for a thread, so the thread uses the models and quota of your Google AI plan. You sign in in Antigravity's own window, on Google's own page; AFH never sees, keeps or passes on that sign-in. Settings → Providers → Add → Antigravity app checks that Antigravity is installed and signed in, opens its window when it is not, and adds its models to the picker.</li>
+              <li><b>One model, its effort levels.</b> Antigravity lists the same model several times, once per effort. AFH shows it once, with its levels in the effort step of the picker, and sends the one you pick.</li>
+              <li><b>Everything shows as an AFH thread.</b> Its thinking, its replies, the files it reads and writes (with their diffs and Undo), the commands it runs and their output come in live, as AFH's own cards. Stop stops Antigravity too. Notes you send mid-run go to it. Rafiq's own chat never runs on it.</li>
+              <li><b>It asks you here.</b> With Antigravity's window open, Antigravity asks before each command, and the question comes to the thread like AFH's own, under the thread's rules: Ask, Auto, Full access. With the window closed, Antigravity acts under its own permission setting, and the thread says so once.</li>
+              <li><b>Closing AFH doesn't stop it.</b> Antigravity's service runs as a program of its own. When AFH starts again, a thread that was running picks up what it did meanwhile. When nothing runs on it, AFH closes its copy.</li>
+              <li><b>Quota.</b> The provider's page shows what the plan has left, as Antigravity reports it, and the usage meter shows it too.</li>
+              <li><b>On every device, each with its own.</b> Like the Claude subscription, each computer uses its own Antigravity and lists the models that one offers. A share code carries the settings only, never the sign-in.</li>
+              <li><b>In the terminal app</b> the same sign-in is under Providers.</li>
+              <li><b>Pictures and videos show in the chat.</b> When a reply links to a picture or a video (one made with Higgsfield, say) or names a file it saved, the picture now shows under the reply and the video plays right there, instead of a bare link. Click a picture to see it large. AFH keeps a copy of a linked one, so it stays in the thread after the link runs out.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.2.0">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.2.0">Phone app 3.2.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Antigravity on your computer, from the phone</p>
+            <ul>
+              <li><b>Pictures under replies.</b> A picture a reply links to shows under it; a video gets a button that plays it.</li>
+              <li><b>Providers → Antigravity app</b> lists your computers: whether Antigravity is installed and signed in there, a button that opens its window there to sign in, and what the plan has left. Once it is on, its models are in the model list of that computer's threads.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.77.4">
+          <header class="cl-side"><h2><a href="#v1.77.4">1.77.4</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
             <p class="title">Claude Code keeps working when AFH closes, and your Claude subscription is on every device</p>
             <ul>
               <li><b>Claude Code outlives AFH.</b> A thread on your Claude plan no longer stops when AFH closes: an update, a restart, the window. Claude Code now runs under a small keeper of its own, so it goes on with what it was doing, and when AFH starts again the thread shows what it did meanwhile and goes on talking to it. A question it asked while AFH was closed comes up then. Ask it to install an update and the install runs to the end. Stop still stops it.</li>
-              <li><b>Updates don&#x27;t wait for it.</b> Installing an update waited for every running thread to finish, so a Claude Code thread that started the update waited on itself. A thread that goes on by itself is not waited for any more.</li>
-              <li><b>On every device.</b> The Claude subscription was kept on the one computer or server it was set up on. It holds no sign-in, only “use the Claude Code here”, so now it goes to all your devices like your other providers. Each device runs its own Claude Code, signed in there, and lists the models that one offers. A device without Claude Code lists none, and its Claude page says what it needs.</li>
-              <li><b>Brought sessions never run on their own.</b> A thread brought in from Claude Code was kept as if a run were going in it, so if AFH restarted within 12 hours of the session&#x27;s last message, it sent that session a turn by itself. Brought threads are now marked finished, and the ones brought before are fixed once.</li>
+              <li><b>Updates don't wait for it.</b> Installing an update waited for every running thread to finish, so a Claude Code thread that started the update waited on itself. A thread that goes on by itself is not waited for any more.</li>
+              <li><b>On every device.</b> The Claude subscription was kept on the one computer or server it was set up on. It holds no sign-in, only "use the Claude Code here", so now it goes to all your devices like your other providers. Each device runs its own Claude Code, signed in there, and lists the models that one offers. A device without Claude Code lists none, and its Claude page says what it needs.</li>
+              <li><b>Brought sessions never run on their own.</b> A thread brought in from Claude Code was kept as if a run were going in it, so if AFH restarted within 12 hours of the session's last message, it sent that session a turn by itself. Brought threads are now marked finished, and the ones brought before are fixed once.</li>
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="v1.77.3">
           <header class="cl-side"><h2><a href="#v1.77.3">1.77.3</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
@@ -79,6 +215,7 @@
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="v1.77.2">
           <header class="cl-side"><h2><a href="#v1.77.2">1.77.2</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
@@ -89,6 +226,7 @@
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="v1.77.1">
           <header class="cl-side"><h2><a href="#v1.77.1">1.77.1</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
@@ -102,6 +240,7 @@
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="v1.77.0">
           <header class="cl-side"><h2><a href="#v1.77.0">1.77.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
@@ -119,6 +258,7 @@
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="vPhone-app-3.1.0">
           <header class="cl-side"><h2><a href="#vPhone-app-3.1.0">Phone app 3.1.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
@@ -130,6 +270,7 @@
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="v1.76.0">
           <header class="cl-side"><h2><a href="#v1.76.0">1.76.0</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">
@@ -144,6 +285,7 @@
             </ul>
           </div>
         </article>
+
         <article class="cl-rel" id="v1.75.1">
           <header class="cl-side"><h2><a href="#v1.75.1">1.75.1</a></h2><time datetime="2026-12-12">Dec 12, 2026</time></header>
           <div class="cl-body">

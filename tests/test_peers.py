@@ -1270,3 +1270,21 @@ def test_in_his_chat_the_model_says_each_step_in_its_own_words(account, tmp_path
 
     asyncio.run(mine())
     assert sid != other["id"] and all("why" not in t.parameters.get("properties", {}) for t in prov.requests[-1].tools)
+
+
+def test_answers_claude_code_kept_as_a_dict_never_break_sending_work(account, tmp_path):
+    """1.81.0 on Claude: every `agent send` failed with "'str' object has no attribute 'get'", because the user's answer to
+    one of Claude Code's questions was kept as {question: answer} and the model check read it as AFH's list."""
+    from afh.engine import questions as qmod
+
+    e = make_engine(FakeProvider([]))
+    sid = peers.main_thread(e)
+    asked = [{"question": "Which model on the laptop?", "options": [{"label": "GPT-5.6 Sol"}, {"label": "Kimi K3"}]}]
+    e.store.add_message(sid, {"id": "m_q", "type": "assistant", "time": {"created": 1}, "content": [
+        {"type": "tool", "name": "question", "state": {"status": "completed", "input": {"questions": asked},
+                                                       "metadata": {"via": "claude-code", "answers": {"Which model on the laptop?": "Kimi K3"}}}}]})
+    assert peers.user_chose(e, sid, "moonshot/kimi-k3", [{"ref": "moonshot/kimi-k3", "name": "Kimi K3"}])  # read, not a crash
+    assert qmod.as_list({"Which model on the laptop?": "Kimi K3"}, asked) == [{"selected": ["Kimi K3"], "other": ""}]
+    assert qmod.as_list([{"selected": ["A"], "other": "b"}, "C", None]) == [{"selected": ["A"], "other": "b"}, {"selected": ["C"], "other": ""},
+                                                                         {"selected": [], "other": ""}]
+    assert qmod.as_list(None) == [] and qmod.as_list({"x": "y"}) == [{"selected": ["y"], "other": ""}]

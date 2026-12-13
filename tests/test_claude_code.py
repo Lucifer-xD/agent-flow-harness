@@ -106,6 +106,8 @@ def test_a_turn_shows_as_an_afh_thread(home, cc, tmp_path):
     assert q["name"] == "question" and q["state"]["status"] == "completed"
     reply = next(x for x in sent if x.get("type") == "control_response" and x["response"]["response"].get("updatedInput", {}).get("answers"))
     assert reply["response"]["response"]["updatedInput"]["answers"] == {"Which colour?": "Blue"}
+    # kept with the step in AFH's own shape, one per question, the way the pages and Rafiq read answers (1.81.1)
+    assert q["state"]["metadata"]["answers"] == [{"selected": ["Blue"], "other": ""}], q["state"]["metadata"]
 
     # the to-do list is AFH's own list
     todos = e.todos(sid)

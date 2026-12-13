@@ -531,7 +531,9 @@ class AssistantMsg(Vertical):
         questions = meta.get("questions") or given.get("questions")
         if not isinstance(questions, list) or state.get("status") in (None, "streaming", "running"):
             return Note("")  # still open: the question dialog handles it
-        answers = meta.get("answers")
+        from ..engine import questions as qmod
+
+        answers = qmod.as_list(meta.get("answers"), questions)  # Claude Code's are kept as a dict
         skipped = meta.get("dismissed") or not answers
         lines: list[Any] = [("Asked, skipped" if skipped else "Asked", "bold")]
         for i, q in enumerate(questions):

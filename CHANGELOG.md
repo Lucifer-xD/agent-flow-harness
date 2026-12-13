@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.81.1 (2026-12-13) Rafiq hands work to your computers again on Claude
+
+- **Sending work to another computer works on Claude.** With Rafiq on your Claude plan, every "send it to the laptop" failed with an error from AFH itself ("'str' object has no attribute 'get'"), so he gave up and offered to do the work himself. The answers you give to Claude's questions were kept in a different shape from AFH's, and the check of which model you chose for the work tripped on them. They are now kept in AFH's shape, and older ones still in the conversation are read as well.
+- **Claude's questions show your answers.** On the Windows app and in the terminal app, a question Claude asked showed no answer under it. It now shows what you picked.
+- **The terminal app's account list no longer crashes.** Opening a provider's accounts could stop with an error (reported 14 times); the dialog now waits for your choice wherever it is opened from.
+- **Shutting Windows down is not a crash.** When Windows closed AFH at shut down or sign out, the app reported the backend as crashed and could show an error box. It now just closes.
+
 ## 1.81.0 (2026-12-13) Rafiq's steps in plain words, and a Rafiq who comes to you
 
 - **Every step says what it does.** While Rafiq works, the line under his picture and the steps in his chat now read as short sentences: "Opened booking.com", "Searched the web for “flights to Rome”", "Sent work to Work laptop: fix the cart". Before, they only named the tool.

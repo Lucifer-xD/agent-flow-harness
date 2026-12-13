@@ -27,18 +27,18 @@ def releases(md: str) -> list[dict]:
     found = []
     for block in re.split(r"^## ", md, flags=re.M)[1:]:
         head, _, body = block.partition("\n")
-        m = re.match(r"(.+?)\s*\((\d{4})-(\d\d)-(\d\d)\)\s*$", head.strip())
+        m = re.match(r"(.+?)\s*\((\d{4})-(\d\d)-(\d\d)\)\s*(.*)$", head.strip())  # a title may follow the date
         if not m:
             continue
         name = m.group(1).strip()
         version, _, rest = name.partition(" and ")
-        rel = {"version": version.strip(), "rest": rest.strip(), "day": date(int(m.group(2)), int(m.group(3)), int(m.group(4))), "title": "", "parts": []}
+        rel = {"version": version.strip(), "rest": rest.strip(), "day": date(int(m.group(2)), int(m.group(3)), int(m.group(4))), "title": m.group(5).strip(), "parts": []}
         items: list[str] | None = None
         for line in body.splitlines():
             if not line.strip():
                 continue
             t = re.match(r"^\*\*(.+)\*\*$", line.strip())
-            if t and not rel["title"] and not rel["parts"]:
+            if t and not rel["parts"] and (not rel["title"] or rel["title"] == m.group(5).strip()):
                 rel["title"] = t.group(1)
             elif re.match(r"^\s*[-*] ", line):
                 if items is None:

@@ -1327,6 +1327,7 @@ class ClaudeCodeRun(Run):
         self.directory = session["location"]["directory"]
         self.ordinal = {"text": 0, "reasoning": 0}
         self.kept_folder: Path | None = None  # set when AFH comes back to a run its keeper held meanwhile
+        self.answers_by_q: dict[str, dict] = {}  # the user's answers to Claude Code's questions, by question, in AFH's shape
         self.detached = False  # AFH is closing: Claude Code goes on with its keeper
         self.answered: set[str] = set()
         self.own: list = []  # Rafiq's own AFH tools this run serves to Claude Code (own_tools)
@@ -1993,7 +1994,14 @@ class ClaudeCodeRun(Run):
                 if new != old:
                     meta["files"] = [make_diff(_rel(full, self.directory), old, new).to_dict()]
             if name == "AskUserQuestion" and isinstance(structured, dict) and structured.get("answers"):
-                meta["answers"] = structured.get("answers")
+                from . import questions as qmod
+
+                asked = [q for q in (structured.get("questions") or (((part.get("state") or {}).get("input")) if isinstance((part.get("state") or {}).get("input"), dict) else {}).get("questions") or []) if isinstance(q, dict)]
+                # kept in AFH's shape, one {selected, other} per question, the way every page and the agent read them
+                meta["answers"] = [self.answers_by_q.pop(str(q.get("question") or ""), None) or a
+                                   for q, a in zip(asked, qmod.as_list(structured.get("answers"), asked))] if asked else qmod.as_list(structured.get("answers"))
+                if asked:
+                    meta["questions"] = asked
             text0 = out[0].get("text", "") if out and out[0].get("type") == "text" else ""
             if error:
                 part["state"] = {"status": "error", "input": part["state"].get("input") or {}, "content": out, "metadata": meta,
@@ -2098,6 +2106,7 @@ class ClaudeCodeRun(Run):
         _, norm = qmod.report(qs, answers)
         out: dict[str, str] = {}
         for q, a in zip(qs, norm):
+            self.answers_by_q[q["question"]] = a  # how the answer is kept with the step, once Claude Code reports it
             said = ", ".join(a["selected"])
             if a["other"]:
                 said = f"{said}, {a['other']}" if said else a["other"]

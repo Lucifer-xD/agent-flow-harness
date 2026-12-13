@@ -254,6 +254,16 @@ class Panes:
     # helpers
 
     async def wait(self, dialog: Any) -> Any:
+        """A dialog's answer. Textual waits for one only inside a worker; a step that runs as a plain task (14 crash reports up
+        to 1.76, from the accounts list) waits on the dialog's own callback instead of failing."""
+        from textual.worker import NoActiveWorker, get_current_worker
+
+        try:
+            get_current_worker()
+        except NoActiveWorker:
+            got: asyncio.Future = asyncio.get_running_loop().create_future()
+            self.ui.push_screen(dialog, callback=lambda result: got.done() or got.set_result(result))
+            return await got
         return await self.ui.push_screen_wait(dialog)
 
     def saver(self, group: str | None, key: str) -> Callable[[Any], Awaitable[None]]:

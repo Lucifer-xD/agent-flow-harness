@@ -879,3 +879,37 @@ def test_tasks_says_when_rafiq_lives_on_an_older_afh(backend, tmp_path):
         assert not isinstance(app.screen, Picker)
 
     play(backend, tmp_path, script)
+
+
+def test_a_settings_dialog_opened_outside_a_worker_still_waits_for_its_answer():
+    """Up to 1.76 the accounts list crashed with NoActiveWorker (14 reports) when its step ran as a plain task."""
+    import asyncio
+
+    from textual.app import App
+    from textual.screen import ModalScreen
+    from textual.widgets import Static
+
+    from afh.tui.settings import Panes
+
+    class Ask(ModalScreen):
+        def compose(self):
+            yield Static("?")
+
+        def on_mount(self):
+            self.set_timer(0.05, self.done)
+
+        def done(self) -> None:
+            self.dismiss("picked")
+
+    class Host(App):
+        pass
+
+    async def go():
+        app = Host()
+        async with app.run_test():
+            panes = Panes.__new__(Panes)
+            panes.ui = app
+            got = await asyncio.ensure_future(panes.wait(Ask()))  # a plain task: no worker around it
+            return got
+
+    assert asyncio.run(go()) == "picked"

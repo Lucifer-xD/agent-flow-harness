@@ -35,6 +35,7 @@ from . import memory as memmod
 from . import vault as vaultmod
 from . import people as peoplemod
 from . import permissions as perm
+from . import questions as qmod
 from . import schedules
 from . import channels, companion, robotcheck, triggers
 from . import line as linemod
@@ -299,8 +300,9 @@ def _user_words(engine: "Engine", sid: str) -> str:
         elif m.get("type") == "assistant":
             for p in m.get("content") or []:
                 if p.get("type") == "tool" and p.get("name") == "question":
-                    for a in ((p.get("state") or {}).get("metadata") or {}).get("answers") or []:
-                        out += [*[str(x) for x in a.get("selected") or []], str(a.get("other") or "")]
+                    meta = (p.get("state") or {}).get("metadata") or {}
+                    for a in qmod.as_list(meta.get("answers"), meta.get("questions")):  # Claude Code kept them as a dict
+                        out += [*a["selected"], a["other"]]
     guessed = companion.unsure()
     out += [f for f in memory_facts(engine) if memmod.label_of(f) == "Preference" and f not in guessed]
     return "\n".join(out).lower()

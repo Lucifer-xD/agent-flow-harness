@@ -590,7 +590,9 @@ function renderQuestionTool(p) {
   const questions = meta.questions || input.questions;
   const status = p.state?.status || "streaming";
   if (!Array.isArray(questions) || status === "streaming" || status === "running") return null;  // still open: the card below the thread handles it
-  const answers = meta.answers;
+  // Claude Code's answers were kept as {question: "answer"} before 1.81.1: read as one per question
+  const answers = Array.isArray(meta.answers) || !meta.answers ? meta.answers
+    : questions.map((q) => ({ selected: meta.answers[q.question] ? [String(meta.answers[q.question])] : [] }));
   const dismissed = meta.dismissed || !answers;
   return el(`div.q-recap${dismissed ? ".skipped" : ""}`, { dataset: { tool: p.id } },
     el("div.q-recap-head", ico("info"), el("b", dismissed ? "Asked — skipped" : questions.length > 1 ? `Asked ${questions.length} questions` : "Asked a question")),

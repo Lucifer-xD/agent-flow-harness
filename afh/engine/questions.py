@@ -57,6 +57,25 @@ def report(questions: list[dict], answers: list) -> tuple[str, list[dict]]:
     return "\n".join(lines), norm
 
 
+def as_list(answers: Any, questions: Any = None) -> list[dict]:
+    """Answers in AFH's one shape, one {selected, other} per question, whatever shape they were kept in: AFH's own list,
+    or Claude Code's {question: "answer, answer"} (stored that way before 1.81.1), or bare strings."""
+    qs = [str(q.get("question") or "") for q in questions] if isinstance(questions, list) and all(isinstance(q, dict) for q in questions) else []
+    if isinstance(answers, dict):
+        if qs:
+            return [{"selected": [str(answers[q])] if answers.get(q) not in (None, "") else [], "other": ""} for q in qs]
+        return [{"selected": [str(v)], "other": ""} for v in answers.values() if v not in (None, "")]
+    out = []
+    for a in answers if isinstance(answers, list) else []:
+        if isinstance(a, dict):
+            out.append({"selected": [str(x) for x in a.get("selected") or [] if x is not None], "other": str(a.get("other") or "")})
+        elif isinstance(a, (str, int, float)):
+            out.append({"selected": [str(a)], "other": ""})
+        else:
+            out.append({"selected": [], "other": ""})
+    return out
+
+
 class QuestionTool:
     spec = ToolSpec(
         name="question",

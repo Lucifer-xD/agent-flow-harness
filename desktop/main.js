@@ -188,6 +188,13 @@ function startBackend() {
       if (gracefulQuitStarted) app.quit();
       return;
     }
+    // 0x40010004 (DBG_TERMINATE_PROCESS) and 0xC000013A (Ctrl+C / console closed): Windows itself ended it, at shut down or
+    // sign out. Not a crash to report or a dialog to show; the window goes with it.
+    if (process.platform === "win32" && (code === 1073807364 || code === 3221225786)) {
+      quitting = true;
+      app.quit();
+      return;
+    }
     queueCrash(backendUrl ? "Backend stopped" : "Backend failed to start", signal || "", code, stderrText());
     if (!backendUrl) {
       fatal("Backend exited", `The AFH backend exited before it was ready (code ${code}).\n\n${stderrText()}`);
