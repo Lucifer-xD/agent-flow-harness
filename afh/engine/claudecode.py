@@ -1096,6 +1096,14 @@ def reattach_all(engine: Any) -> list[str]:
                 k.kill()
                 shutil.rmtree(folder, ignore_errors=True)
             continue
+        k = Kept(folder)
+        if not k.alive() and not k.exit_info():
+            # Its keeper went down with AFH and left no word of how it ended: on a server, systemd stops every process of
+            # the service on a restart, the keeper too. There is nothing to come back to; the thread is picked up like any
+            # run a restart cut off (core.resume_interrupted), on Claude Code's own conversation, which kept every step.
+            log.info("claude code run for %s ended with AFH: resumed instead", sid)
+            shutil.rmtree(folder, ignore_errors=True)
+            continue
         run = ClaudeCodeRun(engine, session)
         run.kept_folder = folder
         engine.runs[sid] = run

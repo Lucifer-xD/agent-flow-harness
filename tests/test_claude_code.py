@@ -426,6 +426,69 @@ def test_claude_code_keeps_working_while_afh_is_closed(home, cc, tmp_path):
     assert not folder.exists()  # all shown: the keeper's folder is gone
 
 
+def test_a_run_whose_keeper_went_down_with_afh_is_picked_up_again(home, cc, tmp_path):
+    """1.81.1 on the server: systemd stops every process of the service on a restart, the keeper and Claude Code too.
+    The next AFH said "Claude Code kept working", then "Claude Code stopped (exit -1)", and the user's message was never
+    answered. Now a keeper that is gone without a word of how it ended is not come back to: the thread is resumed, on
+    Claude Code's own conversation."""
+    import os
+    import signal
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+
+    async def first():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="ask")["id"]
+        await e.prompt(sid, "write hello.txt then ask me a colour")
+        run_ = e.runs[sid]
+        for _ in range(200):
+            if e.pending:
+                break
+            await asyncio.sleep(0.05)
+        assert e.pending and run_.keeps()
+        await e.stop()
+        await asyncio.wait_for(asyncio.shield(run_.task), 10)
+        e.pending.clear()
+        return sid, run_.proc.folder
+
+    sid, folder = asyncio.run(first())
+    state = claudecode.Kept(folder).state()
+    for pid in (state.get("child"), state.get("pid")):  # what systemd does to the whole service on a restart
+        try:
+            os.kill(int(pid), signal.SIGTERM)
+        except (OSError, TypeError, ValueError):
+            pass
+    for _ in range(100):
+        if not claudecode.Kept(folder).alive():
+            break
+        import time
+
+        time.sleep(0.05)
+    (folder / "exit.json").unlink(missing_ok=True)
+    assert not claudecode.Kept(folder).alive()
+
+    async def again():
+        e.loop = asyncio.get_running_loop()
+        resumed = await e.resume_interrupted()
+        assert sid in resumed and not folder.exists()  # resumed like any cut-off run, not "came back" to
+        helper = asyncio.create_task(answer_cards(e, ["Blue"]))
+        try:
+            await asyncio.wait_for(e.runs[sid].task, 30)
+        finally:
+            helper.cancel()
+
+    asyncio.run(again())
+    notices = [(m.get("metadata") or {}).get("label", "") for m in e.store.list_messages(sid) if m.get("type") == "synthetic"]
+    assert any("picking up where it left off" in n for n in notices)
+    assert not any("kept working" in n for n in notices)
+    last = [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"][-1]
+    assert not last.get("error"), last.get("error")  # no "Claude Code stopped (exit -1)"
+    args = next(x["data"] for x in reversed(lines(cc)) if x["kind"] == "args")
+    assert "--resume" in args  # on its own conversation
+
+
 def test_the_whole_set_up_from_an_app_by_link_and_code(home, cc, tmp_path, monkeypatch):
     """A server has no screen: AFH runs Claude Code's own sign-in, the app shows its link, the user gives the code
     back, and the plan's models are there without another step."""

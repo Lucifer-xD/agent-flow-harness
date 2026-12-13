@@ -56,8 +56,18 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.81.1">
-          <header class="cl-side"><h2><a href="#v1.81.1">1.81.1</a></h2><time datetime="2026-12-13">Dec 13, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="v1.81.2">
+          <header class="cl-side"><h2><a href="#v1.81.2">1.81.2</a></h2><time datetime="2026-12-13">Dec 13, 2026</time><em class="badge green">Latest</em></header>
+          <div class="cl-body">
+            <p class="title">Rafiq answers after a restart on a server</p>
+            <ul>
+              <li><b>A restart no longer leaves your message unanswered.</b> On a server, restarting AFH (an update) while Rafiq was working on your Claude plan stopped Claude Code with it, then AFH said "Claude Code kept working" and ended with "Claude Code stopped (exit -1)", and your message never got a reply. Now AFH sees that Claude Code went down with it and picks the work up again on Claude Code's own conversation, so nothing it did is lost. On Windows Claude Code keeps running through a restart, as before.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.81.1">
+          <header class="cl-side"><h2><a href="#v1.81.1">1.81.1</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
           <div class="cl-body">
             <p class="title">Rafiq hands work to your computers again on Claude</p>
             <ul>

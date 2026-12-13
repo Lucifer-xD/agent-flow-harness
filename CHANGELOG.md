@@ -2,6 +2,10 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.81.2 (2026-12-13) Rafiq answers after a restart on a server
+
+- **A restart no longer leaves your message unanswered.** On a server, restarting AFH (an update) while Rafiq was working on your Claude plan stopped Claude Code with it, then AFH said "Claude Code kept working" and ended with "Claude Code stopped (exit -1)", and your message never got a reply. Now AFH sees that Claude Code went down with it and picks the work up again on Claude Code's own conversation, so nothing it did is lost. On Windows Claude Code keeps running through a restart, as before.
+
 ## 1.81.1 (2026-12-13) Rafiq hands work to your computers again on Claude
 
 - **Sending work to another computer works on Claude.** With Rafiq on your Claude plan, every "send it to the laptop" failed with an error from AFH itself ("'str' object has no attribute 'get'"), so he gave up and offered to do the work himself. The answers you give to Claude's questions were kept in a different shape from AFH's, and the check of which model you chose for the work tripped on them. They are now kept in AFH's shape, and older ones still in the conversation are read as well.
