@@ -442,6 +442,20 @@ Future<String?> pickAgent(BuildContext context, Hub h, String? current) async {
 }
 
 /// A project on a computer. Null: nothing picked.
+/// Ask for a name, and that is the whole of making a project: the computer makes its folder. Null when given up.
+Future<String?> newProject(BuildContext context, Hub h) async {
+  final name = await askText(context, t('New project on {}', h.computer.name), hint: t('Its name, like: shop'), action: t('Create'));
+  if (name == null || name.trim().isEmpty) return null;
+  try {
+    return await h.newProject(name);
+  } on ApiError catch (e) {
+    if (context.mounted) toast(context, e.message, bad: true);
+  } catch (e) {
+    if (context.mounted) toast(context, '$e', bad: true);
+  }
+  return null;
+}
+
 Future<String?> pickProject(BuildContext context, Hub h, String? current) => sheet<String>(
   context,
   title: t('Project on {}', h.computer.name),
@@ -451,6 +465,15 @@ Future<String?> pickProject(BuildContext context, Hub h, String? current) => she
       shrinkWrap: true,
       padding: EdgeInsets.only(bottom: 14 + MediaQuery.paddingOf(c).bottom),
       children: [
+        Tile(
+          t('New project'),
+          sub: t('Just give it a name'),
+          lead: const Square(LucideIcons.folderPlus, ink: true),
+          onTap: () async {
+            final d = await newProject(c, h);
+            if (d != null && c.mounted) Navigator.pop(c, d);
+          },
+        ),
         for (final d in h.projects)
           Tile(
             baseName(d),
@@ -460,10 +483,10 @@ Future<String?> pickProject(BuildContext context, Hub h, String? current) => she
             trail: d == current ? Icon(LucideIcons.check, size: 18, color: c.p.accent) : null,
             onTap: () => Navigator.pop(c, d),
           ),
-        if (h.projects.isEmpty) Empty(LucideIcons.folder, t('No projects yet'), t('Open a folder in AFH on {}, or add one by its path.', h.computer.name)),
         Tile(
-          t('Add a folder by its path'),
-          lead: const Square(LucideIcons.folderPlus),
+          t('A folder already on {}', h.computer.name),
+          sub: t('By its path'),
+          lead: const Square(LucideIcons.folderSearch),
           onTap: () async {
             final path = await askText(c, t('Folder on {}', h.computer.name), hint: r'C:\Projects\shop', action: t('Add'));
             if (path == null || path.isEmpty) return;

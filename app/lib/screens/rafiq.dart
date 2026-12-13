@@ -16,6 +16,7 @@ import '../core/relay.dart';
 import '../core/signin.dart' show openVerify;
 import '../core/store.dart';
 import '../core/voice.dart';
+import '../ui/badge.dart' show Logo;
 import '../ui/composer.dart';
 import '../ui/duo.dart';
 import '../ui/kit.dart';
@@ -478,6 +479,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
                             child: KeyedSubtree(key: ValueKey(_page), child: body),
                           ),
                   ),
+                  if (_page == 0 && here && !keys) _BrainLine(accent: accent),
                   if (_page == 0 && here)
                     _Island(
                       controller: _text,
@@ -2101,6 +2103,75 @@ class _Steps extends StatelessWidget {
 }
 
 /// Where you write to it: an island with its colour around the edge.
+/// What he thinks with, in the chat itself: his model, and how hard he thinks. A touch on either changes it, with no
+/// trip to his office.
+class _BrainLine extends StatelessWidget {
+  const _BrainLine({required this.accent});
+  final Color accent;
+
+  Future<void> _effort(BuildContext context, J m, List<String> efforts, String now) async {
+    final r = Rafiq.i;
+    String? picked;
+    await actions(context, title: t('How hard {} thinks', r.name), [
+      for (final e in efforts) Act(effortName(e), LucideIcons.brain, () => picked = e, on: e == now),
+    ]);
+    if (picked == null || picked == now) return;
+    try {
+      await r.setModel({'providerID': m['provider'], 'id': m['id'], 'variant': picked});
+      r.joy.value++;
+      Tap.mid();
+    } catch (e) {
+      if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final m = Rafiq.i.model;
+    final name = '${m['name'] ?? ''}';
+    if (name.isEmpty || m['ready'] == false) return const SizedBox.shrink();
+    final efforts = [for (final v in (m['variants'] as List? ?? const [])) '$v'];
+    final effort = '${m['variant'] ?? ''}';
+    final style = T.small.copyWith(color: p.text2, fontSize: 12.5);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 2, 22, 6),
+      child: Row(
+        children: [
+          Flexible(
+            child: Press(
+              onTap: () => pickRafiqModel(context, accent),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Logo('${m['provider'] ?? ''}', name: '${m['providerName'] ?? ''}', model: '${m['id'] ?? ''}', size: 14, family: true),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+                  if (efforts.isEmpty) ...[const SizedBox(width: 2), Icon(LucideIcons.chevronDown, size: 13, color: p.text3)],
+                ],
+              ),
+            ),
+          ),
+          if (efforts.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 7), child: Text('·', style: style.copyWith(color: p.text3))),
+            Press(
+              onTap: () => _effort(context, m, efforts, effort),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(effort.isEmpty ? t('Default') : effortName(effort), style: style),
+                  const SizedBox(width: 2),
+                  Icon(LucideIcons.chevronDown, size: 13, color: p.text3),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _Island extends StatefulWidget {
   const _Island({required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.files, required this.onAdd, required this.onRemove, required this.onSend, required this.onStop});
   final TextEditingController controller;

@@ -1,4 +1,4 @@
-// The phone's own place (its chats), what the mark opens (everything waiting and working, on every device), and
+// Home (one list for everything on every device), the strip of devices, this phone's own page (its chats), and
 // Rafiq's card.
 import 'package:flutter/material.dart';
 
@@ -15,6 +15,8 @@ import 'account.dart';
 import 'asks.dart';
 import 'assistants.dart';
 import 'chat.dart';
+import 'compose.dart';
+import 'computer.dart';
 import 'lists.dart';
 import 'providers.dart';
 import 'rafiq.dart';
@@ -41,19 +43,202 @@ List<(Hub, J)> workingNow() {
   ];
 }
 
-/// This phone as a place: the chats that live on it.
-class PhonePlace extends StatelessWidget {
-  const PhonePlace({super.key, this.controller, required this.top, required this.bottom});
+/// Home: one page for everything. What needs you, what is working, your devices by name, and the latest chats and
+/// threads from all of them in one list.
+class HomeList extends StatelessWidget {
+  const HomeList({super.key, this.controller, required this.top, required this.bottom});
   final ScrollController? controller;
   final double top, bottom;
 
+  static const _few = 24;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Hubs.i, Account.i, Chats.i, Runs.i, Settings.i]),
+    listenable: Listenable.merge([Hubs.i, Account.i, Chats.i, Runs.i, Settings.i, Rafiq.i]),
     builder: (context, _) {
       final p = context.p;
-      final asks = Hubs.i.asks.length, running = workingNow().length;
+      final asks = Hubs.i.asks;
+      final running = workingNow();
+      final writing = [for (final r in Runs.i.live.values) if (!r.chat.temporary) r.chat];
       final models = providers.any((x) => x.offers);
+      // one line: what needs you, then what is working
+      String bare(String x) => x.replaceAll(RegExp(r'[.۔]+$'), '');
+      final busy = running.length + writing.length;
+      final status = asks.isEmpty && busy == 0
+          ? t('All quiet.')
+          : [
+              if (asks.isNotEmpty) bare(asks.length == 1 ? t('One thing needs you.') : t('{} things need you.', asks.length)),
+              if (busy > 0) bare(busy == 1 ? t('One thread is working.') : t('{} threads are working.', busy)),
+            ].join(' · ');
+      // the latest from everywhere: this phone's chats and every computer's threads, newest first
+      final recent = <(DateTime, Object)>[
+        for (final c in Chats.i.shown)
+          if (Runs.i.of(c.id) == null) (c.updated, c),
+        for (final (h, s) in Hubs.i.threads())
+          if (s['parentID'] == null && s['running'] != true && !Rafiq.i.isIts(h.computer.id, '${s['id']}')) (updatedOf(s), (h, s)),
+      ]..sort((x, y) => y.$1.compareTo(x.$1));
+      final groups = <String, List<Object>>{};
+      for (final (at, x) in recent.take(_few)) {
+        (groups[dayGroup(at)] ??= []).add(x);
+      }
+      final several = Account.i.computers.isNotEmpty;
+      var n = 0;
+      return RefreshIndicator(
+        color: p.text,
+        backgroundColor: p.raised,
+        edgeOffset: top,
+        onRefresh: () async {
+          await Account.i.refresh();
+          await Future.wait([for (final h in Hubs.i.all.values) h.load().catchError((_) {})]);
+        },
+        child: ListView(
+          controller: controller,
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          padding: EdgeInsets.fromLTRB(gutter, top, gutter, bottom),
+          children: [
+            Rise(n++, child: Text(hello(), style: Z.hello.copyWith(color: p.text))),
+            const SizedBox(height: 3),
+            Rise(
+              n++,
+              child: Swap(
+                align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                child: Text(status, key: ValueKey(status), style: T.sub.copyWith(fontSize: 15, color: asks.isNotEmpty ? p.accent : p.text2)),
+              ),
+            ),
+            if (!models || !Account.i.signedIn) ...[const SizedBox(height: 18), Rise(n++, child: _Setup(models: models))],
+            // every device by its name: press one to go inside it
+            const SizedBox(height: 18),
+            Rise(n++, child: const DeviceStrip()),
+            if (asks.isNotEmpty) ...[
+              Head(t('Needs you'), count: asks.length > 1 ? asks.length : null, top: 22),
+              for (final a in asks)
+                Padding(
+                  key: ValueKey(a.id),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Rise(n++, child: AskCard(a, key: ValueKey(a.id), showThread: true, onOpen: () => openThread(context, a.hub, a.sid))),
+                ),
+            ],
+            if (running.isNotEmpty || writing.isNotEmpty) ...[
+              Head(t('Working now'), top: asks.isEmpty ? 22 : 10),
+              for (final (h, s) in running) Rise(n++, key: ValueKey('w${s['id']}'), child: WorkingCard(h, s)),
+              if (writing.isNotEmpty) ChatGroup(writing),
+            ],
+            if (recent.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Empty(LucideIcons.messageCircle, t('Nothing here yet'), t('Start a chat on this phone, or a thread on one of your computers.'), action: t('New'), onTap: () => compose(context)),
+              ),
+            for (final e in groups.entries) ...[
+              Head(e.key, top: 22),
+              Rise(
+                n++,
+                child: Column(
+                  children: [
+                    for (final x in e.value)
+                      if (x is Chat) ChatGroup([x]) else ThreadGroup([x as (Hub, J)], place: several),
+                  ],
+                ),
+              ),
+            ],
+            if (recent.length > _few) ...[
+              const SizedBox(height: 14),
+              Rise(n++, child: Center(child: Pill(t('Everything'), icon: LucideIcons.layers, onTap: () => go(context, const AllWorkScreen())))),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Your devices side by side, each with its name and how it stands. One press goes inside.
+class DeviceStrip extends StatelessWidget {
+  const DeviceStrip({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    Widget card(IconData icon, String name, String sub, {Color? tone, bool working = false, int waits = 0, bool dim = false, VoidCallback? onTap}) => SizedBox(
+      width: 158,
+      child: Panel(
+        onTap: onTap,
+        r: 24,
+        pad: const EdgeInsetsDirectional.fromSTEB(14, 13, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Opacity(opacity: dim ? .45 : 1, child: Icon(icon, size: 21, color: p.text)),
+                const Spacer(),
+                if (waits > 0) Count(waits) else if (working) const Busy(size: 9),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: dim ? p.text2 : p.text, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                if (tone != null) ...[Dot(tone, size: 7), const SizedBox(width: 6)],
+                Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12.5, color: p.text3))),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final chats = Chats.i.shown.length;
+    final asks = Hubs.i.asks;
+    return SizedBox(
+      height: 104,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        children: [
+          card(
+            LucideIcons.smartphone,
+            t('This phone'),
+            chats == 0 ? t('No chats yet') : (chats == 1 ? t('1 chat') : t('{} chats', chats)),
+            working: Runs.i.live.isNotEmpty,
+            onTap: () => go(context, const PhoneScreen()),
+          ),
+          for (final c in Account.i.computers) ...[
+            const SizedBox(width: 10),
+            Builder(
+              builder: (context) {
+                final (state, tone) = deviceState(context, c);
+                final h = Hubs.i.of(c.id);
+                final live = c.online && h != null && h.state != 'offline';
+                return card(
+                  deviceIcon(c),
+                  c.name,
+                  state,
+                  tone: tone,
+                  dim: !live,
+                  working: live && h.sessions.any((s) => s['running'] == true),
+                  waits: asks.where((a) => a.hub.computer.id == c.id).length,
+                  onTap: () => go(context, ComputerScreen(c)),
+                );
+              },
+            ),
+          ],
+          const SizedBox(width: 10),
+          card(LucideIcons.plus, t('Add a device'), t('A computer or a server'), onTap: () => go(context, Account.i.signedIn ? const AccountScreen() : const SignInScreen())),
+        ],
+      ),
+    );
+  }
+}
+
+/// This phone as a device: the chats that live on it.
+class PhoneScreen extends StatelessWidget {
+  const PhoneScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([Chats.i, Runs.i, Settings.i]),
+    builder: (context, _) {
       final list = Chats.i.shown.toList();
       final pinned = [for (final c in list) if (c.pinned) c];
       final groups = <String, List<Chat>>{};
@@ -61,35 +246,15 @@ class PhonePlace extends StatelessWidget {
         if (!c.pinned) (groups[dayGroup(c.updated)] ??= []).add(c);
       }
       final old = Chats.i.all.where((c) => c.archived).length;
-      // one line: what needs you, then what is working
-      String bare(String x) => x.replaceAll(RegExp(r'[.۔]+$'), '');
-      final status = asks == 0 && running == 0
-          ? t('All quiet.')
-          : [
-              if (asks > 0) bare(asks == 1 ? t('One thing needs you.') : t('{} things need you.', asks)),
-              if (running > 0) bare(running == 1 ? t('One thread is working.') : t('{} threads are working.', running)),
-            ].join(' · ');
-      var n = 0;
-      return ListView(
-        controller: controller,
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        padding: EdgeInsets.fromLTRB(gutter, top, gutter, bottom),
-        children: [
-          Rise(n++, child: Text(hello(), style: Z.hello.copyWith(color: p.text))),
-          const SizedBox(height: 3),
-          Rise(
-            n++,
-            child: Swap(
-              align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-              child: Text(status, key: ValueKey(status), style: T.sub.copyWith(fontSize: 15, color: asks > 0 ? p.accent : p.text2)),
-            ),
-          ),
-          if (!models || !Account.i.signedIn) ...[const SizedBox(height: 18), Rise(n++, child: _Setup(models: models))],
-          if (pinned.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Rise(
-              n++,
-              child: SizedBox(
+      return AppPage(
+        title: t('This phone'),
+        sub: list.isEmpty ? t('No chats yet') : (list.length == 1 ? t('1 chat') : t('{} chats', list.length)),
+        slivers: [
+          pad([
+            Btn(t('New chat'), icon: LucideIcons.plus, onTap: () => compose(context, where: 0)),
+            const SizedBox(height: 16),
+            if (pinned.isNotEmpty) ...[
+              SizedBox(
                 height: 128,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
@@ -99,13 +264,10 @@ class PhonePlace extends StatelessWidget {
                   itemBuilder: (_, i) => PinCard(pinned[i]),
                 ),
               ),
-            ),
-          ],
-          const SizedBox(height: 18),
-          // someone to talk to: your assistants, or a chat that leaves nothing behind
-          Rise(
-            n++,
-            child: SizedBox(
+              const SizedBox(height: 18),
+            ],
+            // someone to talk to: your assistants, or a chat that leaves nothing behind
+            SizedBox(
               height: 38,
               child: ListView(
                 scrollDirection: Axis.horizontal,
@@ -122,13 +284,13 @@ class PhonePlace extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-          if (list.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Empty(LucideIcons.messageCircle, t('No chats yet'), t('Ask anything. Send a photo, a file or your voice.'), action: t('New chat'), onTap: () => go(context, ChatScreen(newChat(), focus: true))),
-            ),
-          for (final e in groups.entries) ...[Head(e.key, top: 22), Rise(n++, child: ChatGroup(e.value))],
+            if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Empty(LucideIcons.messageCircle, t('No chats yet'), t('Ask anything. Send a photo, a file or your voice.'), action: t('New chat'), onTap: () => compose(context, where: 0)),
+              ),
+            for (final e in groups.entries) ...[Head(e.key, top: 22), ChatGroup(e.value)],
+          ], rise: false),
         ],
       );
     },
@@ -160,63 +322,6 @@ class _Setup extends StatelessWidget {
     ],
   );
 }
-
-/// What the mark opens: everything that waits for you and everything that is working, on every device at once.
-Future<void> openNow(BuildContext context) => sheet<void>(
-  context,
-  title: t('Right now'),
-  (c) => ListenableBuilder(
-    listenable: Listenable.merge([Hubs.i, Runs.i, Chats.i]),
-    builder: (c, _) {
-      final p = c.p;
-      final asks = Hubs.i.asks;
-      final running = workingNow();
-      final writing = [for (final r in Runs.i.live.values) if (!r.chat.temporary) r.chat];
-      final quiet = asks.isEmpty && running.isEmpty && writing.isEmpty;
-      return ListView(
-        shrinkWrap: true,
-        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 18 + MediaQuery.paddingOf(c).bottom),
-        children: [
-          if (quiet)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 34),
-              child: Column(
-                children: [
-                  const AfhLogo(width: 84, intro: false),
-                  const SizedBox(height: 18),
-                  Text(t('All quiet.'), style: T.h2.copyWith(color: p.text)),
-                  const SizedBox(height: 4),
-                  Text(t('Nothing waits for you, and nothing is working.'), textAlign: TextAlign.center, style: T.sub.copyWith(color: p.text3)),
-                ],
-              ),
-            ),
-          if (asks.isNotEmpty) ...[
-            Head(t('Needs you'), count: asks.length > 1 ? asks.length : null, top: 6),
-            for (final a in asks)
-              Padding(
-                key: ValueKey(a.id),
-                padding: const EdgeInsets.only(bottom: 12),
-                child: AskCard(
-                  a,
-                  key: ValueKey(a.id),
-                  showThread: true,
-                  onOpen: () {
-                    Navigator.pop(c);
-                    openThread(context, a.hub, a.sid);
-                  },
-                ),
-              ),
-          ],
-          if (running.isNotEmpty || writing.isNotEmpty) ...[
-            Head(t('Working now'), top: asks.isEmpty ? 6 : 14),
-            for (final (h, s) in running) WorkingCard(h, s, key: ValueKey('w${s['id']}')),
-            if (writing.isNotEmpty) ChatGroup(writing),
-          ],
-        ],
-      );
-    },
-  ),
-);
 
 /// Rafiq where he lives: how he is, and the last thing he said. Opens his place.
 class RafiqCard extends StatelessWidget {

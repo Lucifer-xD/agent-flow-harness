@@ -23,6 +23,7 @@
 // Nothing loops while it is idle: every motion is a spring that comes to rest, and loops run only while it works.
 
 import { api, native } from "./api.js";
+import { claudeAtAgent, claudeSetupBox, openClaudeSetup } from "./claude-setup.js";
 import { designFrom, designName, designSub, frame as mockFrame, openViewer } from "./design.js";
 import { createDevice } from "./device.js";
 import { dictate, intoBox } from "./dictate.js";
@@ -3189,6 +3190,8 @@ export function openAgent(ctx, opts = {}) {
         el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }) } }, ico("download"), "Put it on a server"),
         el("button.ac-link", { type: "button", on: { click: () => openInstall(() => { sigs.page = ""; load(true); }, { connect: true }) } }, ico("link"), "Connect to one already on a server")),
       el("p.ac-fine", "No account needed: AFH reaches a server over SSH with this computer's own key."),
+      el("div.rq-line.wrap",
+        el("button.ac-link", { type: "button", on: { click: () => openClaudeSetup({ agent: true, name: homeName(), onReady: () => { modelsChanged?.(); } }) } }, ico("key"), "Claude subscription where it lives")),
       // one account, one Rafiq: nothing to switch here. The account page says what is in sync (and is the one place to turn it off)
       el("button.ag-setrow", { type: "button", on: { click: () => { close(); openAccount(); } } }, el("span.ac-ci", ico(over?.signedIn ? "refresh" : "user")),
         el("span", el("b", over?.signedIn ? (over?.sync ? `One ${name()} on all your devices` : "Sync is off for your account") : "Sign in to have it on all your devices"),
@@ -3494,10 +3497,10 @@ async function openInstall(onDone, opts = {}) {
   let st;
   try { st = await api.get("/api/agent/install"); } catch (e) { toast(e.message, "err"); return; }
   const last = st.servers?.[st.servers.length - 1];
-  const form = { host: last?.host || "", port: last?.port || 22, name: last?.name || "Server agent", providers: new Set(st.defaultProvider && st.providers.some((p) => p.id === st.defaultProvider) ? [st.defaultProvider] : []) };
-  let checked = null, checking = false, timer = 0;
+  const form = { host: last?.host || "", port: last?.port || 22, name: last?.name || "Server agent", providers: new Set(st.defaultProvider && st.providers.some((p) => p.id === st.defaultProvider) ? [st.defaultProvider] : []), claude: false };
+  let checked = null, checking = false, timer = 0, claude = null; // claude: the Claude subscription steps, once the agent is there
   const body = el("div.m-body.ag-install");
-  const d = modal(body, { small: true, onClose: () => clearTimeout(timer) });
+  const d = modal(body, { small: true, onClose: () => { clearTimeout(timer); claude?.stop(); } });
   d.box.classList.add("ag-install-modal");
   const look = fullLook(chat?.profile?.look || savedLook());
   paintVars(body, look);
@@ -3508,9 +3511,10 @@ async function openInstall(onDone, opts = {}) {
     try { st = await api.get("/api/agent/install"); } catch { /* next time */ }
     draw();
     if (st.job?.running) timer = setTimeout(follow, 1000);
-    else if (st.job?.done) onDone?.();
+    else if (st.job?.done) { if (form.claude && !claude) { startClaude(); draw(); } onDone?.(); }
   };
   const go = async (path, payload) => { try { st = await api.post(`/api/agent/install/${path}`, payload || {}); draw(); return true; } catch (e) { toast(e.message, "err", 8000); return false; } };
+  const startClaude = () => { claude ||= claudeSetupBox({ call: claudeAtAgent, name: st.job?.name || form.name || "the server", onReady: () => toast("Claude is ready on the server. Pick a Claude model for Rafiq", "ok", 6000) }); };
 
   const progress = () => {
     const j = st.job;
@@ -3523,6 +3527,10 @@ async function openInstall(onDone, opts = {}) {
       (j.notes || []).map((n) => el("p.ag-fine", n)),
       j.error ? el("div.ag-error", j.error) : null,
       j.error && (j.log || []).length ? el("details.ag-inst-log", el("summary", "What the server said"), el("pre", j.log.join("\n"))) : null,
+      // the agent is there: its Claude subscription, if the user wants it there too (asked on the form, or here)
+      j.done ? el("div.ag-inst-sec.ag-inst-claude", el("h4", "Claude subscription"),
+        claude ? claude.el : el("div.ag-inst-ask", el("p.ag-fine", "Use your Claude Pro or Max plan on this server too? AFH puts Anthropic's Claude Code there and gives you its sign-in link."),
+          el("button.btn.sm", { type: "button", on: { click: () => { startClaude(); draw(); } } }, ico("key"), "Set it up"))) : null,
       el("div.actions",
         j.running ? el("span.ag-fine", "This takes a few minutes the first time.") : null,
         !j.running && !j.done ? el("button.btn.ghost", { type: "button", on: { click: () => { st.job = {}; draw(); } } }, "Back") : null,
@@ -3601,6 +3609,10 @@ async function openInstall(onDone, opts = {}) {
           el("input", { type: "checkbox", checked: form.providers.has(p.id), on: { change: (e) => { e.target.checked ? form.providers.add(p.id) : form.providers.delete(p.id); } } }), p.name)))
           : el("p.ag-fine", "No model sign-in on this computer to give it. Add one in Settings → Models, or sign in on the server later."),
         el("p.ag-fine", "The sign-ins you tick go to the server over this SSH connection and nowhere else. Leave them all unticked when updating to keep what it has.")),
+      el("div.ag-inst-sec",
+        el("h4", "Claude subscription"),
+        el("label.ag-check-row", el("input", { type: "checkbox", checked: form.claude, on: { change: (e) => { form.claude = e.target.checked; } } }), "Set up my Claude plan there too"),
+        el("p.ag-fine", "Right after the install AFH puts Anthropic's Claude Code on the server and shows you its sign-in link here. You can also do it later from Rafiq's settings.")),
       el("div.actions",
         el("p.ag-fine", "Any Linux server: Ubuntu or Debian is best, 2 GB of memory or more."),
         el("button.btn.ghost", { type: "button", on: { click: () => d.close() } }, "Cancel"),

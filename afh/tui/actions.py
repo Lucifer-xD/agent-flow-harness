@@ -474,7 +474,12 @@ class Actions:
             st = await self.wait_claude_code(lambda s: s.get("installed"), "Installing Claude Code", "Waiting for Anthropic's installer to finish.")
             if not st:
                 return
-        if not st.get("signedIn"):
+        if not st.get("signedIn") and st.get("headless"):
+            # no screen here (a server): Claude Code's own sign-in gives a link, and takes the code its page shows
+            st = await self.claude_code_by_link()
+            if not st:
+                return
+        elif not st.get("signedIn"):
             out = await self.api("POST", "/api/claude-code/sign-in", {})
             body = ("Finish signing in in Claude Code's window and on Anthropic's page it opens. AFH continues on its own."
                     if out.get("window") else f"Run this in this computer's terminal, sign in there, and AFH continues on its own:\n\n    {out.get('command')}")
@@ -488,6 +493,36 @@ class Actions:
             self.draw_status()
         else:
             self.fail(out.get("error") or "Couldn't connect")
+
+    async def claude_code_by_link(self):
+        """The sign-in where there is no screen: the link to Anthropic's page, then the code it shows, typed here and
+        handed to Claude Code (engine/claudecode.py setup). The status when signed in, None when given up."""
+        st = await self.api("POST", "/api/claude-code/setup", {"op": "start"})
+        for _ in range(60):
+            if (st.get("login") or {}).get("state") != "starting":
+                break
+            await asyncio.sleep(0.5)
+            st = await self.api("POST", "/api/claude-code/setup", {"op": "status"})
+        error = ""
+        while True:
+            login = st.get("login") or {}
+            if st.get("signedIn"):
+                return st
+            if login.get("state") not in ("link", "checking"):
+                self.fail(login.get("error") or "Claude Code's sign-in didn't start")
+                return None
+            if login.get("state") == "link":
+                code = await self.push_screen_wait(Prompt("Sign in to Claude", placeholder="The code from the sign-in page", save="Finish",
+                                                          sub=(f"{error}\n\n" if error else "") + "Open this link in any browser and sign in with your own Claude account. "
+                                                          "The page shows a code: paste it here.\n\n" + str(login.get("url") or "")))
+                if not code or not code.strip():
+                    await self.api("POST", "/api/claude-code/setup", {"op": "cancel"})
+                    return None
+                st = await self.api("POST", "/api/claude-code/setup", {"op": "code", "code": code.strip()})
+            else:
+                await asyncio.sleep(1)
+                st = await self.api("POST", "/api/claude-code/setup", {"op": "status"})
+            error = (st.get("login") or {}).get("error") or ""
 
     async def wait_claude_code(self, ok, title: str, body: str):
         waiting = Viewer(title, body + "\n\nAFH never sees your Claude sign-in; Anthropic's own terms apply to your account.", hint="Esc cancels")

@@ -2,6 +2,23 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.80.0 (2026-12-13) Claude set up from the app, on any device
+
+- **Set up your Claude plan without a terminal.** Settings → Models → Claude subscription is now three steps in one box: put Claude Code on the machine, sign in, add the models. AFH does each step and moves to the next by itself.
+- **On a server: a link and a code.** A server has no screen, so AFH runs Claude Code's own sign-in there, shows you its link, and you bring back the code Anthropic's page shows. AFH hands the code to Claude Code and nowhere else, and doesn't keep it. A wrong code says so and asks again.
+- **Asked when Rafiq moves to a server.** "Put it on a server" has a new tick: set up my Claude plan there too. Right after the install the same three steps show in the same window. Later it is one press away in Rafiq's settings, under where he lives.
+- **In the terminal app too**: Connect Claude subscription shows the link and asks for the code on a machine with no screen.
+- **Projects by name, for the phone.** The phone app can now make a project from a name alone; AFH makes its folder in the Projects folder of your home.
+
+## Phone app 3.3.0 (2026-12-13) One home
+
+- **One home instead of a page per device.** Everything is on one page: what needs you, what is working, your devices by name, and the latest chats and threads from all of them in one list. The row of icons at the bottom is gone.
+- **Your devices by name.** Each device is a card with its name and how it stands. Press one to go inside: its threads, its projects, its screen.
+- **Start a thread yourself.** One box at the bottom starts anything new. Pick the device by its name, pick a project or make a new one from a name alone (no path to type), and write. Every device's page has "New thread on …" at the top.
+- **Rafiq's model in his chat.** A line above the box shows the model Rafiq is working with and how hard he thinks; press either to change it there.
+- **Claude plan from the phone.** Install, sign in with a link and a code, and add the models, for a computer or for Rafiq's server, without a terminal. Putting Rafiq on a server asks whether to set it up too.
+- **A shorter menu**: your account, models, assistants, automations, devices, all threads, the archive and settings.
+
 ## 1.79.0 (2026-12-13) Rafiq on Claude
 
 - **Rafiq can run on your Claude plan.** Pick a Claude model for Rafiq like any other. Claude Code does the thinking; Rafiq stays Rafiq: his name, his character, his memory and his rules go with him.

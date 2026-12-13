@@ -7,8 +7,11 @@ says this does not prevent an end user from signing in to the unmodified Claude 
 subscription, also where another product runs Claude Code. So this is the only shape AFH uses:
 
 * the program is Claude Code itself, installed the way Anthropic publishes it, never changed or patched;
-* the user signs in with Claude Code's own command (``claude auth login``) in Claude Code's own window, on
-  Anthropic's own page. AFH never sees, reads, copies, stores or forwards the sign-in, and never removes or
+* the user signs in with Claude Code's own command (``claude auth login``), on Anthropic's own page, with their
+  own account. On a machine with a screen that is Claude Code's own window. On one without (a server) AFH runs the
+  same command there, shows its link in the app the user holds, and types in the one-time code the page gives the
+  user (``Login`` below): the code goes to Claude Code's own process and nowhere else, never kept, never logged.
+  AFH never reads, copies, stores or forwards what the sign-in leaves on the machine, and never removes or
   disables any of the program's sign-in methods;
 * AFH starts the user's own ``claude`` for the user's own threads, on the user's own machine, and talks to it over
   the documented print-mode stream (``-p --input-format stream-json --output-format stream-json``, the protocol
@@ -173,6 +176,270 @@ def sign_in() -> dict:
 
 def _sh(s: str) -> str:
     return s if re.fullmatch(r"[\w./:@=-]+", s) else "'" + s.replace("'", "'\\''") + "'"
+
+
+# ---- the whole set-up from an app: install, sign in by link and code, turn it on -----------------
+#
+# On a machine with no screen (a server) Claude Code's own sign-in prints a link and waits for the code its page
+# shows. AFH runs that command in a terminal it holds, shows the link in the app the user is holding, and types the
+# code the user gives into that terminal: what the user would do by hand over SSH, without the SSH. The code goes to
+# Claude Code's own process and nowhere else: AFH never keeps it and never logs it, and it never reads what the
+# sign-in leaves behind. On a machine with a screen the sign-in opens in Claude Code's own window, as before.
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>]")
+_LINK = re.compile(r"https://[^\s\"<>]+")
+LOGIN_TIME = 15 * 60  # a sign-in nobody finishes is ended
+
+
+class Login:
+    """One run of Claude Code's own sign-in, in a terminal AFH holds. States: starting, link (its page is waiting for
+    the user), checking (the code was handed over), done, failed."""
+
+    def __init__(self) -> None:
+        self.state = "starting"
+        self.url = ""
+        self.error = ""
+        self.proc: asyncio.subprocess.Process | None = None
+        self.master = -1
+        self.text = ""
+        self.sent_at = 0  # where in the output the code was typed: what comes after tells whether it was taken
+        self.on_done: Any = None
+        self.tasks: list[asyncio.Task] = []
+
+    def view(self) -> dict:
+        return {"state": self.state, "url": self.url, "error": self.error}
+
+    @property
+    def live(self) -> bool:
+        return self.state in ("starting", "link", "checking")
+
+    async def start(self, on_done: Any = None, flag: bool = True) -> None:
+        cmd = command()
+        if not cmd:
+            raise RuntimeError("Claude Code is not installed yet")
+        self.on_done = on_done
+        args = [*cmd, "auth", "login", *(["--claudeai"] if flag else [])]
+        env = {**_env(), "TERM": "xterm-256color", "NO_COLOR": "1"}
+        if os.name == "posix":
+            import fcntl
+            import pty
+            import struct
+            import termios
+
+            self.master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 2000, 0, 0))  # wide: its long link stays on one line
+            try:
+                self.proc = await asyncio.create_subprocess_exec(*args, stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+            finally:
+                os.close(slave)
+            os.set_blocking(self.master, False)
+            asyncio.get_running_loop().add_reader(self.master, self._readable)
+        else:
+            self.proc = await asyncio.create_subprocess_exec(*args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                             stderr=asyncio.subprocess.STDOUT, env=env, **_quiet())
+            self.tasks.append(asyncio.create_task(self._pump()))
+        self.tasks.append(asyncio.create_task(self._wait(flag)))
+
+    def _readable(self) -> None:
+        try:
+            data = os.read(self.master, 65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self._close()
+            return
+        self._saw(data)
+
+    async def _pump(self) -> None:
+        assert self.proc and self.proc.stdout
+        while True:
+            data = await self.proc.stdout.read(65536)
+            if not data:
+                return
+            self._saw(data)
+
+    def _saw(self, data: bytes) -> None:
+        self.text = (self.text + _ANSI.sub("", data.decode("utf-8", "replace")).replace("\r", ""))[-20000:]
+        if self.state in ("starting", "link") and not self.sent_at:
+            # its link can come in pieces: one that ends where the output ends so far may still be growing, so it is
+            # taken only once something follows it, and a longer one that comes later replaces it
+            links = [m.group(0) for m in _LINK.finditer(self.text)
+                     if m.end() < len(self.text) and ("oauth" in m.group(0) or "claude" in m.group(0) or "anthropic" in m.group(0))]
+            if links:
+                self.url = max(links, key=len) if self.state == "link" else links[-1]
+                self.state = "link"
+        elif self.state == "checking" and re.search(r"paste code|invalid|try again", self.text[self.sent_at:], re.I):
+            # it asks again: that code was not the one its page gave
+            self.state = "link"
+            self.error = "Claude didn't take that code. Open the page again and copy the whole code."
+
+    def send(self, code: str) -> None:
+        code = "".join(str(code or "").split())
+        if not code or len(code) > 4096 or not code.isprintable():
+            raise ValueError("Paste the code the sign-in page shows")
+        if self.state not in ("link", "checking") or not self.proc or self.proc.returncode is not None:
+            raise ValueError("That sign-in is over. Start again.")
+        self.error = ""
+        self.sent_at = len(self.text)
+        self.state = "checking"
+        if self.master >= 0:
+            os.write(self.master, code.encode("utf-8") + b"\r")
+        elif self.proc.stdin:
+            self.proc.stdin.write(code.encode("utf-8") + b"\n")
+
+    async def _wait(self, flag: bool) -> None:
+        assert self.proc
+        try:
+            await asyncio.wait_for(self.proc.wait(), LOGIN_TIME)
+        except asyncio.TimeoutError:
+            self.stop("The sign-in waited too long. Start again.")
+            return
+        if self.state == "failed":
+            return
+        self._close()
+        said = [ln.strip() for ln in _LINK.sub("", self.text[self.sent_at:]).splitlines() if ln.strip()]
+        if flag and self.proc.returncode and not self.url and re.search(r"unknown option|unknown argument", self.text, re.I):
+            self.text = ""  # an older Claude Code: its sign-in has no such switch
+            await self.start(self.on_done, flag=False)
+            return
+        st = await status()
+        if st.get("signedIn"):
+            self.state = "done"
+            if self.on_done:
+                try:
+                    await self.on_done()
+                except Exception as err:
+                    log.info("claude code: connecting after the sign-in: %s", err)
+                    self.error = str(err)
+        else:
+            self.state = "failed"
+            self.error = (said[-1][:300] if said and self.proc.returncode else "") or "The sign-in did not finish. Start again."
+
+    def _close(self) -> None:
+        if self.master >= 0:
+            try:
+                asyncio.get_running_loop().remove_reader(self.master)
+            except (RuntimeError, ValueError):
+                pass
+            try:
+                os.close(self.master)
+            except OSError:
+                pass
+            self.master = -1
+
+    def stop(self, why: str = "") -> None:
+        if self.live:
+            self.state = "failed"
+            self.error = why or "Stopped"
+        if self.proc and self.proc.returncode is None:
+            try:
+                self.proc.kill()
+            except ProcessLookupError:
+                pass
+        self._close()
+
+
+LOGIN: Login | None = None
+SETUP: dict = {"installing": False, "installError": "", "window": 0.0, "connect": False}
+
+
+async def connect(engine: Any) -> dict:
+    """Add the Claude plan's models to AFH once Claude Code is installed and signed in. Nothing secret is kept: the
+    provider only says "the user's own Claude Code runs these"."""
+    from . import config as provcfg
+    from .providers.catalog import entries
+
+    st = await status()
+    if not st.get("installed"):
+        raise ValueError("Claude Code is not installed on this computer yet")
+    if not st.get("signedIn"):
+        raise ValueError("Claude Code is not signed in yet. Sign in first")
+    cat = entries()[PROVIDER_ID]
+    base = {"name": cat["name"], "kind": cat["kind"], "base_url": "", "headers": {}, "extra": {}, "fetch_models": True,
+            "catalog": PROVIDER_ID, "enabled": True}
+    provcfg.add_account(PROVIDER_ID, {"auth": {"type": "claude-code", "via": "claude-code", "plan": st.get("plan") or ""}}, base,
+                        label=plan_label(st.get("plan")), activate=True)
+    provcfg.upsert(PROVIDER_ID, {"fetch_models": True})
+    engine.reload_providers()
+    try:
+        await models(force=True)
+        await engine.refresh_models(PROVIDER_ID)
+    except Exception as err:
+        log.info("claude code models: %s", err)
+    engine.publish({"type": "model.updated", "data": {}})
+    SETUP["connect"] = False
+    return {"ok": True, "id": PROVIDER_ID, "plan": st.get("plan") or ""}
+
+
+async def _install_job() -> None:
+    try:
+        out = await asyncio.to_thread(install)
+        if out.get("window"):
+            SETUP["window"] = time.time()
+        elif out.get("code"):
+            tail = [ln.strip() for ln in str(out.get("output") or "").splitlines() if ln.strip()]
+            SETUP["installError"] = (tail[-1][:300] if tail else "") or "The installer stopped with an error"
+    except Exception as err:
+        SETUP["installError"] = str(err) or type(err).__name__
+    finally:
+        SETUP["installing"] = False
+
+
+async def setup(engine: Any, body: dict | None = None) -> dict:
+    """Everything an app needs to put the Claude subscription on this machine, one step at a time: ``status``,
+    ``install`` (Anthropic's own installer), ``start`` (the sign-in: by link and code where there is no screen, in
+    Claude Code's own window where there is one), ``code`` (what the sign-in page showed), ``cancel``, ``connect``.
+    Every answer is the whole picture, so the app only draws it; once the sign-in is through, the plan's models are
+    added by themselves."""
+    global LOGIN
+    from . import config as provcfg
+
+    body = body or {}
+    op = str(body.get("op") or "status")
+    if op == "install":
+        if not SETUP["installing"]:
+            SETUP.update(installing=True, installError="", connect=True)
+            asyncio.create_task(_install_job())
+    elif op == "start":
+        if not command():
+            raise ValueError("Claude Code is not installed here yet")
+        SETUP["connect"] = True
+        if headless() or body.get("link"):
+            if not (LOGIN and LOGIN.live):
+                LOGIN = Login()
+                await LOGIN.start(lambda: connect(engine))
+        else:
+            sign_in()
+            SETUP["window"] = time.time()
+    elif op == "code":
+        if not LOGIN:
+            raise ValueError("That sign-in is over. Start again.")
+        LOGIN.send(str(body.get("code") or ""))
+    elif op == "cancel":
+        if LOGIN:
+            LOGIN.stop()
+        LOGIN = None
+        SETUP.update(window=0.0, connect=False)
+    elif op == "connect":
+        await connect(engine)
+    elif op != "status":
+        raise KeyError(op)
+    st = await status()
+    st["connected"] = PROVIDER_ID in (provcfg.load().get("providers") or {})
+    if st.get("signedIn") and st.get("subscription") and not st["connected"] and SETUP["connect"] and not (LOGIN and LOGIN.live):
+        try:  # signed in in Claude Code's own window: the rest needs nobody
+            await connect(engine)
+            st["connected"] = True
+        except Exception as err:
+            log.info("claude code: connecting by itself: %s", err)
+    waiting = time.time() - SETUP["window"] < LOGIN_TIME
+    st["installing"] = SETUP["installing"] or (waiting and not st.get("installed"))
+    st["installError"] = SETUP["installError"]
+    st["window"] = waiting and bool(st.get("installed")) and not st.get("signedIn")
+    st["login"] = LOGIN.view() if LOGIN else None
+    return st
 
 
 # ---- asking Claude Code itself (no message is sent: nothing is spent from the plan) ---------------

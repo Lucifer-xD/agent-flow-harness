@@ -2778,9 +2778,14 @@ COMPANION = ("companion", "react", "compact", "reset", "health", "login")  # com
 async def plan_login(engine: "Engine", body: dict) -> dict:
     """The agent's machine signs in to the ChatGPT plan (OpenAI's official sign-in), its page opened on the user's device:
     ``start`` with that device's loopback port, ``back`` with what the page answered, ``status``, ``cancel``. The tokens are
-    made here and stay here: one sign-in per machine, nothing copied (a shared refresh token would end both)."""
+    made here and stay here: one sign-in per machine, nothing copied (a shared refresh token would end both).
+    With ``plan: claude`` it is the Claude subscription instead (claudecode.setup): install, link, code, connect."""
     from . import auth
 
+    if body.get("plan") == "claude":  # the Claude subscription: Claude Code's own sign-in, on the agent's machine
+        from . import claudecode
+
+        return {"claude": await claudecode.setup(engine, body)}
     op = str(body.get("op") or "status")
     if op == "start":
         async def done(pid: str) -> None:

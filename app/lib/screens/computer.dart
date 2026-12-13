@@ -34,6 +34,10 @@ import 'work.dart' show Bar;
   return (t('Online · AFH {}', h.version.isEmpty ? c.version ?? '' : h.version), p.good);
 }
 
+/// How a device is drawn: a server (where Rafiq lives, or named like one), else a computer.
+IconData deviceIcon(Computer c) =>
+    Rafiq.i.host?.id == c.id || RegExp('server|vps|cloud|سيرفر|خادم', caseSensitive: false).hasMatch(c.name) ? LucideIcons.server : LucideIcons.laptop;
+
 /// What can be done to a device itself.
 void deviceActions(BuildContext context, Computer c, {VoidCallback? onGone}) {
   final h = Hubs.i.of(c.id);
@@ -124,6 +128,9 @@ List<Widget> deviceBody(BuildContext context, Computer c, {bool head = true, Voi
     if (!live)
       Rise(n++, child: Note(t('AFH isn\'t running on it, or it has no internet. Open AFH there and it shows up by itself.'), icon: LucideIcons.cloudOff))
     else ...[
+      // the one thing most people come here for
+      Rise(n++, child: Btn(t('New thread on {}', c.name), icon: LucideIcons.plus, onTap: () => compose(context, hub: h, where: 1))),
+      const SizedBox(height: 12),
       // its screen, what it does by itself, what it has used
       Rise(
         n++,
@@ -177,11 +184,18 @@ List<Widget> deviceBody(BuildContext context, Computer c, {bool head = true, Voi
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
             children: [
+              Pill(
+                t('New project'),
+                icon: LucideIcons.plus,
+                onTap: () async {
+                  final d = await newProject(context, h);
+                  if (d != null && context.mounted) go(context, ProjectScreen(h, d));
+                },
+              ),
               for (final d in h.projects) ...[
-                Pill(baseName(d), icon: LucideIcons.folder, onTap: () => go(context, ProjectScreen(h, d))),
                 const SizedBox(width: 8),
+                Pill(baseName(d), icon: LucideIcons.folder, onTap: () => go(context, ProjectScreen(h, d))),
               ],
-              Pill(t('Add a folder'), icon: LucideIcons.folderPlus, onTap: () => pickProject(context, h, null)),
             ],
           ),
         ),
@@ -196,38 +210,6 @@ List<Widget> deviceBody(BuildContext context, Computer c, {bool head = true, Voi
         ),
     ],
   ];
-}
-
-/// A device as a place in the app: its page, under the keys that float.
-class DevicePlace extends StatelessWidget {
-  const DevicePlace(this.c, {super.key, this.controller, required this.top, required this.bottom, this.onGone});
-  final Computer c;
-  final ScrollController? controller;
-  final double top, bottom;
-  final VoidCallback? onGone;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Hubs.i, Account.i, Rafiq.i]),
-    builder: (context, _) {
-      final p = context.p;
-      return RefreshIndicator(
-        color: p.text,
-        backgroundColor: p.raised,
-        edgeOffset: top,
-        onRefresh: () async {
-          await Account.i.refresh();
-          await Hubs.i.of(c.id)?.load();
-        },
-        child: ListView(
-          controller: controller,
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          padding: EdgeInsets.fromLTRB(gutter, top, gutter, bottom),
-          children: deviceBody(context, c, onGone: onGone),
-        ),
-      );
-    },
-  );
 }
 
 class ComputerScreen extends StatelessWidget {
@@ -246,7 +228,9 @@ class ComputerScreen extends StatelessWidget {
           await Account.i.refresh();
           await Hubs.i.of(c.id)?.load();
         },
-        actions: [Ic(LucideIcons.ellipsis, tip: t('More'), onTap: () => deviceActions(context, c, onGone: () => Navigator.of(context).maybePop()))],
+        actions: [
+          Ic(LucideIcons.ellipsis, tip: t('More'), onTap: () => deviceActions(context, c, onGone: () => Navigator.of(context).maybePop())),
+        ],
         slivers: [pad(deviceBody(context, c, head: false), rise: false)],
       );
     },

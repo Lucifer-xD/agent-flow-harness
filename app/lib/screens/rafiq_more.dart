@@ -12,6 +12,7 @@ import '../ui/kit.dart';
 import '../ui/look.dart';
 import '../ui/motion.dart';
 import 'account.dart';
+import 'claude_setup.dart';
 import 'rafiq.dart';
 
 void _oops(BuildContext context, Object e) => toast(context, e is ApiError ? e.message : '$e', bad: true);
@@ -34,6 +35,8 @@ class _ServerSheet extends StatefulWidget {
 
 class _ServerSheetState extends State<_ServerSheet> {
   final _host = TextEditingController(), _port = TextEditingController(), _pw = TextEditingController(), _name = TextEditingController();
+  bool _claude = false; // also set up the Claude subscription there, right after
+  LineRow? _there; // it is installed: what is left is Claude's sign-in
 
   @override
   void dispose() {
@@ -60,6 +63,10 @@ class _ServerSheetState extends State<_ServerSheet> {
     await Rafiq.i.useLine(row);
     if (!mounted) return;
     toast(context, t('{} lives on {} now', Rafiq.i.name, row.name), icon: LucideIcons.check);
+    if (_claude && !widget.connect) {
+      setState(() => _there = row); // the same sheet goes on with Claude's sign-in
+      return;
+    }
     Navigator.of(context).pop();
   }
 
@@ -70,6 +77,20 @@ class _ServerSheetState extends State<_ServerSheet> {
       final p = context.p;
       final job = ServerSetup.i;
       final r = Rafiq.i;
+      final there = _there;
+      if (there != null) {
+        return ListView(
+          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 24 + MediaQuery.paddingOf(context).bottom),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            Text(t('{} is on {}. Now your Claude plan there: three short steps.', r.name, there.name), style: T.small.copyWith(color: p.text2)),
+            const SizedBox(height: 14),
+            ClaudeSetup(LinePc(there), name: there.name),
+            const SizedBox(height: 8),
+            Btn(t('Done'), kind: Kind.soft, onTap: () => Navigator.of(context).pop()),
+          ],
+        );
+      }
       return ListView(
         padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 24 + MediaQuery.paddingOf(context).bottom),
         children: [
@@ -96,6 +117,20 @@ class _ServerSheetState extends State<_ServerSheet> {
             t('The password is used once, to let this phone in with its own key. It is not kept anywhere. Root, or a user with passwordless sudo. Ubuntu or Debian, 1 GB of memory or more.'),
             style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400),
           ),
+          if (!widget.connect) ...[
+            const SizedBox(height: 12),
+            Group(
+              children: [
+                ToggleTile(
+                  t('Set up my Claude plan there too'),
+                  _claude,
+                  (v) => setState(() => _claude = v),
+                  icon: LucideIcons.sparkles,
+                  sub: t('Right after the install: Anthropic\'s Claude Code goes on the server and you sign in from here with a link and a code.'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           Btn(widget.connect ? t('Connect') : t('Put it there'), icon: widget.connect ? LucideIcons.link : LucideIcons.serverCog, busy: job.running, onTap: job.running ? null : _go),
           if (job.steps.isNotEmpty) ...[
@@ -161,6 +196,14 @@ List<Widget> rafiqHomeSections(BuildContext context, Color accent) {
         for (final c in computers) Tile(c.name, sub: t('Talk to the one here instead'), icon: LucideIcons.arrowLeftRight, onTap: () => r.moveTo(c)),
         Tile(t('Put it on a server'), sub: t('From this phone: your server\'s address and password'), icon: LucideIcons.serverCog, arrow: true, onTap: () => openRafiqServer(context, accent)),
         Tile(t('Connect to one already on a server'), icon: LucideIcons.link, arrow: true, onTap: () => openRafiqServer(context, accent, connect: true)),
+        if (r.pc != null && r.online)
+          Tile(
+            t('Claude subscription there'),
+            sub: t('Your Pro or Max plan for {}: install, sign in, done', r.name),
+            icon: LucideIcons.sparkles,
+            arrow: true,
+            onTap: () => openClaudeSetup(context, r.pc!, r.host?.name ?? r.name),
+          ),
       ],
     ),
     // one account, one Rafiq: nothing to switch here. The account page says what is in sync, and is the one place to turn it off

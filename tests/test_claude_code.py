@@ -422,3 +422,53 @@ def test_claude_code_keeps_working_while_afh_is_closed(home, cc, tmp_path):
     assert msgs[0]["content"][2]["state"]["status"] == "completed"
     assert any((m.get("metadata") or {}).get("notice") == "resume" for m in e.store.list_messages(sid))
     assert not folder.exists()  # all shown: the keeper's folder is gone
+
+
+def test_the_whole_set_up_from_an_app_by_link_and_code(home, cc, tmp_path, monkeypatch):
+    """A server has no screen: AFH runs Claude Code's own sign-in, the app shows its link, the user gives the code
+    back, and the plan's models are there without another step."""
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "signed-out")
+    monkeypatch.setenv("FAKE_CLAUDE_SIGNED", str(tmp_path / "signed"))
+    monkeypatch.setattr(claudecode, "LOGIN", None)
+    monkeypatch.setattr(claudecode, "SETUP", {"installing": False, "installError": "", "window": 0.0, "connect": False})
+    e = make_engine(FakeProvider([]))
+
+    async def until(ok):
+        for _ in range(200):
+            st = await claudecode.setup(e, {"op": "status"})
+            if ok(st):
+                return st
+            await asyncio.sleep(0.05)
+        raise AssertionError(f"never got there: {st.get('login')}")
+
+    async def go():
+        st = await claudecode.setup(e, {"op": "status"})
+        assert st["installed"] and not st["signedIn"] and not st["connected"] and st["login"] is None
+        await claudecode.setup(e, {"op": "start", "link": True})
+        st = await until(lambda s: (s["login"] or {}).get("state") == "link")
+        assert st["login"]["url"].startswith("https://claude.ai/oauth/authorize")
+        await claudecode.setup(e, {"op": "code", "code": "WRONG"})
+        st = await until(lambda s: s["login"]["state"] == "link" and s["login"]["error"])
+        assert "didn't take that code" in st["login"]["error"] and not st["signedIn"]
+        await claudecode.setup(e, {"op": "code", "code": " GOOD#abc \n"})
+        st = await until(lambda s: s["login"]["state"] == "done")
+        assert st["signedIn"] and st["connected"] and st["plan"] == "max"
+        with pytest.raises(ValueError):
+            await claudecode.setup(e, {"op": "code", "code": "GOOD#abc"})  # that sign-in is over
+        return st
+
+    st = asyncio.run(go())
+    assert "GOOD" not in json.dumps(st) and "example.com" not in json.dumps(st)
+    from afh.engine import config as provcfg
+
+    assert "claude-code" in (provcfg.load().get("providers") or {})
+
+
+def test_rafiqs_machine_is_set_up_through_his_own_door(home, cc, monkeypatch):
+    """From another computer the same steps go through the agent's `login` request, which the relay already lets pass."""
+    from afh.engine import peers
+
+    monkeypatch.setattr(claudecode, "LOGIN", None)
+    e = make_engine(FakeProvider([]))
+    got = asyncio.run(peers.plan_login(e, {"plan": "claude", "op": "status"}))
+    assert got["claude"]["installed"] and got["claude"]["signedIn"] and got["claude"]["login"] is None

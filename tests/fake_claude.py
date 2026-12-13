@@ -1,5 +1,5 @@
 """A stand-in for the `claude` program in the Claude subscription tests: it speaks the same print-mode stream (stream-json
-in and out, permission questions on the stream) with a scripted turn. FAKE_CLAUDE_LOG gets the arguments and every line
+in and out, permission questions on the stream) with a scripted turn, and its sign-in by link and code. FAKE_CLAUDE_LOG gets the arguments and every line
 AFH sent; FAKE_CLAUDE_SCRIPT picks the turn ("work", "deny", "signed-out")."""
 
 from __future__ import annotations
@@ -163,9 +163,27 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")  # the real program writes UTF-8
     sys.stdin.reconfigure(encoding="utf-8")
     log("args", sys.argv[1:])
+    signed = os.environ.get("FAKE_CLAUDE_SIGNED")  # a file that is there once `auth login` went through
     if sys.argv[1:3] == ["auth", "status"]:
-        print(json.dumps({"loggedIn": SCRIPT != "signed-out", "authMethod": "claude.ai", "subscriptionType": "max", "email": "someone@example.com"}))
+        on = SCRIPT != "signed-out" or bool(signed and Path(signed).exists())
+        print(json.dumps({"loggedIn": on, "authMethod": "claude.ai" if on else "none", "subscriptionType": "max", "email": "someone@example.com"}))
         return
+    if sys.argv[1:3] == ["auth", "login"]:
+        # the real sign-in on a machine with no screen: a link, then it waits for the code the page shows
+        print("Opening browser to sign in…")
+        print("If the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&client_id=fake&state=abc")
+        while True:
+            sys.stdout.write("\nPaste code here if prompted > ")
+            sys.stdout.flush()
+            code = sys.stdin.readline()
+            if not code:
+                sys.exit(1)
+            if code.strip() == "GOOD#abc":
+                if signed:
+                    Path(signed).write_text("yes", encoding="utf-8")
+                print("Login successful.")
+                return
+            print("Invalid code. Please make sure the full code was copied")
     if sys.argv[1:2] == ["--version"]:
         print("9.9.9 (Claude Code)")
         return

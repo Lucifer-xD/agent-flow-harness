@@ -3,6 +3,7 @@
 // way in: sign in with a plan, paste an API key, models on this computer, or a custom endpoint.
 
 import { api, native } from "./api.js";
+import { openClaudeSetup } from "./claude-setup.js";
 import { modelFacts, modelPicker, providerMark } from "./model-picker.js";
 import { familyLogo, modelLogo, providerLogo } from "./provider-logos.js";
 import { confirmDialog, copyText, el, fmtTokens, ico, icon, modal, modalityBadges, popover, toast, toggle } from "./ui.js";
@@ -103,99 +104,13 @@ export function connectBrowserLogin(method, onDone) {
   return method === "gemini-web" ? connectGeminiWeb(onDone) : connectChatGPTWeb(onDone);
 }
 
-/** Claude subscription: the official Claude Code on this computer, signed in by the user in Claude Code's own window.
- *  AFH only asks Claude Code whether it is installed and signed in; the sign-in itself never passes through AFH. */
+/** Claude subscription: the official Claude Code on this computer, set up a step at a time (claude-setup.js). */
 export function connectClaudeCode(onDone) {
-  const steps = el("div.cc-steps");
-  const status = el("div.signin-status");
-  const main = el("button.btn.primary", { hidden: true });
-  let timer = null;
-  let closed = false;
-  const dlg = modal(el("div.m-body.signin", { style: { padding: "24px" } },
-    el("h2", "Connect your Claude subscription"),
-    el("p.lead", "AFH runs the official Claude Code program on this computer for your threads, and shows everything it writes, reads, runs and asks "
-      + "right in the thread. You sign in in Claude Code's own window on Anthropic's own page: AFH never sees, keeps or passes on your sign-in, "
-      + "and every message is billed to your own plan. Your other computers and servers get it too: each one uses its own Claude Code, signed in there."),
-    steps, status,
-    el("p.help", { style: { marginTop: "12px" } }, "Anthropic's own terms apply to your account: one person, your own plan, ordinary use. "
-      + "AFH does not change Claude Code or how it signs in."),
-    el("div.actions", el("span", { style: { flex: 1 } }), el("button.btn.ghost", { on: { click: () => dlg.close() } }, "Close"), main)),
-  { small: true, onClose: () => { closed = true; clearTimeout(timer); } });
-
-  const step = (n, title, done, help) => el(`div.cc-step${done ? ".done" : ""}`,
-    el("span.cc-num", done ? ico("check") : String(n)), el("div", el("b", title), help ? el("div.help", help) : null));
-
-  const draw = (st) => {
-    const installed = !!st.installed;
-    const signed = installed && !!st.signedIn;
-    steps.replaceChildren(
-      step(1, installed ? `Claude Code ${st.version || ""} is installed`.trim() : "Install Claude Code", installed,
-        installed ? null : "Anthropic's own installer runs in a window of its own."),
-      step(2, signed ? `Signed in${st.plan ? ` (${st.plan} plan)` : ""}` : "Sign in to Claude", signed,
-        signed ? (st.subscription ? null : "Signed in with an API key: your Console account pays, not a plan.")
-          : st.headless ? "This computer has no screen. Run this in its terminal, then come back:" : "A window opens with Claude Code's own sign-in, then Anthropic's sign-in page in your browser."),
-      st.headless && installed && !signed ? el("code.mv-code", st.signIn || "claude auth login") : null,
-      step(3, st.connected ? "Connected: the Claude models are in the model picker" : "Add the Claude models to AFH", !!st.connected && signed));
-    main.hidden = false;
-    main.disabled = false;
-    if (!installed) { main.replaceChildren(ico("download"), "Install Claude Code"); main.onclick = install; }
-    else if (!signed) { main.replaceChildren(ico("external"), "Sign in"); main.onclick = signInNow; main.hidden = !!st.headless; }
-    else if (!st.connected) { main.replaceChildren(ico("check"), "Connect"); main.onclick = connect; }
-    else { main.replaceChildren(ico("check"), "Done"); main.onclick = () => dlg.close(); }
-  };
-
-  const check = async (quiet) => {
-    if (!quiet) status.replaceChildren(el("span.spinner"), " Checking Claude Code…");
-    try {
-      const st = await api.get("/api/claude-code/status");
-      if (closed) return null;
-      draw(st);
-      status.replaceChildren();
-      return st;
-    } catch (e) {
-      status.replaceChildren(el("span.err-text", e.message));
-      return null;
-    }
-  };
-  // after a window opens, look again every few seconds until the step is done
-  const waitFor = (ok, label) => {
-    status.replaceChildren(el("span.spinner"), ` ${label}`);
-    const tick = async () => {
-      const st = await check(true);
-      if (closed) return;
-      if (st && ok(st)) { if (st.signedIn && !st.connected) connect(); return; }
-      status.replaceChildren(el("span.spinner"), ` ${label}`);
-      timer = setTimeout(tick, 3000);
-    };
-    timer = setTimeout(tick, 3000);
-  };
-  async function install() {
-    main.disabled = true;
-    try {
-      const r = await api.post("/api/claude-code/install");
-      if (r.window) waitFor((st) => st.installed, "Waiting for the installer to finish…");
-      else { status.replaceChildren(el("span.help", r.code ? "The installer stopped with an error" : "Installed")); check(true); }
-    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
-  }
-  async function signInNow() {
-    main.disabled = true;
-    try {
-      const r = await api.post("/api/claude-code/sign-in");
-      if (r.window) waitFor((st) => st.signedIn, "Finish signing in in Claude Code's window. AFH continues on its own…");
-      else status.replaceChildren(el("span.help", `Run ${r.command} in this computer's terminal, then press Check again.`));
-    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
-  }
-  async function connect() {
-    main.disabled = true;
-    status.replaceChildren(el("span.spinner"), " Adding the Claude models…");
-    try {
-      await api.post("/api/claude-code/connect");
-      toast("Claude subscription connected. Pick a Claude model for a thread", "ok");
-      dlg.close();
-      onDone?.({ providerID: "claude-code" });
-    } catch (e) { status.replaceChildren(el("span.err-text", e.message)); main.disabled = false; }
-  }
-  check(false);
+  const dlg = openClaudeSetup({ onReady: () => {
+    toast("Claude subscription connected. Pick a Claude model for a thread", "ok");
+    onDone?.({ providerID: "claude-code" });
+    setTimeout(() => dlg.close(), 900);
+  } });
 }
 
 /** Antigravity app: Google's own Antigravity on this computer, signed in by the user in its own window. AFH runs

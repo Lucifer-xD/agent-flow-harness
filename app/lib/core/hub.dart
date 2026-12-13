@@ -253,6 +253,16 @@ class Hub extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A new project by its name alone: the computer makes the folder (in its Projects folder) and answers with where
+  /// it is. Nobody types a path on a phone.
+  Future<String> newProject(String name) async {
+    final before = projects.toSet();
+    settings = asMap(await pc.post('/api/projects', {'name': name.trim()}));
+    notifyListeners();
+    final last = '${settings['lastProject'] ?? ''}';
+    return last.isNotEmpty ? last : projects.firstWhere((d) => !before.contains(d), orElse: () => projects.first);
+  }
+
   /// Models worth offering: switched on, not hidden.
   List<J> get usable => [
     for (final m in models)

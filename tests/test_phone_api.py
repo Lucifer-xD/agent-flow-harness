@@ -76,3 +76,18 @@ def test_what_is_at_work_in_every_project(client, tmp_path):  # noqa: F811
         for s in (a, b, child, own):
             engine.runs.pop(s["id"], None)
     assert client.get("/api/sessions/working").json() == []
+
+
+def test_a_project_from_its_name_alone(client, tmp_path):  # noqa: F811
+    """From a phone nobody types a path: a name makes the folder in the projects folder, once."""
+    store.replace_setting("projectsRoot", str(tmp_path / "Projects"))
+    got = client.post("/api/projects", json={"name": "  my   shop "}).json()
+    made = tmp_path / "Projects" / "my shop"
+    assert made.is_dir() and got["lastProject"] == str(made.resolve()) and got["projects"][0] == str(made.resolve())
+    # the same name again is the same project, not a second one
+    again = client.post("/api/projects", json={"name": "my shop"}).json()
+    assert again["projects"].count(str(made.resolve())) == 1
+    # a name is a name: nothing that walks out of the folder or that Windows refuses
+    for bad in ("../x", "a/b", "a\\b", "con:", ".hidden", "x" * 81, "what?"):
+        assert client.post("/api/projects", json={"name": bad}).status_code >= 400, bad
+    assert sorted(p.name for p in (tmp_path / "Projects").iterdir()) == ["my shop"]

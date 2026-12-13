@@ -16,6 +16,7 @@ import 'package:afh_app/screens/account.dart';
 import 'package:afh_app/screens/asks.dart' show DesignView;
 import 'package:afh_app/screens/assistants.dart';
 import 'package:afh_app/screens/chat.dart';
+import 'package:afh_app/screens/claude_setup.dart';
 import 'package:afh_app/screens/welcome.dart';
 import 'package:afh_app/screens/talk.dart';
 import 'package:afh_app/screens/search.dart';
@@ -130,6 +131,7 @@ void seed() {
   Settings.i.relayToken = 'demo';
   Account.i.computers = [pc, srv, old];
   final h = Hub(pc)
+    ..settings = {'projects': ['C:/projects/shop', 'C:/projects/restaurant', 'C:/projects/afh-site', 'C:/projects/notes-app']}
     ..state = 'live'
     ..loaded = true
     ..sessions = [
@@ -215,7 +217,7 @@ void seed() {
         {'name': 'Zeitoun', 'computer': x('الكمبيوتر'), 'here': false, 'where': 'C:/projects/Zeitoun', 'sessions': 2, 'id': 's1', 'title': x('صفحة المنيو'), 'state': 'done', 'at': now - 3600000},
       ],
       'desk': {'computers': [{'id': 'pc1', 'name': x('لابتوب الشغل'), 'online': true}, {'id': 'srv', 'name': x('سيرفر البيت'), 'online': true}], 'tasks': []},
-      'abilities': {'model': {'name': 'GPT-5.6 Sol', 'provider': 'chatgpt'}},
+      'abilities': {'model': {'name': 'GPT-5.6 Sol', 'provider': 'chatgpt', 'id': 'gpt-5.6-sol', 'variant': 'high', 'variants': ['low', 'medium', 'high', 'xhigh']}},
     };
 }
 
@@ -730,13 +732,13 @@ void main() {
     await shot(tester, 'you', () => const SettingsScreen(), pushed: true);
   });
 
-  /// The frame on one of its places, with nothing wired to it.
-  Widget place(String at) => ShellFrame(at: at, onPick: (_) {});
+  /// The device with that id, as the account has it.
+  Computer pc(String id) => Account.i.computers.firstWhere((c) => c.id == id);
   final more = <String, Widget Function()>{
-    'chats': () => place(phonePlace),
+    'chats': () => const PhoneScreen(),
     'threads': () => const AllWorkScreen(),
-    'device-off': () => place('pc2'),
-    'device-quiet': () => place('srv'),
+    'device-off': () => ComputerScreen(pc('pc2')),
+    'device-quiet': () => ComputerScreen(pc('srv')),
     'archive': () => const ArchiveScreen(),
     'search': () => const SearchScreen(),
     'compose': () => const ComposeScreen(),
@@ -797,24 +799,66 @@ void main() {
   for (final e in more.entries) {
     testWidgets(e.key, (tester) async {
       seed();
-      await shot(tester, e.key, e.value, pushed: !const {'chats', 'device-off', 'device-quiet', 'welcome'}.contains(e.key));
+      await shot(tester, e.key, e.value, pushed: !const {'welcome'}.contains(e.key));
     });
   }
 
   testWidgets('home', (tester) async {
     seed();
-    await shot(tester, 'home', () => place('pc1'));
+    await shot(tester, 'home', () => const ShellFrame(), height: 1400);
   });
 
-  // The places pill is full whatever the number of devices: none, one, two, and more than fit.
+  // A new thread: the device by its name, the project by its name (or a new one by a name alone), then the message.
+  testWidgets('compose-pc', (tester) async {
+    seed();
+    await shot(tester, 'compose-pc', () => ComposeScreen(hub: Hubs.i.all['pc1'], where: 1), pushed: true);
+  });
+
+  testWidgets('project-pick', (tester) async {
+    seed();
+    await shot(tester, 'project-pick', () => _Opener((c) => pickProject(c, Hubs.i.all['pc1']!, 'C:/projects/shop')));
+  });
+
+  // Claude on a server, from the phone: the link to its sign-in page, and the box for the code it shows.
+  testWidgets('claude-setup', (tester) async {
+    seed();
+    await shot(
+      tester,
+      'claude-setup',
+      () => Scaffold(
+        body: Builder(
+          builder: (c) => ListView(
+            padding: const EdgeInsets.fromLTRB(18, 60, 18, 20),
+            children: [
+              ClaudeSetup(
+                Hubs.i.all['pc1']!.pc,
+                name: 'Home server',
+                first: const {
+                  'installed': true,
+                  'version': '2.1.346',
+                  'signedIn': false,
+                  'headless': true,
+                  'connected': false,
+                  'login': {'state': 'checking', 'url': 'https://claude.ai/oauth/authorize?code=true', 'error': ''},
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      ltr: true,
+    );
+  });
+
+  // Home is whole whatever the number of devices: none, one, two.
   for (final n in [0, 1, 2]) {
-    testWidgets('pill-$n', (tester) async {
+    testWidgets('devices-$n', (tester) async {
       seed();
       Account.i.computers = [
         if (n > 0) Computer('a', 'Studio PC', true, DateTime.now(), '1.75.0'),
         if (n > 1) Computer('b', 'Mac mini', true, DateTime.now(), '1.75.0'),
       ];
-      await shot(tester, 'pill-$n', () => place(phonePlace), ltr: true);
+      await shot(tester, 'devices-$n', () => const ShellFrame(), ltr: true);
     });
   }
 
@@ -839,10 +883,5 @@ void main() {
   testWidgets('library', (tester) async {
     seed();
     await shot(tester, 'library', () => _Opener((c) => openLibrary(c)));
-  });
-
-  testWidgets('now', (tester) async {
-    seed();
-    await shot(tester, 'now', () => _Opener((c) => openNow(c)));
   });
 }

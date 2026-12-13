@@ -161,9 +161,24 @@ def put_settings(patch: dict = Body(...)):
 # ---- projects ----------------------------------------------------------------
 
 
+def projects_root() -> Path:
+    """Where a project made by its name alone goes: the folder in Settings, or Projects in the user's home."""
+    given = str(store.load_settings().get("projectsRoot") or "").strip()
+    return Path(given).expanduser() if given else Path.home() / "Projects"
+
+
 @app.post("/api/projects")
 def add_project(body: dict = Body(...)):
-    path = Path(body["path"]).expanduser().resolve()
+    """Add a folder as a project by its ``path``, or make a new one from a ``name`` alone (from a phone, where a
+    whole path is a pain to type): the folder is made in projects_root(), and one that is already there is reused."""
+    name = " ".join(str(body.get("name") or "").split())
+    if name and not body.get("path"):
+        if len(name) > 80 or name.startswith(".") or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', name):
+            raise ValueError("Give the project a plain name: no slashes or special marks")
+        path = (projects_root() / name).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+    else:
+        path = Path(body["path"]).expanduser().resolve()
     if not path.is_dir():
         raise ValueError(f"Not a folder: {path}")
     settings = store.load_settings()
@@ -2011,30 +2026,19 @@ async def _own_one(key: str, msg: dict) -> dict | None:
 
 @app.post("/api/claude-code/connect")
 async def claude_code_connect():
-    """Add the Claude plan's models to AFH once Claude Code is installed and signed in. Nothing secret is kept: the
-    provider only says "the user's own Claude Code runs these"."""
-    from .engine import claudecode, config as provcfg
-    from .engine.providers.catalog import entries
+    """Add the Claude plan's models to AFH once Claude Code is installed and signed in."""
+    from .engine import claudecode
 
-    st = await claudecode.status()
-    if not st.get("installed"):
-        raise ValueError("Claude Code is not installed on this computer yet")
-    if not st.get("signedIn"):
-        raise ValueError("Claude Code is not signed in yet. Sign in in its window first")
-    cat = entries()[claudecode.PROVIDER_ID]
-    base = {"name": cat["name"], "kind": cat["kind"], "base_url": "", "headers": {}, "extra": {}, "fetch_models": True,
-            "catalog": claudecode.PROVIDER_ID, "enabled": True}
-    provcfg.add_account(claudecode.PROVIDER_ID, {"auth": {"type": "claude-code", "via": "claude-code", "plan": st.get("plan") or ""}}, base,
-                        label=claudecode.plan_label(st.get("plan")), activate=True)
-    provcfg.upsert(claudecode.PROVIDER_ID, {"fetch_models": True})
-    engine.reload_providers()
-    try:
-        await claudecode.models(force=True)
-        await engine.refresh_models(claudecode.PROVIDER_ID)
-    except Exception as err:
-        log.info("claude code models: %s", err)
-    engine.publish({"type": "model.updated", "data": {}})
-    return {"ok": True, "id": claudecode.PROVIDER_ID, "plan": st.get("plan") or ""}
+    return await claudecode.connect(engine)
+
+
+@app.post("/api/claude-code/setup")
+async def claude_code_setup(body: dict = Body(default={})):
+    """The whole set-up from an app, a step at a time (engine/claudecode.py setup): install, sign in by link and
+    code where there is no screen, connect."""
+    from .engine import claudecode
+
+    return await claudecode.setup(engine, body)
 
 
 # ---- Google AI plan: the user's own Antigravity app (engine/agapp.py) ----------------------------------

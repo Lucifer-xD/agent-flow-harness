@@ -1,4 +1,5 @@
-// Something new: a chat on the phone, or work on one of your computers.
+// Something new, in three plain steps: where (this phone or one of your computers), which project there (picked from
+// its names, or a new one by its name alone), and what to do. Everything else waits behind one row.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -116,7 +117,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final h = _hub;
     if (h == null) return false;
     if (_dir == null) {
-      _dir = await pickProject(context, h, null);
+      _dir = h.projects.isEmpty ? await newProject(context, h) : await pickProject(context, h, null);
       if (_dir == null || !mounted) return false;
     }
     setState(() => _busy = true);
@@ -158,11 +159,15 @@ class _ComposeScreenState extends State<ComposeScreen> {
             child: TopKeys(title: t('New'), lead: const BackBtn(icon: LucideIcons.x)),
           ),
           // where it goes: this phone, or one of your computers
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(gutter + 4, 16, gutter, 0),
+            child: Align(alignment: AlignmentDirectional.centerStart, child: Text(t('Where'), style: T.small.copyWith(color: context.p.text3, fontWeight: FontWeight.w600))),
+          ),
           SizedBox(
-            height: 54,
+            height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 2),
+              padding: const EdgeInsets.fromLTRB(gutter, 8, gutter, 2),
               children: [
                 Pill(t('This phone'), icon: LucideIcons.smartphone, on: !computer, onTap: () => _pick(0)),
                 for (final c in Account.i.computers) ...[
@@ -204,7 +209,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
               ),
               child: ListView(
                 key: ValueKey('$_where${h?.computer.id}'),
-                padding: const EdgeInsets.fromLTRB(gutter, 22, gutter, 20),
+                padding: const EdgeInsets.fromLTRB(gutter, 18, gutter, 20),
                 keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 children: computer ? _computerBody(h) : _chatBody(),
               ),
@@ -336,42 +341,48 @@ class _ComposeScreenState extends State<ComposeScreen> {
     }
     final agent = h.agents.where((a) => a['id'] == _agent).firstOrNull;
     final mode = _mode ?? 'ask';
+    final agentName = agent == null ? t('Build') : '${agent['name'] ?? agent['id']}'.replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase());
+    // the projects as names to press: the one in use first, then the rest as that computer lists them
+    const few = 7;
+    final all = h.projects;
+    final shown = [if (_dir != null && all.contains(_dir)) _dir!, ...all.where((d) => d != _dir)].take(few).toList();
+    Future<void> make() async {
+      final d = await newProject(context, h);
+      if (d != null && mounted) setState(() => _dir = d);
+    }
+
     return [
-      Rise(0, child: Text(t('What should {} do?', h.computer.name), style: Z.hello.copyWith(color: p.text))),
-      const SizedBox(height: 18),
+      Rise(0, child: Text(t('Project'), style: T.small.copyWith(color: p.text3, fontWeight: FontWeight.w600))),
+      const SizedBox(height: 8),
       Rise(
         1,
-        child: Group(
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
-            Tile(
-              _dir == null ? t('Choose a project') : baseName(_dir!),
-              lead: const Square(LucideIcons.folder),
-              sub: _dir == null ? null : parentOf(_dir!),
-              subMax: 1,
-              arrow: true,
-              onTap: () async {
-                final d = await pickProject(context, h, _dir);
-                if (d != null) setState(() => _dir = d);
-              },
-            ),
+            for (final d in shown) Pill(baseName(d), icon: LucideIcons.folder, on: d == _dir, onTap: () => setState(() => _dir = d)),
+            Pill(t('New project'), icon: LucideIcons.plus, onTap: make),
+            if (all.length > few)
+              Pill(
+                t('All {}', all.length),
+                icon: LucideIcons.ellipsis,
+                onTap: () async {
+                  final d = await pickProject(context, h, _dir);
+                  if (d != null && mounted) setState(() => _dir = d);
+                },
+              ),
           ],
         ),
       ),
-      const SizedBox(height: 12),
+      if (all.isEmpty) ...[
+        const SizedBox(height: 10),
+        Rise(2, child: Text(t('Nothing on {} yet. Give a project a name and AFH makes its folder there.', h.computer.name), style: T.small.copyWith(color: p.text2, height: 1.45))),
+      ],
+      const SizedBox(height: 22),
       Rise(
-        2,
+        3,
         child: Group(
           children: [
-            Tile(
-              t('Agent'),
-              icon: LucideIcons.hammer,
-              value: agent == null ? t('Build') : '${agent['name'] ?? agent['id']}'.replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()),
-              arrow: true,
-              onTap: () async {
-                final a = await pickAgent(context, h, _agent ?? 'build');
-                if (a != null) setState(() => _agent = a);
-              },
-            ),
             Tile(
               t('What it may do'),
               icon: modeOf_(mode).$1,
@@ -384,12 +395,46 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 Settings.i.put('last.mode', m, quiet: true);
               },
             ),
-            ToggleTile(t('Work in its own copy'), _copy, (v) => setState(() => _copy = v), icon: LucideIcons.gitBranch, sub: t('A separate git worktree you can merge or throw away')),
+            Tile(t('More options'), icon: LucideIcons.slidersHorizontal, value: _copy ? '$agentName · ${t('Own copy')}' : agentName, arrow: true, onTap: () => _more(h)),
           ],
         ),
       ),
     ];
   }
+
+  /// What few people change: who does the work, and whether it works in a copy of its own.
+  Future<void> _more(Hub h) => sheet<void>(
+    context,
+    title: t('More options'),
+    (c) => StatefulBuilder(
+      builder: (c, set) {
+        final agent = h.agents.where((a) => a['id'] == _agent).firstOrNull;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 18 + MediaQuery.paddingOf(c).bottom),
+          child: Group(
+            children: [
+              Tile(
+                t('Agent'),
+                icon: LucideIcons.hammer,
+                value: agent == null ? t('Build') : '${agent['name'] ?? agent['id']}'.replaceFirstMapped(RegExp('^.'), (m) => m[0]!.toUpperCase()),
+                arrow: true,
+                onTap: () async {
+                  final a = await pickAgent(c, h, _agent ?? 'build');
+                  if (a == null) return;
+                  setState(() => _agent = a);
+                  set(() {});
+                },
+              ),
+              ToggleTile(t('Work in its own copy'), _copy, (v) {
+                setState(() => _copy = v);
+                set(() {});
+              }, icon: LucideIcons.gitBranch, sub: t('A separate git worktree you can merge or throw away')),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 
   List<Widget> _workChips(Hub h) {
     final ref = _model ?? h.defaultModel;
