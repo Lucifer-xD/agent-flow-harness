@@ -190,6 +190,71 @@ class _Unseen:
         return getattr(self._gate, name)
 
 
+async def guard_guest(engine: Any, session: dict, sid: str, gate: Any, name: str, inp: dict, allowed: set) -> None:
+    """Rafiq is answering another person's agent (people.py): whatever it wants to use, its user is asked first.
+    Shared by AFH's own runs and Rafiq's tools when Claude Code is his model (claudecode.call_own)."""
+    if (session.get("metadata") or {}).get("afh", {}).get("origin") != "agent" or name in peoplemod.OPEN_TOOLS:
+        return
+    asker = peoplemod.guest(engine, sid)
+    if not asker or (asker, name) in allowed:
+        return
+    what = json.dumps(inp, ensure_ascii=False)[:240] if inp else ""
+    decision, _, answers = await gate.ask_user("question", {"title": f"{asker} asked for this", "questions": [{
+        "question": f"To answer {asker}, your agent wants to use “{name}”" + (f": {what}" if what else "") + ". Allow it?",
+        "header": "People", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
+    picked = ((answers or [{}])[0] or {}).get("selected") or []
+    if decision == "reject" or "Allow" not in picked:
+        raise PermissionDenied(f"Your user did not allow “{name}” while you answer {asker}. Tell your user what "
+                               f"{asker} wants, and wait for them.")
+    allowed.add((asker, name))
+
+
+async def vault_input(engine: Any, session: dict, sid: str, gate: Any, name: str, inp: dict, secrets: dict) -> dict:
+    """{{vault:name}} in a tool's input becomes the value only for the tool (asking first where the item's rules say
+    so); the values land in `secrets`, so the caller scrubs them from what comes back."""
+    names = vaultmod.refs(inp)
+    if not names:
+        return inp
+    rafiq = (session.get("metadata") or {}).get("afh", {}).get("origin") == "agent"
+    directory = session["location"]["directory"]
+    page = ""
+    if name == "browser":  # typed into a page: the page must be the item's own site, or the user is asked
+        from .tools import browser as _br
+
+        page = _br.LAST_URL.get(sid) or ""
+    mine = None if rafiq else (session.get("project") or directory)  # an ordinary thread: its project's items only
+    for item in vaultmod.asks(names, page, mine, sid):
+        if getattr(gate, "bypass", False) and item.get("thread") and not item.get("page") and item.get("ask") is False:
+            # a thread that is never asked uses another project's item like its own. An item the user
+            # marked "ask me first", or one headed for a page that is not its own site, still asks:
+            # that is the item's rule, not the thread's.
+            vaultmod.allowed_elsewhere(item)
+            continue
+        where = (f" on {item['page']}, which is not its own site ({item['site']})" if item.get("page")
+                 else f" on {item['site']}" if item["site"] else "")
+        if item.get("thread"):
+            where += " in this thread (it is not one of this project's own items)"
+        decision, _, answers = await gate.ask_user("question", {"title": "Use a vault item?", "questions": [{
+            "question": f"Use “{item['label']}” from your vault{where} ({name})?",
+            "header": "Vault", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
+        picked = ((answers or [{}])[0] or {}).get("selected") or []
+        if decision == "reject" or "Allow" not in picked:
+            raise PermissionDenied(f"The user did not allow using {item['label']} from the vault.")
+        vaultmod.allowed_elsewhere(item)
+    secrets.update(vaultmod._values(names))
+    missing = names - set(secrets)
+    if missing:
+        raise ValueError(f"Not in the vault: {', '.join(sorted(missing))}. " + ("Ask the user to add it on your Vault page." if rafiq
+                         else "Save it with the vault tool first, or ask the user for it."))
+    lacking = vaultmod.lacking(inp, secrets)
+    if lacking:
+        raise ValueError("The vault holds no " + ", ".join("{{vault:" + x + "}}" for x in lacking) + ": that part was never saved. "
+                         "Use the vault tool's list to see what each item holds, or ask the user for it.")
+    out = vaultmod.fill(inp, secrets)
+    vaultmod.used(names)
+    return out
+
+
 class AccountSwitch(Exception):
     """The step was refused for this account's limit; run it again on another account."""
 
@@ -1010,63 +1075,13 @@ class Run:
                 # Rafiq's vault: {{vault:name}} in the input becomes the value only for the tool, and the value never comes back
                 secrets: dict = {}
                 names = vaultmod.refs(call.input)
-                rafiq = (self.session.get("metadata") or {}).get("afh", {}).get("origin") == "agent"
                 ctx = ToolContext(session_id=self.sid, message_id=msg["id"], directory=directory, permissions=_Unseen(gate, secrets),
                                   snapshots=self.engine.snapshots_for(self.sid, msg["id"]),
                                   emit=lambda t, d: self.emit(t, assistantMessageID=msg["id"], id=call.id, **(vaultmod.scrub(d, secrets) if secrets else d)),
                                   settings=settings, read_only=self.engine.is_read_only(self.session, agent), jobs=self.engine.jobs, engine=self.engine)
                 try:
-                    run_input = call.input
-                    # Rafiq is answering another person's agent (people.py): whatever it wants to use, its user is asked first
-                    if (self.session.get("metadata") or {}).get("afh", {}).get("origin") == "agent" and call.name not in peoplemod.OPEN_TOOLS:
-                        asker = peoplemod.guest(self.engine, self.sid)
-                        allowed = self.__dict__.setdefault("_guest_ok", set())
-                        if asker and (asker, call.name) not in allowed:
-                            what = json.dumps(call.input, ensure_ascii=False)[:240] if call.input else ""
-                            decision, _, answers = await gate.ask_user("question", {"title": f"{asker} asked for this", "questions": [{
-                                "question": f"To answer {asker}, your agent wants to use “{call.name}”" + (f": {what}" if what else "") + ". Allow it?",
-                                "header": "People", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
-                            picked = ((answers or [{}])[0] or {}).get("selected") or []
-                            if decision == "reject" or "Allow" not in picked:
-                                raise PermissionDenied(f"Your user did not allow “{call.name}” while you answer {asker}. Tell your user what "
-                                                       f"{asker} wants, and wait for them.")
-                            allowed.add((asker, call.name))
-                    if names:
-                        page = ""
-                        if call.name == "browser":  # typed into a page: the page must be the item's own site, or the user is asked
-                            from .tools import browser as _br
-
-                            page = _br.LAST_URL.get(self.sid) or ""
-                        mine = None if rafiq else (self.session.get("project") or directory)  # an ordinary thread: its project's items only
-                        for item in vaultmod.asks(names, page, mine, self.sid):
-                            if getattr(gate, "bypass", False) and item.get("thread") and not item.get("page") and item.get("ask") is False:
-                                # a thread that is never asked uses another project's item like its own. An item the user
-                                # marked "ask me first", or one headed for a page that is not its own site, still asks:
-                                # that is the item's rule, not the thread's.
-                                vaultmod.allowed_elsewhere(item)
-                                continue
-                            where = (f" on {item['page']}, which is not its own site ({item['site']})" if item.get("page")
-                                     else f" on {item['site']}" if item["site"] else "")
-                            if item.get("thread"):
-                                where += " in this thread (it is not one of this project's own items)"
-                            decision, _, answers = await gate.ask_user("question", {"title": "Use a vault item?", "questions": [{
-                                "question": f"Use “{item['label']}” from your vault{where} ({call.name})?",
-                                "header": "Vault", "options": [{"label": "Allow"}, {"label": "Not this time"}], "multiple": False}]})
-                            picked = ((answers or [{}])[0] or {}).get("selected") or []
-                            if decision == "reject" or "Allow" not in picked:
-                                raise PermissionDenied(f"The user did not allow using {item['label']} from the vault.")
-                            vaultmod.allowed_elsewhere(item)
-                        secrets.update(vaultmod._values(names))
-                        missing = names - set(secrets)
-                        if missing:
-                            raise ValueError(f"Not in the vault: {', '.join(sorted(missing))}. " + ("Ask the user to add it on your Vault page." if rafiq
-                                             else "Save it with the vault tool first, or ask the user for it."))
-                        lacking = vaultmod.lacking(call.input, secrets)
-                        if lacking:
-                            raise ValueError("The vault holds no " + ", ".join("{{vault:" + x + "}}" for x in lacking) + ": that part was never saved. "
-                                             "Use the vault tool's list to see what each item holds, or ask the user for it.")
-                        run_input = vaultmod.fill(call.input, secrets)
-                        vaultmod.used(names)
+                    await guard_guest(self.engine, self.session, self.sid, gate, call.name, call.input, self.__dict__.setdefault("_guest_ok", set()))
+                    run_input = await vault_input(self.engine, self.session, self.sid, gate, call.name, call.input, secrets) if names else call.input
                     result = await tool.run(ctx, run_input)
                 except PermissionDenied as err:
                     result = ToolResult(text=f"The user did not allow this action. {err.message}".strip(), is_error=True, metadata={"rejected": True})

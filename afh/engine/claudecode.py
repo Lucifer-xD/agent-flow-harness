@@ -356,8 +356,9 @@ def bridge_name(name: str) -> str:
     return (_SAFE.sub("_", name).strip("_") or "server")[:40]
 
 
-def mcp_config(engine: Any) -> str | None:
-    """A config file naming AFH's connected tool servers for Claude Code, or None when there are none."""
+def mcp_config(engine: Any, own: str | None = None) -> str | None:
+    """A config file naming AFH's connected tool servers for Claude Code, or None when there are none. `own` is a run's
+    key for AFH's own tools (Rafiq's browser, vault, AFH itself...), served at /mcp-own/<key> for that run only."""
     try:
         from ..api import ACCESS
 
@@ -365,19 +366,21 @@ def mcp_config(engine: Any) -> str | None:
     except Exception:
         port = None
     mgr = getattr(engine, "mcp", None)
-    if not port or not mgr:
+    if not port or (not mgr and not own):
         return None
     servers = {}
-    for s in mgr.status():
-        if s.get("status") != "connected" or not s.get("tools"):
+    for s in (mgr.status() if mgr else []):
+        if s.get("status") != "connected" or not s.get("tools") or bridge_name(s["name"]) == OWN:
             continue
         from urllib.parse import quote
 
         servers[bridge_name(s["name"])] = {"type": "http", "url": f"http://127.0.0.1:{port}/mcp-bridge/{quote(s['name'], safe='')}",
                                            "headers": {"Authorization": f"Bearer {BRIDGE_KEY}"}}
+    if own:
+        servers[OWN] = {"type": "http", "url": f"http://127.0.0.1:{port}/mcp-own/{own}", "headers": {"Authorization": f"Bearer {BRIDGE_KEY}"}}
     if not servers:
         return None
-    f = _home_dir() / "mcp.json"
+    f = _home_dir() / (f"mcp-{own[:10]}.json" if own else "mcp.json")
     f.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
     try:
         os.chmod(f, 0o600)
@@ -422,6 +425,104 @@ def skills_plugin(engine: Any, directory: str) -> str | None:
             log.info("claude code: skill %s not copied: %s", sk.id, err)
     (root / ".sig").write_text(sig.hexdigest())
     return str(root)
+
+
+
+# ---- AFH's own tools, for Claude Code ----------------------------------------------------------------
+#
+# When Claude Code is Rafiq's model, Rafiq keeps his hands: the browser the user watches and takes over, AFH itself,
+# his vault, memory, triggers, people... They are served to that run alone at /mcp-own/<key> (api.py) and run here,
+# in AFH, exactly as on any other model: the tool asks the thread's rules itself, {{vault:...}} is filled only for
+# the tool and scrubbed from what comes back. Claude Code's own file, shell and web tools stand in for AFH's.
+
+OWN = "afh"  # Claude Code calls them mcp__afh__<name>
+OWN_PREFIX = f"mcp__{OWN}__"
+NATIVE = {"read", "write", "edit", "patch", "glob", "grep", "list", "shell", "webfetch", "websearch", "todo", "question",
+          "subagent", "skill", "jobs", "harness"}  # Claude Code has its own of these
+OWN_RUNS: dict[str, Any] = {}  # key -> the ClaudeCodeRun whose tools it opens
+
+OWN_NOTE = """# You are Rafiq, inside AFH
+
+You are Rafiq, the user's personal agent in AFH (Agent Flow Harness). Claude Code is only the engine you think with;
+everything below about who you are, your memory and your rules is yours.
+
+Your own AFH tools reach you as `mcp__afh__<name>`: wherever the instructions below name one of your tools (browser,
+chrome, computer, afh, me, vault, trigger, routine, memory, threads, agent, people, identity, goal, design...), call its
+`mcp__afh__` form. For websites and the user's accounts use `mcp__afh__browser`: it is the browser the user can watch
+live and take over, and where your sign-ins live. Messages that arrive as reminders, trigger notices or task reports
+come from AFH waking you, not from the user typing."""
+
+
+def own_tools(engine: Any, session: dict, agent: Any) -> list:
+    """Rafiq's tools Claude Code does not have its own of. Connected apps go through /mcp-bridge, as for every thread."""
+    from . import toolshelf
+
+    shelf: set[str] = set()
+    if getattr(engine, "mcp", None):
+        try:
+            shelf = {t.spec.name for t in engine.mcp.tools()}
+        except Exception:
+            shelf = set()
+    return [t for t in engine.tools_for(session, agent) if t.spec.name not in NATIVE and t.spec.name not in shelf and t.spec.name != toolshelf.NAME]
+
+
+def own_specs(key: str) -> list[dict]:
+    run = OWN_RUNS.get(key)
+    return [{"name": t.spec.name, "description": t.spec.description, "inputSchema": t.spec.parameters or {"type": "object", "properties": {}}}
+            for t in (run.own if run else [])]
+
+
+async def call_own(key: str, name: str, args: dict) -> dict:
+    """One of Rafiq's tools, run in AFH for Claude Code; the answer in MCP's shape (text, then any screenshots)."""
+    from . import toolfix, vault as vaultmod
+    from .runner import _Unseen, guard_guest, vault_input
+    from .types import ToolContext, ToolResult
+
+    run = OWN_RUNS.get(key)
+    if run is None:
+        return {"content": [{"type": "text", "text": "This run has ended; AFH's tools are no longer open to it."}], "isError": True}
+    tool = next((t for t in run.own if t.spec.name == name), None)
+    if tool is None:
+        return {"content": [{"type": "text", "text": f"Unknown tool '{name}'. Available: {', '.join(t.spec.name for t in run.own)}"}], "isError": True}
+    e = run.engine
+    args = toolfix.repair_input(tool, args if isinstance(args, dict) else {})
+    secrets: dict = {}
+    mid = (run.last_msg or {}).get("id") or new_id("msg")
+    ctx = ToolContext(session_id=run.sid, message_id=mid, directory=run.directory, permissions=_Unseen(run.gate, secrets),
+                      snapshots=e.snapshots_for(run.sid, mid), emit=lambda t, d: None, settings=e.settings(),
+                      read_only=e.is_read_only(run.session, run.agent), jobs=e.jobs, engine=e)
+    try:
+        await guard_guest(e, run.session, run.sid, run.gate, name, args, run.__dict__.setdefault("_guest_ok", set()))
+        result = await tool.run(ctx, await vault_input(e, run.session, run.sid, run.gate, name, args, secrets))
+    except PermissionDenied as err:
+        result = ToolResult(text=f"The user did not allow this action. {err.message}".strip(), is_error=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception as err:
+        log.exception("afh tool %s for claude code failed", name)
+        result = ToolResult(text=f"{type(err).__name__}: {err}", is_error=True)
+    text = vaultmod.scrub(result.text, secrets) if secrets else result.text
+    if name not in toolfix.UNCAPPED:
+        text, _ = toolfix.cap(text, new_id("call"))
+    content: list[dict] = [{"type": "text", "text": text or "(no output)"}]
+    for uri in result.images or []:
+        if isinstance(uri, str) and uri.startswith("data:") and ";base64," in uri:
+            head, data = uri.split(",", 1)
+            content.append({"type": "image", "data": data, "mimeType": head[5:].split(";")[0] or "image/png"})
+    return {"content": content, "isError": bool(result.is_error)}
+
+
+def rafiq_prompt(engine: Any) -> str:
+    """Rafiq's own instructions (who he is, his memory, his rules) as a file for --append-system-prompt-file."""
+    from . import peers
+
+    f = _home_dir() / "rafiq.md"
+    f.write_text(OWN_NOTE + "\n\n" + peers.persona(engine), encoding="utf-8")
+    try:
+        os.chmod(f, 0o600)
+    except OSError:
+        pass
+    return str(f)
 
 
 def plan_label(plan: Any) -> str:
@@ -807,6 +908,8 @@ EDITS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
 def afh_name(name: str) -> str:
+    if name.startswith(OWN_PREFIX):  # Rafiq's own tool: its own AFH card
+        return name[len(OWN_PREFIX):]
     return TOOLS[name][0] if name in TOOLS else name
 
 
@@ -954,6 +1057,8 @@ class ClaudeCodeRun(Run):
         self.kept_folder: Path | None = None  # set when AFH comes back to a run its keeper held meanwhile
         self.detached = False  # AFH is closing: Claude Code goes on with its keeper
         self.answered: set[str] = set()
+        self.own: list = []  # Rafiq's own AFH tools this run serves to Claude Code (own_tools)
+        self.own_key: str | None = None
 
     def detach(self) -> bool:
         """AFH is closing: let go of Claude Code without stopping it (its keeper holds it until AFH is back)."""
@@ -1092,11 +1197,7 @@ class ClaudeCodeRun(Run):
             _, model = e.resolve_model(self.ref)
             from . import companion
 
-            if companion.is_rafiq(e, self.session):
-                # Rafiq works all day on his own tools; Anthropic's plan limits assume one person's ordinary use of
-                # Claude Code, so his own chat never runs on it. Threads he opens for the user can.
-                raise ProviderError({"message": "Rafiq can't run on the Claude subscription. Pick another model for Rafiq; "
-                                                "threads you open can still use Claude.", "status": None, "kind": "auth", "response": ""})
+            rafiq = companion.is_rafiq(e, self.session)  # Rafiq on Claude: his own tools and instructions go with him
             cmd = command()
             if not cmd:
                 raise ProviderError({"message": "Claude Code is not installed on this computer. Install it under Settings → Models → Claude subscription.",
@@ -1114,12 +1215,19 @@ class ClaudeCodeRun(Run):
             if meta.get("session"):
                 args += ["--resume", meta["session"]]
             if brings_afh_tools(e):
-                cfg = mcp_config(e)
+                if rafiq:
+                    self.own = own_tools(e, self.session, agent)
+                    if self.own:
+                        self.own_key = base64.urlsafe_b64encode(os.urandom(18)).decode().rstrip("=")
+                        OWN_RUNS[self.own_key] = self
+                cfg = mcp_config(e, self.own_key)
                 if cfg:
                     args += ["--mcp-config", cfg]
                 plugin = skills_plugin(e, self.directory)
                 if plugin:
                     args += ["--plugin-dir", plugin]
+            if rafiq:
+                args += ["--append-system-prompt-file", rafiq_prompt(e)]
             if self.kept_folder is not None:
                 # AFH was closed while Claude Code worked: show what it did meanwhile, then talk to it again
                 self.proc = self._come_back(self.kept_folder)
@@ -1201,6 +1309,12 @@ class ClaudeCodeRun(Run):
                     await self.proc.finish()
                 store.touch(self.sid, idle=True)
             e.runs.pop(self.sid, None)
+            if self.own_key and not self.detached:
+                OWN_RUNS.pop(self.own_key, None)
+                try:
+                    (_home_dir() / f"mcp-{self.own_key[:10]}.json").unlink(missing_ok=True)
+                except OSError:
+                    pass
             for req in [r for r in e.pending.values() if r.session_id == self.sid]:
                 req.reply("reject", "The run ended")
         if self.queued and not self.abort.is_set() and not failed:
@@ -1679,6 +1793,8 @@ class ClaudeCodeRun(Run):
                 resp = await self._question(inp)
             elif name == "ExitPlanMode":
                 resp = await self._plan(inp)
+            elif name.startswith(OWN_PREFIX) and self.own_key:
+                resp = {"behavior": "allow", "updatedInput": inp}  # the AFH tool asks the thread's rules itself when it runs (call_own)
             else:
                 action, resources, meta = classify(name, inp, self.directory)
                 meta = {**meta, "via": "claude-code", "ccTool": name}

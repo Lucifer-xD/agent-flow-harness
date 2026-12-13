@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.79.0 (2026-12-13) Rafiq on Claude
+
+- **Rafiq can run on your Claude plan.** Pick a Claude model for Rafiq like any other. Claude Code does the thinking; Rafiq stays Rafiq: his name, his character, his memory and his rules go with him.
+- **He keeps all his hands.** His own browser (the one you watch live and take over), AFH itself, his vault, memory, reminders and triggers, the people he talks to, and your other computers all work on Claude as they do on any model. Each one still asks under his rules, and vault items are filled in only for the tool and never shown to the model.
+- **He wakes up on his own.** Reminders, triggers and the daily check-in start him on Claude the same way.
+- **Claude Code's own steps stay out of the way.** Claude Code loading its tool list isn't shown as one of Rafiq's steps.
+
 ## 1.78.1 (2026-12-12) Pictures and videos the model makes show as cards
 
 - **One card per picture or video.** When the model makes a picture or a video (Higgsfield through your Claude plan, or any connector shaped like it), the chat shows one card: the prompt, the model, the size and length, and a live "Generating" with a clock while it waits. When the picture or video is ready it appears inside the card; click it to see it large, or open the original.

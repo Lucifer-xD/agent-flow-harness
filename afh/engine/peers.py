@@ -1835,6 +1835,7 @@ def set_model(engine: "Engine", body: dict) -> dict:
     return chat_view(engine)
 
 
+HIDDEN_STEPS = {"ToolSearch"}  # Claude Code loading its own tool list (Rafiq on Claude): nothing the user would call a step
 ROUTINE_MARK = "[Routine · "
 VOICE_MARK = "[On a call] "  # what the user said on a voice call with it: the reply is read aloud
 CHECKIN_ID = "agent-checkin"
@@ -1978,7 +1979,7 @@ def _bubble(m: dict) -> dict | None:
                 **({"files": files} if files else {}), **({"voice": True} if voice else {})}
     if kind == "assistant":
         text = "\n\n".join(p.get("text", "").strip() for p in m.get("content") or [] if p.get("type") == "text" and p.get("text", "").strip())
-        tools = [p for p in m.get("content") or [] if p.get("type") == "tool"]
+        tools = [p for p in m.get("content") or [] if p.get("type") == "tool" and p.get("name") not in HIDDEN_STEPS]
         steps = [str(p.get("name") or "") for p in tools]
         err = m.get("error") if isinstance(m.get("error"), dict) else None
         failed = str(err.get("message") or "") if err and err.get("type") != "aborted" else ""

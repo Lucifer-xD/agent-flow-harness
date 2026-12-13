@@ -254,17 +254,111 @@ def test_share_endpoint_asks_first(home, monkeypatch):
     assert r.status_code == 200 and r.json()["code"]
 
 
-def test_rafiqs_own_chat_never_runs_on_it(home, cc, tmp_path, monkeypatch):
-    from afh.engine import companion
+def test_rafiq_runs_on_it_with_his_own_tools_and_instructions(home, cc, tmp_path, monkeypatch):
+    """Rafiq on Claude keeps his hands: his own AFH tools reach Claude Code as one more tool server for that run only,
+    and his instructions (who he is, his memory) go with --append-system-prompt-file."""
+    from afh import api
 
-    monkeypatch.setattr(companion, "is_rafiq", lambda e, s: True)
+    monkeypatch.setitem(api.ACCESS, "port", 47999)
     project = tmp_path / "proj"
     project.mkdir()
     e = engine_with_claude()
-    asyncio.run(run(e, project, "hi"))
-    failed = [ev for ev in e.events if ev["type"] == "session.execution.failed"]
-    assert failed and "Rafiq can't run on the Claude subscription" in failed[0]["data"]["error"]["message"]
-    assert not [x for x in lines(cc) if x["kind"] == "args"]  # Claude Code was never started
+    e.loop = None
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="ask")["id"]
+        e._patch_afh(sid, origin="agent")
+        seen = {}
+        real = claudecode.mcp_config
+
+        def spy(engine, own=None):
+            path = real(engine, own)
+            seen["own"], seen["cfg"] = own, json.loads(Path(path).read_text(encoding="utf-8")) if path else None
+            seen["tools"] = [t["name"] for t in claudecode.own_specs(own)] if own else []
+            return path
+
+        monkeypatch.setattr(claudecode, "mcp_config", spy)
+        helper = asyncio.create_task(answer_cards(e, ["Blue"]))
+        try:
+            await e.prompt(sid, "hi")
+            await asyncio.wait_for(e.runs[sid].task, 30)
+        finally:
+            helper.cancel()
+        return sid, seen
+
+    sid, seen = asyncio.run(go())
+    assert not [ev for ev in e.events if ev["type"] == "session.execution.failed"]
+    args = next(x["data"] for x in lines(cc) if x["kind"] == "args")
+    prompt = Path(args[args.index("--append-system-prompt-file") + 1])
+    assert "You are Rafiq, inside AFH" in prompt.read_text(encoding="utf-8") and "mcp__afh__browser" in prompt.read_text(encoding="utf-8")
+    server = seen["cfg"]["mcpServers"][claudecode.OWN]
+    assert server["url"] == f"http://127.0.0.1:47999/mcp-own/{seen['own']}" and server["headers"]["Authorization"].endswith(claudecode.BRIDGE_KEY)
+    # his own tools are there, the ones Claude Code has its own of are not
+    assert {"memory", "trigger", "vault", "afh", "me"} <= set(seen["tools"])
+    assert not set(seen["tools"]) & {"read", "write", "edit", "shell", "glob", "grep", "webfetch", "todo", "question"}
+    # the key opens nothing once the run is over
+    assert seen["own"] not in claudecode.OWN_RUNS and claudecode.own_specs(seen["own"]) == []
+
+
+def test_an_ordinary_thread_gets_no_rafiq_tools(home, cc, tmp_path, monkeypatch):
+    from afh import api
+
+    monkeypatch.setitem(api.ACCESS, "port", 47999)
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    asyncio.run(run(e, project, "write hello.txt then ask me a colour"))
+    args = next(x["data"] for x in lines(cc) if x["kind"] == "args")
+    assert "--append-system-prompt-file" not in args
+    if "--mcp-config" in args:
+        assert claudecode.OWN not in json.loads(Path(args[args.index("--mcp-config") + 1]).read_text(encoding="utf-8"))["mcpServers"]
+
+
+def test_rafiqs_tool_runs_in_afh_with_the_threads_rules(home, tmp_path):
+    """A tool call Claude Code makes on Rafiq's tool server runs in AFH: the tool asks the thread's rules itself, a
+    screenshot comes back as an MCP image, a refusal as an error Claude Code reads."""
+    from types import SimpleNamespace
+
+    from afh.engine.types import PermissionDenied, ToolResult, ToolSpec
+
+    class Snap:
+        spec = ToolSpec(name="browser", description="the browser the user watches", parameters={"type": "object", "properties": {"url": {"type": "string"}}})
+
+        async def run(self, ctx, inp):
+            await ctx.permissions.require("web", [inp["url"]], {"url": inp["url"]})
+            return ToolResult(text=f"opened {inp['url']}", images=["data:image/png;base64,AAAA"])
+
+    asked = []
+
+    class Gate:
+        def __init__(self, allow):
+            self.allow = allow
+
+        async def require(self, action, resources, metadata=None):
+            asked.append((action, resources))
+            if not self.allow:
+                raise PermissionDenied("Not on that site")
+
+    e = make_engine(FakeProvider([]))
+    session = {"id": "ses_x", "location": {"directory": str(tmp_path)}, "permissions": [], "metadata": {}}
+    for allow, key in ((True, "k-yes"), (False, "k-no")):
+        claudecode.OWN_RUNS[key] = SimpleNamespace(engine=e, own=[Snap()], sid="ses_x", session=session, directory=str(tmp_path),
+                                                  gate=Gate(allow), agent=e.agent_for(session) if hasattr(e, "agent_for") else None, last_msg=None)
+    try:
+        assert claudecode.own_specs("k-yes")[0]["inputSchema"]["properties"]["url"]["type"] == "string"
+        ok = asyncio.run(claudecode.call_own("k-yes", "browser", {"url": "https://example.com"}))
+        assert ok["isError"] is False and ok["content"][0]["text"] == "opened https://example.com"
+        assert ok["content"][1] == {"type": "image", "data": "AAAA", "mimeType": "image/png"}
+        no = asyncio.run(claudecode.call_own("k-no", "browser", {"url": "https://example.com"}))
+        assert no["isError"] is True and "did not allow" in no["content"][0]["text"]
+        assert asked == [("web", ["https://example.com"])] * 2
+        gone = asyncio.run(claudecode.call_own("k-gone", "browser", {"url": "x"}))
+        assert gone["isError"] is True
+    finally:
+        claudecode.OWN_RUNS.pop("k-yes", None)
+        claudecode.OWN_RUNS.pop("k-no", None)
+    assert claudecode.afh_name("mcp__afh__browser") == "browser" and claudecode.afh_name("Bash") == "shell"
 
 
 def test_sessions_it_starts_do_not_claim_another_app(monkeypatch):

@@ -1299,7 +1299,8 @@ export function openAgent(ctx, opts = {}) {
     if (!providers) { pvShell(head, el("div.rq-wait.st", el("span.ac-spin"), "Looking at what can be plugged in…")); return; }
     const have = Object.fromEntries((providers.configured || []).map((p) => [p.id, p]));
     const cats = (providers.catalog || []).filter((c) => !c.configured && c.id !== "claude-code" && c.id !== "antigravity-app");
-    // the Claude subscription is for the user's own threads (Claude Code's terms assume one person's ordinary use), not Rafiq's brain
+    // the Claude subscription and the Antigravity app are programs signed in on the machine itself: they are connected in Settings (or the
+    // phone's page for a server), then Rafiq picks Claude like any model and keeps his own tools on it (claudecode.own_tools)
     const signs = SIGN_INS.filter((x) => x.method !== "claude-code" && x.method !== "antigravity-app").filter((x) => { const h = have[x.provider]; return !(h && (h.signedIn || (x.method === "openrouter" && h.hasKey))); });
     const frees = cats.filter((c) => c.free);  // gateways that give models away: one click, nothing to paste
     const keyed = cats.filter((c) => !c.free && !signs.some((x) => x.provider === c.id))

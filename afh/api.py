@@ -1960,6 +1960,55 @@ async def _bridge_one(name: str, msg: dict) -> dict | None:
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
+@app.api_route("/mcp-own/{key}", methods=["GET", "POST", "DELETE"])
+async def mcp_own(key: str, request: Request):
+    """Rafiq's own AFH tools (browser, vault, AFH itself...) for the one Claude Code run whose key this is
+    (engine/claudecode.py call_own). Same key and rules as /mcp-bridge; never through the remote listener."""
+    from .engine import claudecode
+
+    auth = request.headers.get("authorization") or ""
+    if _through_remote(request) or not hmac.compare_digest(auth, f"Bearer {claudecode.BRIDGE_KEY}") or key not in claudecode.OWN_RUNS:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    if request.method == "GET":
+        return FastResponse(status_code=405)
+    if request.method == "DELETE":
+        return FastResponse(status_code=200)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
+    if isinstance(body, list):
+        out = [r for r in [await _own_one(key, x) for x in body] if r is not None]
+        return JSONResponse(out) if out else FastResponse(status_code=202)
+    r = await _own_one(key, body)
+    return JSONResponse(r) if r is not None else FastResponse(status_code=202)
+
+
+async def _own_one(key: str, msg: dict) -> dict | None:
+    from .engine import claudecode
+
+    if not isinstance(msg, dict) or "id" not in msg:
+        return None  # a notification
+    rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+
+    def ok(result: dict) -> dict:
+        return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+    if method == "initialize":
+        return ok({"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {"listChanged": False}},
+                   "serverInfo": {"name": claudecode.OWN, "version": __version__},
+                   "instructions": "Rafiq's own AFH tools: the browser the user watches and takes over, AFH itself, the vault, memory, triggers."})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": claudecode.own_specs(key)})
+    if method == "tools/call":
+        return ok(await claudecode.call_own(key, str(params.get("name") or ""), params.get("arguments") or {}))
+    if method in ("resources/list", "resources/templates/list", "prompts/list"):
+        return ok({method.split("/")[0] if method != "resources/templates/list" else "resourceTemplates": []})
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+
+
 @app.post("/api/claude-code/connect")
 async def claude_code_connect():
     """Add the Claude plan's models to AFH once Claude Code is installed and signed in. Nothing secret is kept: the
