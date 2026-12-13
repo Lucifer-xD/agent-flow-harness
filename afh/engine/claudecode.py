@@ -735,7 +735,9 @@ def own_tools(engine: Any, session: dict, agent: Any) -> list:
 
 def own_specs(key: str) -> list[dict]:
     run = OWN_RUNS.get(key)
-    return [{"name": t.spec.name, "description": t.spec.description, "inputSchema": t.spec.parameters or {"type": "object", "properties": {}}}
+    from . import steps
+
+    return [{"name": t.spec.name, "description": t.spec.description, "inputSchema": steps.schema_with_why(t.spec.parameters)}
             for t in (run.own if run else [])]
 
 
@@ -752,7 +754,10 @@ async def call_own(key: str, name: str, args: dict) -> dict:
     if tool is None:
         return {"content": [{"type": "text", "text": f"Unknown tool '{name}'. Available: {', '.join(t.spec.name for t in run.own)}"}], "isError": True}
     e = run.engine
-    args = toolfix.repair_input(tool, args if isinstance(args, dict) else {})
+    from . import steps
+
+    _, args = steps.take_why(args if isinstance(args, dict) else {})  # his words on the step stay in the chat, not in the tool
+    args = toolfix.repair_input(tool, args)
     secrets: dict = {}
     mid = (run.last_msg or {}).get("id") or new_id("msg")
     ctx = ToolContext(session_id=run.sid, message_id=mid, directory=run.directory, permissions=_Unseen(run.gate, secrets),

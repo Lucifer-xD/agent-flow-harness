@@ -39,7 +39,7 @@ List<(Hub, J)> workingNow() {
   final asks = Hubs.i.asks;
   return [
     for (final (h, s) in Hubs.i.threads(running: true))
-      if (s['parentID'] == null && !asks.any((a) => a.sid == '${s['id']}') && !Rafiq.i.isIts(h.computer.id, '${s['id']}')) (h, s),
+      if (s['parentID'] == null && !asks.any((a) => a.sid == '${s['id']}')) (h, s),
   ];
 }
 
@@ -75,7 +75,7 @@ class HomeList extends StatelessWidget {
         for (final c in Chats.i.shown)
           if (Runs.i.of(c.id) == null) (c.updated, c),
         for (final (h, s) in Hubs.i.threads())
-          if (s['parentID'] == null && s['running'] != true && !Rafiq.i.isIts(h.computer.id, '${s['id']}')) (updatedOf(s), (h, s)),
+          if (s['parentID'] == null && s['running'] != true) (updatedOf(s), (h, s)),
       ]..sort((x, y) => y.$1.compareTo(x.$1));
       final groups = <String, List<Object>>{};
       for (final (at, x) in recent.take(_few)) {

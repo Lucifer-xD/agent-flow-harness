@@ -1418,8 +1418,11 @@ class Actions:
             for x in queue:
                 text = x.get("text") if x.get("kind") == "fact" else f"{x.get('action') or ''}: {x.get('detail') or ''}" if x.get("kind") == "step" else x.get("title")
                 items.append(Item(wait + S.one_line(text, 62), ("queue", x), kinds.get(x.get("kind"), ""), group="Waiting for you", style="bold"))
+            from ..engine import steps as stepsmod
+
             for w in working:
-                doing = "waiting for your answer" if w.get("waiting") else S.one_line(w.get("doing") or "working", 24)
+                line = stepsmod.plain(w.get("line") or {})  # the step in his own words, or what it did
+                doing = "waiting for your answer" if w.get("waiting") else S.one_line(line or w.get("doing") or "working", 48 if line else 24)
                 where = f" on {w['where']}" if w.get("where") else ""
                 since = f" · {S.fmt_dur(S.now_ms() - w['since'])}" if w.get("since") else ""
                 items.append(Item((wait if w.get("waiting") else turn) + S.one_line(w.get("title"), 62), ("work", w), f"{doing}{where}{since}", group="Working"))

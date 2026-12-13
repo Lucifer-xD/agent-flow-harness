@@ -39,7 +39,7 @@ let waiting = null; // a restart held until the running threads finish
 /** Threads with a run going right now (restarting would cut them off). */
 async function runningThreads() {
   try {
-    return (await api.get("/api/sessions?limit=500")).filter((s) => s.running).length;
+    return (await api.get("/api/sessions?limit=500&rafiq=1")).filter((s) => s.running).length;
   } catch {
     return 0;
   }

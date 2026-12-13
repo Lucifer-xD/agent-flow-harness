@@ -91,3 +91,16 @@ def test_a_project_from_its_name_alone(client, tmp_path):  # noqa: F811
     for bad in ("../x", "a/b", "a\\b", "con:", ".hidden", "x" * 81, "what?"):
         assert client.post("/api/projects", json={"name": bad}).status_code >= 400, bad
     assert sorted(p.name for p in (tmp_path / "Projects").iterdir()) == ["my shop"]
+
+
+def test_rafiqs_own_chat_is_never_a_thread_in_a_list(client, tmp_path):  # noqa: F811
+    """His chat lives in his screen: the list of threads (the phone's home, a device's page) leaves it out, his older
+    chats too; asking with rafiq=1 still counts it, for "is anything at work here" before an update."""
+    from afh import api
+
+    mine = api.engine.create_session(str(tmp_path), title="Fix the cart")
+    his = api.engine.create_session(str(tmp_path), title="Rafiq", origin="agent")
+    listed = [s["id"] for s in client.get("/api/sessions").json()]
+    assert mine["id"] in listed and his["id"] not in listed
+    assert his["id"] not in [s["id"] for s in client.get("/api/sessions", params={"directory": str(tmp_path)}).json()]
+    assert his["id"] in [s["id"] for s in client.get("/api/sessions", params={"rafiq": 1}).json()]

@@ -71,7 +71,7 @@ List<Widget> deviceBody(BuildContext context, Computer c, {bool head = true, Voi
   final p = context.p;
   final h = Hubs.i.of(c.id);
   final live = h != null && h.state != 'offline' && Account.i.computers.any((x) => x.id == c.id && x.online);
-  bool own(J s) => s['parentID'] == null && !Rafiq.i.isIts(c.id, '${s['id']}');
+  bool own(J s) => s['parentID'] == null && !(Hubs.i.of(c.id)?.rafiqs('${s['id']}') ?? false);
   final asks = [
     for (final a in Hubs.i.asks)
       if (a.hub.computer.id == c.id) a,

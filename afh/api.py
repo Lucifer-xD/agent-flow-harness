@@ -358,10 +358,18 @@ def with_running(s: dict) -> dict:
             "paused": running and bool(getattr(engine, "is_paused", lambda sid: False)(s["id"]))}
 
 
+def rafiqs(s: dict) -> bool:
+    """Rafiq's own conversation (his chat, and the older ones he started afresh): it lives in his own screen, never in a
+    list of threads."""
+    return ((s.get("metadata") or {}).get("afh") or {}).get("origin") == "agent"
+
+
 @app.get("/api/sessions")
-def list_sessions(directory: str = "", archived: bool = False, limit: int = 200):
-    # no directory: the newest threads across every project (the phone app's home list)
-    return [with_running(s) for s in engine.store.list_sessions(directory or None, archived=archived, limit=max(1, min(limit, 500)))]
+def list_sessions(directory: str = "", archived: bool = False, limit: int = 200, rafiq: bool = False):
+    # no directory: the newest threads across every project (the phone app's home list). Rafiq's own conversation is
+    # left out unless asked for (rafiq=1: "is anything at work here", before an update restarts AFH).
+    return [with_running(s) for s in engine.store.list_sessions(directory or None, archived=archived, limit=max(1, min(limit, 500)))
+            if rafiq or not rafiqs(s)]
 
 
 @app.get("/api/sessions/working")
@@ -371,7 +379,7 @@ def working_sessions():
     out = []
     for sid in list(engine.runs):
         s = engine.store.get_session(sid)
-        if not s or s.get("parentID") or s.get("archived") or ((s.get("metadata") or {}).get("afh") or {}).get("origin") == "agent":
+        if not s or s.get("parentID") or s.get("archived") or rafiqs(s):
             continue
         out.append(with_running(s))
     return sorted(out, key=lambda s: s["time"].get("updated") or 0, reverse=True)

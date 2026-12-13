@@ -1202,3 +1202,71 @@ def test_the_older_rafiq_stays_and_sync_off_moves_nothing(account, monkeypatch):
     assert peers.home() == "self"
     _adopt(e, monkeypatch, [older])
     assert peers.home() == "c_old"
+
+
+def test_each_step_reads_as_a_short_sentence_and_his_own_words_win():
+    from afh.engine import peers, steps
+
+    msg = {"id": "m1", "type": "assistant", "time": {"created": 1}, "content": [
+        {"type": "tool", "name": "browser", "state": {"input": {"action": "open", "url": "https://www.booking.com/hotels/eg/cairo.html?q=1"}}},
+        {"type": "tool", "name": "browser", "state": {"input": {"action": "type", "target": "Password", "text": "hunter2"}}},
+        {"type": "tool", "name": "websearch", "state": {"input": {"query": "flights Cairo to Rome"}}},
+        {"type": "tool", "name": "agent", "state": {"input": {"action": "send", "to": "Work laptop", "task": "Fix the cart total"}}},
+        {"type": "tool", "name": "browser", "state": {"input": {"action": "click", "target": "@12", "why": "بشوف سعر الأوضة"}}},
+        {"type": "tool", "name": "mystery", "state": {"input": {"a": 1}}},
+        {"type": "text", "text": "Done."}]}
+    b = peers._bubble(msg)
+    assert b["lines"] == [{"text": "Opened {}", "arg": "booking.com/hotels/eg/cairo.html"}, {"text": "Typed into “{}”", "arg": "Password"},
+                          {"text": "Searched the web for “{}”", "arg": "flights Cairo to Rome"},
+                          {"text": "Sent work to {}", "arg": "Work laptop: Fix the cart total"}, {"why": "بشوف سعر الأوضة"}, {}]
+    assert "hunter2" not in str(b)  # what was typed is never shown
+    assert [steps.plain(x) for x in b["lines"][:2]] == ["Opened booking.com/hotels/eg/cairo.html", "Typed into “Password”"]
+    assert steps.plain(steps.describe("browser", {"action": "click", "target": "#login > button"})) == "Clicked on the page"
+    assert steps.plain(steps.describe("Bash", {"command": "ls", "description": "List the project files"})) == "List the project files"
+    folded = peers._fold_steps([{**b, "text": "", "id": "a"}, {**b, "id": "b"}])
+    assert len(folded[0]["lines"]) == 12
+
+
+def test_his_tools_take_a_why_the_tool_itself_never_sees(home):
+    import asyncio
+
+    from afh.engine import steps
+    from afh.engine.types import ToolSpec
+
+    spec = ToolSpec("browser", "A browser", {"type": "object", "properties": {"action": {"type": "string"}}, "required": ["action"]})
+    got = steps.with_why(spec)
+    assert "why" in got.parameters["properties"] and "why" not in spec.parameters["properties"]  # the tool keeps its own schema
+    assert steps.with_why(spec) is got  # made once per tool
+    assert steps.take_why({"action": "open", "why": "  Checking   the price "}) == ("Checking the price", {"action": "open"})
+    assert steps.take_why({"action": "open"}) == ("", {"action": "open"})
+    assert "why" in steps.schema_with_why({"type": "object", "properties": {}})["properties"]
+
+
+
+def test_in_his_chat_the_model_says_each_step_in_its_own_words(account, tmp_path):
+    prov = FakeProvider([[("memory", {"action": "add", "text": "Preference: tea, no sugar", "why": "بحفظ إنك بتحب الشاي من غير سكر"})], "تمام."])
+    e = make_engine(prov)
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = peers.main_thread(e)
+        await e.prompt(sid, "افتكر إني بشرب الشاي من غير سكر")
+        await settle(e)
+        return sid
+
+    sid = asyncio.run(go())
+    offered = {t.name: t.parameters["properties"] for t in prov.requests[0].tools}
+    assert "why" in offered["memory"] and "why" in offered["routine"]  # every tool of his takes it
+    assert any("tea, no sugar" in f for f in peers.memory_facts(e))  # the tool ran, without the words meant for the user
+    agent = [m for m in peers.chat_view(e)["messages"] if m["role"] == "agent"][-1]
+    assert agent["lines"] == [{"why": "بحفظ إنك بتحب الشاي من غير سكر"}] and agent["did"] == ["Preference: tea, no sugar"]
+    # a thread of the user's own is offered the tools as they are
+    other = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")
+
+    async def mine():
+        e.loop = asyncio.get_running_loop()
+        await e.prompt(other["id"], "hi")
+        await settle(e)
+
+    asyncio.run(mine())
+    assert sid != other["id"] and all("why" not in t.parameters.get("properties", {}) for t in prov.requests[-1].tools)

@@ -1835,26 +1835,33 @@ export function openAgent(ctx, opts = {}) {
         m.id ? providerMark(m.provider, m.providerName || m.provider, 22) : el("i.rq-dot"), el("span", { dir: "auto" }, m.id ? m.name || m.id : "Pick a model"), usMini(), m.variant ? el("em", effortLabel(m.variant)) : null));
   };
 
+  // one step in words: what he said it is for, else what it did ("Opened booking.com"); "" from an AFH before 1.81
+  const said = (b, i) => {
+    const l = (b?.lines || [])[i];
+    if (!l) return "";
+    if (l.why) return l.why;
+    return l.text ? (arabicFor(l.text) || l.text).replace("{}", l.arg || "") : ""; // the pattern in the user's language, then its argument
+  };
   // ---- the desk: what it does now, its browser, and what it did, newest first ----
   const activity = () => {
     const out = [];
     for (const b of [...(chat?.messages || [])].reverse()) {
       if (b.role !== "agent" || !(b.steps || []).length) continue;
-      for (let i = b.steps.length - 1; i >= 0 && out.length < 12; i--) out.push({ kind: b.steps[i], did: (b.did || [])[i] || "", at: b.at, live: !!b.live && i === b.steps.length - 1 });
+      for (let i = b.steps.length - 1; i >= 0 && out.length < 12; i--) out.push({ kind: b.steps[i], did: (b.did || [])[i] || "", line: said(b, i), at: b.at, live: !!b.live && i === b.steps.length - 1 });
       if (out.length >= 12) break;
     }
     return out;
   };
   const cap1 = (t) => (t ? t[0].toUpperCase() + t.slice(1) : "");
-  const deskSig = () => JSON.stringify([deskOpen, chat?.state, chat?.doing, baseState(), activity(), !!shot?.open, shot?.url, shot?.error, !!shot?.control, name(), homeName()]);
+  const deskSig = () => JSON.stringify([deskOpen, chat?.state, chat?.doing, chat?.doingLine, baseState(), activity(), !!shot?.open, shot?.url, shot?.error, !!shot?.control, name(), homeName()]);
   const drawDesk = () => {
     if (!deskOpen) return; // what it showed stays while it slides away
     const working = chat?.state === "working", base = baseState(), acts = activity();
-    const now = base === "asleep" ? "Asleep" : base === "waiting" ? "Waiting for your answer" : working ? NOW[chat.doing] || "Writing to you" : "Nothing right now";
+    const now = base === "asleep" ? "Asleep" : base === "waiting" ? "Waiting for your answer" : working ? said({ lines: [chat.doingLine] }, 0) || NOW[chat.doing] || "Writing to you" : "Nothing right now";
     desk.replaceChildren(el("div.rq-desk-in",
       el("header.rq-desk-head", el("b", { dir: "auto" }, `${name()}'s computer`), el("button.du-round.sm", { type: "button", title: "Hide it", html: icon("x"), on: { click: () => toggleDesk(false) } })),
       el(`section.rq-now.${base}`, el("h4", "Now"), el("b", now),
-        working && acts[0]?.live && acts[0].did ? el("small", { dir: "ltr" }, acts[0].did) : null,
+        working && acts[0]?.live && acts[0].did && !acts[0].line ? el("small", { dir: "ltr" }, acts[0].did) : null,
         working ? el("div.rq-progress", el("i")) : null),
       el("section", el("h4", "Browser", shot?.open ? el(`span.rq-live${working || shot.control ? ".on" : ""}`, el("i"), shot.control ? "You" : working ? "Live" : "Idle") : null),
         shot?.open ? [dev.mini,
@@ -1864,7 +1871,7 @@ export function openAgent(ctx, opts = {}) {
             el("button.rq-takeover", { type: "button", on: { click: () => dev.open(true) } }, vico("wheel"), "Open it yourself")]),
       el("section.rq-acts", el("h4", "Activity"),
         acts.length ? el("ol", acts.map((a) => el(`li${a.live ? ".live" : ""}`, el("time", a.live ? "now" : a.at ? clock(a.at, true) : ""),
-          el("div", el("b", a.live ? NOW[a.kind] || cap1(STEP[a.kind] || a.kind) : cap1(STEP[a.kind] || a.kind)), a.did ? el("small", { dir: "ltr" }, a.did) : null))))
+          el("div", el("b", { dir: "auto" }, a.line || (a.live ? NOW[a.kind] || cap1(STEP[a.kind] || a.kind) : cap1(STEP[a.kind] || a.kind))), a.did && !a.line ? el("small", { dir: "ltr" }, a.did) : null))))
           : el("p.rq-none", `Commands, files and pages ${name()} touches on ${homeName()} are listed here.`))));
   };
 
@@ -1931,10 +1938,10 @@ export function openAgent(ctx, opts = {}) {
     node.append(
       el("button.du-steps-h", { type: "button", title: trails.has(b.id) ? "Hide the steps" : "Show every step", on: { click: () => { trails.has(b.id) ? trails.delete(b.id) : trails.add(b.id); node.classList.toggle("open"); } } },
         el(`i.du-ring.${live ? "working" : "done"}`, { html: '<svg viewBox="0 0 24 24" fill="none"><circle class="t" cx="12" cy="12" r="9"/><circle class="a" cx="12" cy="12" r="9"/>' + (live ? "" : '<path class="g" d="M8.2 12.3l2.6 2.6 5-5.4"/>') + "</svg>" }),
-        el("b", live ? NOW[steps[last]] || words(steps[last]) : `${steps.length} step${steps.length === 1 ? "" : "s"}`),
-        el("small", live ? [`step ${steps.length}`, (b.did || [])[last] || ""].filter(Boolean).join(" · ") : `${kinds.slice(0, 3).map((k) => STEP[k] || k).join(", ")}${kinds.length > 3 ? "…" : ""}`),
+        el("b", { dir: "auto" }, live ? said(b, last) || NOW[steps[last]] || words(steps[last]) : steps.length === 1 && said(b, 0) ? said(b, 0) : `${steps.length} step${steps.length === 1 ? "" : "s"}`),
+        el("small", live ? [`step ${steps.length}`, said(b, last) ? "" : (b.did || [])[last] || ""].filter(Boolean).join(" · ") : `${kinds.slice(0, 3).map((k) => STEP[k] || k).join(", ")}${kinds.length > 3 ? "…" : ""}`),
         ico("chev")),
-      el("ol", steps.map((k, i) => el(`li${live && i === last ? ".now" : ""}`, el("i", { html: icon(STEP_ICON[k] || "zap") }), el("span", el("b", live && i === last ? NOW[k] || words(k) : words(k)), (b.did || [])[i] ? el("small", { dir: "auto" }, b.did[i]) : null)))));
+      el("ol", steps.map((k, i) => el(`li${live && i === last ? ".now" : ""}`, el("i", { html: icon(STEP_ICON[k] || "zap") }), el("span", el("b", { dir: "auto" }, said(b, i) || (live && i === last ? NOW[k] || words(k) : words(k))), (b.did || [])[i] && !said(b, i) ? el("small", { dir: "auto" }, b.did[i]) : null)))));
     return node;
   };
   // its text as a few chat bubbles: a blank line starts a new one; code, and a list that goes on, stay in one

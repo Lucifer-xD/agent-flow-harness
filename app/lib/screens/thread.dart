@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/hub.dart';
-import '../core/rafiq.dart';
 import '../core/l10n.dart';
 import '../core/native.dart';
 import '../core/relay.dart';
@@ -27,7 +26,7 @@ import 'work.dart';
 
 void openThread(BuildContext context, Hub h, String sid) {
   // the agent's own conversation is Rafiq's screen, not a thread
-  if (Rafiq.i.isIts(h.computer.id, sid)) {
+  if (h.rafiqs(sid)) {
     openRafiq(context);
     return;
   }

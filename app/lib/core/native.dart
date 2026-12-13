@@ -274,7 +274,7 @@ class Notify {
     if (r.payload == null) return;
     final p = jsonDecode(r.payload!) as Map<String, dynamic>;
     if (r.actionId == 'allow' || r.actionId == 'deny') {
-      final ask = Hubs.i.asks.where((a) => a.id == p['rid']).firstOrNull;
+      final ask = Hubs.i.allAsks.where((a) => a.id == p['rid']).firstOrNull;
       if (ask != null) {
         unawaited(ask.reply(r.actionId == 'allow' ? 'once' : 'reject').catchError((_) {}));
       } else {
@@ -368,7 +368,7 @@ class Notify {
   /// A thread finished on a computer.
   static void finished(Hub h, J s, {bool failed = false, String error = ''}) {
     if (!Settings.i.flag('notify.done', true) || inFront) return;
-    if (Rafiq.i.isIts(h.computer.id, '${s['id']}')) return; // the agent's own notification carries what it said
+    if (h.rafiqs('${s['id']}')) return; // the agent's own notification carries what it said
     _show(
       '${s['id']}',
       threadName(s),

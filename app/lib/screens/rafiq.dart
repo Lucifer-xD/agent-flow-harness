@@ -95,7 +95,7 @@ class _Hole extends CustomClipper<Path> {
 
 String rafiqStatus(Rafiq r) => switch (r.state) {
   'working' when r.typing != null => r.typing! ? t('Typing…') : t('Busy'),
-  'working' => r.doing.isEmpty ? t('Working') : stepWords(r.doing),
+  'working' => r.doingLine.isNotEmpty ? r.doingLine : (r.doing.isEmpty ? t('Working') : stepWords(r.doing)),
   'waiting' => t('Waiting for you'),
   'asleep' => t('Asleep'),
   'lost' => t('Not set up'),
@@ -396,7 +396,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
         : typing || (r.state == 'working' && r.typing == null && r.doing.isEmpty)
         ? t('Typing…')
         : r.state == 'working' && r.doing.isNotEmpty
-        ? stepWords(r.doing)
+        ? (r.doingLine.isNotEmpty ? r.doingLine : stepWords(r.doing))
         : rafiqStatus(r);
     // what he says on the plate under himself, and what his face plays. Awake with nothing going on, he says nothing
     final updating = r.line != null && Lines.i.updating[r.line!.id] != null;
@@ -479,9 +479,12 @@ class _RafiqScreenState extends State<RafiqScreen> {
                             child: KeyedSubtree(key: ValueKey(_page), child: body),
                           ),
                   ),
-                  if (_page == 0 && here && !keys) _BrainLine(accent: accent),
+                  // Keyed: the line above and the dock below leave while the keyboard is up, and without keys the box
+                  // between them would be built anew at that moment, lose its focus and close the keyboard it opened.
+                  if (_page == 0 && here && !keys) _BrainLine(key: const ValueKey('brain'), accent: accent),
                   if (_page == 0 && here)
                     _Island(
+                      key: const ValueKey('island'),
                       controller: _text,
                       focus: _focus,
                       accent: accent,
@@ -497,6 +500,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
                   // his three places, floating; the keyboard takes its room while you write
                   if (here && _place && !keys)
                     RafiqDock(
+                      key: const ValueKey('dock'),
                       at: _places.indexOf(_page),
                       onGo: (i) => _go(_places[i]),
                       onScreen: () => _go(1),
@@ -1839,6 +1843,7 @@ class _TheirsState extends State<_Theirs> {
     final live = m['live'] == true;
     final steps = [for (final s in (m['steps'] as List? ?? const [])) '$s'];
     final did = [for (final s in (m['did'] as List? ?? const [])) '$s'];
+    final lines = [for (final l in asList(m['lines'])) stepLine(l)];
     final apps = asList(m['apps']);
     final failed = '${m['error'] ?? ''}';
     final parts = text.isEmpty ? const <String>[] : Md.parts(text);
@@ -1853,7 +1858,7 @@ class _TheirsState extends State<_Theirs> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // what it does on the way: one line while it works, folded over its words once they come
-                if (steps.isNotEmpty) _Steps(steps: steps, did: did, live: live, open: _open, accent: widget.accent, onTap: () => setState(() => _open = !_open)),
+                if (steps.isNotEmpty) _Steps(steps: steps, did: did, lines: lines, live: live, open: _open, accent: widget.accent, onTap: () => setState(() => _open = !_open)),
                 // his words, a thought to a bubble
                 for (final (i, b) in parts.indexed)
                   Padding(
@@ -1985,8 +1990,12 @@ IconData stepIcon(String tool) => switch (tool.toLowerCase()) {
 /// "6 steps" once it answered. A touch opens the steps themselves, one under the other on a thin thread, each with
 /// its sign and what it touched.
 class _Steps extends StatelessWidget {
-  const _Steps({required this.steps, required this.did, required this.live, required this.open, required this.accent, required this.onTap});
+  const _Steps({required this.steps, required this.did, this.lines = const [], required this.live, required this.open, required this.accent, required this.onTap});
   final List<String> steps, did;
+
+  /// Each step in words (stepLine): his own, or what it did. Empty from an AFH before 1.81: then the tool's name and
+  /// what it touched, as before.
+  final List<String> lines;
   final bool live, open;
   final Color accent;
   final VoidCallback onTap;
@@ -1996,10 +2005,13 @@ class _Steps extends StatelessWidget {
     final p = context.p;
     final n = steps.length;
     final ink = rafiqInk(accent, p);
-    final head = live ? stepWords(steps.last) : (n == 1 ? stepWords(steps.first) : t('{} steps', n));
-    final touched = live && did.length >= n && did[n - 1].isNotEmpty ? did[n - 1] : '';
+    String words(int i) => i < lines.length && lines[i].isNotEmpty ? lines[i] : stepWords(steps[i]);
+    bool said(int i) => i < lines.length && lines[i].isNotEmpty;
+    // while he works: the step he is on, as he put it; once he answered, how many there were
+    final head = live ? words(n - 1) : (n == 1 ? words(0) : t('{} steps', n));
+    final touched = live && !said(n - 1) && did.length >= n && did[n - 1].isNotEmpty ? did[n - 1] : '';
     final calm = calmOf(context);
-    final words = T.label.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600);
+    final type = T.label.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600);
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 6, end: 6, top: 2, bottom: 8),
       child: Column(
@@ -2018,8 +2030,8 @@ class _Steps extends StatelessWidget {
                   const SizedBox(width: 9),
                   Flexible(
                     child: live && !calm
-                        ? Shine(head, style: words.copyWith(color: p.text))
-                        : Text(head, maxLines: 1, overflow: TextOverflow.ellipsis, style: words.copyWith(color: live ? p.text : p.text2)),
+                        ? Shine(head, max: 2, style: type.copyWith(color: p.text))
+                        : Text(head, maxLines: 2, overflow: TextOverflow.ellipsis, style: type.copyWith(color: live ? p.text : p.text2)),
                   ),
                   if (touched.isNotEmpty) ...[
                     const SizedBox(width: 8),
@@ -2076,8 +2088,8 @@ class _Steps extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(stepWords(s), style: T.small.copyWith(color: now ? p.text : p.text2, fontWeight: now ? FontWeight.w600 : FontWeight.w500, height: 1.3)),
-                                    if (i < did.length && did[i].isNotEmpty)
+                                    Text(words(i), style: T.small.copyWith(color: now ? p.text : p.text2, fontWeight: now ? FontWeight.w600 : FontWeight.w500, height: 1.3)),
+                                    if (!said(i) && i < did.length && did[i].isNotEmpty)
                                       Padding(
                                         padding: const EdgeInsets.only(top: 2),
                                         child: Text(did[i], maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: T.code.copyWith(fontSize: 11, height: 1.3, color: p.text3)),
@@ -2106,7 +2118,7 @@ class _Steps extends StatelessWidget {
 /// What he thinks with, in the chat itself: his model, and how hard he thinks. A touch on either changes it, with no
 /// trip to his office.
 class _BrainLine extends StatelessWidget {
-  const _BrainLine({required this.accent});
+  const _BrainLine({super.key, required this.accent});
   final Color accent;
 
   Future<void> _effort(BuildContext context, J m, List<String> efforts, String now) async {
@@ -2173,7 +2185,7 @@ class _BrainLine extends StatelessWidget {
 }
 
 class _Island extends StatefulWidget {
-  const _Island({required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.files, required this.onAdd, required this.onRemove, required this.onSend, required this.onStop});
+  const _Island({super.key, required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.files, required this.onAdd, required this.onRemove, required this.onSend, required this.onStop});
   final TextEditingController controller;
   final FocusNode focus;
   final Color accent;

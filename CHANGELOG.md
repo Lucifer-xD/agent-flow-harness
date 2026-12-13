@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.81.0 (2026-12-13) Rafiq's steps in plain words, and a Rafiq who comes to you
+
+- **Every step says what it does.** While Rafiq works, the line under his picture and the steps in his chat now read as short sentences: "Opened booking.com", "Searched the web for “flights to Rome”", "Sent work to Work laptop: fix the cart". Before, they only named the tool.
+- **In his own words, live.** Rafiq now says in a few words what each step is for, in your language ("بشوف سعر الأوضة على بوكينج"), and you see it the moment the step starts. AFH takes those words out before the step runs, so they never reach a site or a tool. When he gives none, AFH words the step itself.
+- **What he types stays hidden.** A typed step says where he typed ("Typed into “Password”"), never what.
+- **Rafiq is more proactive.** When you mention something coming up (a trip, a bill, an appointment), he sets himself a reminder to follow up and tells you. When he finishes something, he offers the next step. Work he sent to another computer that comes back, he reads and tells you about without being asked. And when he notices a problem on the way, he says it once.
+- **A daily check-in out of the box.** Where you never chose one, Rafiq checks in at 7 in the evening, and only writes when he has something worth your time: something coming up tomorrow, work that came back or is stuck, a question still waiting. Quiet hours and the daily limit still apply; turn it off or move it on his page.
+- **Rafiq's chat stays in Rafiq.** His conversation no longer shows up among your threads on any device. It lives only on his own screen.
+- **In the terminal app too**: what Rafiq is doing shows as the same sentence.
+
+## Phone app 3.3.1 (2026-12-13) The keyboard in Rafiq's chat
+
+- **Typing to Rafiq works again.** In 3.3.0 the keyboard closed the moment it opened in Rafiq's chat, on iPhone and Android. That was a mistake in 3.3.0's new line above the box; it is fixed, and a test now catches it if it ever comes back.
+- **Steps you can read.** Rafiq's steps show as short sentences, in his own words when he gives them, and in Arabic when your phone is in Arabic.
+- **Rafiq's chat is only in Rafiq.** It no longer shows in the threads list, the device pages, or as a finished-thread notification. Tapping it anywhere opens Rafiq.
+
 ## 1.80.0 (2026-12-13) Claude set up from the app, on any device
 
 - **Set up your Claude plan without a terminal.** Settings → Models → Claude subscription is now three steps in one box: put Claude Code on the machine, sign in, add the models. AFH does each step and moves to the next by itself.

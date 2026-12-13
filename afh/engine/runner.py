@@ -20,6 +20,7 @@ from . import freemodels
 from . import hooks as hookmod
 from . import limits as limitsmod
 from . import state as statemod
+from . import steps as stepsmod
 from . import toolfix
 from . import people as peoplemod
 from . import repeats as repeatsmod
@@ -598,7 +599,7 @@ class Run:
                 if web:
                     # A new ChatGPT chat per request: no cache to keep, and a request over the real window
                     # silently loses its oldest messages, so it is made to fit here (normally it already does).
-                    overhead = chatctx.overhead_text(system, [t.spec for t in tools] if model.tools else [])
+                    overhead = chatctx.overhead_text(system, self._specs(tools) if model.tools else [])
                     e.overhead[self.sid] = chatctx.count_text(overhead)
                     fitted = chatctx.fit_request(history, overhead, model.context)
                     if fitted["cut"]:
@@ -617,7 +618,7 @@ class Run:
                     # The last step a run gets: no more work, a summary instead of stopping mid-task in silence.
                     history.append(ChatMessage("user", MAX_STEPS_NOTE))
                 req = ChatRequest(model=model.id, system=system, messages=history,
-                                  tools=[t.spec for t in tools] if model.tools else [], variant=model_ref.get("variant") or None, max_tokens=min(model.output, self.stalls.max_tokens),
+                                  tools=self._specs(tools) if model.tools else [], variant=model_ref.get("variant") or None, max_tokens=min(model.output, self.stalls.max_tokens),
                                   reasoning=model.reasoning)
                 if PLUGINS.has("request"):
                     changed = await PLUGINS.chain("request", req, self._plugin_info(agent, model_ref))
@@ -1043,9 +1044,13 @@ class Run:
         called_as = call.name
         if renamed:  # kept under the real name: the card shows the right tool, and the history names a tool that exists
             call.name = part["name"] = tool.spec.name
+        why, call.input = stepsmod.take_why(call.input) if self._rafiq() else ("", call.input)
         if tool is not None and "_raw" not in call.input:
             call.input = toolfix.repair_input(tool, call.input)  # "20" for a number, "false" for a boolean, ...
-        part["state"] = {"status": "running", "input": call.input, "metadata": {}}
+        # what the step is for, in the model's own words: shown live, and kept with the step (the history shows the model
+        # its own examples), but the tool itself never gets it
+        shown = {**call.input, stepsmod.WHY: why} if why and isinstance(call.input, dict) else call.input
+        part["state"] = {"status": "running", "input": shown, "metadata": {}}
         self.emit("session.tool.called", assistantMessageID=msg["id"], id=call.id, input=call.input, executed=False)
         started = time.time()
         settings = self.engine.settings()
@@ -1063,6 +1068,7 @@ class Run:
                     blocked = {"name": f"plugin {verdict['plugin']}", "output": verdict["block"]}
                 else:
                     call.input = part["state"]["input"] = verdict["input"]
+                    shown = {**call.input, stepsmod.WHY: why} if why and isinstance(call.input, dict) else call.input
             pre = hookmod.hooks_for(settings, "pre_tool", call.name) if not blocked else []
             if pre:
                 payload = {"event": "pre_tool", "tool": call.name, "input": call.input, "files": hookmod.files_of(call.input), "sessionID": self.sid, "project": directory}
@@ -1124,12 +1130,19 @@ class Run:
         meta["duration_ms"] = int((time.time() - started) * 1000)
         content = [{"type": "text", "text": result.text}] + [{"type": "image", "uri": u} for u in result.images]
         if result.is_error:
-            part["state"] = {"status": "error", "input": call.input, "error": {"type": "ToolError", "message": result.text[:500]}, "content": content, "metadata": meta}
+            part["state"] = {"status": "error", "input": shown, "error": {"type": "ToolError", "message": result.text[:500]}, "content": content, "metadata": meta}
             self.emit("session.tool.failed", assistantMessageID=msg["id"], id=call.id, error=part["state"]["error"], content=content, metadata=meta, executed=True)
         else:
-            part["state"] = {"status": "completed", "input": call.input, "content": content, "metadata": meta}
+            part["state"] = {"status": "completed", "input": shown, "content": content, "metadata": meta}
             self.emit("session.tool.success", assistantMessageID=msg["id"], id=call.id, content=content, metadata=meta, executed=True)
         self.engine.store.save_message(self.sid, msg)
+
+    def _rafiq(self) -> bool:
+        return ((self.session.get("metadata") or {}).get("afh") or {}).get("origin") == "agent"
+
+    def _specs(self, tools: list) -> list:
+        """The tools as the model sees them. Rafiq's each take an optional `why`: the step in his own words, live."""
+        return [stepsmod.with_why(t.spec) for t in tools] if self._rafiq() else [t.spec for t in tools]
 
     def _plugin_info(self, agent: Any, model_ref: dict | None, **more: Any) -> dict:
         """What a plugin hook is told about where it runs."""

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import 'l10n.dart';
 import 'native.dart';
+import 'rafiq.dart';
 import 'relay.dart';
 import 'store.dart';
 
@@ -61,8 +62,11 @@ class Hubs extends ChangeNotifier {
   Iterable<Hub> get online => all.values.where((h) => h.state != 'offline');
   Hub? of(String id) => all[id];
 
-  /// Open questions and approvals, oldest first.
-  List<Ask> get asks {
+  /// Open questions and approvals in threads, oldest first. Rafiq's own wait in his chat, where he asks them.
+  List<Ask> get asks => [for (final a in allAsks) if (!a.hub.rafiqs(a.sid)) a];
+
+  /// Every open question, his too: what a notification's button answers.
+  List<Ask> get allAsks {
     final out = [for (final h in all.values) ...h.asks.values];
     out.sort((a, b) => a.at.compareTo(b.at));
     return out;
@@ -80,6 +84,9 @@ class Hubs extends ChangeNotifier {
 
   bool get busy => all.values.any((h) => h.sessions.any((s) => s['running'] == true));
 }
+
+/// Rafiq's own conversation is his screen, never a thread in a list (an AFH before 1.81 still sends it).
+bool isRafiqs(J s) => asMap(asMap(s['metadata'])['afh'])['origin'] == 'agent';
 
 DateTime updatedOf(J s) => DateTime.fromMillisecondsSinceEpoch(((asMap(s['time'])['updated'] ?? asMap(s['time'])['created'] ?? 0) as num).toInt());
 String dirOf(J s) => '${asMap(s['location'])['directory'] ?? s['directory'] ?? ''}';
@@ -134,6 +141,18 @@ class Hub extends ChangeNotifier {
   bool loaded = false;
   String? error;
   List<J> sessions = [];
+
+  /// Rafiq's own conversations here: his chat is his screen, so they are kept out of [sessions] (and his questions
+  /// out of the lists of what waits for you), but known, so nothing opens one as a thread.
+  Set<String> rafiqSids = {};
+
+  void _take(Object? got) {
+    final all = asList(got);
+    rafiqSids = {for (final s in all) if (isRafiqs(s)) '${s['id']}'};
+    sessions = [for (final s in all) if (!isRafiqs(s)) s];
+  }
+
+  bool rafiqs(String sid) => rafiqSids.contains(sid) || Rafiq.i.isIts(computer.id, sid);
   List<J> models = [];
   List<J> agents = [];
   Map<String, String> providerNames = {};
@@ -192,8 +211,8 @@ class Hub extends ChangeNotifier {
 
   Future<void> load() async {
     try {
-      final got = await Future.wait([pc.get('/api/sessions?limit=120'), if (_first || models.isEmpty) pc.get('/api/bootstrap')]);
-      sessions = asList(got[0]);
+      final got = await Future.wait([pc.get('/api/sessions?limit=120&rafiq=1'), if (_first || models.isEmpty) pc.get('/api/bootstrap')]);
+      _take(got[0]);
       if (got.length > 1) _boot(asMap(got[1]));
       _first = false;
       loaded = true;
@@ -315,7 +334,7 @@ class Hub extends ChangeNotifier {
     _later ??= Timer(const Duration(milliseconds: 500), () async {
       _later = null;
       try {
-        sessions = asList(await pc.get('/api/sessions?limit=120'));
+        _take(await pc.get('/api/sessions?limit=120&rafiq=1'));
         notifyListeners();
         Notify.working();
       } catch (_) {}

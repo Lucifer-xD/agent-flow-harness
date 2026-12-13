@@ -71,6 +71,16 @@ class RafiqLook {
   String get key => '$body.$body2.$face.$eyes.$mouth.$extra.$shape.$kind.$wear.$wear2.${avatar.length}.${avatar.hashCode}.${moves.values.join(',')}';
 }
 
+/// One step in words: what he said it is for, or what it did, its pattern in the user's language ("Opened {}") with its
+/// one argument. '' when the step came with neither (an AFH before 1.81).
+String stepLine(J l) {
+  final why = '${l['why'] ?? ''}'.trim();
+  if (why.isNotEmpty) return why;
+  final text = '${l['text'] ?? ''}';
+  if (text.isEmpty) return '';
+  return text.contains('{}') ? t(text, '${l['arg'] ?? ''}') : t(text);
+}
+
 String hex(int argb) => '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
 class Rafiq extends ChangeNotifier {
@@ -127,6 +137,10 @@ class Rafiq extends ChangeNotifier {
   /// Is this thread on that computer the agent's own conversation?
   bool isIts(String computer, String sid) => sid.isNotEmpty && sid == thread && computer == (host?.id ?? Settings.i.str('rafiq.host'));
   String get doing => '${view['doing'] ?? ''}';
+
+  /// The step he is on, in words: his own when he gave them, else what it does ("Opened booking.com"); '' from an
+  /// AFH before 1.81 there.
+  String get doingLine => stepLine(asMap(view['doingLine']));
 
   /// It is writing to you right now (its computer says so); null from an older AFH there.
   bool? get typing => view['typing'] as bool?;
@@ -699,6 +713,7 @@ class Rafiq extends ChangeNotifier {
       ...view,
       'state': got['state'],
       'doing': got['doing'] ?? '',
+      'doingLine': got['doingLine'] ?? const {},
       'browser': got['browser'] == true,
       if ('${got['thread'] ?? ''}'.isNotEmpty) 'thread': got['thread'],
       if (view['profile'] == null || '${got['name']}' != name) 'profile': {...profile, 'name': got['name'], 'look': got['look']},

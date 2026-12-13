@@ -325,6 +325,38 @@ void main() {
     if (lucide.isNotEmpty) await _font('packages/lucide_icons_flutter/Lucide', [lucide]);
   });
 
+  // The keyboard opens and stays open: nothing around his box may build it anew when the keyboard takes its room
+  // (3.3.0 shipped with the box losing its focus, and the keyboard closing, the moment it opened).
+  testWidgets('rafiq-keyboard-stays', (tester) async {
+    seed();
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final p = Pal.pick();
+    await tester.pumpWidget(MaterialApp(theme: themeData(p), builder: (c, child) => Look(pal: p, child: child!), home: const RafiqScreen(page: 0)));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+      if (i == 3) Rafiq.i.still();
+    }
+    FocusNode node() => tester.widget<EditableText>(find.byType(EditableText).last).focusNode;
+    await tester.tap(find.byType(EditableText).last);
+    await tester.pump();
+    expect(node().hasFocus, isTrue, reason: 'a tap on the box gives it the focus');
+    expect(tester.testTextInput.isVisible, isTrue, reason: 'a tap on the box asks for the keyboard');
+    final first = node();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336 * 2);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // what the phone sees: a box thrown away closes its link to the keyboard, and the keyboard goes down
+    expect(tester.testTextInput.isVisible, isTrue, reason: 'the keyboard closed by itself as it opened');
+    expect(node().hasFocus, isTrue);
+    expect(identical(node(), first), isTrue);
+    tester.view.resetViewInsets();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('rafiq', (tester) async {
     seed();
     await shot(tester, 'rafiq', () => const RafiqScreen(page: 0));
@@ -463,7 +495,18 @@ void main() {
   testWidgets('rafiq-steps', (tester) async {
     seed();
     final now = DateTime.now().millisecondsSinceEpoch;
-    (Rafiq.i.view['messages'] as List).insert(0, {'id': 'm0', 'role': 'agent', 'text': 'لقيت 3 فواتير مستحقة الأسبوع ده.', 'at': now - 900000, 'steps': ['websearch', 'browser', 'read', 'memory', 'edit', 'bash'], 'did': ['فواتير ديسمبر', 'mail.google.com', 'invoices.xlsx', '', 'report.md', 'python sum.py']});
+    (Rafiq.i.view['messages'] as List).insert(0, {'id': 'm0', 'role': 'agent', 'text': 'لقيت 3 فواتير مستحقة الأسبوع ده.', 'at': now - 900000,
+      'steps': ['websearch', 'browser', 'browser', 'read', 'memory', 'agent'],
+      'did': ['فواتير الكهربا', 'https://my.te.eg/bills', 'type', 'bills.pdf', 'About: pays bills on the 5th', 'send'],
+      // a step in his own words, then the ones AFH words for him (1.81)
+      'lines': [
+        {'why': 'بدوّر على مواعيد فواتير الكهربا'},
+        {'text': 'Opened {}', 'arg': 'my.te.eg/bills'},
+        {'text': 'Typed into “{}”', 'arg': 'Account number'},
+        {'text': 'Read {}', 'arg': 'bills.pdf'},
+        {'text': 'Remembered: {}', 'arg': 'About: pays bills on the 5th'},
+        {'why': 'ببعت للابتوب الشغل يجهّز جدول الدفع'},
+      ]});
     await shot(tester, 'rafiq-steps', () => const RafiqScreen(page: 0), then: () => tester.tap(find.text(t('{} steps', 6))));
   });
 
