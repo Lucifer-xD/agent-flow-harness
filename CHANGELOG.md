@@ -2,6 +2,17 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.82.1 (2026-12-14) A sent task never shows working when nobody knows
+
+- **The true state, always.** When Rafiq sent a task to one of your computers and that computer went to sleep, his plate kept saying the task was running for days, even after it had finished. Now he follows sent tasks again after every restart, for up to a week, and picks up the result the moment that computer is back.
+- **Waiting, not working.** When a computer stops answering, the plate, the task list and the task page say "Waiting for" that computer, with the time it went quiet, instead of a timer that keeps counting.
+- **Old news is told, not acted on.** A result that arrives more than a day late is shown in the chat without waking Rafiq to work on it by himself.
+- **Nothing left hanging.** A task with no word for a week is closed and says why, so nothing stays "working" forever.
+
+## Phone app 3.4.1 (2026-12-14) A sent task never shows working when nobody knows
+
+- Rafiq's plate and the task page say "Waiting for" the computer that went quiet, with the time it did, instead of a running timer.
+
 ## 1.82.0 (2026-12-14) Rafiq on his own
 
 - **His own time.** When the chat is quiet, Rafiq looks around on his own: what is coming up, what changed in your world, what he could finish for you. He comes back with one thing, already done where it is safe (a draft, a search, a picture, code in a new branch), or says nothing at all.

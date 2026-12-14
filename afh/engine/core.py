@@ -210,6 +210,12 @@ class Engine:
         from . import initiative
 
         initiative.start(self)  # a yes nobody gave in a thread here reaches Rafiq, wherever he lives
+        try:
+            from . import peers as peersmod
+
+            peersmod.resume(self)  # the tasks sent to other computers before a restart are followed again (lost since 1.42.7)
+        except Exception:  # noqa: BLE001
+            log.exception("resume sent tasks")
         from . import desk
 
         desk.start(self)  # a Rafiq down an SSH line gives this computer work by being asked for it

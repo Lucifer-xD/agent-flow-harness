@@ -387,10 +387,13 @@ class _RafiqScreenState extends State<RafiqScreen> {
     final reading = _reading;
     final typing = ready && _typingNow(reading);
     final state = out.isNotEmpty ? 'working' : r.state;
+    // its computer went quiet (asleep, off, offline): he waits for it, he is not working (AFH 1.82.1)
+    final lostAt = out.isEmpty ? null : (out.last['lost'] as num?)?.toInt();
+    final lostOn = '${out.isEmpty ? '' : out.last['name'] ?? t('its computer')}';
     final status = r.line != null && Lines.i.updating[r.line!.id] != null
         ? t('Updating to AFH {}…', Lines.i.updating[r.line!.id]!)
         : out.isNotEmpty && !reading
-        ? t('Busy · {}', '${out.last['title'] ?? ''}')
+        ? (lostAt != null && lostAt > 0 ? t('Waiting for {}', lostOn) : t('Busy · {}', '${out.last['title'] ?? ''}'))
         : reading
         ? t('Reading…')
         : typing || (r.state == 'working' && r.typing == null && r.doing.isEmpty)
@@ -401,17 +404,20 @@ class _RafiqScreenState extends State<RafiqScreen> {
     // what he says on the plate under himself, and what his face plays. Awake with nothing going on, he says nothing
     final updating = r.line != null && Lines.i.updating[r.line!.id] != null;
     final away = out.isNotEmpty && !reading && !updating;
+    final quietJob = away && lostAt != null && lostAt > 0;
     final writing = typing || (r.state == 'working' && r.typing == null && r.doing.isEmpty);
     final check = ready && r.check != null;
     final held = ready && r.state == 'working' && r.paused;
     final still = !const {'working', 'waiting', 'asleep', 'lost'}.contains(state) && !reading && !typing && !updating;
-    final plate = check ? t('A robot check') : held ? t('Paused') : away ? '${out.last['title'] ?? t('A session')}' : still ? '' : status;
+    final plate = check ? t('A robot check') : held ? t('Paused') : quietJob ? t('Waiting for {}', lostOn) : away ? '${out.last['title'] ?? t('A session')}' : still ? '' : status;
     final plateIcon = check
         ? LucideIcons.shieldAlert
         : held
         ? LucideIcons.pause
         : updating
         ? LucideIcons.download
+        : quietJob
+        ? LucideIcons.moon
         : away
         ? LucideIcons.arrowUpRight
         : reading
@@ -424,8 +430,8 @@ class _RafiqScreenState extends State<RafiqScreen> {
             'asleep' => LucideIcons.moon,
             _ => null,
           };
-    final plateTone = check || (r.state == 'waiting' && !away) ? 'warn' : (held || r.state == 'asleep' || r.state == 'lost') && !away ? 'quiet' : '';
-    final act = reading ? 'read' : writing ? 'write' : away ? 'run' : r.state == 'waiting' ? 'wait' : actOf(r.doing);
+    final plateTone = check || (r.state == 'waiting' && !away) ? 'warn' : quietJob || (held || r.state == 'asleep' || r.state == 'lost') && !away ? 'quiet' : '';
+    final act = reading ? 'read' : writing ? 'write' : quietJob ? 'wait' : away ? 'run' : r.state == 'waiting' ? 'wait' : actOf(r.doing);
     final chat = _page == 0 && here;
     final titles = {1: t('Browser'), 2: t('Apps'), 3: t('Routines'), 4: t('Memory'), 5: t('Settings'), 6: t('Vault'), 7: t('People'), 8: t("{}'s office", r.name), 11: t('Tasks'), 12: t('Made')};
     final queue = r.hasBoard ? _pile.queue(r).length : r.waiting.length;
@@ -558,7 +564,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
                           onHold: _menu,
                         )
                       : null,
-                  plate: chat ? _Plate(text: plate, icon: plateIcon, tone: plateTone, since: away ? (out.last['sent'] as num?)?.toInt() : null, onTap: () => _onPlate(plate)) : null,
+                  plate: chat ? _Plate(text: plate, icon: plateIcon, tone: plateTone, since: quietJob ? lostAt : away ? (out.last['sent'] as num?)?.toInt() : null, onTap: () => _onPlate(plate)) : null,
                 ),
               ),
               if (here) ...[

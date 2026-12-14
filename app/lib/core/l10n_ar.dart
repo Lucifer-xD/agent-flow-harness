@@ -1337,6 +1337,7 @@ const Map<String, String> ar = {
   'Connect to one already on a server': 'اتصل بواحد موجود على سيرفر',
   'Reach the one on my computer': 'الوصول إلى الذي على كمبيوتري',
   'Morning brief': 'ملخص الصباح',
+  'Waiting for {}': 'في انتظار {}',
   'On its own': 'بمبادرة منه',
   'Only what you ask, its routines and the check-in': 'اللي تطلبه بس، ومواعيده، ورسالة آخر اليوم',
   'Now and then: a find of its own every 8 hours, a follow-up when something is left open': 'من وقت للتاني: حاجة يلاقيها لوحده كل ٨ ساعات، ومتابعة لما حاجة تفضل معلّقة',

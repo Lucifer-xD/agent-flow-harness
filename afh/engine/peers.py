@@ -52,7 +52,9 @@ MODES = ("ask", "full", "readonly")  # how a task from another computer runs her
 ANSWER_LIMIT = 24_000  # characters of a report handed back in one go
 WAIT_MOST = 600  # seconds one tool call may wait for a task
 POLL = 3.0
-WATCH_HOURS = 24
+WATCH_HOURS = 24  # a task that ends later than this after it was sent is told quietly (no waking the thread for old news)
+WATCH_DAYS = 7  # how long a sent task is followed, across restarts and a computer that sleeps; then it is closed as "no word"
+AWAY_AFTER = 90  # seconds without an answer from its computer before a task shows as waiting for that computer, not as working
 WAKES = 3  # idle threads a finished task may wake in a row before the user writes again
 AGENT_WAKES = 8  # Rafiq manages its sessions: a report, a fix sent back, its report, another fix... then it tells the user
 REVIEW = ("\n\n[You manage this session. Before a word to the user, hold this report against the brief you sent, line by line.{checks} "
@@ -694,14 +696,16 @@ def _remember(engine: "Engine", sid: str, task: dict) -> None:
 
 
 def public(t: dict) -> dict:
-    keys = ("id", "computer", "name", "title", "task", "sent", "updated", "ended", "state", "steps", "doing", "waiting", "answer", "answerCut", "error", "thread")
+    keys = ("id", "computer", "name", "title", "task", "sent", "updated", "ended", "state", "steps", "doing", "waiting", "answer", "answerCut", "error", "thread",
+            "lost", "seen")
     return {k: t.get(k) for k in keys if t.get(k) is not None}
 
 
 def absorb(engine: "Engine", task: dict, v: dict, delivered: bool | None = None) -> dict:
     """Keep what the other computer just said about a task, and tell the app when its state changed."""
     before = find(task["id"]) or {}
-    fields: dict[str, Any] = {"id": task["id"], "state": v.get("state"), "steps": v.get("steps") or 0, "doing": v.get("doing") or "", "waiting": v.get("waiting") or []}
+    fields: dict[str, Any] = {"id": task["id"], "state": v.get("state"), "steps": v.get("steps") or 0, "doing": v.get("doing") or "", "waiting": v.get("waiting") or [],
+                              **({} if v.get("local") else {"seen": now_ms(), "lost": 0})}  # its computer answered: not away any more
     if v.get("state") in ENDED:
         fields.update(answer=v.get("answer") or "", error=v.get("error") or "", answerCut=bool(v.get("answerCut")), ended=before.get("ended") or now_ms())
     if delivered is not None:
@@ -711,9 +715,21 @@ def absorb(engine: "Engine", task: dict, v: dict, delivered: bool | None = None)
     if isinstance(v.get("decided"), list):
         fields["decided"] = [str(d)[:500] for d in v["decided"][:8]]  # what its user chose there, for the review of its report
     row = record(fields)
-    if before.get("state") != row.get("state"):
+    if before.get("state") != row.get("state") or bool(before.get("lost")):
         engine.publish(event("agent.task", None, task=public(row)))
     return row
+
+
+def _away(engine: "Engine", row: dict) -> None:
+    """Its computer did not answer (asleep, off, no network). Once it has been quiet for AWAY_AFTER seconds the task says
+    so, with the time it went quiet, so no screen shows it as working when nobody knows."""
+    if row.get("lost"):
+        return
+    quiet_since = row.get("seen") or row.get("updated") or row.get("sent") or now_ms()
+    if now_ms() - quiet_since < AWAY_AFTER * 1000:
+        return
+    record({"id": row["id"], "lost": quiet_since})
+    engine.publish(event("agent.task", None, task=public(find(row["id"]) or row)))
 
 
 def describe(v: dict, name: str) -> str:
@@ -829,12 +845,12 @@ async def job_file(row: dict, path: str) -> dict:
 async def _watch(engine: "Engine", tid: str) -> None:
     """Follow one sent task until it ends. A thread's task then goes into that thread; one from the Agent page is
     kept with its report for the page to show."""
-    end = time.time() + WATCH_HOURS * 3600
+    first = find(tid) or {}
+    end = (first.get("sent") or now_ms()) / 1000 + WATCH_DAYS * 86400  # from when it was sent: a restart does not reset it
     delay, told_waiting = POLL, False
     try:
         while time.time() < end:
             await asyncio.sleep(delay)
-            delay = min(delay * 1.3, 20)
             row = find(tid)
             if not row or row.get("delivered"):
                 return
@@ -843,11 +859,20 @@ async def _watch(engine: "Engine", tid: str) -> None:
                 thread = ""  # the thread was deleted: the task is still followed, for the page
             try:
                 v = await fetch(row)
-            except PeerError:
-                continue  # offline for a while: keep looking
+            except PeerError as exc:  # its computer sleeps or is off: keep looking, slower, and say it is away
+                log.debug("task %s: %s", tid, exc)
+                _away(engine, row)
+                delay = min(max(delay, 20) * 1.5, 120)
+                continue
+            except Exception:  # noqa: BLE001 - one odd answer never ends the following of a task
+                log.exception("task %s: reading its state", tid)
+                delay = 60
+                continue
+            delay = min(delay * 1.3, 20)
             if v.get("state") in ENDED:
+                late = now_ms() - (row.get("sent") or now_ms()) > WATCH_HOURS * 3600 * 1000
                 if thread:
-                    deliver(engine, thread, row, v)
+                    deliver(engine, thread, row, v, wake=not late)
                 else:
                     absorb(engine, row, v, delivered=True)
                 return
@@ -877,6 +902,15 @@ async def _watch(engine: "Engine", tid: str) -> None:
                 _note(engine, thread, f"{row['name']} is waiting for an answer: {row['title']}", head + how,
                       task={"id": row["id"], "title": row["title"], "state": "waiting", "wants": wants})
                 _wake(engine, thread)
+        row = find(tid)
+        if row and row.get("state") not in ENDED and not row.get("delivered"):  # a week without its end: closed as "no word", never left working
+            days = WATCH_DAYS
+            v = {"state": "stopped", "local": True, "error": f"No word from \"{row.get('name') or 'that computer'}\" for {days} days. It may still finish there; "
+                 "open the session on that computer to see."}
+            if row.get("thread") and engine.store.get_session(row["thread"]):
+                deliver(engine, row["thread"], row, v, wake=False)
+            else:
+                absorb(engine, row, v, delivered=True)
     finally:
         engine.peer_watch.pop(tid, None)
 
@@ -904,7 +938,7 @@ def review(engine: "Engine", sid: str, task: dict) -> str:
     return REVIEW.format(id=task["id"], checks=lines, decided=decided)
 
 
-def deliver(engine: "Engine", sid: str, task: dict, v: dict) -> None:
+def deliver(engine: "Engine", sid: str, task: dict, v: dict, wake: bool = True) -> None:
     """A sent task ended: the thread that sent it is told, and carries on if it was idle (a few times in a row at
     most without the user writing, so two computers cannot keep each other busy all night)."""
     mine = find(task["id"])
@@ -915,7 +949,8 @@ def deliver(engine: "Engine", sid: str, task: dict, v: dict) -> None:
     text = f"[The task you sent to the user's computer \"{task['name']}\" (id {task['id']}, \"{task['title']}\") {word}.]\n\n{describe(v, task['name'])}"
     text += review(engine, sid, mine)
     _note(engine, sid, f"{task['name']} {word}: {task['title']}", text, task={"id": task["id"], "title": task["title"], "state": v.get("state") or "done"})
-    _wake(engine, sid)
+    if wake:  # news older than a day is told, not acted on by itself
+        _wake(engine, sid)
 
 
 def _wake(engine: "Engine", sid: str) -> None:
@@ -939,8 +974,9 @@ def watch(engine: "Engine", task: dict) -> None:
 
 
 def resume(engine: "Engine") -> None:
-    """After a restart: follow again the tasks that had not ended when AFH closed."""
-    cutoff = now_ms() - WATCH_HOURS * 3600 * 1000
+    """After a restart: follow again the tasks that had not ended when AFH closed (called when the engine starts)."""
+    _ENGINE["e"] = engine
+    cutoff = now_ms() - WATCH_DAYS * 86400 * 1000
     for t in tasks():
         if t.get("state") not in ENDED and not t.get("delivered") and (t.get("sent") or 0) > cutoff:
             watch(engine, t)
@@ -2289,7 +2325,8 @@ def board(engine: "Engine", raw: list[dict], bubbles: list[dict], waiting: list[
             queue.append({**row, "kind": "session", "title": row["title"], "since": j.get("sent"), "asks": [x for x in asks if x.get("id")][:4],
                           "detail": _one_line("; ".join(f"{x.get('action')}: {', '.join(x.get('resources') or [])}".strip(": ") for x in asks) or "It stopped to ask you something.", 200)})
         else:
-            working.append({**row, "doing": j.get("doing") or "", "steps": int(j.get("steps") or 0), "since": j.get("sent")})
+            working.append({**row, "doing": j.get("doing") or "", "steps": int(j.get("steps") or 0), "since": j.get("sent"),
+                            **({"lost": j["lost"]} if j.get("lost") else {})})  # its computer went quiet: away, not working
     for f in out_unsure(engine)[:BOARD_FACTS]:
         queue.append({"id": "fact:" + f, "kind": "fact", "title": "Did he get this right?", "text": f})
     if running:

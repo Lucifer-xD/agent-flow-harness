@@ -1288,3 +1288,90 @@ def test_answers_claude_code_kept_as_a_dict_never_break_sending_work(account, tm
     assert qmod.as_list([{"selected": ["A"], "other": "b"}, "C", None]) == [{"selected": ["A"], "other": "b"}, {"selected": ["C"], "other": ""},
                                                                          {"selected": [], "other": ""}]
     assert qmod.as_list(None) == [] and qmod.as_list({"x": "y"}) == [{"selected": ["y"], "other": ""}]
+
+
+def test_a_task_sent_before_a_restart_is_followed_again_and_shows_its_computer_away(account, tmp_path, monkeypatch):
+    """The Higgsfield picture of 2026-12-13: the laptop slept, Rafiq restarted, and the task showed "working" for 28 hours
+    after it had finished, because nothing followed sent tasks again after a restart (lost since 1.42.7)."""
+    e = make_engine(FakeProvider(["The picture is ready."]))
+    answers = ["asleep", "asleep", {"state": "done", "steps": 17, "answer": "Here is the picture."}]
+    seen: list[dict] = []
+
+    async def fetch(row):
+        seen.append(dict(row))
+        a = answers[min(len(seen) - 1, len(answers) - 1)]
+        if a == "asleep":
+            raise peers.PeerError("Can't reach the AFH server (ConnectError). Try again in a moment.")
+        return a
+
+    monkeypatch.setattr(peers, "fetch", fetch)
+    monkeypatch.setattr(peers, "POLL", 0.01)
+    monkeypatch.setattr(peers, "AWAY_AFTER", 0)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(peers.asyncio, "sleep", lambda d: real_sleep(0.01))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+        day = 26 * 3600 * 1000  # sent more than a day ago: old news is told, not acted on
+        peers._remember(e, sid, {"id": "t9", "computer": "c_laptop", "name": "Laptop", "title": "Concept phone image", "task": "Make it",
+                                 "sent": peers.now_ms() - day, "state": "working", "delivered": False})
+        peers.resume(e)  # what the engine now does when it starts
+        assert "t9" in e.peer_watch
+        lost = None
+        for _ in range(400):
+            await real_sleep(0.01)
+            row = peers.find("t9")
+            lost = lost or row.get("lost")
+            if row.get("delivered"):
+                break
+        await real_sleep(0.3)  # time for a woken thread to answer, if it were woken
+        return sid, lost
+
+    sid, lost = asyncio.run(go())
+    row = peers.find("t9")
+    assert lost and row["state"] == "done" and row["delivered"] and not row["lost"] and row["seen"]
+    note = [n for n in notices(e, sid) if (n.get("metadata") or {}).get("notice") == "agent"]
+    assert len(note) == 1 and note[0]["metadata"]["label"] == "Laptop finished: Concept phone image"
+    assert not [m for m in e.store.list_messages(sid) if m.get("type") == "assistant"]  # a day late: told, not woken
+    away = [ev for ev in e.events if ev["type"] == "agent.task" and (ev["data"].get("task") or {}).get("lost")]
+    assert away, "the screens heard that its computer went quiet"
+
+
+def test_a_week_without_word_closes_a_task_instead_of_leaving_it_working(account, tmp_path, monkeypatch):
+    e = make_engine(FakeProvider([]))
+
+    async def fetch(row):
+        raise peers.PeerError("offline")
+
+    monkeypatch.setattr(peers, "fetch", fetch)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(peers.asyncio, "sleep", lambda d: real_sleep(0.01))
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(tmp_path), model={"providerID": "fake", "id": "m"}, mode="full")["id"]
+        peers._remember(e, sid, {"id": "t8", "computer": "c_laptop", "name": "Laptop", "title": "Old job", "task": "x",
+                                 "sent": peers.now_ms() - peers.WATCH_DAYS * 86400 * 1000 - 1000, "state": "working", "delivered": False})
+        peers.watch(e, peers.find("t8"))
+        task = e.peer_watch["t8"]
+        for _ in range(300):
+            await real_sleep(0.01)
+            if peers.find("t8").get("delivered") or task.done():
+                break
+        if task.done() and task.exception():
+            raise task.exception()
+        return sid
+
+    asyncio.run(go())
+    row = peers.find("t8")
+    assert row["state"] == "stopped" and row["ended"] and "No word from \"Laptop\" for 7 days" in row["error"]
+    assert not row.get("seen")  # closing it here is not word from that computer
+
+
+def test_the_engine_follows_sent_tasks_again_when_it_starts():
+    import inspect
+
+    from afh.engine import core
+
+    assert "peersmod.resume(self)" in inspect.getsource(core)

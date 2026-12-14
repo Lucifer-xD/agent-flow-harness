@@ -909,14 +909,17 @@ void rafiqTask(BuildContext context, String id) {
     toast(context, t('This task is no longer in its list.'));
     return;
   }
-  final state = '${j['state'] ?? 'working'}';
-  final word = switch (state) {
-    'done' => t('Done'),
-    'failed' => t('Failed'),
-    'stopped' => t('Stopped'),
-    'waiting' => t('Waiting for you'),
-    _ => t('Working'),
-  };
+  final lost = (j['lost'] as num? ?? 0) > 0 && j['ended'] == null; // its computer went quiet: it waits for it (AFH 1.82.1)
+  final state = lost ? 'waiting' : '${j['state'] ?? 'working'}';
+  final word = lost
+      ? t('Waiting for {}', '${j['name'] ?? t('its computer')}')
+      : switch (state) {
+          'done' => t('Done'),
+          'failed' => t('Failed'),
+          'stopped' => t('Stopped'),
+          'waiting' => t('Waiting for you'),
+          _ => t('Working'),
+        };
   final ring = switch (state) {
     'done' => 'done',
     'failed' => 'failed',

@@ -1,7 +1,7 @@
 name: afh_app
 description: "AFH for your phone"
 publish_to: none
-version: 3.4.0+30400
+version: 3.4.1+30401
 
 environment:
   sdk: ^3.13.7

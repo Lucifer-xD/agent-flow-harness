@@ -814,6 +814,8 @@ export function openAgent(ctx, opts = {}) {
     if (chat.state === "working" && chat.paused) return { text: "Paused", tone: "quiet", ico: "pause", go: "menu" };
     if (chat.state === "waiting") return { text: "Needs you", tone: "warn", ico: "alert", go: "tail" };
     const away = awayOn();
+    if (away?.lost) return { text: `Waiting for ${jobWhere(away)}`, tone: "quiet", ico: "moon", since: away.lost, go: "task", job: away.id,
+      tip: `${away.title || "A session"}: no word from ${jobWhere(away)} since ${clock(away.lost)}. It carries on by itself when that computer is back.` };
     if (away) return { text: away.title || "A session", ico: "external", since: away.sent, go: "task", job: away.id, act: "run" };
     if (chat.state !== "working") return null;
     if (reading()) return { text: "Reading…", ico: "eye", go: "menu", act: "read" };
@@ -2881,9 +2883,10 @@ export function openAgent(ctx, opts = {}) {
   const workRow = (w) => {
     const self = w.kind === "self", here = w.here && !remoteHome();
     const held = self && (chat?.paused || w.waiting);
-    const status = self ? (chat?.paused ? "Paused" : w.waiting ? "Waiting for your answer" : w.doing ? stepWords(w.doing) : statusText()) : w.doing ? stepWords(w.doing) : "Working";
+    const status = self ? (chat?.paused ? "Paused" : w.waiting ? "Waiting for your answer" : w.doing ? stepWords(w.doing) : statusText())
+      : w.lost ? `No word from ${w.where || "its computer"}` : w.doing ? stepWords(w.doing) : "Working";
     const text = [w.steps > 0 ? `step ${w.steps}` : "", self ? "" : `on ${w.here ? homeName() : w.where}`].filter(Boolean).join(" · ");
-    return taskRow({ k: held ? "waiting" : "working", id: w.id, title: w.title, status, text, since: w.since, onClick: () => (self ? setView("chat") : openTask(w.job)),
+    return taskRow({ k: held || w.lost ? "waiting" : "working", id: w.id, title: w.title, status, text, since: w.lost || w.since, onClick: () => (self ? setView("chat") : openTask(w.job)),
       acts: [self && shot?.open ? el("button", { type: "button", title: "Watch its screen, live", html: SVGS.screen, on: { click: () => (innerWidth > 1180 ? toggleDesk(true) : dev.open()) } }) : null,
         self ? el("button", { type: "button", title: chat?.paused ? "Let it go on" : "Pause after this step", html: icon(chat?.paused ? "play" : "pause"), on: { click: () => act(() => api.post("/api/agent/chat/pause", { on: !chat?.paused })) } }) : null,
         self ? el("button", { type: "button", title: "Stop", html: icon("stop"), on: { click: () => act(() => api.post("/api/agent/chat/stop", {})) } }) : null,
@@ -2918,8 +2921,10 @@ export function openAgent(ctx, opts = {}) {
       el("span", moved ? `On ${moved === "here" ? homeName() : moved} now` : here || j.via === "self" ? "Continue on…" : "Bring it here"));
     return [
       el("header.du-task-h.sg",
-        el("span.du-state", { dataset: { k } }, ring(k), going ? (j.state === "waiting" ? "It stopped to ask you something" : j.doing ? stepWords(j.doing) : "Working") : WORD[j.state] || "Ended",
-          going && j.sent ? el("time", { "data-since": j.sent }, since(j.sent)) : null),
+        el("span.du-state", { dataset: { k: going && j.lost ? "waiting" : k } }, ring(going && j.lost ? "waiting" : k),
+          going ? (j.state === "waiting" ? "It stopped to ask you something" : j.lost ? `No word from ${jobWhere(j)}` : j.doing ? stepWords(j.doing) : "Working") : WORD[j.state] || "Ended",
+          going && (j.lost || j.sent) ? el("time", { "data-since": j.lost || j.sent }, since(j.lost || j.sent)) : null),
+        going && j.lost ? el("p.ac-fine", `${jobWhere(j)} has not answered since ${clock(j.lost)} (asleep, off, or offline). It carries on by itself when it is back; nothing is lost.`) : null,
         el("h1", { dir: "auto" }, j.title || "A session"),
         el("p", [`AFH session on ${jobWhere(j)}`, j.sent ? `started ${ago(j.sent)}` : "", j.steps ? `${j.steps} steps` : ""].filter(Boolean).join(" · "))),
       j.error ? el("div.ac-err.st", ico("alert"), el("span", j.error)) : null,

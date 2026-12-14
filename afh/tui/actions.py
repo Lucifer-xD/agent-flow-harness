@@ -1422,10 +1422,13 @@ class Actions:
 
             for w in working:
                 line = stepsmod.plain(w.get("line") or {})  # the step in his own words, or what it did
-                doing = "waiting for your answer" if w.get("waiting") else S.one_line(line or w.get("doing") or "working", 48 if line else 24)
+                doing = "waiting for your answer" if w.get("waiting") else f"no word from {w.get('where') or 'its computer'}" if w.get("lost") \
+                    else S.one_line(line or w.get("doing") or "working", 48 if line else 24)
                 where = f" on {w['where']}" if w.get("where") else ""
                 since = f" · {S.fmt_dur(S.now_ms() - w['since'])}" if w.get("since") else ""
-                items.append(Item((wait if w.get("waiting") else turn) + S.one_line(w.get("title"), 62), ("work", w), f"{doing}{where}{since}", group="Working"))
+                if w.get("lost"):
+                    where, since = "", f" · since {time.strftime('%a %H:%M', time.localtime(w['lost'] / 1000))}"
+                items.append(Item((wait if w.get("waiting") or w.get("lost") else turn) + S.one_line(w.get("title"), 62), ("work", w), f"{doing}{where}{since}", group="Working"))
             for n in (b.get("next") or [])[:6]:
                 at = time.strftime("%a %H:%M", time.localtime(n["at"] / 1000)) if n.get("at") else ""
                 items.append(Item(plan + S.one_line(n.get("title"), 62), ("next", n), " · ".join(v for v in (n.get("when") or "", at) if v), group="Scheduled"))
