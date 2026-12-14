@@ -181,10 +181,13 @@ void seed() {
         'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
         'time': {'created': now - 250000},
         'content': <J>[
+          {'type': 'reasoning', 'id': 'r1', 'took': 4200, 'text': x('الخصم بيتطبق مرتين، يبقى غالباً فيه مكانين بينادوا نفس الدالة.')},
           {'type': 'text', 'ordinal': 0, 'text': x('هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.')},
           {'type': 'tool', 'id': 't1', 'name': 'read', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'title': 'src/cart/total.ts'}},
           {'type': 'tool', 'id': 't2', 'name': 'grep', 'state': {'status': 'completed', 'input': {'pattern': 'applyCoupon'}, 'title': 'applyCoupon'}},
           {'type': 'text', 'ordinal': 1, 'text': x('لقيتها: `applyCoupon` بتتنادى في `total.ts` وكمان في `checkout.ts`. هشيل النداء التاني.')},
+          {'type': 'tool', 'id': 't4', 'name': 'shell', 'state': {'status': 'error', 'input': {'command': 'npm test -- cart'}, 'error': 'exit 1', 'metadata': {'exit_code': 1, 'duration_ms': 3400}, 'content': [{'type': 'text', 'text': 'FAIL test/cart.test.ts\n  coupon is applied once\n  Expected: 90  Received: 81\nTests: 1 failed, 11 passed'}]}},
+          {'type': 'tool', 'id': 't5', 'name': 'edit', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'metadata': {'path': 'src/cart/total.ts', 'diff': '@@ -10,4 +10,3 @@\n const sub = sum(items);\n-const once = applyCoupon(sub, code);\n-return applyCoupon(once, code);\n+return applyCoupon(sub, code);\n'}}},
           {'type': 'tool', 'id': 't3', 'name': 'edit', 'state': {'status': 'running', 'input': {'path': 'src/cart/checkout.ts'}, 'title': 'src/cart/checkout.ts'}},
         ],
       })..live = true,
@@ -755,6 +758,35 @@ void main() {
   testWidgets('thread', (tester) async {
     seed();
     await shot(tester, 'thread', () => ThreadScreen(Hubs.i.all['pc1']!, 's2'), pushed: true);
+  });
+
+  // the reply ended: every step a closed card, the files it changed under the answer
+  testWidgets('thread-done', (tester) async {
+    seed();
+    final h = Hubs.i.all['pc1']!;
+    final s = h.thread('s2')..running = false;
+    s.msgs.last.live = false;
+    s.msgs.last.parts.add({'type': 'text', 'ordinal': 2, 'text': x('صلّحتها: الكوبون كان بيتطبق في مكانين. دلوقتي بيتطبق مرة واحدة، والاختبارات كلها نجحت.')});
+    await shot(tester, 'thread-done', () => ThreadScreen(h, 's2'), pushed: true);
+  });
+
+  // a tap opens a card: the command with its folder, what it printed, how it ended
+  testWidgets('thread-open', (tester) async {
+    seed();
+    final h = Hubs.i.all['pc1']!;
+    h.thread('s2').running = false;
+    await shot(tester, 'thread-open', () => ThreadScreen(h, 's2'), pushed: true, then: () async {
+      await tester.tap(find.text('npm test -- cart'));
+      await tester.tap(find.text('src/cart/total.ts').at(1));
+    });
+  });
+
+  // a permission waits in the conversation, under the step it is about
+  testWidgets('thread-ask', (tester) async {
+    seed();
+    final h = Hubs.i.all['pc1']!;
+    h.asks['a2'] = Ask(h, {'id': 'a2', 'sessionID': 's2', 'action': 'shell', 'title': 'Run the tests', 'metadata': {'command': 'npm test'}, 'resources': ['npm test']});
+    await shot(tester, 'thread-ask', () => ThreadScreen(h, 's2'), pushed: true);
   });
 
   testWidgets('pick', (tester) async {

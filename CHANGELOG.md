@@ -2,6 +2,13 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 3.5.0 (2026-12-15) A new thread screen
+
+- **Every step on its own card.** A reply no longer folds its work into one line like "Ran 4 commands". Each step has its own card, the way the Windows app lists them: what kind of step it is (a command, an edit, a read, a search, a thought) and what it worked on.
+- **Open what you want to see.** The step that is running is open and framed, with AFH's mark moving in it. Once it is done it closes to one line; a tap opens it again: a command shows its folder, the command and what it printed, with how it ended; an edit shows the lines it changed.
+- **Nothing on top of the conversation.** The Conversation, Work and Changes tabs are gone. The header says how long it has been working, the files a reply changed show under its answer, and the plan and the changes open from the menu.
+- **Questions where they belong.** A permission or a question now waits in the conversation, under the step it is about, instead of over the message box.
+
 ## 1.82.1 (2026-12-14) A sent task never shows working when nobody knows
 
 - **The true state, always.** When Rafiq sent a task to one of your computers and that computer went to sleep, his plate kept saying the task was running for days, even after it had finished. Now he follows sent tasks again after every restart, for up to a week, and picks up the result the moment that computer is back.

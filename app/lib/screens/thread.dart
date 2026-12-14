@@ -83,12 +83,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
   late final ThreadStore s = h.thread(widget.sid);
   final _scroll = ScrollController();
   final _text = TextEditingController();
-  late final _pages = PageController(initialPage: widget.page);
-  late int _at = widget.page;
   List<J>? _commands;
   String? _revert; // a rewind waiting for "Keep"
   String? _prev;
-  bool _askOpen = true;
 
   String get _key => '${h.computer.id}/${widget.sid}';
 
@@ -101,6 +98,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     h.addListener(_redraw);
     s.load();
     Settings.i.put('seen.${widget.sid}', '${DateTime.now().millisecondsSinceEpoch}', quiet: true);
+    if (widget.page > 0) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _go(widget.page) : null);
   }
 
   void _redraw() => mounted ? setState(() {}) : null;
@@ -114,7 +112,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
     h.removeListener(_redraw);
     _scroll.dispose();
     _text.dispose();
-    _pages.dispose();
     super.dispose();
   }
 
@@ -247,6 +244,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   Future<void> _menu() => actions(context, title: s.title, [
+    Act(t('Plan and progress'), LucideIcons.listChecks, () => _go(1), sub: s.todos.isEmpty ? null : t('{} of {} done', s.todos.where((x) => x['status'] == 'completed').length, s.todos.length)),
+    Act(t('Changes'), LucideIcons.fileDiff, () => _go(2), sub: (s.diff?.length ?? 0) == 0 ? null : t('{} files changed', s.diff!.length)),
+    null,
     Act(t('Rename'), LucideIcons.pencil, _rename),
     Act(t('Model'), LucideIcons.cpu, _model, sub: h.modelName(s.session['model'])),
     Act(t('What it may do'), LucideIcons.shield, _mode, sub: t(modeOf_(modeOf(s.session)).$2)),
@@ -291,6 +291,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   (Color, String) _status(Pal p) => switch (h.state) {
     'offline' => (p.text3, t('{} is offline', h.computer.name)),
     'reconnecting' || 'connecting' => (p.warn, t('Connecting to {}', h.computer.name)),
+    _ when s.running && s.startedAt != null => (p.accent, t('Working · {}', took(DateTime.now().difference(s.startedAt!).inMilliseconds.clamp(1000, 1 << 40)))),
     _ => (s.running ? p.accent : p.good, '${h.computer.name} · ${baseName(s.dir)}'),
   };
 
@@ -301,8 +302,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final kb = MediaQuery.viewInsetsOf(context).bottom;
     final items = _items();
     final asks = s.asks.toList();
-    final changed = s.diff?.length ?? 0;
-    final open = s.todos.where((x) => x['status'] != 'completed' && x['status'] != 'cancelled').length;
     final m = asMap(s.session['model']);
     final mode = modeOf_(modeOf(s.session));
     final limit = (s.usage?['contextLimit'] as num?)?.toDouble() ?? 0;
@@ -314,68 +313,68 @@ class _ThreadScreenState extends State<ThreadScreen> {
           Expanded(
             child: Stack(
               children: [
-                PageView(
-                  controller: _pages,
-                  onPageChanged: (i) => setState(() => _at = i),
-                  children: [
-                    !s.loaded && s.msgs.isEmpty
-                        ? (s.error != null
-                              ? Center(child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), s.error!, action: t('Try again'), onTap: s.load))
-                              : const Center(child: Loading()))
-                        : ConvoScroll(
-                            controller: _scroll,
-                            top: mq.top + 118,
-                            bottom: 14,
-                            count: items.length + s.sending.length,
-                            live: s.running,
-                            empty: Empty(LucideIcons.messageSquare, t('Nothing here yet'), t('Say what you want done in {}.', baseName(s.dir))),
-                            builder: (i) {
-                              if (i >= items.length) {
-                                final (text, files) = s.sending[i - items.length];
-                                return Mine(text, shots: [for (final f in files) Shot.local(Att(name: f.local ?? '', label: f.name, mime: f.mime))], waiting: true, note: files.isEmpty ? t('Sending…') : t('Sending {} files…', files.length));
-                              }
-                              final (mine, turn) = items[i];
-                              if (mine == null) {
-                                return Turn(s, turn, key: ValueKey(turn.first.id), last: i == items.length - 1, onFork: () => _fork(), onChanges: () => _go(2));
-                              }
-                              return ListenableBuilder(listenable: mine, builder: (c, _) => OtherMsg(s, mine, onLong: () => _menuMine(mine)));
-                            },
-                            tail: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (s.running && (items.isEmpty || items.last.$1 != null))
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
-                                    child: QuietLine(t('Starting'), live: true),
-                                  ),
-                                if (asMap(asMap(asMap(s.session['metadata'])['afh'])['movedTo']) case final moved when moved.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 0),
-                                    child: Note(
-                                      t('It continues on {}: its files, chat and context went there.', '${moved['name']}'),
-                                      icon: LucideIcons.send,
-                                      color: p.accent,
-                                      action: t('Bring it here'),
-                                      onTap: () => _move(to: '${moved['computer']}', name: '${moved['name']}'),
-                                    ),
-                                  ),
-                                if (s.runError != null && !s.running)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 0),
-                                    child: Note(s.runError!, icon: LucideIcons.circleAlert, color: p.bad, action: t('Try again'), onTap: () => _send(t('Continue.'), [])),
-                                  ),
-                              ],
-                            ),
-                          ),
-                    WorkPage(s, top: mq.top + 118, onGoal: _goal),
-                    ChangesPage(s, top: mq.top + 118),
-                  ],
-                ),
+                !s.loaded && s.msgs.isEmpty
+                    ? (s.error != null
+                          ? Center(child: Empty(LucideIcons.cloudOff, t('Couldn\'t open it'), s.error!, action: t('Try again'), onTap: s.load))
+                          : const Center(child: Loading()))
+                    : ConvoScroll(
+                        controller: _scroll,
+                        top: mq.top + 74,
+                        bottom: 14,
+                        count: items.length + s.sending.length,
+                        live: s.running,
+                        empty: Empty(LucideIcons.messageSquare, t('Nothing here yet'), t('Say what you want done in {}.', baseName(s.dir))),
+                        builder: (i) {
+                          if (i >= items.length) {
+                            final (text, files) = s.sending[i - items.length];
+                            return Mine(text, shots: [for (final f in files) Shot.local(Att(name: f.local ?? '', label: f.name, mime: f.mime))], waiting: true, note: files.isEmpty ? t('Sending…') : t('Sending {} files…', files.length));
+                          }
+                          final (mine, turn) = items[i];
+                          if (mine == null) {
+                            return Turn(s, turn, key: ValueKey(turn.first.id), last: i == items.length - 1, onFork: () => _fork(), onChanges: () => _go(2));
+                          }
+                          return ListenableBuilder(listenable: mine, builder: (c, _) => OtherMsg(s, mine, onLong: () => _menuMine(mine)));
+                        },
+                        tail: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                              // a question or a permission waits in the conversation, where the step it is about is
+                              if (asks.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(gutter, 10, gutter, 0),
+                                  child: Rise(0, dy: 22, child: AskCard(asks.first, key: ValueKey(asks.first.id))),
+                                ),
+                            if (s.running && (items.isEmpty || items.last.$1 != null))
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
+                                child: QuietLine(t('Starting'), live: true),
+                              ),
+                            if (asMap(asMap(asMap(s.session['metadata'])['afh'])['movedTo']) case final moved when moved.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 0),
+                                child: Note(
+                                  t('It continues on {}: its files, chat and context went there.', '${moved['name']}'),
+                                  icon: LucideIcons.send,
+                                  color: p.accent,
+                                  action: t('Bring it here'),
+                                  onTap: () => _move(to: '${moved['computer']}', name: '${moved['name']}'),
+                                ),
+                              ),
+                            if (s.runError != null && !s.running)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 0),
+                                child: Note(s.runError!, icon: LucideIcons.circleAlert, color: p.bad, action: t('Try again'), onTap: () => _send(t('Continue.'), [])),
+                              ),
+                          ],
+                        ),
+                      ),
                 Positioned(
                   left: 0,
                   right: 0,
                   top: 0,
-                  child: ConvoBar(
+                  child: _Tick(
+                    on: s.running,
+                    builder: (_) => ConvoBar(
                     title: s.title,
                     sub: _status(p).$2,
                     subLead: s.running && h.state == 'live' ? const Busy(size: 8) : Dot(_status(p).$1, size: 6),
@@ -383,13 +382,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     actions: [
                       Ic(LucideIcons.ellipsis, tip: t('More'), onTap: _menu),
                     ],
-                    under: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: gutter),
-                      child: Seg([t('Conversation'), t('Work'), t('Changes')], _at, _go, height: 40, badges: [0, open, changed], glass: true),
-                    ),
+                  ),
                   ),
                 ),
-                if (_at == 0) PositionedDirectional(end: gutter, bottom: 10, child: ToEnd(_scroll, live: s.running)),
+                PositionedDirectional(end: gutter, bottom: 10, child: ToEnd(_scroll, live: s.running)),
               ],
             ),
           ),
@@ -398,42 +394,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 380),
-                  curve: Curves.easeOutQuint,
-                  alignment: Alignment.bottomCenter,
-                  child: asks.isEmpty
-                      ? const SizedBox(width: double.infinity)
-                      : Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _askOpen
-                              ? Stack(
-                                  children: [
-                                    ConstrainedBox(
-                                      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (kb > 0 ? .42 : .64)),
-                                      child: SingleChildScrollView(child: AskCard(asks.first, key: ValueKey(asks.first.id))),
-                                    ),
-                                    PositionedDirectional(
-                                      top: 8,
-                                      end: 8,
-                                      child: Ic(LucideIcons.chevronDown, size: 36, icon_: 17, color: p.text3, tip: t('Hide'), onTap: () => setState(() => _askOpen = false)),
-                                    ),
-                                  ],
-                                )
-                              : Panel(
-                                  onTap: () => setState(() => _askOpen = true),
-                                  pad: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                                  child: Row(
-                                    children: [
-                                      Icon(askTitle(asks.first).$1, size: 18, color: p.accent),
-                                      const SizedBox(width: 12),
-                                      Expanded(child: Text(askTitle(asks.first).$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: p.text))),
-                                      Icon(LucideIcons.chevronUp, size: 17, color: p.text3),
-                                    ],
-                                  ),
-                                ),
-                        ),
-                ),
                 if (_revert != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -459,12 +419,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       ),
                     ),
                   ),
-                AnimatedSize(
-                  duration: med,
-                  curve: Curves.easeOutQuint,
-                  alignment: Alignment.bottomCenter,
-                  child: s.running && asks.isEmpty ? LiveStrip(s, onTap: () => _go(1)) : const SizedBox(width: double.infinity),
-                ),
                 Composer(
                   controller: _text,
                   hint: s.paused ? t('Paused · add a note, then Resume') : s.running ? t('Add a note while it works') : t('What should it do next?'),
@@ -494,65 +448,78 @@ class _ThreadScreenState extends State<ThreadScreen> {
     );
   }
 
-  void _go(int i) => _pages.animateToPage(i, duration: const Duration(milliseconds: 420), curve: Curves.easeOutQuint);
+  /// The plan and the changes: pages of their own over the conversation.
+  void _go(int i) {
+    if (i == 0) return;
+    go(
+      context,
+      _Sub(
+        s,
+        title: i == 1 ? t('Plan and progress') : t('Changes'),
+        builder: (top) => i == 1 ? WorkPage(s, top: top, onGoal: _goal) : ChangesPage(s, top: top),
+      ),
+    );
+  }
 }
 
-/// What it's doing this second, over the composer.
-class LiveStrip extends StatefulWidget {
-  const LiveStrip(this.s, {super.key, required this.onTap});
-  final ThreadStore s;
-  final VoidCallback onTap;
+/// Redraws every second while [on]: the header's "Working · 1m 4s".
+class _Tick extends StatefulWidget {
+  const _Tick({required this.on, required this.builder});
+  final bool on;
+  final WidgetBuilder builder;
   @override
-  State<LiveStrip> createState() => _LiveStripState();
+  State<_Tick> createState() => _TickState();
 }
 
-class _LiveStripState extends State<LiveStrip> {
-  late final _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+class _TickState extends State<_Tick> {
+  Timer? _t;
+
+  void _set() {
+    if (widget.on && _t == null) _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    if (!widget.on) {
+      _t?.cancel();
+      _t = null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _t.isActive;
+    _set();
+  }
+
+  @override
+  void didUpdateWidget(_Tick old) {
+    super.didUpdateWidget(old);
+    _set();
   }
 
   @override
   void dispose() {
-    _t.cancel();
+    _t?.cancel();
     super.dispose();
   }
 
   @override
+  Widget build(BuildContext context) => widget.builder(context);
+}
+
+/// The plan or the changes of a thread, on a page of their own.
+class _Sub extends StatelessWidget {
+  const _Sub(this.s, {required this.title, required this.builder});
+  final ThreadStore s;
+  final String title;
+  final Widget Function(double top) builder;
+  @override
   Widget build(BuildContext context) {
-    final p = context.p;
-    final s = widget.s;
-    final done = s.todos.where((x) => x['status'] == 'completed').length;
-    final label = t(s.hub.now[s.sid] ?? 'Working');
-    // one line over the box: the mark moving, what it is doing, how far the plan is, how long it has been
-    return Press(
-      onTap: widget.onTap,
-      scale: .985,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
-        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(20)),
-        child: Row(
-          children: [
-            const Busy(size: 12),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Swap(
-                align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                child: Text(label, key: ValueKey(label), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.label.copyWith(color: p.text, fontWeight: FontWeight.w600)),
-              ),
-            ),
-            if (s.todos.isNotEmpty) ...[
-              Ring(done / s.todos.length, size: 15),
-              const SizedBox(width: 6),
-              Text('$done/${s.todos.length}', textDirection: TextDirection.ltr, style: T.tiny.copyWith(color: p.text2)),
-              const SizedBox(width: 10),
-            ],
-            if (s.startedAt != null) Text(took(DateTime.now().difference(s.startedAt!).inMilliseconds.clamp(1000, 1 << 40)), style: T.tiny.copyWith(color: p.text3, fontFeatures: const [FontFeature.tabularFigures()])),
-          ],
-        ),
+    final top = MediaQuery.paddingOf(context).top + 74;
+    return Scaffold(
+      backgroundColor: context.p.bg,
+      body: Stack(
+        children: [
+          ListenableBuilder(listenable: s, builder: (_, _) => builder(top)),
+          Positioned(left: 0, right: 0, top: 0, child: ConvoBar(title: title, sub: s.title)),
+        ],
       ),
     );
   }

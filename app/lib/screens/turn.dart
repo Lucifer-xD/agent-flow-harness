@@ -39,56 +39,6 @@ IconData stepIcon(String tool) => switch (tool) {
   _ => LucideIcons.wrench,
 };
 
-/// "Edited 3 files, ran 2 commands": a run of steps in a few words.
-String runLabel(List<J> steps) {
-  final tools = [for (final s in steps) if (s['type'] == 'tool') s];
-  if (tools.isEmpty) {
-    final ms = steps.fold<int>(0, (n, s) => n + ((s['took'] as num?)?.toInt() ?? 0));
-    return ms > 900 ? t('Thought for {}', took(ms)) : t('Thoughts');
-  }
-  if (tools.length == 1) {
-    final s = tools.first;
-    return stepLabel('${s['name']}', asMap(asMap(s['state'])['input']));
-  }
-  var edited = <String>{}, read = <String>{};
-  var ran = 0, searched = 0, web = 0, subs = 0, other = 0;
-  for (final s in tools) {
-    final input = asMap(asMap(s['state'])['input']);
-    final path = '${input['path'] ?? input['file'] ?? input['filePath'] ?? s['id']}';
-    switch ('${s['name']}') {
-      case 'edit' || 'write' || 'multiedit' || 'patch':
-        edited.add(path);
-      case 'read':
-        read.add(path);
-      case 'shell' || 'bash':
-        ran++;
-      case 'glob' || 'grep' || 'list' || 'ls':
-        searched++;
-      case 'websearch' || 'web_search' || 'webfetch' || 'web_fetch' || 'fetch' || 'browser' || 'chrome':
-        web++;
-      case 'subagent' || 'delegate' || 'task':
-        subs++;
-      case 'todo' || 'todowrite' || 'question' || 'design' || 'goal':
-        break;
-      default:
-        other++;
-    }
-  }
-  String n(int k, String one, String many) => k == 1 ? t(one) : t(many, k);
-  final parts = [
-    if (edited.isNotEmpty) n(edited.length, 'Edited 1 file', 'Edited {} files'),
-    if (ran > 0) n(ran, 'ran 1 command', 'ran {} commands'),
-    if (read.isNotEmpty) n(read.length, 'read 1 file', 'read {} files'),
-    if (searched > 0) n(searched, 'searched once', 'searched {} times'),
-    if (web > 0) n(web, 'opened 1 page', 'opened {} pages'),
-    if (subs > 0) n(subs, 'used 1 subagent', 'used {} subagents'),
-    if (other > 0) n(other, '1 other step', '{} other steps'),
-  ];
-  if (parts.isEmpty) return t('Updated the plan');
-  final s = parts.take(3).join(arabic ? '، ' : ', ');
-  return s[0].toUpperCase() + s.substring(1);
-}
-
 class Turn extends StatelessWidget {
   const Turn(this.s, this.msgs, {super.key, required this.last, required this.onFork, required this.onChanges});
   final ThreadStore s;
@@ -109,12 +59,11 @@ class Turn extends StatelessWidget {
     final p = context.p;
     final live = last && s.running;
     final out = <Widget>[];
-    var run = <J>[];
-    void flush({bool end = false}) {
-      if (run.isEmpty) return;
-      final steps = run;
-      run = [];
-      out.add(_RunLine(s, steps, live: live && end));
+    // every step on a card of its own, in the order it happened; new ones rise in while it works
+    void step(J x) {
+      final on = live && (x['type'] == 'tool' ? _running(x) : x['live'] == true);
+      final card = _StepCard(s, x, key: ValueKey('${x['id'] ?? x.hashCode}'), live: on);
+      out.add(Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: live ? Rise(0, dy: 22, child: card) : card));
     }
 
     // pictures and videos a tool makes: one card each, the asking-again steps only move it along
@@ -125,25 +74,22 @@ class Turn extends StatelessWidget {
         if (x['type'] == 'text') {
           final text = withoutLinks('${x['text']}', shown).trim();
           if (text.isEmpty) continue;
-          flush();
           out.add(
             Padding(
-              padding: EdgeInsets.only(top: out.isEmpty ? 2 : 6, bottom: 4),
+              padding: EdgeInsets.only(top: out.isEmpty ? 2 : 8, bottom: 6),
               child: FlowText(text, live: live && m.live && x['live'] != false && identical(m, msgs.last)),
             ),
           );
         } else if (x['type'] == 'tool' && genStep(x, jobs)) {
           if (genKind(x) == null) continue;
-          flush();
           out.add(Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: GenCard(x, jobs, live: live)));
         } else if (x['type'] == 'reasoning') {
-          if ('${x['text']}'.trim().isNotEmpty || (live && x['live'] == true)) run.add(x);
+          if ('${x['text']}'.trim().isNotEmpty || (live && x['live'] == true)) step(x);
         } else if (x['type'] == 'tool') {
-          run.add(x);
+          step(x);
         }
       }
       if (m.d['error'] != null && '${m.d['error']}'.isNotEmpty) {
-        flush();
         final e = m.d['error'];
         out.add(
           Padding(
@@ -153,7 +99,6 @@ class Turn extends StatelessWidget {
         );
       }
     }
-    flush(end: true);
     if (live && out.isEmpty) out.add(QuietLine(t('Thinking'), live: true));
     final done = msgs.last;
     final time = asMap(done.d['time']);
@@ -270,59 +215,6 @@ class _FilesCard extends StatelessWidget {
   }
 }
 
-/// A run of steps between two pieces of text.
-class _RunLine extends StatelessWidget {
-  const _RunLine(this.s, this.steps, {required this.live});
-  final ThreadStore s;
-  final List<J> steps;
-  final bool live;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.p;
-    final lastOne = steps.last;
-    final busy = live && (lastOne['type'] == 'tool' ? _running(lastOne) : lastOne['live'] == true);
-    final label = busy
-        ? (lastOne['type'] == 'tool' ? stepLabel('${lastOne['name']}', asMap(asMap(lastOne['state'])['input']), live: true, root: s.dir) : t('Thinking'))
-        : (live ? t('Thinking') : runLabel(steps));
-    final tools = steps.where((x) => x['type'] == 'tool').toList();
-    final out = busy && lastOne['type'] == 'tool' && '${lastOne['name']}' == 'shell' ? _output(lastOne) : '';
-    final bad = !live && tools.isNotEmpty && tools.every(_failed);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        QuietLine(
-          label,
-          icon: tools.isEmpty ? LucideIcons.lightbulb : (tools.length == 1 ? stepIcon('${tools.first['name']}') : LucideIcons.listChecks),
-          live: live,
-          bad: bad,
-          onTap: () => stepsSheet(context, s, steps),
-          trail: live && tools.length > 1 ? Text('${tools.length}', style: T.tiny.copyWith(color: p.text3)) : null,
-        ),
-        Fold(
-          open: out.isNotEmpty,
-          child: out.isEmpty
-              ? const SizedBox()
-              : Container(
-                  margin: const EdgeInsets.only(top: 4, bottom: 6),
-                  width: double.infinity,
-                  height: 96,
-                  decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(16)),
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    padding: const EdgeInsets.all(12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Text(out, textDirection: TextDirection.ltr, style: T.code.copyWith(color: p.text2, fontSize: 11.5)),
-                    ),
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
 String _output(J part) {
   final st = asMap(part['state']);
   final text = [for (final c in asList(st['content'])) if (c['type'] == 'text') '${c['text']}'].join('\n').trim();
@@ -330,150 +222,261 @@ String _output(J part) {
   return [if (err != null) '$err', if (text.isNotEmpty) text].join('\n');
 }
 
-/// Every step of a run, each opening to what it did.
-Future<void> stepsSheet(BuildContext context, ThreadStore s, List<J> steps) => sheet(
-  context,
-  full: steps.length > 14,
-  title: steps.length == 1 && steps.first['type'] == 'reasoning' ? t('Thinking') : t('What it did'),
-  (c) => ListenableBuilder(
-    listenable: Listenable.merge([s, ...s.msgs.where((m) => m.live)]),
-    builder: (c, _) => ListView.builder(
-      shrinkWrap: steps.length <= 14,
-      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20 + MediaQuery.paddingOf(c).bottom),
-      itemCount: steps.length,
-      itemBuilder: (c, i) => _Step(s, steps[i], first: i == 0, last: i == steps.length - 1, open: steps.length == 1),
-    ),
-  ),
-);
-
-class _Step extends StatefulWidget {
-  const _Step(this.s, this.x, {required this.first, required this.last, required this.open});
+/// One step of a reply on a card of its own, the way the Windows app lists them: what kind of step it is, what it
+/// worked on, and, opened, what it did (the command with its output, the lines an edit changed, the thought).
+/// Open while it runs, one line once it is done; a tap opens or closes it.
+class _StepCard extends StatefulWidget {
+  const _StepCard(this.s, this.x, {super.key, required this.live});
   final ThreadStore s;
   final J x;
-  final bool first, last, open;
+  final bool live;
   @override
-  State<_Step> createState() => _StepState();
+  State<_StepCard> createState() => _StepCardState();
 }
 
-class _StepState extends State<_Step> {
-  late bool _open = widget.open;
+class _StepCardState extends State<_StepCard> {
+  bool? _open; // the user's own choice; until there is one, open while it runs
   J get x => widget.x;
+
+  /// The kind of step, what it was on, and whether that is code (a command, a pattern).
+  (String, String, bool) _names(String name, J input) {
+    String s(String k) => '${input[k] ?? ''}'.trim();
+    if (x['type'] != 'tool') {
+      final ms = (x['took'] as num?)?.toInt() ?? 0;
+      return (t('Thinking'), widget.live ? t('Working it out') : (ms > 900 ? t('Thought for {}', took(ms)) : t('Thoughts')), false);
+    }
+    final path = [s('path'), s('file'), s('filePath')].firstWhere((v) => v.isNotEmpty, orElse: () => '');
+    final where = path.isEmpty ? '' : shortPath(path, widget.s.dir);
+    final label = stepLabel(name, input, live: widget.live, root: widget.s.dir);
+    switch (name) {
+      case 'shell' || 'bash':
+        final cmd = s('command').split('\n').first;
+        return (s('description').isNotEmpty ? s('description') : t('Command'), cmd.isEmpty ? label : cmd, cmd.isNotEmpty);
+      case 'read':
+        return (t('Read a file'), where.isEmpty ? label : where, false);
+      case 'write':
+        return (t('New file'), where.isEmpty ? label : where, false);
+      case 'edit' || 'multiedit' || 'patch':
+        return (t('Edit'), where.isEmpty ? label : where, false);
+      case 'glob' || 'grep':
+        return (t('Search'), s('pattern').isEmpty ? label : s('pattern'), s('pattern').isNotEmpty);
+      case 'list' || 'ls':
+        return (t('Folder'), where.isEmpty ? t('the project') : where, false);
+      case 'websearch' || 'web_search':
+        return (t('Web search'), s('query').isEmpty ? label : s('query'), false);
+      case 'webfetch' || 'web_fetch' || 'fetch':
+        return (t('Web page'), Uri.tryParse(s('url'))?.host ?? s('url'), false);
+      case 'todo' || 'todowrite':
+        final todos = asList(input['todos']);
+        final done = todos.where((d) => d['status'] == 'completed').length;
+        return (t('Plan'), todos.isEmpty ? label : t('{} of {} done', done, todos.length), false);
+    }
+    final kind = switch (name) {
+      'browser' || 'chrome' => t('Browser'),
+      'computer' => t('Computer'),
+      'subagent' || 'delegate' || 'task' => t('Subagent'),
+      'memory' || 'remember' => t('Memory'),
+      'skill' => t('Skill'),
+      'threads' => t('Threads'),
+      'question' => t('Question'),
+      'design' => t('Design'),
+      'goal' => t('Goal'),
+      _ => t('Tool'),
+    };
+    return (kind, label, false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    final live = widget.live;
     final tool = x['type'] == 'tool';
+    final name = tool ? '${x['name']}' : '';
     final st = asMap(x['state']);
+    final input = asMap(st['input']);
     final md = asMap(st['metadata']);
+    final bad = tool && _failed(x);
+    final shell = name == 'shell' || name == 'bash';
     final ms = (md['duration_ms'] as num?)?.toInt() ?? (x['took'] as num?)?.toInt();
-    final label = tool ? stepLabel('${x['name']}', asMap(st['input']), live: _running(x), root: widget.s.dir) : t('Thought');
-    return Stack(
-      children: [
-        if (!widget.last)
-          PositionedDirectional(
-            start: 16,
-            top: 42,
-            bottom: 0,
-            child: Container(width: 1.5, color: p.line),
-          ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Square(tool ? stepIcon('${x['name']}') : LucideIcons.lightbulb, size: 34, color: _failed(x) ? p.bad : null, child: tool && _running(x) ? const Pulse(size: 14) : null),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    final patch = tool && !bad ? '${md['diff'] ?? ''}' : '';
+    var add = 0, del = 0;
+    for (final l in patch.isEmpty ? const <DiffLine>[] : parsePatch(patch)) {
+      if (l.kind == '+') add++;
+      if (l.kind == '-') del++;
+    }
+    final open = _open ?? live;
+    final (kind, what, mono) = _names(name, input);
+    return AnimatedContainer(
+      duration: med,
+      curve: Curves.easeOutQuint,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: shell ? p.code : p.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: p.text.withValues(alpha: live ? .8 : 0), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Press(
+            onTap: () => setState(() => _open = !open),
+            scale: .985,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 9, 14, 9),
+              child: Row(
                 children: [
-                  Press(
-                    onTap: () => setState(() => _open = !_open),
-                    scale: .985,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(label, maxLines: _open ? 4 : 2, overflow: TextOverflow.ellipsis, style: T.row.copyWith(color: _failed(x) ? p.bad : p.text)),
-                          ),
-                          if (ms != null && ms > 900) ...[const SizedBox(width: 10), Text(took(ms), style: T.tiny.copyWith(color: p.text3))],
-                          const SizedBox(width: 6),
-                          AnimatedRotation(turns: _open ? .5 : 0, duration: med, child: Icon(LucideIcons.chevronDown, size: 15, color: p.text3)),
-                        ],
-                      ),
+                  AnimatedContainer(
+                    duration: med,
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: bad ? p.delFill : p.soft, borderRadius: BorderRadius.circular(11)),
+                    child: live
+                        ? const Busy(size: 10)
+                        : Icon(tool ? stepIcon(name) : LucideIcons.lightbulb, size: 16, color: bad ? p.bad : p.text2),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.tiny.copyWith(color: bad ? p.bad : p.text3)),
+                        const SizedBox(height: 1),
+                        Text(
+                          what,
+                          maxLines: open ? 3 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: mono ? TextDirection.ltr : null,
+                          style: mono ? T.code.copyWith(color: p.text, fontSize: 12.5, fontWeight: FontWeight.w500) : T.row.copyWith(color: p.text, fontSize: 14.5, fontWeight: FontWeight.w600),
+                        ),
+                      ],
                     ),
                   ),
-                  Fold(
-                    open: _open,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: _open ? _detail(p, tool, st, md) : const SizedBox(),
-                    ),
-                  ),
+                  const SizedBox(width: 10),
+                  if (patch.isNotEmpty)
+                    Plus(add, del)
+                  else if (!live && ms != null && ms > 0)
+                    Text(took(ms), style: T.tiny.copyWith(color: p.text3, fontFeatures: const [FontFeature.tabularFigures()])),
                 ],
               ),
             ),
-          ],
-        ),
-      ],
+          ),
+          Fold(open: open, child: open ? _body(p, tool, name, st, input, md, patch, bad) : const SizedBox(width: double.infinity)),
+        ],
+      ),
     );
   }
 
-  Widget _detail(Pal p, bool tool, J st, J md) {
-    if (!tool) return Md('${x['text']}', style: T.sub.copyWith(color: p.text2, height: 1.55));
-    final input = asMap(st['input']);
-    final name = '${x['name']}';
-    final patch = '${md['diff'] ?? ''}';
+  Widget _body(Pal p, bool tool, String name, J st, J input, J md, String patch, bool bad) {
+    const pad = EdgeInsets.fromLTRB(14, 0, 14, 14);
+    if (!tool) return Padding(padding: pad, child: Md('${x['text']}', style: T.sub.copyWith(color: p.text2, height: 1.55)));
+    final running = widget.live;
     final out = _output(x);
     final images = [for (final c in asList(st['content'])) if (c['type'] == 'image' && '${c['data'] ?? c['uri'] ?? ''}'.isNotEmpty) c];
-    Widget box(Widget child) => Container(
-      width: double.infinity,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: p.code, borderRadius: BorderRadius.circular(18)),
-      child: child,
-    );
     final child = asList(widget.s.children).where((c) => '${c['id']}' == '${md['sessionID'] ?? md['child'] ?? md['sessionId']}').firstOrNull;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (name == 'shell' && '${input['command'] ?? ''}'.isNotEmpty) ...[CodeBox('${input['command']}', lang: 'bash', head: false), const SizedBox(height: 8)],
-        if (patch.isNotEmpty) box(DiffView(patch, lang: langOf('${md['file'] ?? md['path'] ?? ''}'))),
-        for (final img in images) ...[_img(img), const SizedBox(height: 8)],
-        if (patch.isEmpty && out.isNotEmpty)
-          box(
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
-              child: SingleChildScrollView(
-                reverse: _running(x),
-                padding: const EdgeInsets.all(12),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SelectableText(
-                    out.length > 12000 ? '…${out.substring(out.length - 12000)}' : out,
-                    textDirection: TextDirection.ltr,
-                    style: T.code.copyWith(color: p.text2, fontSize: 12),
-                  ),
-                ),
+    final code = T.code.copyWith(color: p.text2, fontSize: 12, height: 1.6);
+    Widget output(double max) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: max),
+      child: SingleChildScrollView(
+        reverse: running,
+        child: SizedBox(
+          width: double.infinity,
+          child: SelectableText(out.length > 12000 ? '…${out.substring(out.length - 12000)}' : out, textDirection: TextDirection.ltr, style: code),
+        ),
+      ),
+    );
+    if (name == 'shell' || name == 'bash') {
+      final exit = md['exit_code'];
+      return Padding(
+        padding: pad,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: SelectableText.rich(
+                TextSpan(children: [
+                  TextSpan(text: '${baseName(widget.s.dir)} › ', style: code.copyWith(color: p.text3)),
+                  TextSpan(text: '${input['command'] ?? ''}', style: code.copyWith(color: p.text)),
+                ]),
+                textDirection: TextDirection.ltr,
               ),
             ),
+            if (out.isNotEmpty) ...[const SizedBox(height: 4), output(260)],
+            if (!running) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                decoration: BoxDecoration(color: bad ? p.delFill : p.addFill, borderRadius: BorderRadius.circular(99)),
+                child: Text(bad ? (exit is num ? '${t('Failed')} · ${t('exit {}', exit)}' : t('Failed')) : t('Done'), style: T.tiny.copyWith(color: bad ? p.bad : p.good, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    if (patch.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: DiffView(patch, lang: langOf('${md['file'] ?? md['path'] ?? ''}')),
+      );
+    }
+    if (name == 'todo' || name == 'todowrite') {
+      final todos = asList(input['todos']);
+      if (todos.isNotEmpty) {
+        return Padding(
+          padding: pad,
+          child: Column(
+            children: [
+              for (final d in todos)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          switch ('${d['status']}') { 'completed' => LucideIcons.circleCheck, 'in_progress' => LucideIcons.circleDot, _ => LucideIcons.circle },
+                          size: 16,
+                          color: d['status'] == 'completed' ? p.good : (d['status'] == 'in_progress' ? p.text : p.text3),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${d['content'] ?? d['text'] ?? ''}',
+                          style: T.sub.copyWith(color: d['status'] == 'completed' ? p.text3 : p.text, decoration: d['status'] == 'completed' ? TextDecoration.lineThrough : null),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
-        if (patch.isEmpty && out.isEmpty && images.isEmpty && name != 'shell') Text(_running(x) ? t('Still running…') : t('Nothing came back.'), style: T.small.copyWith(color: p.text3)),
-        if (child != null) ...[
-          const SizedBox(height: 8),
-          Btn(
-            t('Open its thread'),
-            small: true,
-            kind: Kind.soft,
-            icon: LucideIcons.arrowUpRight,
-            onTap: () {
-              Navigator.pop(context);
-              openThread(context, widget.s.hub, '${child['id']}');
-            },
-          ),
+        );
+      }
+    }
+    return Padding(
+      padding: pad,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final img in images) ...[_img(img), const SizedBox(height: 8)],
+          if (out.isNotEmpty) output(220),
+          if (out.isEmpty && images.isEmpty) Text(running ? t('Still running…') : t('Nothing came back.'), style: T.small.copyWith(color: p.text3)),
+          if (child != null) ...[
+            const SizedBox(height: 10),
+            Btn(
+              t('Open its thread'),
+              small: true,
+              kind: Kind.soft,
+              icon: LucideIcons.arrowUpRight,
+              onTap: () => openThread(context, widget.s.hub, '${child['id']}'),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
