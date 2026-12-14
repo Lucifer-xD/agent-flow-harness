@@ -14,6 +14,7 @@ import 'core/native.dart';
 import 'core/rafiq.dart';
 import 'core/store.dart';
 import 'core/sync.dart';
+import 'screens/rafiq_call.dart';
 import 'screens/shell.dart';
 import 'screens/welcome.dart';
 import 'ui/badge.dart';
@@ -108,6 +109,7 @@ class _AfhAppState extends State<AfhApp> with WidgetsBindingObserver {
     final p = _pal;
     return MaterialApp(
       key: ValueKey(_lang),
+      navigatorKey: appNav,
       title: 'AFH',
       debugShowCheckedModeBanner: false,
       theme: themeData(p),
@@ -126,6 +128,7 @@ class _AfhAppState extends State<AfhApp> with WidgetsBindingObserver {
               children: [
                 KeyboardAway(child: child!),
                 const ClaudeVoiceHost(),
+                const RafiqRingHost(),
                 if (_locked) Positioned.fill(child: _Lock(onOpen: () => setState(() => _locked = false))),
               ],
             ),

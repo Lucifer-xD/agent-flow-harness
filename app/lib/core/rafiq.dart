@@ -98,6 +98,35 @@ class Rafiq extends ChangeNotifier {
   /// Goes up by one each time it has something new to say: its body hops.
   final joy = ValueNotifier<int>(0);
 
+  /// He is calling (AFH 1.82): the reason and when, until you answer, decline, or it stops ringing.
+  final ring = ValueNotifier<J?>(null);
+  String _rang = '';
+
+  /// What he does on his own: the dial, the night review, what he watches, today's plan (AFH 1.82 and later).
+  J get initiative => asMap(view['initiative']);
+  bool get hasInitiative => view['initiative'] is Map;
+
+  /// Pick up or decline his call. Picking up opens the call screen (the caller does that).
+  Future<void> answerRing(bool yes) async {
+    ring.value = null;
+    try {
+      await _do('companion', {'call': yes ? 'answer' : 'decline'});
+    } catch (_) {}
+  }
+
+  void _ringing(Object? c) {
+    if (c is! Map) {
+      if (ring.value != null) ring.value = null;
+      return;
+    }
+    final call = asMap(c);
+    final id = '${call['id'] ?? ''}';
+    if (id.isEmpty || id == _rang) return;
+    _rang = id;
+    ring.value = call;
+    Notify.rafiqCalling(name, '${call['reason'] ?? ''}');
+  }
+
   /// The newest thing it said (for the card on Home).
   String said = '';
 
@@ -731,6 +760,7 @@ class Rafiq extends ChangeNotifier {
     }
     if (waitingNow > _waitingSeen && got['quiet'] != true) Notify.rafiqNeeds(name);
     _waitingSeen = waitingNow;
+    _ringing(got['calling']);
     notifyListeners();
   }
 }

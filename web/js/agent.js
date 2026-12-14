@@ -493,6 +493,11 @@ export function startAgentPulse(notify) {
         local("afh-agent-asked", String(p.last?.id || p.waiting));
         notifyFn?.("error", p.name, "is waiting for your answer", () => openAgent(lastCtx));
       }
+      if (p.calling?.id && local("afh-agent-rang") !== p.calling.id) { // he is calling: the page opens with the ringing card on it
+        local("afh-agent-rang", p.calling.id);
+        if (!page) openAgent(lastCtx, { view: "chat" }); else page.load?.();
+        notifyFn?.("error", p.name, `is calling: ${p.calling.reason || ""}`, () => openAgent(lastCtx, { view: "chat" }));
+      }
       paintButton(p);
     }
     const busy = p?.state === "working" || p?.state === "waiting";
@@ -510,6 +515,7 @@ export function onAgentEvent(ev, notify) {
   }
   refreshAgentButton();
   if (ev.type === "agent.people") page?.people?.();
+  if (ev.type === "agent.call" && ev.data?.call && !page) { local("afh-agent-rang", ev.data.call.id); openAgent(lastCtx, { view: "chat" }); return; }
   if (ev.type === "agent.home") { toast(`This computer now shows your account's Rafiq${ev.data?.name ? ` (on ${ev.data.name})` : ""}: one conversation on every device`, "ok", 7000); return page?.rehome ? page.rehome() : undefined; }
   page?.load();
 }
@@ -2001,7 +2007,7 @@ export function openAgent(ctx, opts = {}) {
         el("u"), el("i", { html: said ? SVGS.tick : SVGS.tasks }), el("b", said ? mine : [el("span", { dir: "auto" }, t.title || "A session")]),
         el("small", said ? clock(b.at) : `${wants} ${clock(b.at)}`));
     }
-    if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" ? vico("radar") : ico(b.kind === "checkin" || b.kind === "brief" ? "sun" : b.kind === "routine" ? "clock" : b.kind === "health" ? "alert" : "info"), b.text));
+    if (b.role === "note") return el(`div.ac-note${b.kind ? "." + b.kind : ""}`, el("span", b.kind === "trigger" || b.kind === "watch" ? vico("radar") : ico(b.kind === "checkin" || b.kind === "brief" ? "sun" : b.kind === "routine" || b.kind === "review" ? "clock" : b.kind === "health" ? "alert" : "info"), b.text));
     if (b.role === "user") {
       const files = (b.files || []).filter((f) => f && (f.path || f.name));
       const rx = b.react ? styled(L(), b.react) : "";
@@ -3224,6 +3230,7 @@ export function openAgent(ctx, opts = {}) {
       el("label.ac-switch", el("span", el("b", "Morning brief"), el("small", "Your day, what waits, what came in overnight, one thing it can take off your hands")),
         el("input", { type: "checkbox", checked: !!cs().brief, on: { change: (e) => setCs({ brief: e.target.checked ? "08:00" : "" }) } }), el("i.ac-tog")),
       cs().brief ? el("div.rq-line", el("span.ac-fine", "At"), timeIn(cs().brief, (v) => setCs({ brief: v }))) : null,
+      ...initiativeBox(),
       el("div.ac-group", "Its memory of the chat"),
       el("p.ac-fine", `${name()} keeps one conversation forever. When it grows past this size, the oldest part is folded into its own notes (promises, what waits, who is who) and what it learned about you goes to Memory. Nothing is deleted: you still see every message, and the notes open from the line in the chat.`),
       el("div.ac-rule", el("span", el("b", "Keeps word for word"), el("small", { short: "About 32k tokens: quickest and cheapest", balanced: "About 64k tokens", long: "About 128k tokens: remembers more, costs more" }[cs().memory || "balanced"])),
@@ -3274,6 +3281,48 @@ export function openAgent(ctx, opts = {}) {
     healthAt = Date.now();
     try { health = (await api.post("/api/agent/chat/health", {})).health || null; } catch (e) { health = { error: e.message }; }
     if (view === "settings") { sigs.page = ""; render(); }
+  };
+  /** On its own (engine/initiative.py): how much, the night review, what it watches, calls, and how its own messages went. */
+  const initiativeBox = () => {
+    const iv = chat?.initiative || {};
+    const LEVELS = [["calm", "Calm", "Only what you ask, its routines and the check-in"], ["normal", "Normal", "Now and then: a find of its own every 8 hours, a follow-up when something is left open"],
+      ["high", "High", "Often: a find of its own every 4 hours, follow-ups, news from your computers"], ["max", "Max", "As much as is useful: every 2 hours, no daily limit"]];
+    const cur = LEVELS.find((x) => x[0] === (iv.drive || cs().drive || "high")) || LEVELS[2];
+    const took = iv.took || {};
+    const items = [...(iv.sites || []).map((s) => ["site", s]), ...(iv.repos || []).map((r) => ["repo", r])];
+    const bad = new Set((iv.issues || []).map((i) => i.key.replace(/^site:/, "")));
+    return [
+      el("div.ac-group", "On its own"),
+      el("div.ac-rule", el("span", el("b", "How much"), el("small", cur[2])),
+        el("div.ac-seg", LEVELS.map(([v, t]) => el(`button${cur[0] === v ? ".on" : ""}`, { type: "button", on: { click: () => { if (cur[0] !== v) setCs({ drive: v }); } } }, t)))),
+      el("p.ac-fine", `What is safe and can be undone (looking things up, a draft, a picture, code in a new branch) ${name()} does first and brings back done. Sending, paying and deleting still follow the rules above.`),
+      took.spoke ? el("p.ac-fine", `Of its last ${took.spoke} messages of its own you answered ${took.answered}. What you let pass, it brings less often.`) : null,
+      el("label.ac-switch", el("span", el("b", "Night review"), el("small", "At the end of the day it writes down what it learned and plans what to offer tomorrow")),
+        el("input", { type: "checkbox", checked: !!cs().review, on: { change: (e) => setCs({ review: e.target.checked ? "23:30" : "" }) } }), el("i.ac-tog")),
+      cs().review ? el("div.rq-line", el("span.ac-fine", "At"), timeIn(cs().review, (v) => setCs({ review: v }))) : null,
+      (iv.plan || []).length ? el("div.ac-plan", el("small.ac-fine", "Planned for today"), ...(iv.plan || []).map((p) => el("span", { dir: "auto" }, p))) : null,
+      el("label.ac-switch", el("span", el("b", "Watch your sites and repositories"), el("small", `Every 10 minutes. A site that is down or a run that failed wakes ${name()} to find out why and fix what it safely can. Tell it which ones in the chat.`)),
+        el("input", { type: "checkbox", checked: cs().watch !== false, on: { change: (e) => setCs({ watch: e.target.checked }) } }), el("i.ac-tog")),
+      cs().watch !== false && items.length ? el("div.ac-watch", items.map(([k, v]) => el(`span${bad.has(v) ? ".bad" : ""}`, { title: bad.has(v) ? "Not answering now" : "" }, k === "repo" ? vico("radar") : ico("globe"), el("b", { dir: "ltr" }, v)))) : null,
+      el("label.ac-switch", el("span", el("b", "Calls when it can't wait"), el("small", "Your site down, a deadline, someone who needs you now: it rings this window and your phones. Twice a day at most.")),
+        el("input", { type: "checkbox", checked: cs().call !== false, on: { change: (e) => setCs({ call: e.target.checked }) } }), el("i.ac-tog")),
+    ];
+  };
+  /** It is calling (initiative.call): a ringing card over the page, until you pick up, decline, or three minutes pass. */
+  let ringShown = "", ringCard = null;
+  const ringCheck = () => {
+    const c = chat?.initiative?.calling;
+    if (!c || c.id === ringShown) { if (!c && ringCard) { ringCard.remove(); ringCard = null; } return; }
+    ringShown = c.id;
+    ringCard?.remove();
+    const done = (how) => { ringCard?.remove(); ringCard = null; api.post("/api/agent/chat/companion", { call: how }).catch(() => {}); if (how === "answer") ringHim("ring"); };
+    ringCard = el("div.rq-incall", { role: "alertdialog", "aria-label": `${name()} is calling` },
+      el("div.rq-incall-face", avatar(L(), "awake", ".rq-own")),
+      el("div.rq-incall-text", el("b", `${name()} is calling`), el("span", { dir: "auto" }, c.reason || "")),
+      el("button.rq-incall-no", { type: "button", title: "Decline", on: { click: () => done("decline") } }, ico("x")),
+      el("button.rq-incall-yes", { type: "button", title: "Answer", on: { click: () => done("answer") } }, ico("phone")));
+    root.append(ringCard);
+    setTimeout(() => { if (ringShown === c.id && ringCard) { ringCard.remove(); ringCard = null; } }, Math.max(5e3, 180e3 - (Date.now() - c.at * 1000)));
   };
   const healthCard = () => {
     if (Date.now() - healthAt > 30e3) setTimeout(loadHealth, 0);
@@ -3428,6 +3477,7 @@ export function openAgent(ctx, opts = {}) {
     root.dataset.empty = chat && !chat.error && !(chat.messages || []).length && !(chat.waiting || []).length ? "1" : "";
     root.dataset.desk = deskOpen ? "1" : "";
     root.dataset.meet = meetStep >= 0 ? "1" : "";
+    ringCheck();
     // the welcome just ended: now he says hello
     if (meetWas && meetStep < 0 && entered) setTimeout(() => { if (!closing) { R.hello(); wave(); say(quip("hi"), 2800); } }, 350);
     meetWas = meetStep >= 0;

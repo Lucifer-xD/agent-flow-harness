@@ -403,6 +403,14 @@ class Notify {
     _show('rafiq', name, body.length > 240 ? '${body.substring(0, 240)}…' : body, channel: 'rafiq', channelName: name, payload: {'rafiq': 1}, loud: true, color: Color(Rafiq.i.look.accent));
   }
 
+  /// The user's agent is calling: something can't wait (AFH 1.82). Loud, even with the app open behind another.
+  static void rafiqCalling(String name, String reason) {
+    if (!Settings.i.flag('rafiq.notify', true) || inFront) return;
+    final body = reason.trim().isEmpty ? t('{} is calling', name) : '📞 ${reason.trim()}';
+    if (Push.on) return; // the push for the call is already on its way from his computer
+    _show('rafiq.call', t('{} is calling', name), body, channel: 'rafiq', channelName: name, payload: {'rafiq': 1}, loud: true, color: Color(Rafiq.i.look.accent));
+  }
+
   /// The user's agent is waiting on an approval or an answer.
   static void rafiqNeeds(String name) {
     if (!Settings.i.flag('rafiq.notify', true) || inFront) return;

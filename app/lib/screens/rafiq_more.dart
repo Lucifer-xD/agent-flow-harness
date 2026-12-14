@@ -238,6 +238,13 @@ const _rules = [
 ];
 const _ways = ['allow', 'ask', 'block'];
 const _caps = [0, 1, 2, 4, 8, 99];
+const _drives = ['calm', 'normal', 'high', 'max'];
+const _driveSay = {
+  'calm': 'Only what you ask, its routines and the check-in',
+  'normal': 'Now and then: a find of its own every 8 hours, a follow-up when something is left open',
+  'high': 'Often: a find of its own every 4 hours, follow-ups, news from your computers',
+  'max': 'As much as is useful: every 2 hours, no daily limit',
+};
 
 String _hm(TimeOfDay d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 TimeOfDay _tod(String s, String fallback) {
@@ -340,6 +347,7 @@ List<Widget> rafiqCompanionSections(BuildContext context, Color accent) {
           }),
       ],
     ),
+    if (r.hasInitiative || c['drive'] != null) ..._initiative(context, r, c, set, time, clock),
     Head(t('Its memory of the chat')),
     Group(
       note: t('{} keeps one conversation forever. When it grows past this size, the oldest part is folded into its own notes (promises, what waits, who is who) and what it learned about you goes to Memory. Nothing is deleted: you still see every message, and the notes open from the line in the chat.', r.name),
@@ -545,4 +553,55 @@ class _HealthCardState extends State<_HealthCard> {
       ),
     );
   }
+}
+
+/// On its own (AFH 1.82): how much, the night review, what it watches, and calls.
+List<Widget> _initiative(BuildContext context, Rafiq r, J c, Future<void> Function(J) set, Future<String?> Function(String, String) time, String Function(String) clock) {
+  final p = context.p;
+  final iv = r.initiative;
+  final drive = _drives.contains('${iv['drive'] ?? c['drive']}') ? '${iv['drive'] ?? c['drive']}' : 'high';
+  final review = '${c['review'] ?? ''}';
+  final took = asMap(iv['took']);
+  final plan = [for (final x in (iv['plan'] as List? ?? const [])) '$x'];
+  final bad = {for (final i in (iv['issues'] as List? ?? const [])) '${asMap(i)['key']}'.replaceFirst('site:', '')};
+  final items = [
+    for (final s in (iv['sites'] as List? ?? const [])) (LucideIcons.globe, '$s'),
+    for (final s in (iv['repos'] as List? ?? const [])) (LucideIcons.gitBranch, '$s'),
+  ];
+  return [
+    Head(t('On its own')),
+    Group(
+      note: t('What is safe and can be undone (looking things up, a draft, a picture, code in a new branch) {} does first and brings back done. Sending, paying and deleting still follow the rules above.', r.name),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Seg([t('Calm'), t('Normal'), t('High'), t('Max')], _drives.indexOf(drive), (i) => set({'drive': _drives[i]})),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+          child: Text(t(_driveSay[drive]!), style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+        ),
+        if ((took['spoke'] as num? ?? 0) > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Text(t('Of its last {} messages of its own you answered {}. What you let pass, it brings less often.', '${took['spoke']}', '${took['answered'] ?? 0}'),
+                style: T.tiny.copyWith(color: p.text3, fontWeight: FontWeight.w400)),
+          ),
+        ToggleTile(t('Night review'), review.isNotEmpty, (v) => set({'review': v ? '23:30' : ''}), icon: LucideIcons.moonStar, sub: t('At the end of the day it writes down what it learned and plans what to offer tomorrow')),
+        if (review.isNotEmpty)
+          Tile(t('At'), value: clock(review), icon: LucideIcons.clock, onTap: () async {
+            final v = await time(review, '23:30');
+            if (v != null) await set({'review': v});
+          }),
+        for (final x in plan) Tile(x, icon: LucideIcons.listTodo, sub: t('Planned for today'), titleMax: 3),
+        ToggleTile(t('Watch your sites and repositories'), c['watch'] != false, (v) => set({'watch': v}), icon: LucideIcons.radar,
+            sub: t('Every 10 minutes. A site that is down or a run that failed wakes {} to find out why and fix what it safely can. Tell it which ones in the chat.', r.name)),
+        if (c['watch'] != false)
+          for (final (icon, name) in items)
+            Tile(name, icon: icon, trail: bad.contains(name) ? Icon(LucideIcons.triangleAlert, size: 18, color: p.bad) : null, sub: bad.contains(name) ? t('Not answering now') : null),
+        ToggleTile(t("Calls when it can't wait"), c['call'] != false, (v) => set({'call': v}), icon: LucideIcons.phoneCall,
+            sub: t('Your site down, a deadline, someone who needs you now: it rings this window and your phones. Twice a day at most.')),
+      ],
+    ),
+  ];
 }

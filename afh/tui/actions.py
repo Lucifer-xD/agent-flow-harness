@@ -1442,6 +1442,66 @@ class Actions:
                 return
             await self.task_open(chat, name, *picked)
 
+    async def cmd_own(self, args: str) -> None:
+        """What Rafiq does on his own (engine/initiative.py): the dial, the night review, watching, calls. Enter changes
+        a row; the list comes back until you close it."""
+        levels = [("calm", "Calm", "only what you ask, its routines and the check-in"), ("normal", "Normal", "a find of its own every 8 hours, follow-ups"),
+                  ("high", "High", "every 4 hours, follow-ups, news from your computers"), ("max", "Max", "every 2 hours, no daily limit")]
+        while True:
+            try:
+                chat = await self.get("/api/agent/chat") or {}
+            except Exception as err:
+                self.fail(err)
+                return
+            name = (chat.get("profile") or {}).get("name") or "Rafiq"
+            if chat.get("error"):
+                self.say(f"{name} can't be reached: {S.one_line(chat['error'], 120)}", 6)
+                return
+            iv = chat.get("initiative")
+            if not isinstance(iv, dict):
+                self.say(f"{name} lives on an older AFH, so this can't be set from here yet. Update AFH there.", 6)
+                return
+            drive = next((x for x in levels if x[0] == iv.get("drive")), levels[2])
+            took = iv.get("took") or {}
+            bad = {str(i.get("key", "")).removeprefix("site:") for i in iv.get("issues") or []}
+            onoff = lambda v: "on" if v else "off"  # noqa: E731
+            items = [Item(f"How much: {drive[1]}", ("drive", None), drive[2], group="On his own", style="bold"),
+                     Item(f"Night review: {iv.get('review') or 'off'}", ("review", None), "writes down what it learned and plans tomorrow", group="On his own"),
+                     Item(f"Watch sites and repositories: {onoff(iv.get('watch'))}", ("watch", None), "every 10 minutes; a problem wakes it to fix what it safely can", group="On his own"),
+                     Item(f"Calls when it can't wait: {onoff(iv.get('call'))}", ("call", None), "rings your windows and phones, twice a day at most", group="On his own")]
+            for s in iv.get("sites") or []:
+                items.append(Item(("✗ " if s in bad else "✓ ") + s, ("unwatch", {"site": s}), "not answering now" if s in bad else "Enter stops watching it", group="Watching"))
+            for r in iv.get("repos") or []:
+                items.append(Item(("✗ " if r in bad else "✓ ") + r, ("unwatch", {"repo": r}), "a run failed" if any(k.startswith("run:") for k in bad) else "Enter stops watching it", group="Watching"))
+            for p in iv.get("plan") or []:
+                items.append(Item("○ " + S.one_line(p, 70), ("plan", None), "from last night's review", group="Planned for today"))
+            sub = f"Of its last {took['spoke']} messages of its own you answered {took.get('answered', 0)}." if took.get("spoke") else \
+                f"What is safe and can be undone {name} does first and brings back done. Tell it in the chat what to watch."
+            picked = await self.push_screen_wait(Picker(f"{name} on his own", items, search=False, sub=sub, hint="Enter change   Esc close", width=96))
+            if not picked:
+                return
+            what, x = picked
+            patch: dict | None = None
+            if what == "drive":
+                got = await self.push_screen_wait(Picker("How much on his own", [Item(t, v, d) for v, t, d in levels], search=False, hint="Enter choose   Esc back"))
+                patch = {"drive": got} if got else None
+            elif what == "review":
+                got = await self.push_screen_wait(Prompt("Night review at", value=iv.get("review") or "23:30", placeholder="HH:MM, or empty for off", sub="Empty turns it off"))
+                patch = {"review": got.strip()} if got is not None else None
+            elif what in ("watch", "call"):
+                patch = {what: not iv.get(what)}
+            elif what == "unwatch":
+                patch = {"unwatch": x}
+            if not patch:
+                continue
+            try:
+                if "unwatch" in patch:
+                    await self.api("POST", "/api/agent/chat/companion", {"watch_remove": patch["unwatch"]})
+                else:
+                    await self.api("POST", "/api/agent/chat/companion", patch)
+            except Exception as err:
+                self.fail(err)
+
     async def task_open(self, chat: dict, name: str, kind: str, x: dict) -> None:
         """One row of Rafiq's tasks: a thing that waits is answered here, anything else is opened to read."""
         async def answer(rid: str, body: dict) -> None:

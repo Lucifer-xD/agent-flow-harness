@@ -704,7 +704,7 @@ def test_the_user_sees_and_fixes_what_the_agent_remembers(account, tmp_path):
 
 def test_the_pulse_tells_the_sidebar_about_a_new_message(account, tmp_path):
     e = make_engine(FakeProvider(["السيرفر شغال."]))
-    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Rafiq", "state": "idle", "waiting": 0, "last": None, "quiet": False}
+    assert {k: v for k, v in peers.pulse(e).items() if k != "look"} == {"name": "Rafiq", "state": "idle", "waiting": 0, "last": None, "quiet": False, "calling": None}
 
     async def go():
         e.loop = asyncio.get_running_loop()

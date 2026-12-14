@@ -1229,3 +1229,134 @@ class _Rings extends CustomPainter {
   @override
   bool shouldRepaint(_Rings o) => o.phase != phase || o.color != color || o.inner != inner;
 }
+
+/// The app's own navigator, so his ring can open the call from wherever the user is (AFH 1.82).
+final appNav = GlobalKey<NavigatorState>();
+
+/// He is calling: a card drops in over whatever is open, his face shaking a little, with Decline and Answer. It goes
+/// away on its own when he stops ringing (three minutes).
+class RafiqRingHost extends StatefulWidget {
+  const RafiqRingHost({super.key});
+  @override
+  State<RafiqRingHost> createState() => _RafiqRingHostState();
+}
+
+class _RafiqRingHostState extends State<RafiqRingHost> with SingleTickerProviderStateMixin {
+  late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  Timer? _gone;
+
+  @override
+  void initState() {
+    super.initState();
+    Rafiq.i.ring.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    Rafiq.i.ring.removeListener(_changed);
+    _gone?.cancel();
+    _shake.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    final c = Rafiq.i.ring.value;
+    _gone?.cancel();
+    if (c != null) {
+      Tap.heavy();
+      if (!calmOf(context)) _shake.repeat();
+      final at = ((c['at'] as num?)?.toDouble() ?? 0) * 1000;
+      final left = 180000 - (DateTime.now().millisecondsSinceEpoch - at);
+      _gone = Timer(Duration(milliseconds: left.clamp(5000, 180000).toInt()), () => Rafiq.i.ring.value = null);
+    } else {
+      _shake.stop();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _answer(bool yes) async {
+    unawaited(Rafiq.i.answerRing(yes));
+    final ctx = appNav.currentContext;
+    if (yes && ctx != null && ctx.mounted) await callRafiq(ctx);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Rafiq.i.ring.value;
+    final p = context.p;
+    final top = MediaQuery.paddingOf(context).top;
+    return Positioned(
+      left: 12,
+      right: 12,
+      top: top + 8,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 380),
+        switchInCurve: Curves.easeOutBack,
+        transitionBuilder: (child, a) => SlideTransition(position: Tween(begin: const Offset(0, -1.2), end: Offset.zero).animate(a), child: FadeTransition(opacity: a, child: child)),
+        child: c == null
+            ? const SizedBox.shrink()
+            : Material(
+                key: ValueKey(c['id']),
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 10, 10),
+                  decoration: BoxDecoration(
+                    color: p.raised,
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: p.line),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .28), blurRadius: 40, offset: const Offset(0, 18))],
+                  ),
+                  child: Row(
+                    children: [
+                      AnimatedBuilder(
+                        animation: _shake,
+                        builder: (_, child) {
+                          final v = _shake.value;
+                          final turn = v < .6 ? math.sin(v / .6 * math.pi * 5) * .14 : 0.0;
+                          return Transform.rotate(angle: turn, child: child);
+                        },
+                        child: RafiqFace(Rafiq.i.look, size: 52, floor: false, idle: true),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(t('{} is calling', Rafiq.i.name), style: T.h3.copyWith(color: p.text)),
+                            if ('${c['reason'] ?? ''}'.isNotEmpty)
+                              Text('${c['reason']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text2)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _RingButton(color: p.bad, icon: Icons.call_end_rounded, label: t('Decline'), onTap: () => _answer(false)),
+                      const SizedBox(width: 8),
+                      _RingButton(color: p.good, icon: Icons.call_rounded, label: t('Answer'), onTap: () => _answer(true)),
+                    ],
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _RingButton extends StatelessWidget {
+  const _RingButton({required this.color, required this.icon, required this.label, required this.onTap});
+  final Color color;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Press(
+    onTap: onTap,
+    label: label,
+    child: Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      child: Icon(icon, color: Colors.white, size: 22),
+    ),
+  );
+}

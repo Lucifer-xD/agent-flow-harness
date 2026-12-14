@@ -110,10 +110,10 @@ async def notify(text: str, kind: str = "message") -> int:
 
 async def flush(engine: "Engine", sid: str) -> int:
     """What the agent said since the last time goes to the phones, when it is a turn nobody is watching on a computer."""
-    from . import companion, peers, triggers
+    from . import companion, initiative, peers, triggers
 
     global _gate
-    own = (peers.ROUTINE_MARK, triggers.MARK, peers.CHECKIN_MARK, companion.BRIEF_MARK)
+    own = (peers.ROUTINE_MARK, triggers.MARK, peers.CHECKIN_MARK, companion.BRIEF_MARK, *initiative.MARKS)
     hush = companion.quiet_now()
     if _gate is None:
         _gate = asyncio.Lock()

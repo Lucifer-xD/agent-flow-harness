@@ -1999,6 +1999,16 @@ def _seen_at(raw: list[dict], live: int | None = None) -> dict[str, int]:
     return seen
 
 
+def _initiative_view(engine: "Engine") -> dict:
+    from . import initiative
+
+    try:
+        return initiative.view(engine)
+    except Exception as exc:  # noqa: BLE001 - his page opens all the same
+        log.info("initiative view: %s", exc)
+        return {}
+
+
 def _bubble(m: dict) -> dict | None:
     kind = m.get("type")
     at = (m.get("time") or {}).get("created")
@@ -2008,6 +2018,11 @@ def _bubble(m: dict) -> dict | None:
             return {"id": m["id"], "role": "note", "kind": "checkin", "text": "Daily check-in", "at": at}
         if text.startswith(companion.BRIEF_MARK):
             return {"id": m["id"], "role": "note", "kind": "brief", "text": "Morning brief", "at": at}
+        from . import initiative
+
+        mark = next((k for k in initiative.MARKS if text.startswith(k)), "")
+        if mark:  # a turn he started himself: watching, his own time, a follow-up, the night review, the user's computers
+            return {"id": m["id"], "role": "note", "kind": initiative.KIND[mark], "text": initiative.LABELS[mark], "at": at}
         if text.startswith(ROUTINE_MARK) and "]" in text:
             return {"id": m["id"], "role": "note", "kind": "routine", "text": "Routine · " + text[len(ROUTINE_MARK):text.index("]")], "at": at}
         if text.startswith(triggers.MARK) and "]" in text:
@@ -2148,7 +2163,7 @@ def chat_view(engine: "Engine") -> dict:
                            "memory": memory_facts(engine), "memoryMax": memmod.RAFIQ_MAX_FACTS, "projects": projects_view(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
                            "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public(),
                            "companion": companion.settings(), "unsure": [f for f in out_unsure(engine)], "quiet": companion.quiet_now(),
-                           "brief": companion.settings()["brief"], "desk": _desk_view()}
+                           "brief": companion.settings()["brief"], "desk": _desk_view(), "initiative": _initiative_view(engine)}
     if not sid:
         out["board"] = board(engine, [], [], [], [], False)
         return out
@@ -2178,7 +2193,7 @@ def chat_view(engine: "Engine") -> dict:
             b["felt"] = felt[b["id"]]
     # a check-in, or a trigger, that found nothing to say leaves no trace
     bubbles = [b for i, b in enumerate(bubbles)
-               if not (b.get("kind") in ("checkin", "trigger") and (i + 1 >= len(bubbles) and not running or i + 1 < len(bubbles) and bubbles[i + 1]["role"] != "agent"))]
+               if not (b.get("kind") in ("checkin", "trigger", "own", "follow", "review", "watch", "device") and (i + 1 >= len(bubbles) and not running or i + 1 < len(bubbles) and bubbles[i + 1]["role"] != "agent"))]
     waiting = [{"id": r.id, "action": r.action, "resources": [str(x)[:200] for x in (r.resources or [])][:3], "metadata": r.metadata}
                for r in engine.pending.values() if r.session_id == sid]
     last = bubbles[-1] if bubbles else {}
@@ -2278,7 +2293,7 @@ def board(engine: "Engine", raw: list[dict], bubbles: list[dict], waiting: list[
     for f in out_unsure(engine)[:BOARD_FACTS]:
         queue.append({"id": "fact:" + f, "kind": "fact", "title": "Did he get this right?", "text": f})
     if running:
-        asked = next((b for b in reversed(bubbles) if b["role"] == "user" or b.get("kind") in ("routine", "trigger", "brief", "checkin")), None)
+        asked = next((b for b in reversed(bubbles) if b["role"] == "user" or b.get("kind") in ("routine", "trigger", "brief", "checkin", "own", "follow", "review", "watch", "device")), None)
         live = bubbles[-1] if bubbles and bubbles[-1].get("role") == "agent" else {}
         working.insert(0, {"id": "self", "kind": "self", "title": _one_line((asked or {}).get("text") or "Working", 110), "where": "",
                            "doing": (live.get("steps") or [""])[-1], "did": (live.get("did") or [""])[-1], "line": (live.get("lines") or [{}])[-1], "steps": len(live.get("steps") or []),
@@ -2457,6 +2472,12 @@ def pulse(engine: "Engine") -> dict:
     p = profile()
     sid = main_thread(engine, create=False)
     out: dict[str, Any] = {"name": p["name"], "look": p["look"], "state": "idle", "waiting": 0, "last": None, "quiet": companion.quiet_now()}
+    try:
+        from . import initiative
+
+        out["calling"] = initiative.calling()  # he is ringing: every window and phone shows it (1.82)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("pulse call: %s", exc)
     if not sid:
         return out
     out["thread"] = sid  # its own conversation: a phone keeps it out of its lists of threads
@@ -2863,7 +2884,23 @@ async def companion_call(engine: "Engine", what: str, body: dict) -> dict:
         return {"health": await asyncio.to_thread(companion.health, engine)}
     if what == "login":
         return await plan_login(engine, body)
-    if what == "companion":
+    if what == "companion" and isinstance(body.get("notice"), dict):  # one of the user's computers: a thread of theirs ended or waits
+        from . import initiative
+
+        await initiative.heard(engine, body["notice"])
+        return {"ok": True}
+    if what == "companion" and body.get("call") in ("answer", "decline"):  # the user picked up his call, or declined it
+        from . import initiative
+
+        initiative.answered(engine, str(body["call"]))
+    elif what == "companion" and isinstance(body.get("watch_remove"), dict):  # the user stops a watch from a settings page
+        from . import initiative
+
+        x = body["watch_remove"]
+        r = await initiative.InitiativeTool(engine).run(None, {"action": "watch_remove", "site": x.get("site"), "repo": x.get("repo")})  # type: ignore[arg-type]
+        if r.is_error:
+            raise ValueError(r.text)
+    elif what == "companion":
         companion.set_settings(engine, body)
     elif what == "react":
         companion.react(engine, str(body.get("id") or "")[:80], str(body.get("emoji") or ""))
@@ -3068,13 +3105,19 @@ def when(job: dict) -> str:
         return f"every {job.get('minutes')} minutes"
     if every == "hourly":
         return f"every hour at :{str(job.get('time') or '00:00')[-2:]}"
+    if every == "yearly":
+        try:
+            day = dt.date(2024, *(int(x) for x in str(job.get("date") or "01-01").split("-"))).strftime("%B %d").replace(" 0", " ")
+        except ValueError:
+            day = str(job.get("date"))
+        return f"every year on {day} at {job.get('time')}"
     if every == "weekly":
         return f"every {('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')[int(job.get('weekday') or 0)]} at {job.get('time')}"
     return f"{'every weekday' if every == 'weekdays' else 'every day'} at {job.get('time')}"
 
 
 def routines() -> list[dict]:
-    keys = ("id", "name", "prompt", "every", "time", "weekday", "minutes", "at", "enabled", "nextRun", "lastRun")
+    keys = ("id", "name", "prompt", "every", "time", "weekday", "minutes", "date", "at", "enabled", "nextRun", "lastRun")
     return [{**{k: j.get(k) for k in keys}, "when": when(j)} for j in schedules.list_jobs("agent") if j["id"] not in (CHECKIN_ID, companion.BRIEF_ID)]
 
 
@@ -3090,16 +3133,18 @@ async def run_routine(engine: "Engine", job: dict) -> str:
         return sid
     if job.get("id") == CHECKIN_ID:
         companion.nudged()
-    text = (CHECKIN if job.get("id") == CHECKIN_ID else companion.BRIEF if job.get("id") == companion.BRIEF_ID
+    from . import initiative
+
+    text = (CHECKIN if job.get("id") == CHECKIN_ID else companion.BRIEF + initiative.plan_text() if job.get("id") == companion.BRIEF_ID
             else f"{ROUTINE_MARK}{job.get('name') or 'Routine'}]\n\n{job.get('prompt') or ''}")
     await engine.prompt(sid, text)
     engine.publish(event("agent.routine", None, routine={"id": job.get("id"), "name": job.get("name")}))
     return sid
 
 
-def add_routine(name: str, prompt: str, every: str, time_: str = "", at: int = 0, weekday: int = 0, minutes: int = 60) -> dict:
+def add_routine(name: str, prompt: str, every: str, time_: str = "", at: int = 0, weekday: int = 0, minutes: int = 60, date: str = "") -> dict:
     job = schedules.upsert({"name": name, "prompt": prompt, "every": every, "time": time_ or "09:00", "at": at, "weekday": weekday,
-                            "minutes": minutes, "target": "agent", "mode": "full"})
+                            "minutes": minutes, "date": date, "target": "agent", "mode": "full"})
     return {**job, "when": when(job)}
 
 
@@ -3176,9 +3221,9 @@ class RoutineTool:
             "morning at 8, tell me the weather in Cairo\", \"check the site every 30 minutes and tell me if it is down\"). When one comes due, "
             "its prompt arrives in this conversation as a message marked [Routine · name] and you do it then. Write the prompt as an "
             "instruction to yourself that stands alone. Times are this computer's local time. They run while AFH is running here.\n"
-            "Actions: `add` (name, prompt, every: once | daily | weekdays | weekly | hourly | interval; for once either `in_minutes` (from now) "
+            "Actions: `add` (name, prompt, every: once | daily | weekdays | weekly | yearly | hourly | interval; for once either `in_minutes` (from now) "
             "or `at` as \"YYYY-MM-DD HH:MM\"; "
-            "for daily / weekdays / weekly `time` as \"HH:MM\" and for weekly `weekday` 0 = Monday … 6 = Sunday; for hourly `time` \"HH:MM\" "
+            "for daily / weekdays / weekly / yearly `time` as \"HH:MM\", for weekly `weekday` 0 = Monday … 6 = Sunday, for yearly `date` as \"MM-DD\" (a birthday, an anniversary); for hourly `time` \"HH:MM\" "
             "where only the minutes count; for interval `minutes`, at least 5), `list`, `remove` (id)."
         ),
         parameters={
@@ -3187,10 +3232,11 @@ class RoutineTool:
                 "action": {"type": "string", "enum": ["add", "list", "remove"]},
                 "name": {"type": "string", "description": "add: a few words the user will see."},
                 "prompt": {"type": "string", "description": "add: what to do when it comes due, standing alone."},
-                "every": {"type": "string", "enum": ["once", "daily", "weekdays", "weekly", "hourly", "interval"]},
+                "every": {"type": "string", "enum": ["once", "daily", "weekdays", "weekly", "yearly", "hourly", "interval"]},
+                "date": {"type": "string", "description": "yearly: the day as \"MM-DD\"."},
                 "in_minutes": {"type": "integer", "description": "once: minutes from now (\"in 10 minutes\" = 10)."},
                 "at": {"type": "string", "description": "once: local date and time, \"YYYY-MM-DD HH:MM\" (instead of in_minutes)."},
-                "time": {"type": "string", "description": "daily / weekdays / weekly / hourly: \"HH:MM\"."},
+                "time": {"type": "string", "description": "daily / weekdays / weekly / yearly / hourly: \"HH:MM\"."},
                 "weekday": {"type": "integer", "description": "weekly: 0 = Monday … 6 = Sunday."},
                 "minutes": {"type": "integer", "description": "interval: minutes between runs (5 or more)."},
                 "id": {"type": "string", "description": "remove: the routine's id from `list`."},
@@ -3222,8 +3268,8 @@ class RoutineTool:
         name = " ".join(str(input.get("name") or "").split())[:80]
         prompt = str(input.get("prompt") or "").strip()
         every = str(input.get("every") or "").strip().lower()
-        if not name or not prompt or every not in ("once", "daily", "weekdays", "weekly", "hourly", "interval"):
-            return ToolResult("add needs name, prompt and every (once, daily, weekdays, weekly, hourly or interval).", is_error=True)
+        if not name or not prompt or every not in ("once", "daily", "weekdays", "weekly", "yearly", "hourly", "interval"):
+            return ToolResult("add needs name, prompt and every (once, daily, weekdays, weekly, yearly, hourly or interval).", is_error=True)
         at = 0
         if every == "once" and input.get("in_minutes") not in (None, "", 0):
             try:
@@ -3239,7 +3285,8 @@ class RoutineTool:
                 return ToolResult(f"That time has passed (local time now: {now}).", is_error=True)
             at = int(when_.timestamp() * 1000)
         try:
-            job = add_routine(name, prompt, every, str(input.get("time") or ""), at, int(input.get("weekday") or 0), int(input.get("minutes") or 60))
+            job = add_routine(name, prompt, every, str(input.get("time") or ""), at, int(input.get("weekday") or 0), int(input.get("minutes") or 60),
+                              str(input.get("date") or ""))
         except (TypeError, ValueError) as exc:
             return ToolResult(str(exc), is_error=True)
         self.engine.publish(event("agent.routine", None, routine={"id": job["id"], "name": job["name"]}))

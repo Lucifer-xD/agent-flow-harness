@@ -400,9 +400,9 @@ class Telegram:
         started here, or one the agent started itself (a routine, a trigger, the check-in). Returns how many went out."""
         from . import peers, triggers
 
-        from . import companion
+        from . import companion, initiative
 
-        own = (peers.ROUTINE_MARK, triggers.MARK, peers.CHECKIN_MARK, companion.BRIEF_MARK)
+        own = (peers.ROUTINE_MARK, triggers.MARK, peers.CHECKIN_MARK, companion.BRIEF_MARK, *initiative.MARKS)
         hush = companion.quiet_now()  # what it says on its own waits for the end of the user's quiet hours
         if self.gate is None:
             self.gate = asyncio.Lock()

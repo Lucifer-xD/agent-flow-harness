@@ -2,6 +2,24 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.82.0 (2026-12-14) Rafiq on his own
+
+- **His own time.** When the chat is quiet, Rafiq looks around on his own: what is coming up, what changed in your world, what he could finish for you. He comes back with one thing, already done where it is safe (a draft, a search, a picture, code in a new branch), or says nothing at all.
+- **Do it, then tell.** What is safe and can be undone he does first and brings back done. Sending, paying and deleting still follow your rules.
+- **He watches what is yours.** Tell him your sites and GitHub repositories: every 10 minutes he checks them, and a site that is down or a run that failed wakes him to find out why and fix what he safely can.
+- **Dates become reminders.** A birthday, an anniversary or a deadline you mention turns into a routine, and birthdays now come back every year.
+- **News from your computers.** A long thread on one of your computers that finished, failed, or has waited ten minutes for your yes reaches Rafiq, who tells you and offers the next step.
+- **He learns when to talk.** A new dial sets how much he does on his own: Calm, Normal, High (the default) or Max. What you let pass, he brings less often.
+- **A night review.** At the end of the day he writes down what he learned and plans what to offer tomorrow; the plan reaches his morning brief.
+- **He calls when it can't wait.** For something urgent he rings: a card with Answer and Decline on your windows, your phones and Telegram, twice a day at most, never in quiet hours unless it is urgent.
+- **Nothing left hanging.** When a conversation goes quiet with something still open, he follows up once.
+- **Everywhere.** The new settings are on the Windows app, on the phone, and in the terminal app (`/own`).
+
+## Phone app 3.4.0 (2026-12-14) Rafiq on his own
+
+- **His call rings on the phone.** When Rafiq calls, a card drops in over whatever is open, with Answer and Decline; Answer opens the call.
+- **On his own, in his settings.** The new dial, the night review, what he watches and calls can be set from the phone.
+
 ## 1.81.2 (2026-12-13) Rafiq answers after a restart on a server
 
 - **A restart no longer leaves your message unanswered.** On a server, restarting AFH (an update) while Rafiq was working on your Claude plan stopped Claude Code with it, then AFH said "Claude Code kept working" and ended with "Claude Code stopped (exit -1)", and your message never got a reply. Now AFH sees that Claude Code went down with it and picks the work up again on Claude Code's own conversation, so nothing it did is lost. On Windows Claude Code keeps running through a restart, as before.

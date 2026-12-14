@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from afh import store
-from afh.engine import companion, line, peers
+from afh.engine import companion, initiative, line, peers
 from afh.engine import permissions as perm
 
 
@@ -215,7 +215,7 @@ def test_reset_keeps_where_it_lives(monkeypatch, tmp_path):
     assert json.loads(peers._agent_file().read_text()) == {"servers": [{"host": "root@h"}], "lines": [{"id": "line:root@h", "key": "afh_x"}]}
     assert peers.profile()["name"] == "Rafiq"
     assert not ws.exists() and not (store.AFH_DIR / "browser-profile").exists() and not (store.AFH_DIR / "triggers.json").exists()
-    assert companion.settings()["cap"] == companion.DEFAULTS["cap"]
+    assert companion.settings()["cap"] == initiative.LEVEL_CAP[initiative.DEFAULT_LEVEL]  # unset again: it follows the dial (1.82)
     assert not [j for j in schedules.load() if j.get("target") == "agent"]
 
 

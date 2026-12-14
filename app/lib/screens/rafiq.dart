@@ -1630,7 +1630,7 @@ class _NoteLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final words = kind == 'checkin' ? t('Daily check-in') : kind == 'brief' ? t('Morning brief') : text;
+    final words = kind == 'checkin' ? t('Daily check-in') : kind == 'brief' ? t('Morning brief') : t(text);
     // a quiet line between the messages: a small mark and the words, on the page itself (no chip around it)
     return Padding(
       padding: const EdgeInsets.fromLTRB(34, 9, 34, 9),
@@ -1645,7 +1645,12 @@ class _NoteLine extends StatelessWidget {
                   switch (kind) {
                     'checkin' || 'brief' => LucideIcons.sunrise,
                     'routine' => LucideIcons.calendarClock,
-                    'trigger' => LucideIcons.radar,
+                    'trigger' || 'watch' => LucideIcons.radar,
+                    'own' => LucideIcons.sparkles,
+                    'follow' => LucideIcons.cornerDownRight,
+                    'review' => LucideIcons.moonStar,
+                    'device' => LucideIcons.monitor,
+                    'call' => LucideIcons.phoneCall,
                     'health' => LucideIcons.triangleAlert,
                     'memory' => LucideIcons.pin,
                     'people' => LucideIcons.users,

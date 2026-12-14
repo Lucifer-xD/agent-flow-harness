@@ -207,6 +207,9 @@ class Engine:
         from . import companion
 
         companion.start(self)  # its health, and letting go of what it learned and never had confirmed
+        from . import initiative
+
+        initiative.start(self)  # a yes nobody gave in a thread here reaches Rafiq, wherever he lives
         from . import desk
 
         desk.start(self)  # a Rafiq down an SSH line gives this computer work by being asked for it
@@ -684,6 +687,9 @@ class Engine:
                 tools.append(AfhTool(self))  # AFH itself is its to run: settings, providers, sign-ins, here and on the user's computers
                 tools.append(MeTool(self))  # and what is its own rather than AFH's: one place that shows it all (peers.me_view)
                 tools.append(PeopleTool(self))  # other people's agents the user connected it with (people.py)
+                from .initiative import InitiativeTool
+
+                tools.append(InitiativeTool(self))  # what he watches, tomorrow's plan, and calling the user (initiative.py)
             if origin != "agent":  # every thread keeps secrets in the vault and uses them by reference (Rafiq's is added above)
                 from .vault import VaultTool
 
@@ -1405,6 +1411,12 @@ class Engine:
 
         if companion.is_rafiq(self, session) and not session.get("parentID"):
             task = asyncio.create_task(companion.after_turn(self, session["id"]))  # what the user told it is kept, even when it forgot to
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
+        elif not session.get("parentID"):
+            from . import initiative
+
+            task = asyncio.create_task(initiative.thread_ended(self, session))  # a long thread left alone, or one that failed: Rafiq hears
             self._background.add(task)
             task.add_done_callback(self._background.discard)
 

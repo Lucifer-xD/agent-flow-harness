@@ -93,11 +93,14 @@ def settings() -> dict:
     q = raw.get("quiet") if isinstance(raw.get("quiet"), dict) else {}
     quiet = {"on": bool(q.get("on")), "from": q.get("from") if _TIME.match(str(q.get("from") or "")) else "23:00",
              "to": q.get("to") if _TIME.match(str(q.get("to") or "")) else "08:00"}
-    cap = raw.get("cap") if raw.get("cap") in CAPS else DEFAULTS["cap"]
+    from . import initiative
+
+    drive = initiative.clean_settings(raw)
+    cap = raw.get("cap") if raw.get("cap") in CAPS else initiative.LEVEL_CAP[drive["drive"]]  # unset: what the dial asks for
     brief = raw.get("brief") if _TIME.match(str(raw.get("brief") or "")) else ""
     memory = raw.get("memory") if raw.get("memory") in MEMORY_SIZES else "balanced"
     return {"rules": rules, "quiet": quiet, "cap": cap, "brief": brief, "memory": memory,
-            **{k: bool(raw.get(k, DEFAULTS[k])) for k in ("learn", "chips", "health")}, "browser": browser_view()}
+            **{k: bool(raw.get(k, DEFAULTS[k])) for k in ("learn", "chips", "health")}, **drive, "browser": browser_view()}
 
 
 def browser_view() -> dict:
@@ -136,6 +139,9 @@ def set_settings(engine: "Engine | None", patch: dict) -> dict:
         _set_brief(b)
     if patch.get("memory") in MEMORY_SIZES:
         cur["memory"] = patch["memory"]
+    from . import initiative
+
+    initiative.patch_settings(cur, patch)  # how much on his own, the night review, watching, calls
     for k in ("learn", "chips", "health"):
         if k in patch:
             cur[k] = bool(patch[k])
@@ -150,6 +156,8 @@ def set_settings(engine: "Engine | None", patch: dict) -> dict:
             raise ValueError("The normal browser runs on a server (Linux with Xvfb and xdotool). Update or install it there from AFH.")
         store.save_settings({"browser": {"mode": mode}})  # used the next time the browser is used: it switches then
     data = _load()
+    if "cap" not in (data.get("settings") or {}) and "cap" not in patch and "drive" not in patch:
+        cur.pop("cap", None)  # never set: it keeps following the dial
     cur.pop("browser", None)  # kept in AFH's own settings, not here
     data["settings"] = cur
     _save(data)
@@ -297,7 +305,8 @@ def _last_user_text(engine: "Engine", sid: str) -> str:
     return ""
 
 
-NOT_THE_USER = ("[Trigger", "[Routine", "[Daily check-in", "[Morning brief", "[From ")  # messages AFH wrote into the conversation
+NOT_THE_USER = ("[Trigger", "[Routine", "[Daily check-in", "[Morning brief", "[From ", "[On your own]", "[Follow-up]", "[Night review]",
+                "[Watching]", "[Your computers]")  # messages AFH wrote into the conversation (initiative.MARKS among them)
 
 
 def by_the_user(text: str) -> bool:
@@ -503,7 +512,9 @@ def prompt(engine: "Engine", facts: list[str]) -> str:
     """Everything above, for Rafiq's prompt (peers.persona)."""
     q = settings()["quiet"]
     quiet = f"\n\nThe user's quiet hours are {q['from']}–{q['to']}: what you'd say on your own then waits until they end." if q["on"] else ""
-    return rules_prompt() + chips_prompt() + reactions_prompt() + quiet + HABITS
+    from . import initiative
+
+    return rules_prompt() + chips_prompt() + reactions_prompt() + quiet + HABITS + initiative.rules_prompt()
 
 
 # ---- a conversation that never ends ---------------------------------------------------------------------
@@ -829,6 +840,10 @@ async def watch(engine: "Engine") -> None:
         try:
             if settings()["health"]:
                 await _check(engine)
+            from . import initiative
+
+            await initiative.flush_pending(engine)  # a problem found while he was busy
+            await initiative.tick(engine)  # what he does on his own: watching, his own time, follow-ups, the night review
             sweep(engine)
             await reflect(engine)
             from . import people
@@ -891,6 +906,10 @@ async def _check(engine: "Engine") -> None:
     data["told"] = told
     _save(data)
     bad = any(i["level"] == "bad" for i in fresh)
+    if bad and settings()["watch"]:  # not only said: he looks into it and frees what he safely can
+        from . import initiative
+
+        await initiative.alarm(engine, f"The health of {where}: {text}")
     if channels.load().get("telegram", {}).get("chat") and (bad or not quiet_now()):
         try:
             await channels.BOT.say(f"⚠️ {where.capitalize()}: {text}")

@@ -2347,7 +2347,7 @@ function onEvent(ev) {
     if (made) toast(`${ev.data?.by || "Your other computer"} made a new project: ${made.split(/[\\/]/).filter(Boolean).pop()}`, "ok", 7000);
     return;
   }
-  if (type === "agent.task" || type === "agent.routine" || type === "agent.trigger" || type === "agent.channel" || type === "agent.installed" || type === "agent.identity" || type === "agent.people" || type === "agent.home") return onAgentEvent(ev, notify);
+  if (type === "agent.task" || type === "agent.routine" || type === "agent.trigger" || type === "agent.channel" || type === "agent.installed" || type === "agent.identity" || type === "agent.people" || type === "agent.home" || type === "agent.call") return onAgentEvent(ev, notify);
   if (type === "schedule.ran") {
     const job = ev.data?.job || {};
     toast(`Scheduled job "${job.name}" started`, "ok", 5000);

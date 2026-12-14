@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 log = logging.getLogger("afh.schedules")
-EVERY = ("interval", "hourly", "daily", "weekdays", "weekly", "once")
+EVERY = ("interval", "hourly", "daily", "weekdays", "weekly", "yearly", "once")
 TARGETS = ("thread", "agent")
 CHECK_SECONDS = 30
 _lock = threading.Lock()
@@ -62,6 +62,24 @@ def _hm(text: str) -> tuple[int, int]:
         return 9, 0
 
 
+def _md(text: Any) -> str:
+    """A day of the year, "MM-DD" (29 February comes back on the 28th in other years)."""
+    try:
+        m, d = (int(x) for x in str(text or "").strip().split("-")[-2:])
+        dt.date(2024, m, d)
+        return "%02d-%02d" % (m, d)
+    except (TypeError, ValueError):
+        raise ValueError("A yearly job needs its day as MM-DD") from None
+
+
+def _on_day(year: int, md: str, h: int, m: int) -> dt.datetime:
+    mo, d = (int(x) for x in md.split("-"))
+    try:
+        return dt.datetime(year, mo, d, h, m)
+    except ValueError:  # 29 February in a year without one
+        return dt.datetime(year, mo, d - 1, h, m)
+
+
 def clean(job: dict, old: dict | None = None) -> dict:
     """Validate a job from the UI/API, keeping its run history."""
     old = old or {}
@@ -80,6 +98,7 @@ def clean(job: dict, old: dict | None = None) -> dict:
         "minutes": max(5, min(24 * 60, int(job.get("minutes") or 60))),
         "time": "%02d:%02d" % _hm(job.get("time")),
         "weekday": max(0, min(6, int(job.get("weekday") or 0))),  # Monday = 0
+        "date": _md(job.get("date")) if every == "yearly" else "",  # yearly: "MM-DD" (a birthday, an anniversary)
         "model": job.get("model") or None,
         "agent": job.get("agent") or None,
         "mode": job.get("mode") if job.get("mode") in ("full", "bypass", "build", "plan", "readonly", "ask") else "full",
@@ -114,6 +133,9 @@ def next_after(job: dict, after: dt.datetime) -> dt.datetime:
     if every == "interval":
         return after + dt.timedelta(minutes=int(job.get("minutes") or 60))
     h, m = _hm(job.get("time"))
+    if every == "yearly":
+        t = _on_day(after.year, str(job.get("date") or "01-01"), h, m)
+        return t if t > after else _on_day(after.year + 1, str(job.get("date") or "01-01"), h, m)
     if every == "hourly":
         t = after.replace(minute=m, second=0, microsecond=0)
         return t if t > after else t + dt.timedelta(hours=1)
