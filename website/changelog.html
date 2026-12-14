@@ -56,12 +56,36 @@
     <div class="wrap section" style="padding-top:0">
       <div class="cl">
         <!-- releases -->
-        <article class="cl-rel latest" id="v1.81.2">
-          <header class="cl-side"><h2><a href="#v1.81.2">1.81.2</a></h2><time datetime="2026-12-13">Dec 13, 2026</time><em class="badge green">Latest</em></header>
+        <article class="cl-rel latest" id="vPhone-app-3.5.0">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.5.0">Phone app 3.5.0</a></h2><time datetime="2026-12-15">Dec 15, 2026</time><em class="badge green">Latest</em></header>
           <div class="cl-body">
-            <p class="title">Rafiq answers after a restart on a server</p>
+            <p class="title">A new thread screen</p>
             <ul>
-              <li><b>A restart no longer leaves your message unanswered.</b> On a server, restarting AFH (an update) while Rafiq was working on your Claude plan stopped Claude Code with it, then AFH said "Claude Code kept working" and ended with "Claude Code stopped (exit -1)", and your message never got a reply. Now AFH sees that Claude Code went down with it and picks the work up again on Claude Code's own conversation, so nothing it did is lost. On Windows Claude Code keeps running through a restart, as before.</li>
+              <li><b>Every step on its own card.</b> A reply no longer folds its work into one line like "Ran 4 commands". Each step has its own card, the way the Windows app lists them: what kind of step it is (a command, an edit, a read, a search, a thought) and what it worked on.</li>
+              <li><b>Open what you want to see.</b> The step that is running is open and framed, with AFH's mark moving in it. Once it is done it closes to one line; a tap opens it again: a command shows its folder, the command and what it printed, with how it ended; an edit shows the lines it changed.</li>
+              <li><b>Nothing on top of the conversation.</b> The Conversation, Work and Changes tabs are gone. The header says how long it has been working, the files a reply changed show under its answer, and the plan and the changes open from the menu.</li>
+              <li><b>Questions where they belong.</b> A permission or a question now waits in the conversation, under the step it is about, instead of over the message box.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.4.1">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.4.1">Phone app 3.4.1</a></h2><time datetime="2026-12-14">Dec 14, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">A sent task never shows working when nobody knows</p>
+            <ul>
+              <li>Rafiq's plate and the task page say "Waiting for" the computer that went quiet, with the time it did, instead of a running timer.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="vPhone-app-3.4.0">
+          <header class="cl-side"><h2><a href="#vPhone-app-3.4.0">Phone app 3.4.0</a></h2><time datetime="2026-12-14">Dec 14, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Rafiq on his own</p>
+            <ul>
+              <li><b>His call rings on the phone.</b> When Rafiq calls, a card drops in over whatever is open, with Answer and Decline; Answer opens the call.</li>
+              <li><b>On his own, in his settings.</b> The new dial, the night review, what he watches and calls can be set from the phone.</li>
             </ul>
           </div>
         </article>
