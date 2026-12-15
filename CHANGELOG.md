@@ -2,6 +2,12 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.83.1 (2026-12-15) Rafiq becomes any character you ask for
+
+- **No more "it belongs to someone else".** Ask Rafiq to look like Olaf, Mario or anyone real and he does it with a real picture of them. It is only the face you see on your own devices, nothing is published. Before, one line of his instructions told him to draw a look-alike instead, so he refused.
+- **Send a link to a page.** A Pinterest pin, a wiki page or a shop page works now: he takes the picture the page shows. Before, only the picture's own address worked.
+- **His new rules reach him at once.** Now that his Claude Code stays open between turns, it is told when his instructions or memory change, on his next message.
+
 ## 1.83.0 (2026-12-15) Rafiq in the Claude app too
 
 - **His conversation in the Claude app.** When Rafiq works on your Claude plan, his Claude Code turns on Remote Control by itself, under his name, from his first turn. Open the Claude app or claude.ai/code and you find the same conversation there, live.

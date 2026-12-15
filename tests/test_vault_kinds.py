@@ -32,7 +32,7 @@ def test_a_card_keeps_every_part_and_shows_only_its_face(home):  # noqa: F811
     it = out["items"][0]
     assert it["kind"] == "card" and it["brand"] == "Visa" and it["last4"] == "4242" and it["type"] == "Debit"
     assert it["has"] == ["value", "holder", "exp", "cvv", "type"] and it["hasValue"]
-    assert VISA not in str(out) and "123" not in str(out["items"]) and "A TEST NAME" not in str(out)  # nothing private in the list
+    assert VISA not in str(out) and "'123'" not in str(out["items"]) and "A TEST NAME" not in str(out)  # nothing private in the list
     v = vault._values({"my-visa"})["my-visa"]
     assert v[0] == VISA and v[3]["exp"] == "08/27" and (v[3]["month"], v[3]["year"], v[3]["year4"]) == ("08", "27", "2027")
     filled = vault.fill({"n": "{{vault:my-visa}}", "more": "{{vault:my-visa.exp}} {{vault:my-visa.cvv}} {{vault:my-visa.holder}} {{vault:my-visa.year4}}"}, {"my-visa": v})

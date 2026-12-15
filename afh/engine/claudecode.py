@@ -1069,6 +1069,15 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+def _digest(path: Path) -> str:
+    import hashlib
+
+    try:
+        return hashlib.sha1(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def _said(obj: dict) -> str:
     """The words of a user message to Claude Code (its text blocks), to know it again when it is said back."""
     content = (obj.get("message") or {}).get("content")
@@ -1486,6 +1495,7 @@ class ClaudeCodeRun(Run):
         self.sent: list[str] = []  # the text of each message AFH sent, to tell its echo from one typed in the Claude app
         self.heard = 0.0  # when Claude Code last said something
         self._sig = ""
+        self._told = ""  # a digest of the instructions this Claude Code was given
 
     def detach(self) -> bool:
         """AFH is closing: let go of Claude Code without stopping it (its keeper holds it until AFH is back)."""
@@ -1659,10 +1669,14 @@ class ClaudeCodeRun(Run):
                 plugin = skills_plugin(e, self.directory)
                 if plugin:
                     args += ["--plugin-dir", plugin]
+            told = ""
             if rafiq:
-                args += ["--append-system-prompt-file", rafiq_prompt(e)]
+                told = rafiq_prompt(e)
+                args += ["--append-system-prompt-file", told]
+                told = _digest(Path(told))
             sig = json.dumps([model.id, variant or "", agent.id, self.directory, bool(rafiq), brings_afh_tools(e)])
             self._sig = sig
+            self._told = told
             standing = meta.pop("standing", None)
             reused = False
             if standing and self.kept_folder is None:
@@ -1687,6 +1701,14 @@ class ClaudeCodeRun(Run):
                     meta = dict(e._afh(self.sid).get("claudeCode") or {})
             if reused:
                 blocks = self.opening(meta)
+                if told and standing.get("told") != told and blocks:
+                    # his instructions changed while his Claude Code stood (his memory, a rule): it started with the old ones
+                    text = Path(rafiq_prompt(e)).read_text(encoding="utf-8")
+                    blocks.insert(0, {"type": "text", "text": "<system-reminder>Your instructions (who you are, your memory, your rules) "
+                                      "changed since this conversation began. These replace the earlier ones:\n\n" + text + "\n</system-reminder>"})
+                else:
+                    told = standing.get("told") or told  # still the ones it started with
+                self._told = told
             elif self.kept_folder is not None:
                 # AFH was closed while Claude Code worked: show what it did meanwhile, then talk to it again
                 self.proc = self._come_back(self.kept_folder)
@@ -1850,7 +1872,7 @@ class ClaudeCodeRun(Run):
         self.rested = True
         self._checkpoint()
         meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
-        meta["standing"] = {"folder": k.folder.name, "offset": k.offset, "sig": self._sig, "key": self.own_key, "at": now_ms()}
+        meta["standing"] = {"folder": k.folder.name, "offset": k.offset, "sig": self._sig, "key": self.own_key, "told": self._told, "at": now_ms()}
         self.engine._patch_afh(self.sid, claudeCode=meta)
         k.gone()
         watch(self.engine, self.sid, k.folder, k.offset)

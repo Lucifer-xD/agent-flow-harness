@@ -609,3 +609,48 @@ def test_an_ordinary_thread_never_opens_in_the_claude_app(home, cc, tmp_path, mo
     args = next(x["data"] for x in lines(cc) if x["kind"] == "args")
     assert "--replay-user-messages" not in args
     assert "standing" not in (e._afh(sid).get("claudeCode") or {}) and sid not in claudecode.WATCH
+
+
+def test_a_standing_claude_code_hears_of_changed_instructions(home, cc, tmp_path, monkeypatch):
+    """Rafiq's Claude Code stands with the instructions it started with; when they change (his memory, a rule), his next
+    message carries the new ones once, and not again while they stay the same."""
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "chat")
+    monkeypatch.setenv("FAKE_CLAUDE_REMOTE", "1")
+    from afh.engine import peers
+
+    said = {"v": "first rules"}
+    monkeypatch.setattr(peers, "persona", lambda engine: said["v"])
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    folders = []
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="full")["id"]
+        e._patch_afh(sid, origin="agent")
+        for text, rules in (("one", "first rules"), ("two", "first rules"), ("three", "NEW RULES"), ("four", "NEW RULES")):
+            said["v"] = rules
+            await e.prompt(sid, text)
+            await asyncio.wait_for(e.runs[sid].task, 30)
+            folders.append(claudecode.runs_dir() / e._afh(sid)["claudeCode"]["standing"]["folder"])
+
+    try:
+        asyncio.run(go())
+        assert len({f.name for f in folders}) == 1  # one Claude Code throughout
+        turns = [x["data"] for x in lines(cc) if x["kind"] == "in" and x["data"].get("type") == "user"]
+        texts = [" ".join(b.get("text", "") for b in t["message"]["content"]) for t in turns]
+        assert [("NEW RULES" in t) for t in texts] == [False, False, True, False]
+        assert texts[2].endswith("three")
+    finally:
+        for f in set(folders):
+            claudecode.Kept(f).kill()
+
+
+def test_a_face_from_a_page_link_takes_the_picture_the_page_shows():
+    from afh.engine import peers
+
+    html = '<html><head><meta property="og:image" content="https://i.pinimg.com/736x/aa/olaf.jpg"><title>Olaf</title></head></html>'
+    assert peers._page_picture(html, "https://www.pinterest.com/pin/1/") == "https://i.pinimg.com/736x/aa/olaf.jpg"
+    assert peers._page_picture('<link rel="image_src" href="/x.png">', "https://example.com/a/") == "https://example.com/x.png"
+    assert peers._page_picture("<p>no picture</p>", "https://example.com/") == ""
