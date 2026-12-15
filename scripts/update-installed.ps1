@@ -81,6 +81,17 @@ Write-Host "Installer: $Installer ($installerSize MB)"
 
 # ---- 3: close the running app -------------------------------------------------------------------
 
+function Stop-ExtensionHosts {
+    # AFH's browser extension talks to Chrome through afh-backend.exe as a native messaging host. Chrome starts it again
+    # when it is stopped, so it is stopped right before the installer replaces the file (the extension reconnects later).
+    foreach ($round in 1..3) {
+        $hosts = @(Get-CimInstance Win32_Process -Filter "Name='afh-backend.exe'" | Where-Object { ([string]$_.CommandLine) -match 'chrome-extension://' })
+        if ($hosts.Count -eq 0) { return }
+        foreach ($h in $hosts) { Stop-Process -Id $h.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 300
+    }
+}
+
 function Get-AfhProcesses {
     # Returns the Win32_Process rows that belong to a running AFH instance, in kill order:
     # Electron first (it tears down its own backend tree on exit), then backend, then opencode.
@@ -94,7 +105,9 @@ function Get-AfhProcesses {
             ($_.ExecutablePath -and $_.ExecutablePath -like "*$AppName*")
         )
     })
-    $backend = @($all | Where-Object { $_.Name -ieq 'afh-backend.exe' })
+    # The browser extension's helper (Chrome starts afh-backend.exe as its native messaging host) is not the app:
+    # Chrome starts it again the moment it is stopped, so it is handled by Stop-ExtensionHosts instead.
+    $backend = @($all | Where-Object { $_.Name -ieq 'afh-backend.exe' -and ([string]$_.CommandLine) -notmatch 'chrome-extension://' })
     $backendPids = @($backend | ForEach-Object { [int]$_.ProcessId })
 
     # opencode.exe whose parent chain reaches afh-backend.exe. `opencode serve --service` is a
@@ -255,9 +268,11 @@ if ($previous.PerMachine) {
     # be told explicitly to keep that mode; expect one UAC prompt.
     $installArgs += '/allusers'
     Step "Installing silently (per-machine, elevated): $Installer $($installArgs -join ' ')"
+    Stop-ExtensionHosts
     $proc = Start-Process -FilePath $Installer -ArgumentList $installArgs -Verb RunAs -Wait -PassThru
 } else {
     Step "Installing silently: $Installer $($installArgs -join ' ')"
+    Stop-ExtensionHosts
     $proc = Start-Process -FilePath $Installer -ArgumentList $installArgs -Wait -PassThru
 }
 if ($proc.ExitCode -ne 0) { Fail "Installer exited with code $($proc.ExitCode)" }
