@@ -1,6 +1,7 @@
 // AFH for the phone: chats with any model, and your own computers.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -20,10 +21,12 @@ import 'screens/welcome.dart';
 import 'ui/badge.dart';
 import 'ui/keys.dart';
 import 'ui/zero.dart';
+import 'ui/fileicon_data.dart' show fileIconLicence;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  LicenseRegistry.addLicense(() => Stream.value(const LicenseEntryWithLineBreaks(['Material Icon Theme (file icons)'], fileIconLicence)));
   await Settings.i.load();
   pickLanguage();
   await Future.wait([loadProviders(), loadLogos(), Chats.i.load()]);

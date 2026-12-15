@@ -34,6 +34,37 @@ class _WorkPageState extends State<WorkPage> {
     } catch (_) {}
   }
 
+  /// The plan is yours to change too: the model is told the next time it is called.
+  Future<void> _saveTodos(List<J> todos) => _try(() async {
+    final got = await s.pc.put('/api/sessions/${s.sid}/todos', {'todos': todos});
+    if (got is List) s.todos = [for (final x in got) asMap(x)];
+    if (mounted) setState(() {});
+  });
+
+  Future<void> _addTodo() async {
+    final text = await askText(context, t('Add a step'), hint: t('What should it do?'), action: t('Add'));
+    if (text == null || text.trim().isEmpty) return;
+    await _saveTodos([...s.todos, {'content': text.trim(), 'status': 'pending'}]);
+  }
+
+  Future<void> _editTodo(int i) {
+    final x = s.todos[i];
+    List<J> withStatus(String st) => [for (final (k, y) in s.todos.indexed) k == i ? {...y, 'status': st} : y];
+    final st = '${x['status']}';
+    return actions(context, title: '${x['content']}', [
+      if (st != 'completed') Act(t('Mark as done'), LucideIcons.circleCheck, () => _saveTodos(withStatus('completed'))),
+      if (st != 'in_progress') Act(t('Mark as in progress'), LucideIcons.loader, () => _saveTodos(withStatus('in_progress'))),
+      if (st != 'pending') Act(t('Mark as not started'), LucideIcons.circle, () => _saveTodos(withStatus('pending'))),
+      Act(t('Reword'), LucideIcons.pencil, () async {
+        final text = await askText(context, t('Reword'), value: '${x['content']}', action: t('Save'), lines: 3);
+        if (text == null || text.trim().isEmpty) return;
+        await _saveTodos([for (final (k, y) in s.todos.indexed) k == i ? {...y, 'content': text.trim()} : y]);
+      }),
+      null,
+      Act(t('Remove from the plan'), LucideIcons.trash2, () => _saveTodos([for (final (k, y) in s.todos.indexed) if (k != i) y]), danger: true),
+    ]);
+  }
+
   Future<void> _try(Future<void> Function() f, [String? done]) async {
     try {
       await f();
@@ -61,7 +92,25 @@ class _WorkPageState extends State<WorkPage> {
         ),
         Panel(
           pad: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-          child: Column(children: [for (final x in s.todos) _Todo(x)]),
+          child: Column(
+            children: [
+              for (final (i, x) in s.todos.indexed) Press(onTap: () => _editTodo(i), scale: .99, child: _Todo(x)),
+              Press(
+                onTap: _addTodo,
+                scale: .99,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 20, child: Icon(LucideIcons.plus, size: 16, color: p.text3)),
+                      const SizedBox(width: 12),
+                      Text(t('Add a step'), style: T.sub.copyWith(color: p.text3, fontSize: 15)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
       if (s.children.isNotEmpty)

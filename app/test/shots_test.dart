@@ -31,7 +31,9 @@ import 'package:afh_app/screens/pick.dart';
 import 'package:afh_app/screens/rafiq.dart';
 import 'package:afh_app/screens/rafiq_vault.dart';
 import 'package:afh_app/screens/shell.dart';
+import 'package:afh_app/screens/steps.dart';
 import 'package:afh_app/screens/thread.dart';
+import 'package:afh_app/screens/thread_more.dart';
 import 'package:afh_app/screens/vault_sheet.dart';
 import 'package:afh_app/ui/badge.dart' show loadLogos;
 import 'package:afh_app/ui/convo.dart';
@@ -63,6 +65,86 @@ final _en = Platform.environment['AFH_SHOT_LANG'] == 'en';
 String x(String s) => _en ? (shotsEn[s] ?? s) : s;
 
 /// One screen on a phone-sized canvas, saved as `name-mode.png`.
+/// A computer that answers the thread's two extra pages from here.
+class _MorePc extends Pc {
+  _MorePc(super.computer);
+  @override
+  Future<dynamic> call(String method, String path, {Object? body, Duration timeout = const Duration(seconds: 40)}) async {
+    if (path.endsWith('/harness')) {
+      return {
+        'agent': 'build',
+        'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
+        'systemPrompt': 'You are AFH, a coding agent working in the user\'s project.\n\n<work>\nRead before you edit. Run the tests after a change.\n</work>',
+        'globalInstructions': 'Keep commits small.',
+        'projectInstructions': '# Shop\nTests: npm test',
+        'memory': '- The coupon code lives in src/cart/coupon.ts',
+        'personalization': '',
+        'systemMessages': [],
+        'permissions': [],
+        'tools': ['read', 'edit', 'write', 'shell', 'grep', 'glob', 'websearch', 'todo', 'subagent'],
+      };
+    }
+    if (path.endsWith('/context')) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      return [
+        {'id': 'u0', 'type': 'user', 'text': x('اعمل صفحة السلة.'), 'time': {'created': now - 900000}},
+        {'id': 'c1', 'type': 'compaction', 'text': x('اتبنت صفحة السلة وحساب الإجمالي. فاضل الخصم.'), 'metadata': {'compacted': 1}},
+        {'id': 'u1', 'type': 'user', 'text': x('السلة بتحسب الخصم مرتين لما أضيف كوبون. صلّحها وشغّل الاختبارات.')},
+        {
+          'id': 'a1',
+          'type': 'assistant',
+          'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
+          'content': [
+            {'type': 'text', 'text': x('هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.')},
+            {'type': 'tool', 'name': 'read', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}}},
+            {'type': 'tool', 'name': 'shell', 'state': {'status': 'completed', 'input': {'command': 'npm test -- cart'}}},
+            {'type': 'text', 'text': x('صلّحتها: الكوبون كان بيتطبق في مكانين.')},
+          ],
+        },
+        {'id': 'u2', 'type': 'user', 'text': x('تمام، اعمل كوميت.')},
+      ];
+    }
+    return <String, dynamic>{};
+  }
+}
+
+/// A computer that has one thread the real engine made.
+class _RealPc extends Pc {
+  _RealPc(super.computer, this.session, this.messages);
+  final J session;
+  final List<J> messages;
+  @override
+  Future<dynamic> call(String method, String path, {Object? body, Duration timeout = const Duration(seconds: 40)}) async =>
+      path.endsWith('/messages') ? messages : (path.endsWith('/${session['id']}') ? session : (path.contains('/api/sessions') && !path.contains(session['id'] as String) ? [session] : <String, dynamic>{}));
+}
+
+Hub _moreHub() {
+  final pc = Computer('pc1', x('لابتوب الشغل'), true, DateTime.now(), '1.82.1');
+  final h = Hub(pc, pc: _MorePc(pc))
+    ..state = 'live'
+    ..loaded = true
+    ..sessions = [
+      {'id': 's2', 'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'}, 'title': x('إصلاح سلة المشتريات'), 'location': {'directory': 'C:/projects/shop'}},
+    ];
+  h.thread('s2').loaded = true;
+  return h;
+}
+
+/// The thread's reply, finished: the last edit landed, the tests pass, the answer is written.
+void _finish(Hub h) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final s = h.thread('s2')..running = false;
+  final m = s.msgs.last..live = false;
+  m.d['time'] = {...asMap(m.d['time']), 'completed': now - 4000};
+  final last = m.parts.last;
+  last['time'] = {'created': now - 176000};
+  last['state'] = {'status': 'completed', 'input': {'path': 'src/cart/checkout.ts'}, 'metadata': {'path': 'src/cart/checkout.ts', 'diff': '@@ -20,4 +20,3 @@\n const items = cart.items;\n-const due = applyCoupon(total(items, code), code);\n+const due = total(items, code);\n'}};
+  m.parts.addAll([
+    {'type': 'tool', 'id': 't7', 'name': 'shell', 'time': {'created': now - 150000}, 'state': {'status': 'completed', 'input': {'command': 'npm test -- cart'}, 'metadata': {'exit_code': 0, 'duration_ms': 3100}, 'content': [{'type': 'text', 'text': 'PASS test/cart.test.ts\nTests: 12 passed'}]}},
+    {'type': 'text', 'ordinal': 2, 'text': x('صلّحتها: الكوبون كان بيتطبق في مكانين. دلوقتي بيتطبق مرة واحدة، والاختبارات كلها نجحت.')},
+  ]);
+}
+
 Future<void> shot(WidgetTester tester, String name, Widget Function() screen, {double height = 844, bool pushed = false, bool ltr = false, Future<void> Function()? then}) async {
   debugDisableShadows = false;
   for (final mode in ['dark', 'light']) {
@@ -180,15 +262,17 @@ void seed() {
         'type': 'assistant',
         'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'},
         'time': {'created': now - 250000},
+        'tokens': {'input': 48200, 'output': 3100, 'cache': {'read': 121000}},
         'content': <J>[
-          {'type': 'reasoning', 'id': 'r1', 'took': 4200, 'text': x('الخصم بيتطبق مرتين، يبقى غالباً فيه مكانين بينادوا نفس الدالة.')},
+          {'type': 'reasoning', 'id': 'r1', 'took': 4200, 'time': {'created': now - 252000}, 'text': x('الخصم بيتطبق مرتين، يبقى غالباً فيه مكانين بينادوا نفس الدالة.')},
           {'type': 'text', 'ordinal': 0, 'text': x('هقرا كود السلة الأول وأشوف الخصم بيتحسب فين.')},
-          {'type': 'tool', 'id': 't1', 'name': 'read', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'title': 'src/cart/total.ts'}},
-          {'type': 'tool', 'id': 't2', 'name': 'grep', 'state': {'status': 'completed', 'input': {'pattern': 'applyCoupon'}, 'title': 'applyCoupon'}},
+          {'type': 'tool', 'id': 't1', 'name': 'read', 'time': {'created': now - 246000}, 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'title': 'src/cart/total.ts', 'metadata': {'duration_ms': 140, 'total_lines': 48}, 'content': [{'type': 'text', 'text': 'import { applyCoupon } from "./coupon";\n\nexport function total(items: Item[], code?: string) {\n  const sub = sum(items);\n  const once = applyCoupon(sub, code);\n  return applyCoupon(once, code);\n}'}]}},
+          {'type': 'tool', 'id': 't2', 'name': 'grep', 'time': {'created': now - 241000}, 'state': {'status': 'completed', 'input': {'pattern': 'applyCoupon'}, 'title': 'applyCoupon', 'metadata': {'duration_ms': 310}, 'content': [{'type': 'text', 'text': 'src/cart/total.ts:5:  const once = applyCoupon(sub, code);\nsrc/cart/total.ts:6:  return applyCoupon(once, code);\nsrc/cart/checkout.ts:22:  const due = applyCoupon(total(items, code), code);'}]}},
+          {'type': 'tool', 'id': 't6', 'name': 'websearch', 'time': {'created': now - 236000}, 'state': {'status': 'completed', 'input': {'query': 'stacking discount codes rounding'}, 'metadata': {'duration_ms': 1900}}},
           {'type': 'text', 'ordinal': 1, 'text': x('لقيتها: `applyCoupon` بتتنادى في `total.ts` وكمان في `checkout.ts`. هشيل النداء التاني.')},
-          {'type': 'tool', 'id': 't4', 'name': 'shell', 'state': {'status': 'error', 'input': {'command': 'npm test -- cart'}, 'error': 'exit 1', 'metadata': {'exit_code': 1, 'duration_ms': 3400}, 'content': [{'type': 'text', 'text': 'FAIL test/cart.test.ts\n  coupon is applied once\n  Expected: 90  Received: 81\nTests: 1 failed, 11 passed'}]}},
-          {'type': 'tool', 'id': 't5', 'name': 'edit', 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'metadata': {'path': 'src/cart/total.ts', 'diff': '@@ -10,4 +10,3 @@\n const sub = sum(items);\n-const once = applyCoupon(sub, code);\n-return applyCoupon(once, code);\n+return applyCoupon(sub, code);\n'}}},
-          {'type': 'tool', 'id': 't3', 'name': 'edit', 'state': {'status': 'running', 'input': {'path': 'src/cart/checkout.ts'}, 'title': 'src/cart/checkout.ts'}},
+          {'type': 'tool', 'id': 't4', 'name': 'shell', 'time': {'created': now - 221000}, 'state': {'status': 'error', 'input': {'command': 'npm test -- cart'}, 'error': 'exit 1', 'metadata': {'exit_code': 1, 'duration_ms': 3400}, 'content': [{'type': 'text', 'text': 'FAIL test/cart.test.ts\n  coupon is applied once\n  Expected: 90  Received: 81\nTests: 1 failed, 11 passed'}]}},
+          {'type': 'tool', 'id': 't5', 'name': 'edit', 'time': {'created': now - 198000}, 'state': {'status': 'completed', 'input': {'path': 'src/cart/total.ts'}, 'metadata': {'path': 'src/cart/total.ts', 'diff': '@@ -10,4 +10,3 @@\n const sub = sum(items);\n-const once = applyCoupon(sub, code);\n-return applyCoupon(once, code);\n+return applyCoupon(sub, code);\n'}}},
+          {'type': 'tool', 'id': 't3', 'name': 'edit', 'time': {'created': now - 12000}, 'state': {'status': 'running', 'input': {'path': 'src/cart/checkout.ts'}, 'title': 'src/cart/checkout.ts'}},
         ],
       })..live = true,
     ];
@@ -760,25 +844,112 @@ void main() {
     await shot(tester, 'thread', () => ThreadScreen(Hubs.i.all['pc1']!, 's2'), pushed: true);
   });
 
-  // the reply ended: every step a closed card, the files it changed under the answer
+  // the reply ended: its work folds under "Worked for", the answer and the files it changed stay out
   testWidgets('thread-done', (tester) async {
+    seed();
+    final h = Hubs.i.all['pc1']!;
+    _finish(h);
+    await shot(tester, 'thread-done', () => ThreadScreen(h, 's2'), pushed: true);
+  });
+
+  // a tap on the bar brings the log back; a tap on a line opens what that step did
+  testWidgets('thread-open', (tester) async {
+    seed();
+    final h = Hubs.i.all['pc1']!;
+    _finish(h);
+    await shot(tester, 'thread-open', () => ThreadScreen(h, 's2'), pushed: true, height: 1500, then: () async {
+      await tester.tap(find.byWidgetPredicate((w) => '${w.runtimeType}' == '_WorkBar'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      await tester.tap(find.textContaining('npm test').first);
+      await tester.tap(find.text('applyCoupon').first);
+    });
+  });
+
+  // the rewind key under your message: the chat, the files, or both
+  testWidgets('thread-rewind', (tester) async {
+    seed();
+    final h = Hubs.i.all['pc1']!;
+    _finish(h);
+    await shot(tester, 'thread-rewind', () => ThreadScreen(h, 's2'), pushed: true, then: () async {
+      await tester.tap(find.byIcon(LucideIcons.undo2).first);
+    });
+  });
+
+  // the two pages the Windows app has: what the model is told, and what it has in front of it
+  testWidgets('thread-prompt', (tester) async {
+    seed();
+    final h = _moreHub();
+    await shot(tester, 'thread-prompt', () => PromptPage(h.thread('s2')), pushed: true, then: () async {
+      await tester.tap(find.text(t('The prompt, exactly as sent')));
+    });
+  });
+
+  testWidgets('thread-context', (tester) async {
+    seed();
+    final h = _moreHub();
+    await shot(tester, 'thread-context', () => ContextPage(h.thread('s2')), pushed: true, then: () async {
+      await tester.tap(find.byIcon(LucideIcons.trash2).at(1));
+    });
+  });
+
+  // A thread the real engine made (AFH_REAL points at its saved JSON), shown as loaded from history and as it
+  // arrives live, event by event: both must give the same steps.
+  testWidgets('thread-real', skip: Platform.environment['AFH_REAL'] == null, (tester) async {
+    seed();
+    final real = asMap(jsonDecode(File(Platform.environment['AFH_REAL']!).readAsStringSync()));
+    final session = asMap(real['session']);
+    final sid = '${session['id']}';
+    final pc = Computer('pc1', x('لابتوب الشغل'), true, DateTime.now(), '1.82.1');
+    Hub hub() => Hub(pc, pc: _RealPc(pc, session, asList(real['messages'])))
+      ..state = 'live'
+      ..loaded = true
+      ..sessions = [session];
+    // from history
+    final a = hub();
+    a.thread(sid)
+      ..loaded = true
+      ..msgs = [for (final m in asList(real['messages'])) TMsg(m)];
+    // live: every event the engine published, in order
+    final b = hub();
+    final live = b.thread(sid)..loaded = true;
+    for (final ev in asList(real['events'])) {
+      if ('${ev['type']}' == 'session.usage.updated' || '${ev['type']}' == 'session.inbox.delivered') continue; // these only fetch
+      live.on('${ev['type']}', asMap(ev['data']));
+    }
+    List<String> steps(ThreadStore s) => [
+      for (final m in s.msgs)
+        if (m.type == 'assistant')
+          for (final x in m.parts)
+            if (x['type'] == 'tool') '${x['name']}:${asMap(x['state'])['status']}:${describeStep(x, root: s.dir).target}',
+    ];
+    expect(steps(live), steps(a.thread(sid)));
+    expect(steps(live), hasLength(11));
+    expect(live.running, isFalse);
+    for (final (name, h) in [('thread-real', a), ('thread-real-live', b)]) {
+      await shot(tester, name, () => ThreadScreen(h, sid), pushed: true, ltr: true, height: 3600, then: () async {
+        await tester.tap(find.byWidgetPredicate((w) => '${w.runtimeType}' == '_WorkBar'));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        final rows = find.byWidgetPredicate((w) => '${w.runtimeType}' == '_LogRow');
+        for (var i = 0; i < rows.evaluate().length; i++) {
+          await tester.tap(find.descendant(of: rows.at(i), matching: find.byType(StepIcon)), warnIfMissed: false);
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+      });
+    }
+  });
+
+  // the run failed: what happened in plain words, and the two ways on
+  testWidgets('thread-error', (tester) async {
     seed();
     final h = Hubs.i.all['pc1']!;
     final s = h.thread('s2')..running = false;
     s.msgs.last.live = false;
-    s.msgs.last.parts.add({'type': 'text', 'ordinal': 2, 'text': x('صلّحتها: الكوبون كان بيتطبق في مكانين. دلوقتي بيتطبق مرة واحدة، والاختبارات كلها نجحت.')});
-    await shot(tester, 'thread-done', () => ThreadScreen(h, 's2'), pushed: true);
-  });
-
-  // a tap opens a card: the command with its folder, what it printed, how it ended
-  testWidgets('thread-open', (tester) async {
-    seed();
-    final h = Hubs.i.all['pc1']!;
-    h.thread('s2').running = false;
-    await shot(tester, 'thread-open', () => ThreadScreen(h, 's2'), pushed: true, then: () async {
-      await tester.tap(find.text('npm test -- cart'));
-      await tester.tap(find.text('src/cart/total.ts').at(1));
-    });
+    s.runError = '429 Too Many Requests: rate limit reached for gpt-5.6-sol';
+    await shot(tester, 'thread-error', () => ThreadScreen(h, 's2'), pushed: true);
   });
 
   // a permission waits in the conversation, under the step it is about

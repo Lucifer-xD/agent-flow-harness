@@ -2,6 +2,16 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 3.6.0 (2026-12-15) The thread as a log, with what the Windows app has
+
+- **Worked for.** A finished reply folds its work under one bar, like the Windows app: "Worked for 4m 16s", how many steps, what they added up to (edited 2 files, ran 2 commands, 1 failed) and a thin line with one mark per step. A tap opens the work again. While it runs, the bar counts the time and says what it is doing right now.
+- **A log, not a stack of cards.** Every step is one line: the minute it happened, the icon of the file or the program (Python, npm, Git and many more), what it did and how it went. A tap opens it in place: a read shows the lines it read, a search its matches file by file, a command its folder, output and exit code, an edit its changes.
+- **Rewind.** Under each of your messages there is a rewind key: the chat and the files, the chat only, or the files only. It is done at once, and your message goes back into the box to edit and send again.
+- **Fork from a reply.** Fork under a reply now starts the new thread from that reply, not from the end. The line beside it says what the reply took: time, steps, tokens and cost.
+- **Errors in plain words.** A failed run says what happened and what usually fixes it, with Try again and Change model. A retry, a run you stopped and the summing up of older messages now show in the conversation too.
+- **Context and prompt.** Two new pages in the thread's menu: what the model has in front of it right now, where you can reword or remove messages, and what it is told before your first word.
+- **The plan is yours too.** Tap a step of the plan to mark it, reword it or remove it, or add one. The model is told on its next step.
+
 ## Phone app 3.5.0 (2026-12-15) A new thread screen
 
 - **Every step on its own card.** A reply no longer folds its work into one line like "Ran 4 commands". Each step has its own card, the way the Windows app lists them: what kind of step it is (a command, an edit, a read, a search, a thought) and what it worked on.

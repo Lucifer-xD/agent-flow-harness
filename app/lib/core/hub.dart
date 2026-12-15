@@ -461,9 +461,10 @@ class ThreadStore extends ChangeNotifier {
   J? goal;
   List<J>? diff; // null: not read yet
   J? usage;
+  J? compacting; // {done, total}: older messages are being summed up right now
   DateTime? startedAt;
   final List<(String, List<Att2>)> sending = []; // on their way to the computer
-  Timer? _soon, _redraw, _diffSoon;
+  Timer? _soon, _redraw, _diffSoon, _usageSoon;
   final Set<TMsg> _dirty = {};
   bool _dead = false;
 
@@ -485,6 +486,7 @@ class ThreadStore extends ChangeNotifier {
     _soon?.cancel();
     _redraw?.cancel();
     _diffSoon?.cancel();
+    _usageSoon?.cancel();
     super.dispose();
   }
 
@@ -553,6 +555,19 @@ class ThreadStore extends ChangeNotifier {
     });
   }
 
+  void _usageLater() {
+    _usageSoon ??= Timer(const Duration(milliseconds: 1500), () async {
+      _usageSoon = null;
+      try {
+        final got = await pc.get('/api/sessions/$sid/usage');
+        if (got is Map && !_dead) {
+          usage = asMap(got);
+          notifyListeners();
+        }
+      } catch (_) {}
+    });
+  }
+
   /// Text arrives in many small pieces: redraw the message at most ~30 times a second.
   void _touch(TMsg m) {
     _dirty.add(m);
@@ -586,7 +601,8 @@ class ThreadStore extends ChangeNotifier {
     for (final p in c) {
       if (p['type'] == type && p['ordinal'] == ordinal) return p;
     }
-    final p = <String, dynamic>{'type': type, 'ordinal': ordinal, 'text': '', 'live': true, 'since': DateTime.now().millisecondsSinceEpoch};
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final p = <String, dynamic>{'type': type, 'ordinal': ordinal, 'text': '', 'live': true, 'since': now, 'time': {'created': now}};
     c.add(p);
     return p;
   }
@@ -601,6 +617,7 @@ class ThreadStore extends ChangeNotifier {
       'id': id,
       'name': name ?? '',
       'state': <String, dynamic>{'status': 'pending', 'input': <String, dynamic>{}},
+      'time': {'created': DateTime.now().millisecondsSinceEpoch},
     };
     c.add(p);
     return p;
@@ -621,6 +638,7 @@ class ThreadStore extends ChangeNotifier {
         running = false;
         paused = false;
         startedAt = null;
+        compacting = null;
         if (t.endsWith('failed')) runError = '${asMap(d['error'])['message'] ?? 'The run failed'}';
         for (final m in msgs) {
           if (m.live) {
@@ -643,12 +661,56 @@ class ThreadStore extends ChangeNotifier {
               'text': p['text'],
               'files': p['files'],
               'vault': ?p['vault'],
+              'command': ?p['command'],
+              'steer': asMap(d['item'])['steer'] == true,
               'waiting': running,
               'time': {'created': DateTime.now().millisecondsSinceEpoch},
             }),
           );
         }
-      case 'session.inbox.delivered' || 'session.notice' || 'session.compaction.ended' || 'session.updated' || 'session.revert.committed' || 'session.revert.cleared':
+      case 'session.inbox.read': // the model has started a step that includes these notes
+        for (final id in (d['inboxIDs'] as List? ?? const [])) {
+          final m = msgs.where((m) => m.id == '$id').firstOrNull;
+          if (m != null) {
+            m.d['read'] = true;
+            m.ping();
+          }
+        }
+      case 'session.compaction.started':
+        compacting = {'done': 0, 'total': 0};
+      case 'session.compaction.progress':
+        compacting = {'done': d['done'] ?? 0, 'total': d['total'] ?? 0};
+      case 'session.compaction.ended':
+        compacting = null;
+        notifyListeners();
+        _loadSoon();
+        return;
+      case 'session.usage.updated':
+        _usageLater();
+        return;
+      case 'session.retry.scheduled': // the note belongs to the reply being tried again, so it stays there
+        if (aid == null) return;
+        final m = _asst(aid);
+        m.d['retries'] = [
+          for (final r in asList(m.d['retries'])) if (r['attempt'] != d['attempt']) r,
+          {'attempt': d['attempt'], 'error': d['error']},
+        ];
+        m.d['retrying'] = true;
+        m.d['content'] = <J>[];
+        _touch(m);
+        return;
+      case 'session.step.ended':
+        final m = _asst(aid);
+        m.d['retrying'] = false;
+        if (d['tokens'] != null) m.d['tokens'] = d['tokens'];
+        if (d['cost'] != null) m.d['cost'] = d['cost'];
+        m.d['time'] = {...asMap(m.d['time']), 'completed': DateTime.now().millisecondsSinceEpoch};
+        _touch(m);
+        return;
+      case 'session.served':
+        _asst(aid).d['served'] = {'slug': d['slug'], 'experience': d['experience']};
+        return;
+      case 'session.inbox.delivered' || 'session.notice' || 'session.updated' || 'session.revert.committed' || 'session.revert.cleared':
         _loadSoon();
         return;
       case 'session.renamed':
@@ -663,12 +725,16 @@ class ThreadStore extends ChangeNotifier {
         _asst(aid, d).live = true;
       case 'session.step.failed':
         final err = asMap(d['error']);
-        if (!RegExp('interrupt|abort|cancel', caseSensitive: false).hasMatch('${err['type'] ?? ''} ${err['message'] ?? ''}')) {
-          _touch(_asst(aid)..d['error'] = err['message']);
+        final m = _asst(aid)..d['retrying'] = false;
+        if (RegExp('interrupt|abort|cancel', caseSensitive: false).hasMatch('${err['type'] ?? ''} ${err['message'] ?? ''}')) {
+          m.d['stopped'] = true;
+        } else {
+          m.d['error'] = err['message'];
         }
+        _touch(m);
         return;
       case 'session.text.started' || 'session.reasoning.started':
-        final m = _asst(aid);
+        final m = _asst(aid)..d['retrying'] = false;
         _part(m, t.contains('reasoning') ? 'reasoning' : 'text', d['ordinal']);
         _touch(m);
         return;
@@ -684,6 +750,7 @@ class ThreadStore extends ChangeNotifier {
         if (d['text'] != null) p['text'] = d['text'];
         p['live'] = false;
         p['took'] = DateTime.now().millisecondsSinceEpoch - ((p['since'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch);
+        p['time'] = {...asMap(p['time']), 'completed': DateTime.now().millisecondsSinceEpoch};
         _touch(m);
         return;
       case 'session.tool.input.started':

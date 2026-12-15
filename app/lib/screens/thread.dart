@@ -20,6 +20,8 @@ import 'chat.dart' show ConvoBar;
 import 'files.dart';
 import 'pick.dart';
 import 'rafiq.dart';
+import 'steps.dart';
+import 'thread_more.dart';
 import 'turn.dart';
 import 'vault_sheet.dart';
 import 'work.dart';
@@ -84,7 +86,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final _scroll = ScrollController();
   final _text = TextEditingController();
   List<J>? _commands;
-  String? _revert; // a rewind waiting for "Keep"
   String? _prev;
 
   String get _key => '${h.computer.id}/${widget.sid}';
@@ -208,27 +209,54 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (mounted) unawaited(Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ThreadScreen(h, '${n['id']}'))));
   });
 
+  /// Going back from one of your messages: the chat, the files changed since, or both. It is kept at once, and
+  /// the message you undid goes back into the box, ready to edit and send again.
   Future<void> _rewind(TMsg m, {bool files = true, bool chat = true}) => _try(() async {
     if (s.running) {
       await h.stop(s.sid);
       await Future<void>.delayed(const Duration(milliseconds: 700));
     }
-    await h.pc.post('/api/sessions/${s.sid}/revert', {'messageId': m.id, 'files': files, 'messages': chat});
+    final staged = asMap(await h.pc.post('/api/sessions/${s.sid}/revert', {'messageId': m.id, 'files': files, 'messages': chat}));
+    if (!chat && ((staged['files'] as List?)?.length ?? 0) == 0) {
+      // nothing was changed on disk after that message: there is nothing to put back
+      try {
+        await h.pc.post('/api/sessions/${s.sid}/revert/clear');
+      } catch (_) {}
+      if (mounted) toast(context, t('No file was changed after that message'));
+      return;
+    }
+    await h.pc.post('/api/sessions/${s.sid}/revert/commit');
     await s.load();
-    setState(() {
-      _revert = chat && files ? t('Rewound the chat and the files') : (chat ? t('Rewound the chat') : t('Put the files back'));
-      if (chat && _text.text.isEmpty) _text.text = '${m.d['text'] ?? ''}';
-    });
+    if (!mounted) return;
+    if (chat && '${m.d['text'] ?? ''}'.isNotEmpty && asMap(m.d['command']).isEmpty) setState(() => _text.text = '${m.d['text']}');
+    toast(context, chat && files ? t('Rewound the chat and the files') : (chat ? t('Rewound the chat') : t('Put the files back')));
   });
+
+  List<Act> _rewinds(TMsg m) => [
+    Act(t('Rewind chat and files'), LucideIcons.undo2, () => _rewind(m), sub: t('Back to just before this message')),
+    Act(t('Rewind the chat only'), LucideIcons.messageSquareOff, () => _rewind(m, files: false), sub: t('Your files stay as they are')),
+    Act(t('Undo file changes only'), LucideIcons.fileX, () => _rewind(m, chat: false), sub: t('The chat stays as it is')),
+  ];
+
+  /// The rewind key under one of your messages.
+  Future<void> _rewindMenu(TMsg m) => actions(context, title: t('Rewind or undo from here'), _rewinds(m));
+
+  /// A new thread with everything up to the end of this reply.
+  Future<void> _forkAfter(List<TMsg> turn) {
+    final at = s.msgs.indexOf(turn.last);
+    final next = at < 0 ? null : s.msgs.skip(at + 1).where((m) => m.type == 'user').firstOrNull;
+    return _fork(next?.id);
+  }
+
+  /// The run failed or stalled: tell it to pick up where it left off.
+  Future<void> _retry() => _send('Continue — the previous attempt failed. Pick up where you left off.', []);
 
   Future<void> _menuMine(TMsg m) => actions(context, [
     Act(t('Copy'), LucideIcons.copy, () => copyText(context, '${m.d['text'] ?? ''}')),
     Act(t('Select text'), LucideIcons.textSelect, () => selectSheet(context, '${m.d['text'] ?? ''}')),
     Act(t('Fork from here'), LucideIcons.gitBranch, () => _fork(m.id), sub: t('A new thread with everything before this message')),
     null,
-    Act(t('Rewind chat and files'), LucideIcons.undo2, () => _rewind(m), sub: t('Back to just before this message')),
-    Act(t('Rewind the chat only'), LucideIcons.messageSquareOff, () => _rewind(m, files: false), sub: t('Your files stay as they are')),
-    Act(t('Undo file changes only'), LucideIcons.fileX, () => _rewind(m, chat: false), sub: t('The chat stays as it is')),
+    ..._rewinds(m),
   ]);
 
   Future<void> _goal() async {
@@ -246,6 +274,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Future<void> _menu() => actions(context, title: s.title, [
     Act(t('Plan and progress'), LucideIcons.listChecks, () => _go(1), sub: s.todos.isEmpty ? null : t('{} of {} done', s.todos.where((x) => x['status'] == 'completed').length, s.todos.length)),
     Act(t('Changes'), LucideIcons.fileDiff, () => _go(2), sub: (s.diff?.length ?? 0) == 0 ? null : t('{} files changed', s.diff!.length)),
+    Act(t('Context'), LucideIcons.layers, () => go(context, ContextPage(s)), sub: t('What the model sees now. Reword or remove messages')),
+    Act(t('What the model is told'), LucideIcons.scrollText, () => go(context, PromptPage(s)), sub: t('The prompt, your rules and the project\'s memory')),
     null,
     Act(t('Rename'), LucideIcons.pencil, _rename),
     Act(t('Model'), LucideIcons.cpu, _model, sub: h.modelName(s.session['model'])),
@@ -291,7 +321,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
   (Color, String) _status(Pal p) => switch (h.state) {
     'offline' => (p.text3, t('{} is offline', h.computer.name)),
     'reconnecting' || 'connecting' => (p.warn, t('Connecting to {}', h.computer.name)),
-    _ when s.running && s.startedAt != null => (p.accent, t('Working · {}', took(DateTime.now().difference(s.startedAt!).inMilliseconds.clamp(1000, 1 << 40)))),
     _ => (s.running ? p.accent : p.good, '${h.computer.name} · ${baseName(s.dir)}'),
   };
 
@@ -331,9 +360,24 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           }
                           final (mine, turn) = items[i];
                           if (mine == null) {
-                            return Turn(s, turn, key: ValueKey(turn.first.id), last: i == items.length - 1, onFork: () => _fork(), onChanges: () => _go(2));
+                            // what it answers (your message, or a note that set it going): the log counts its minutes from there
+                            final asked = i > 0 ? items[i - 1].$1 : null;
+                            return Turn(
+                              s,
+                              turn,
+                              key: ValueKey(turn.first.id),
+                              last: i == items.length - 1,
+                              since: (asMap(asked?.d['time'])['created'] as num?)?.toInt(),
+                              onFork: () => _forkAfter(turn),
+                              onChanges: () => _go(2),
+                              onRetry: _retry,
+                              onModel: _model,
+                            );
                           }
-                          return ListenableBuilder(listenable: mine, builder: (c, _) => OtherMsg(s, mine, onLong: () => _menuMine(mine)));
+                          return ListenableBuilder(
+                            listenable: mine,
+                            builder: (c, _) => OtherMsg(s, mine, onLong: () => _menuMine(mine), onRewind: mine.type == 'user' && mine.d['waiting'] != true ? () => _rewindMenu(mine) : null, onContinue: _retry),
+                          );
                         },
                         tail: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -360,10 +404,18 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                   onTap: () => _move(to: '${moved['computer']}', name: '${moved['name']}'),
                                 ),
                               ),
+                            if (s.compacting case final c?)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 0),
+                                child: QuietLine(
+                                  ((c['total'] as num?) ?? 0) > 1 ? t('Summing up earlier messages… {} of {}', c['done'] ?? 0, c['total']) : t('Summing up earlier messages…'),
+                                  live: true,
+                                ),
+                              ),
                             if (s.runError != null && !s.running)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 0),
-                                child: Note(s.runError!, icon: LucideIcons.circleAlert, color: p.bad, action: t('Try again'), onTap: () => _send(t('Continue.'), [])),
+                                child: ErrorCard(s.runError!, model: h.modelName(s.session['model']), onRetry: _retry, onModel: _model),
                               ),
                           ],
                         ),
@@ -372,9 +424,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   left: 0,
                   right: 0,
                   top: 0,
-                  child: _Tick(
-                    on: s.running,
-                    builder: (_) => ConvoBar(
+                  child: ConvoBar(
                     title: s.title,
                     sub: _status(p).$2,
                     subLead: s.running && h.state == 'live' ? const Busy(size: 8) : Dot(_status(p).$1, size: 6),
@@ -382,7 +432,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     actions: [
                       Ic(LucideIcons.ellipsis, tip: t('More'), onTap: _menu),
                     ],
-                  ),
                   ),
                 ),
                 PositionedDirectional(end: gutter, bottom: 10, child: ToEnd(_scroll, live: s.running)),
@@ -394,30 +443,22 @@ class _ThreadScreenState extends State<ThreadScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_revert != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(14, 7, 7, 7),
-                      decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(18)),
-                      child: Row(
-                        children: [
-                          Icon(LucideIcons.undo2, size: 16, color: p.text2),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text(_revert!, style: T.sub.copyWith(color: p.text))),
-                          Btn(t('Put it back'), kind: Kind.ghost, small: true, wide: false, onTap: () => _try(() async {
-                            await h.pc.post('/api/sessions/${s.sid}/revert/clear');
-                            setState(() => _revert = null);
-                            await s.load();
-                          })),
-                          Btn(t('Keep'), small: true, wide: false, onTap: () => _try(() async {
-                            await h.pc.post('/api/sessions/${s.sid}/revert/commit');
-                            setState(() => _revert = null);
-                            await s.load();
-                          })),
-                        ],
-                      ),
-                    ),
+                // scrolled up to read something earlier: a strip still says what it is doing now
+                if (s.running)
+                  ListenableBuilder(
+                    listenable: _scroll,
+                    builder: (c, _) {
+                      final away = _scroll.hasClients && _scroll.offset > 320;
+                      return Fold(
+                        open: away,
+                        child: !away
+                            ? const SizedBox(width: double.infinity)
+                            : Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: _Now(s, waits: asks.isNotEmpty, onTap: () => _scroll.animateTo(0, duration: slow, curve: Curves.easeOutQuint)),
+                              ),
+                      );
+                    },
                   ),
                 Composer(
                   controller: _text,
@@ -462,46 +503,83 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 }
 
-/// Redraws every second while [on]: the header's "Working · 1m 4s".
-class _Tick extends StatefulWidget {
-  const _Tick({required this.on, required this.builder});
-  final bool on;
-  final WidgetBuilder builder;
+/// A thin strip over the box while it works: what it is doing right now and for how long, wherever you have
+/// scrolled to. A tap goes to the end of the conversation.
+class _Now extends StatefulWidget {
+  const _Now(this.s, {required this.waits, required this.onTap});
+  final ThreadStore s;
+  final bool waits;
+  final VoidCallback onTap;
   @override
-  State<_Tick> createState() => _TickState();
+  State<_Now> createState() => _NowState();
 }
 
-class _TickState extends State<_Tick> {
-  Timer? _t;
-
-  void _set() {
-    if (widget.on && _t == null) _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
-    if (!widget.on) {
-      _t?.cancel();
-      _t = null;
-    }
-  }
+class _NowState extends State<_Now> {
+  late final Timer _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
 
   @override
   void initState() {
     super.initState();
-    _set();
-  }
-
-  @override
-  void didUpdateWidget(_Tick old) {
-    super.didUpdateWidget(old);
-    _set();
+    _t.isActive;
   }
 
   @override
   void dispose() {
-    _t?.cancel();
+    _t.cancel();
     super.dispose();
   }
 
+  /// What it is doing, from the newest thing in the reply being written.
+  String _doing() {
+    final s = widget.s;
+    if (widget.waits) return t('Waiting for you');
+    if (s.paused) return t('Paused');
+    final m = s.msgs.lastOrNull;
+    if (m == null || m.type != 'assistant') return t('Starting');
+    for (final x in m.parts.reversed) {
+      if (x['type'] == 'tool' && stepRunning(x)) {
+        final i = describeStep(x, root: s.dir);
+        return '${i.now} ${i.target.split('\n').first}'.trim();
+      }
+      if (x['type'] == 'reasoning' && x['live'] == true) return t('Thinking');
+      if (x['type'] == 'text' && x['live'] == true) return t('Writing the answer');
+      break;
+    }
+    return t('Working');
+  }
+
   @override
-  Widget build(BuildContext context) => widget.builder(context);
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final s = widget.s;
+    final ms = s.startedAt == null ? 0 : DateTime.now().difference(s.startedAt!).inMilliseconds;
+    final doing = _doing();
+    return Press(
+      onTap: widget.onTap,
+      scale: .985,
+      child: Container(
+        height: 38,
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 0),
+        decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(19)),
+        child: Row(
+          children: [
+            widget.waits ? Icon(LucideIcons.hand, size: 14, color: p.warn) : (s.paused ? Icon(LucideIcons.pause, size: 14, color: p.text2) : const Busy(size: 9)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Swap(
+                align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                child: widget.waits || s.paused
+                    ? Text(doing, key: ValueKey(doing), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w600))
+                    : Shine(doing, key: ValueKey(doing), style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (ms > 0) Text(stepClock(ms), textDirection: TextDirection.ltr, style: T.code.copyWith(color: p.text3, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// The plan or the changes of a thread, on a page of their own.

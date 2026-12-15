@@ -260,13 +260,14 @@ List<InlineSpan> vaultSpans(BuildContext context, String text) {
 }
 
 class Mine extends StatelessWidget {
-  const Mine(this.text, {super.key, this.shots = const [], this.onLong, this.waiting = false, this.note, this.pad});
+  const Mine(this.text, {super.key, this.shots = const [], this.onLong, this.waiting = false, this.note, this.pad, this.foot});
   final String text;
   final EdgeInsetsGeometry? pad;
   final List<Shot> shots;
   final VoidCallback? onLong;
   final bool waiting;
   final String? note;
+  final Widget? foot; // under the message: when it was sent, and what you can do with it
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +316,7 @@ class Mine extends StatelessWidget {
               padding: const EdgeInsets.only(top: 6, right: 4, left: 4),
               child: Text(note!, style: T.tiny.copyWith(color: p.text3)),
             ),
+          ?foot,
         ],
       ),
     );
