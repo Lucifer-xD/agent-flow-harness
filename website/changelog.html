@@ -69,12 +69,44 @@
           </div>
         </article>
 
+        <article class="cl-rel" id="v1.82.1">
+          <header class="cl-side"><h2><a href="#v1.82.1">1.82.1</a></h2><time datetime="2026-12-14">Dec 14, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">A sent task never shows working when nobody knows</p>
+            <ul>
+              <li><b>The true state, always.</b> When Rafiq sent a task to one of your computers and that computer went to sleep, his plate kept saying the task was running for days, even after it had finished. Now he follows sent tasks again after every restart, for up to a week, and picks up the result the moment that computer is back.</li>
+              <li><b>Waiting, not working.</b> When a computer stops answering, the plate, the task list and the task page say "Waiting for" that computer, with the time it went quiet, instead of a timer that keeps counting.</li>
+              <li><b>Old news is told, not acted on.</b> A result that arrives more than a day late is shown in the chat without waking Rafiq to work on it by himself.</li>
+              <li><b>Nothing left hanging.</b> A task with no word for a week is closed and says why, so nothing stays "working" forever.</li>
+            </ul>
+          </div>
+        </article>
+
         <article class="cl-rel" id="vPhone-app-3.4.1">
           <header class="cl-side"><h2><a href="#vPhone-app-3.4.1">Phone app 3.4.1</a></h2><time datetime="2026-12-14">Dec 14, 2026</time></header>
           <div class="cl-body">
             <p class="title">A sent task never shows working when nobody knows</p>
             <ul>
               <li>Rafiq's plate and the task page say "Waiting for" the computer that went quiet, with the time it did, instead of a running timer.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.82.0">
+          <header class="cl-side"><h2><a href="#v1.82.0">1.82.0</a></h2><time datetime="2026-12-14">Dec 14, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Rafiq on his own</p>
+            <ul>
+              <li><b>His own time.</b> When the chat is quiet, Rafiq looks around on his own: what is coming up, what changed in your world, what he could finish for you. He comes back with one thing, already done where it is safe (a draft, a search, a picture, code in a new branch), or says nothing at all.</li>
+              <li><b>Do it, then tell.</b> What is safe and can be undone he does first and brings back done. Sending, paying and deleting still follow your rules.</li>
+              <li><b>He watches what is yours.</b> Tell him your sites and GitHub repositories: every 10 minutes he checks them, and a site that is down or a run that failed wakes him to find out why and fix what he safely can.</li>
+              <li><b>Dates become reminders.</b> A birthday, an anniversary or a deadline you mention turns into a routine, and birthdays now come back every year.</li>
+              <li><b>News from your computers.</b> A long thread on one of your computers that finished, failed, or has waited ten minutes for your yes reaches Rafiq, who tells you and offers the next step.</li>
+              <li><b>He learns when to talk.</b> A new dial sets how much he does on his own: Calm, Normal, High (the default) or Max. What you let pass, he brings less often.</li>
+              <li><b>A night review.</b> At the end of the day he writes down what he learned and plans what to offer tomorrow; the plan reaches his morning brief.</li>
+              <li><b>He calls when it can't wait.</b> For something urgent he rings: a card with Answer and Decline on your windows, your phones and Telegram, twice a day at most, never in quiet hours unless it is urgent.</li>
+              <li><b>Nothing left hanging.</b> When a conversation goes quiet with something still open, he follows up once.</li>
+              <li><b>Everywhere.</b> The new settings are on the Windows app, on the phone, and in the terminal app (<code>/own</code>).</li>
             </ul>
           </div>
         </article>
@@ -86,6 +118,16 @@
             <ul>
               <li><b>His call rings on the phone.</b> When Rafiq calls, a card drops in over whatever is open, with Answer and Decline; Answer opens the call.</li>
               <li><b>On his own, in his settings.</b> The new dial, the night review, what he watches and calls can be set from the phone.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="cl-rel" id="v1.81.2">
+          <header class="cl-side"><h2><a href="#v1.81.2">1.81.2</a></h2><time datetime="2026-12-13">Dec 13, 2026</time></header>
+          <div class="cl-body">
+            <p class="title">Rafiq answers after a restart on a server</p>
+            <ul>
+              <li><b>A restart no longer leaves your message unanswered.</b> On a server, restarting AFH (an update) while Rafiq was working on your Claude plan stopped Claude Code with it, then AFH said "Claude Code kept working" and ended with "Claude Code stopped (exit -1)", and your message never got a reply. Now AFH sees that Claude Code went down with it and picks the work up again on Claude Code's own conversation, so nothing it did is lost. On Windows Claude Code keeps running through a restart, as before.</li>
             </ul>
           </div>
         </article>
