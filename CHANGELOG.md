@@ -2,6 +2,18 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.83.0 (2026-12-15) Rafiq in the Claude app too
+
+- **His conversation in the Claude app.** When Rafiq works on your Claude plan, his Claude Code turns on Remote Control by itself, under his name, from his first turn. Open the Claude app or claude.ai/code and you find the same conversation there, live.
+- **It stays open.** Claude Code no longer closes after each reply of his. It waits in the background, so the conversation is always there in the Claude app, and his next message goes on in the same one.
+- **Write to him from there too.** What you type to him in the Claude app shows in his chat in AFH, as your message, with his answer under it.
+- **Only Rafiq.** Your other threads on the Claude plan are not shown in the Claude app and close when they are done, as before.
+- **Back after a restart.** When AFH starts, Rafiq's conversation opens again by itself, without waiting for your next message.
+
+## Phone app 3.6.1 (2026-12-15) Opening the work keeps your place
+
+- **No jump to the top.** A tap on "Worked for" or on a step opened it and sent the conversation flying back to its first message. Now it opens right where you tapped.
+
 ## Phone app 3.6.0 (2026-12-15) The thread as a log, with what the Windows app has
 
 - **Worked for.** A finished reply folds its work under one bar, like the Windows app: "Worked for 4m 16s", how many steps, what they added up to (edited 2 files, ran 2 commands, 1 failed) and a thin line with one mark per step. A tap opens the work again. While it runs, the bar counts the time and says what it is doing right now.

@@ -1069,6 +1069,14 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+def _said(obj: dict) -> str:
+    """The words of a user message to Claude Code (its text blocks), to know it again when it is said back."""
+    content = (obj.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content.strip()
+    return "\n".join(str(b.get("text") or "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text").strip()
+
+
 def kept_runs() -> list[tuple[Path, dict]]:
     out = []
     for d in sorted(runs_dir().iterdir()) if runs_dir().exists() else []:
@@ -1090,6 +1098,8 @@ def reattach_all(engine: Any) -> list[str]:
     for folder, info in kept_runs():
         sid = str(info.get("session") or "")
         session = engine.store.get_session(sid) if sid else None
+        if session and ((engine._afh(sid).get("claudeCode") or {}).get("standing") or {}).get("folder") == folder.name:
+            continue  # Rafiq's Claude Code standing between his turns: stand_rafiq watches it again
         if not session or sid in engine.runs:
             k = Kept(folder)
             if session is None:
@@ -1111,6 +1121,134 @@ def reattach_all(engine: Any) -> list[str]:
         run.task.add_done_callback(run.ended)
         back.append(sid)
     return back
+
+
+# ---- Rafiq's Claude Code stays open, in the Claude app too (Remote Control) ------------------------
+#
+# Only Rafiq's own conversation. His Claude Code turns Remote Control on (an SDK control request, `remote_control`), so the
+# user sees and talks to the same conversation from the Claude app, and it does not close when a reply is done: its
+# keeper holds it between his turns. AFH stops reading then ("standing"), and a small watcher wakes a run as soon as
+# Claude Code says anything again (the user wrote to it from the Claude app); that run shows it in Rafiq's chat.
+
+WATCH: dict[str, asyncio.Task] = {}  # thread id -> the watcher of its standing Claude Code
+
+
+def remote_name(engine: Any) -> str:
+    """The name the conversation has in the Claude app: Rafiq's own."""
+    try:
+        from .peers import profile
+
+        return str(profile().get("name") or "Rafiq")
+    except Exception:
+        return "Rafiq"
+
+
+def watch(engine: Any, sid: str, folder: Path, offset: int) -> None:
+    stop_watch(sid)
+    WATCH[sid] = asyncio.ensure_future(_watch(engine, sid, folder, offset))
+
+
+def stop_watch(sid: str) -> None:
+    t = WATCH.pop(sid, None)
+    if t and not t.done() and t is not asyncio.current_task():
+        t.cancel()
+
+
+WAKES = ("user", "assistant", "stream_event", "control_request")
+
+
+async def _watch(engine: Any, sid: str, folder: Path, offset: int) -> None:
+    k = Kept(folder, offset)
+    woke = False
+    try:
+        if not await k.connect() or k.file is not None:  # the keeper is gone: nothing stands any more
+            k.file and k.file.close()
+            forget_standing(engine, sid, kill=False)
+            return
+        async for line in k:
+            try:
+                obj = json.loads(line.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and (obj.get("type") in WAKES or (obj.get("type") == "system" and obj.get("subtype") in ("status", "compact_boundary"))):
+                woke = True
+                break
+        if not woke:  # Claude Code ended (closed from the Claude app, or it stopped)
+            forget_standing(engine, sid, kill=False)
+            return
+    except asyncio.CancelledError:
+        raise
+    except Exception as err:
+        log.info("claude code watcher: %s", err)
+        return
+    finally:
+        k.gone()
+        if WATCH.get(sid) is asyncio.current_task():
+            WATCH.pop(sid, None)
+    session = engine.store.get_session(sid)
+    if session and sid not in engine.runs:
+        run = engine.start_run(session)
+        run.woken = True  # set before its task first runs: it reads on from where the last run rested
+
+
+def forget_standing(engine: Any, sid: str, kill: bool = True) -> None:
+    """No Claude Code stands for this thread any more (closed in the Claude app, its model changed, AFH restarted
+    without it): the next run starts a new one, on the same conversation."""
+    stop_watch(sid)
+    try:
+        meta = dict(engine._afh(sid).get("claudeCode") or {})
+    except Exception:
+        return
+    st = meta.pop("standing", None)
+    if st is None:
+        return
+    engine._patch_afh(sid, claudeCode=meta)
+    folder = runs_dir() / str(st.get("folder") or "")
+    if st.get("folder") and folder.exists():
+        if kill:
+            Kept(folder).kill()
+        try:
+            (folder / "done").write_text("1", encoding="utf-8")
+        except OSError:
+            pass
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def stand_rafiq(engine: Any) -> str | None:
+    """When AFH starts: Rafiq on the Claude plan gets his Claude Code open again (in the Claude app too) without
+    waiting for his next message. A standing one that is still there is watched again; one left from a model he no
+    longer uses is closed."""
+    try:
+        from .peers import profile
+
+        sid = str(profile().get("thread") or "")
+    except Exception:
+        return None
+    session = engine.store.get_session(sid) if sid else None
+    if not session:
+        return None
+    meta = dict(engine._afh(sid).get("claudeCode") or {})
+    st = meta.get("standing") or {}
+    try:
+        provider = engine.resolve_model(engine.model_ref_for(session, engine.agent_for(session)))[0]
+        on_claude = is_claude_code(provider)
+    except Exception:
+        on_claude = False
+    if not on_claude:
+        forget_standing(engine, sid)
+        return None
+    if sid in engine.runs:
+        return None
+    folder = runs_dir() / str(st.get("folder") or "-")
+    if st and Kept(folder).alive():
+        watch(engine, sid, folder, int(st.get("offset") or 0))
+        return sid
+    forget_standing(engine, sid, kill=False)
+    if not meta.get("session"):
+        return None  # his first turn on Claude opens it
+    run = engine.start_run(session)
+    run.standup = True
+    return sid
 
 
 # ---- the provider: models, and plain completions for AFH's helpers -------------------------------
@@ -1340,6 +1478,14 @@ class ClaudeCodeRun(Run):
         self.answered: set[str] = set()
         self.own: list = []  # Rafiq's own AFH tools this run serves to Claude Code (own_tools)
         self.own_key: str | None = None
+        self.stands = False  # Rafiq's Claude Code: it stays open when every message is answered (Remote Control)
+        self.rested = False  # it did: AFH stopped reading, its keeper holds it
+        self.resting = asyncio.Event()
+        self.woken = False  # started because the standing Claude Code spoke again (the Claude app)
+        self.standup = False  # started only to open Rafiq's Claude Code when AFH starts, with nothing to send
+        self.sent: list[str] = []  # the text of each message AFH sent, to tell its echo from one typed in the Claude app
+        self.heard = 0.0  # when Claude Code last said something
+        self._sig = ""
 
     def detach(self) -> bool:
         """AFH is closing: let go of Claude Code without stopping it (its keeper holds it until AFH is back)."""
@@ -1404,6 +1550,8 @@ class ClaudeCodeRun(Run):
     async def send(self, obj: dict) -> None:
         if not self.proc or not self.proc.stdin or self.proc.stdin.is_closing():
             return
+        if obj.get("type") == "user":
+            self.sent.append(_said(obj))
         async with self.write_lock:
             self.proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
             await self.proc.stdin.drain()
@@ -1464,8 +1612,10 @@ class ClaudeCodeRun(Run):
     async def run(self) -> None:  # noqa: C901 - one loop over one stream
         e = self.engine
         store = e.store
-        self.emit("session.execution.started")
-        store.touch(self.sid)
+        await asyncio.sleep(0)  # woken / standup are set just after the task is made
+        if not self.standup:
+            self.emit("session.execution.started")
+            store.touch(self.sid)
         failed = False
         self.step_saved = False
         notes: asyncio.Task | None = None
@@ -1488,6 +1638,8 @@ class ClaudeCodeRun(Run):
                 meta = {}  # Claude Code keeps conversations per folder
             args = [*cmd, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                     "--include-partial-messages", "--permission-prompt-tool", "stdio", "--model", model.id]
+            if rafiq:
+                args += ["--replay-user-messages"]  # what is typed in the Claude app comes back on this line too
             variant = self.ref.get("variant")
             if variant and variant in (model.variants or []):
                 args += ["--effort", variant]
@@ -1509,7 +1661,33 @@ class ClaudeCodeRun(Run):
                     args += ["--plugin-dir", plugin]
             if rafiq:
                 args += ["--append-system-prompt-file", rafiq_prompt(e)]
-            if self.kept_folder is not None:
+            sig = json.dumps([model.id, variant or "", agent.id, self.directory, bool(rafiq), brings_afh_tools(e)])
+            self._sig = sig
+            standing = meta.pop("standing", None)
+            reused = False
+            if standing and self.kept_folder is None:
+                stop_watch(self.sid)
+                e._patch_afh(self.sid, claudeCode=meta)
+                folder = runs_dir() / str(standing.get("folder") or "-")
+                k = Kept(folder, int(standing.get("offset") or 0))
+                if rafiq and standing.get("sig") == sig and k.alive() and await k.connect() and k.file is None:
+                    self.proc, reused = k, True  # Rafiq's Claude Code, open since his last reply
+                    if standing.get("key"):
+                        if self.own_key:
+                            OWN_RUNS.pop(self.own_key, None)
+                        self.own_key = str(standing["key"])
+                        OWN_RUNS[self.own_key] = self
+                else:
+                    if k.file is not None:
+                        k.file.close()
+                    k.gone()
+                    meta["standing"] = standing
+                    e._patch_afh(self.sid, claudeCode=meta)
+                    forget_standing(e, self.sid)  # another model or setting now: it starts again, same conversation
+                    meta = dict(e._afh(self.sid).get("claudeCode") or {})
+            if reused:
+                blocks = self.opening(meta)
+            elif self.kept_folder is not None:
                 # AFH was closed while Claude Code worked: show what it did meanwhile, then talk to it again
                 self.proc = self._come_back(self.kept_folder)
                 if not await self.proc.connect():
@@ -1532,23 +1710,55 @@ class ClaudeCodeRun(Run):
                                                                      stderr=asyncio.subprocess.PIPE, **_quiet())
             stderr = asyncio.create_task(self._drain_stderr())
             reader = asyncio.create_task(self._read())
-            if self.kept_folder is None:
+            if self.kept_folder is None and not reused:
+                hello: dict = {}
                 try:
-                    await self.request({"subtype": "initialize"}, timeout=60)
+                    hello = (await self.request({"subtype": "initialize"}, timeout=60)).get("response") or {}
                 except asyncio.TimeoutError:
                     log.info("claude code: no answer to initialize")
+                if rafiq and isinstance(self.proc, Kept) and hello.get("remote_control_available") is not False:
+                    await self._remote_on()
+            elif reused or (rafiq and self.kept_folder is not None and meta.get("remote")):
+                self.stands = True  # Remote Control is on in it already
+            if blocks and self.standup:  # something was waiting for him after all: an ordinary turn
+                self.standup = False
+                self.emit("session.execution.started")
+                store.touch(self.sid)
             if blocks:
                 self.turns += 1  # counted before it goes: the answer can come back before send() returns
                 await self.send({"type": "user", "message": {"role": "user", "content": blocks}, "parent_tool_use_id": None, "session_id": meta.get("session") or ""})
             notes = asyncio.create_task(self._pass_notes())
+            guard = None
             if not self.turns and not self.queued:
-                self.proc.stdin.close()
-            await reader
+                if not self.stands:
+                    self.proc.stdin.close()
+                elif self.woken:
+                    guard = asyncio.create_task(self._rest_when_quiet())  # it spoke: wait for what it says
+                else:
+                    self.resting.set()  # nothing to say to it: it only had to be opened
+            if self.stands:
+                rest = asyncio.create_task(self.resting.wait())
+                await asyncio.wait({reader, rest}, return_when=asyncio.FIRST_COMPLETED)
+                if guard:
+                    guard.cancel()
+                if rest.done() and not reader.done() and not self.abort.is_set():
+                    reader.cancel()
+                    try:
+                        await reader
+                    except (asyncio.CancelledError, Exception):
+                        pass
+                    self._rest()
+                else:
+                    rest.cancel()
+                    await reader
+            else:
+                await reader
             if self.abort.is_set():
                 raise Interrupted()
             if self.error:
                 raise ProviderError(self.error)
-            self.emit("session.execution.succeeded")
+            if not self.standup:
+                self.emit("session.execution.succeeded")
         except (Interrupted, asyncio.CancelledError) as err:
             if isinstance(err, asyncio.CancelledError):
                 if self.detached:  # AFH is closing: Claude Code goes on with its keeper, this run is picked up later
@@ -1584,13 +1794,16 @@ class ClaudeCodeRun(Run):
                     t.cancel()
             for t in list(self.asked.values()):
                 t.cancel()
-            if not self.detached:
+            if self.stands and not self.rested and not self.detached:
+                forget_standing(e, self.sid, kill=False)  # it ended (stopped, failed): nothing stands
+            if not self.detached and not self.rested:
                 await self._close()
                 if isinstance(self.proc, Kept):
                     await self.proc.finish()
+            if not self.detached and not self.standup:
                 store.touch(self.sid, idle=True)
             e.runs.pop(self.sid, None)
-            if self.own_key and not self.detached:
+            if self.own_key and not self.detached and not self.rested:
                 OWN_RUNS.pop(self.own_key, None)
                 try:
                     (_home_dir() / f"mcp-{self.own_key[:10]}.json").unlink(missing_ok=True)
@@ -1601,13 +1814,74 @@ class ClaudeCodeRun(Run):
         if self.queued and not self.abort.is_set() and not failed:
             e.start_run(self.session)  # a message sent just as Claude Code finished: it gets its own turn now
             return
-        if not failed:
+        if not failed and not self.standup:
             await e.after_run(self.session)
 
     async def _drain_stderr(self) -> None:
         self.stderr_tail = ""
         async for line in self.proc.stderr:
             self.stderr_tail = (self.stderr_tail + line.decode("utf-8", "replace"))[-4000:]
+
+    async def _remote_on(self) -> None:
+        """Rafiq's conversation in the Claude app too (Remote Control). It then stays open between his turns."""
+        try:
+            r = await self.request({"subtype": "remote_control", "enabled": True, "name": remote_name(self.engine)}, timeout=30)
+        except Exception as err:
+            log.info("claude code: remote control not turned on: %s", err)
+            return
+        if r.get("subtype") != "success":
+            log.info("claude code: remote control refused: %s", r.get("error"))
+            return
+        got = r.get("response") or {}
+        self.stands = True
+        meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+        url = str(got.get("session_url") or "")
+        if url.startswith("https://"):
+            meta["remote"] = {"url": url, "name": remote_name(self.engine), "at": now_ms()}
+        self.engine._patch_afh(self.sid, claudeCode=meta)
+        self.emit("session.claudecode.remote", url=meta.get("remote", {}).get("url"))
+
+    def _rest(self) -> None:
+        """Every message answered: Claude Code stays open (Remote Control), its keeper holds it, and a watcher wakes a
+        run when it says anything again."""
+        k = self.proc
+        if not isinstance(k, Kept):
+            return
+        self.rested = True
+        self._checkpoint()
+        meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+        meta["standing"] = {"folder": k.folder.name, "offset": k.offset, "sig": self._sig, "key": self.own_key, "at": now_ms()}
+        self.engine._patch_afh(self.sid, claudeCode=meta)
+        k.gone()
+        watch(self.engine, self.sid, k.folder, k.offset)
+
+    async def _rest_when_quiet(self) -> None:
+        """A woken run whose Claude Code said something that was no turn (nothing to answer): it rests again."""
+        while True:
+            await asyncio.sleep(5)
+            if not self.turns and not self.asked and not self.queued and time.time() - self.heard > 15:
+                self.resting.set()
+                return
+
+    def _replayed(self, obj: dict) -> None:
+        """A message Claude Code got, said back. AFH's own are known; any other was typed in the Claude app: it is shown in
+        Rafiq's chat, as the user's."""
+        content = (obj.get("message") or {}).get("content")
+        if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+            return
+        said = _said(obj)
+        if said in self.sent:
+            self.sent.remove(said)
+            return
+        if not said.strip():
+            return
+        msg = {"id": new_id("msg"), "type": "user", "text": said, "time": {"created": now_ms()}, "metadata": {"from": "claude-app"}}
+        self.engine.store.add_message(self.sid, msg)
+        self.turns += 1
+        meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+        self.engine._patch_afh(self.sid, claudeCode={**meta, "upto": msg["id"]})
+        self.emit("session.inbox.enqueued", inboxID=msg["id"], item={"type": "user", "payload": {"text": said, "from": "claude-app"}, "delivery": "steer"})
+        self.emit("session.inbox.delivered", inboxID=msg["id"])
 
     async def _pass_notes(self) -> None:
         """Messages the user sends while Claude Code works go straight to it; it reads them when it can."""
@@ -1661,6 +1935,7 @@ class ClaudeCodeRun(Run):
                 continue
             if not isinstance(obj, dict):
                 continue
+            self.heard = time.time()
             try:
                 await self.handle(obj)
             except (Interrupted, asyncio.CancelledError):
@@ -1716,7 +1991,10 @@ class ClaudeCodeRun(Run):
         elif t == "assistant":
             self._assistant(obj)
         elif t == "user":
-            self._results(obj)
+            if obj.get("isReplay"):
+                self._replayed(obj)
+            else:
+                self._results(obj)
         elif t == "result":
             self._result(obj)
 
@@ -2051,7 +2329,9 @@ class ClaudeCodeRun(Run):
         except Exception as err:
             log.info("claude code: context not read: %s", err)
         finally:
-            if self.proc and self.proc.stdin and not self.proc.stdin.is_closing() and not self.turns:
+            if self.stands and not self.turns and not self.queued and not self.abort.is_set():
+                self.resting.set()  # Rafiq's Claude Code stays open (Remote Control)
+            elif self.proc and self.proc.stdin and not self.proc.stdin.is_closing() and not self.turns:
                 self.proc.stdin.close()
 
     def _result(self, obj: dict) -> None:

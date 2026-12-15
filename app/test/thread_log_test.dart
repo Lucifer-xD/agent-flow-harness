@@ -5,6 +5,8 @@ import 'package:afh_app/core/relay.dart';
 import 'package:afh_app/screens/steps.dart';
 import 'package:afh_app/screens/turn.dart';
 import 'package:afh_app/ui/fileicons.dart';
+import 'package:afh_app/ui/convo.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 typedef J = Map<String, dynamic>;
@@ -131,5 +133,33 @@ void main() {
       expect(part['type'], 'tool');
       expect((part['time'] as Map)['created'], isA<int>());
     });
+  });
+
+  // The phone 3.6.0 bug: a tap that opened a reply's work sent the list to the first message of the thread.
+  testWidgets('opening something keeps the place you were reading', (tester) async {
+    final c = ScrollController();
+    final tall = ValueNotifier(40.0);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConvoScroll(
+            controller: c,
+            count: 30,
+            builder: (i) => i == 25
+                ? ValueListenableBuilder<double>(valueListenable: tall, builder: (_, h, _) => SizedBox(height: h, child: Text('card $i')))
+                : SizedBox(height: 120, child: Text('message $i')),
+          ),
+        ),
+      ),
+    );
+    c.jumpTo(300); // scrolled up a little, reading
+    await tester.pump();
+    final before = c.offset, top = c.position.maxScrollExtent;
+    ConvoScroll.anchor();
+    tall.value = 640; // the card opens: 600 more
+    await tester.pump();
+    expect(c.position.maxScrollExtent, closeTo(top + 600, 1));
+    expect(c.offset, closeTo(before + 600, 1)); // what is above stays put, not the first message
+    expect(c.offset, lessThan(c.position.maxScrollExtent - 100));
   });
 }

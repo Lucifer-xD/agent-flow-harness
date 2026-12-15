@@ -182,7 +182,10 @@ class _TurnState extends State<Turn> {
               doing: doing,
               tools: tools,
               paused: s.paused,
-              onTap: () => setState(() => _shut = !shut),
+              onTap: () {
+                ConvoScroll.anchor();
+                setState(() => _shut = !shut);
+              },
             ),
           if (tools.isNotEmpty)
             _WorkFold(
@@ -236,7 +239,10 @@ class _TurnState extends State<Turn> {
       open: _open[key] ?? auto,
       bad: bad,
       clock: t0 != null && at != null && at >= t0 ? stepClock(at - t0) : '',
-      onTap: () => setState(() => _open[key] = !(_open[key] ?? auto)),
+      onTap: () {
+        ConvoScroll.anchor();
+        setState(() => _open[key] = !(_open[key] ?? auto));
+      },
     );
   }
 

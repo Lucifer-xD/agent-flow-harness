@@ -7,10 +7,15 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 LOG = os.environ.get("FAKE_CLAUDE_LOG")
 SCRIPT = os.environ.get("FAKE_CLAUDE_SCRIPT", "work")
+REMOTE = os.environ.get("FAKE_CLAUDE_REMOTE")  # it has Remote Control (the `remote_control` request works)
+APP = os.environ.get("FAKE_CLAUDE_APP")  # a file: its words are "typed in the Claude app" while it runs
+LOCK = threading.Lock()
 SID = "11111111-2222-3333-4444-555555555555"
 n = 0
 
@@ -22,8 +27,35 @@ def log(kind, obj):
 
 
 def out(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    with LOCK:
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+
+def chat(text):
+    """A plain reply, no tools."""
+    out({"type": "system", "subtype": "init", "session_id": SID, "model": "claude-haiku-test", "claude_code_version": "9.9.9", "permissionMode": "default", "tools": []})
+    ev({"type": "message_start", "message": {"id": f"msg_c{time.time_ns()}", "usage": {"input_tokens": 50, "output_tokens": 1}}})
+    ev({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+    ev({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}})
+    ev({"type": "content_block_stop", "index": 0})
+    ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}})
+    ev({"type": "message_stop"})
+    out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": SID, "num_turns": 1})
+
+
+def from_the_app():
+    """Remote Control: what the user types in the Claude app comes in, is said back (--replay-user-messages), answered."""
+    while True:
+        time.sleep(0.1)
+        if APP and os.path.exists(APP):
+            try:
+                said = Path(APP).read_text(encoding="utf-8")
+                os.remove(APP)
+            except OSError:
+                continue
+            out({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": said}]}, "session_id": SID, "parent_tool_use_id": None, "isReplay": True})
+            chat("Hello from the app side.")
 
 
 def read():
@@ -193,11 +225,26 @@ def main():
             return
         if obj.get("type") == "control_request":
             sub = obj["request"].get("subtype")
+            if sub == "remote_control":
+                if not REMOTE:
+                    out({"type": "control_response", "response": {"subtype": "error", "request_id": obj["request_id"], "error": "Unsupported control request subtype: remote_control"}})
+                    continue
+                out({"type": "control_response", "response": {"subtype": "success", "request_id": obj["request_id"], "response": {
+                    "session_url": "https://claude.ai/code/session_fake", "bridge_session_id": "cse_fake", "keeps_session_id": False}}})
+                out({"type": "system", "subtype": "bridge_state", "state": "connected", "session_id": SID})
+                if APP:
+                    threading.Thread(target=from_the_app, daemon=True).start()
+                continue
             out({"type": "control_response", "response": {"subtype": "success", "request_id": obj["request_id"], "response": control(sub, obj["request"])}})
             if sub == "interrupt":
                 return
         elif obj.get("type") == "user":
             current["turned"] = True
+            if "--replay-user-messages" in sys.argv:
+                out({**obj, "session_id": SID, "isReplay": True})
+            if SCRIPT == "chat":
+                chat("Hi.")
+                continue
             said = obj["message"]["content"]
             said = said if isinstance(said, str) else " ".join(b.get("text", "") for b in said if isinstance(b, dict))
             if said.strip() == "/compact":  # like the real one: it summarises its own session, no model reply

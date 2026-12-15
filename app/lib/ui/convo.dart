@@ -13,13 +13,21 @@ import 'md.dart';
 /// Keeps what you're reading where it is when the reply under it grows.
 class _Keep extends ScrollPhysics {
   const _Keep({super.parent});
+  static (double, double)? _last; // the size and the place of the last correction
   @override
   _Keep applyTo(ScrollPhysics? ancestor) => _Keep(parent: buildParent(ancestor));
   @override
   double adjustPositionForNewDimensions({required ScrollMetrics oldPosition, required ScrollMetrics newPosition, required bool isScrolling, required double velocity}) {
     final grown = newPosition.maxScrollExtent - oldPosition.maxScrollExtent;
-    if (oldPosition.pixels > 60 && grown != 0 && oldPosition.viewportDimension == newPosition.viewportDimension && ConvoScroll.holding) {
-      return (newPosition.pixels + grown).clamp(0, newPosition.maxScrollExtent);
+    final keep = oldPosition.pixels > 60 || DateTime.now().millisecondsSinceEpoch < ConvoScroll._anchorUntil;
+    if (keep && grown != 0 && oldPosition.viewportDimension == newPosition.viewportDimension && ConvoScroll.holding) {
+      // After a correction Flutter lays out again and asks once more with the same old metrics: the growth is already
+      // counted then. Adding it each time ran the list all the way to the first message.
+      final done = _last;
+      if (done != null && done.$1 == newPosition.maxScrollExtent && done.$2 == newPosition.pixels) return newPosition.pixels;
+      final to = (newPosition.pixels + grown).clamp(0.0, newPosition.maxScrollExtent);
+      _last = (newPosition.maxScrollExtent, to);
+      return to;
     }
     return super.adjustPositionForNewDimensions(oldPosition: oldPosition, newPosition: newPosition, isScrolling: isScrolling, velocity: velocity);
   }
@@ -35,6 +43,11 @@ class ConvoScroll extends StatefulWidget {
   final ScrollController controller;
   final bool live;
   static bool holding = false; // set while older messages are not being added
+  static int _anchorUntil = 0;
+
+  /// You opened or closed something in the conversation: for a moment what is above it stays where it is, so it opens
+  /// under your finger instead of pushing up, even at the end of the conversation.
+  static void anchor() => _anchorUntil = DateTime.now().millisecondsSinceEpoch + 900;
 
   @override
   State<ConvoScroll> createState() => _ConvoScrollState();

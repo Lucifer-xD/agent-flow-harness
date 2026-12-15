@@ -258,6 +258,8 @@ class Engine:
             back = claudecode.reattach_all(self)
             if back:
                 log.info("came back to %d Claude Code run(s)", len(back))
+            if claudecode.stand_rafiq(self):  # his Claude Code open again, in the Claude app too
+                log.info("rafiq's claude code stands")
         except Exception as err:
             log.warning("claude code runs after restart: %s", err)
         try:  # the same for Antigravity, which went on in its own service (engine/agapp.py)

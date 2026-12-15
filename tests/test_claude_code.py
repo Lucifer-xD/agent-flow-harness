@@ -537,3 +537,75 @@ def test_rafiqs_machine_is_set_up_through_his_own_door(home, cc, monkeypatch):
     e = make_engine(FakeProvider([]))
     got = asyncio.run(peers.plan_login(e, {"plan": "claude", "op": "status"}))
     assert got["claude"]["installed"] and got["claude"]["signedIn"] and got["claude"]["login"] is None
+
+
+def test_rafiqs_claude_code_stays_open_in_the_claude_app(home, cc, tmp_path, monkeypatch):
+    """1.83: Rafiq's Claude Code turns Remote Control on, under his name, and stays open between his turns (its keeper
+    holds it), so the user finds the same conversation in the Claude app. His next message goes to the same Claude Code,
+    and what the user types in the Claude app wakes AFH and shows in his chat, as the user's."""
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "chat")
+    monkeypatch.setenv("FAKE_CLAUDE_REMOTE", "1")
+    app = tmp_path / "typed-in-the-app.txt"
+    monkeypatch.setenv("FAKE_CLAUDE_APP", str(app))
+    monkeypatch.setattr(claudecode, "remote_name", lambda engine: "Rafiq")
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    folders = []
+
+    async def go():
+        e.loop = asyncio.get_running_loop()
+        sid = e.create_session(str(project), model={"providerID": "claude-code", "id": "haiku"}, mode="full")["id"]
+        e._patch_afh(sid, origin="agent")
+        await e.prompt(sid, "hi")
+        await asyncio.wait_for(e.runs[sid].task, 30)
+        meta = e._afh(sid)["claudeCode"]
+        folder = claudecode.runs_dir() / meta["standing"]["folder"]
+        folders.append(folder)
+        assert claudecode.Kept(folder).alive() and sid in claudecode.WATCH and sid not in e.runs  # open, and the thread rests
+        assert meta["remote"]["url"] == "https://claude.ai/code/session_fake"
+        await e.prompt(sid, "again")
+        await asyncio.wait_for(e.runs[sid].task, 30)
+        assert e._afh(sid)["claudeCode"]["standing"]["folder"] == folder.name  # the same Claude Code
+        app.write_text("from the app", encoding="utf-8")
+        for _ in range(200):
+            if sid in e.runs:
+                break
+            await asyncio.sleep(0.05)
+        assert sid in e.runs  # it spoke: AFH woke
+        await asyncio.wait_for(e.runs[sid].task, 30)
+        assert sid in claudecode.WATCH and sid not in e.runs  # and rests again
+        return sid
+
+    try:
+        sid = asyncio.run(go())
+        args = [x["data"] for x in lines(cc) if x["kind"] == "args"]
+        assert len(args) == 1 and "--replay-user-messages" in args[0]  # one Claude Code for all three turns
+        sent = [x["data"] for x in lines(cc) if x["kind"] == "in"]
+        rc = [x["request"] for x in sent if x.get("type") == "control_request" and x["request"]["subtype"] == "remote_control"]
+        assert rc == [{"subtype": "remote_control", "enabled": True, "name": "Rafiq"}]
+        msgs = e.store.list_messages(sid)
+        users = [m for m in msgs if m["type"] == "user"]
+        assert [u["text"] for u in users] == ["hi", "again", "from the app"]  # AFH's own are not shown twice
+        assert (users[2].get("metadata") or {}).get("from") == "claude-app"
+        replies = ["".join(p.get("text", "") for p in m["content"] if p.get("type") == "text") for m in msgs if m["type"] == "assistant"]
+        assert replies == ["Hi.", "Hi.", "Hello from the app side."]
+        assert not [ev for ev in e.events if ev["type"] == "session.execution.failed"]
+    finally:
+        for f in folders:
+            claudecode.Kept(f).kill()
+
+
+def test_an_ordinary_thread_never_opens_in_the_claude_app(home, cc, tmp_path, monkeypatch):
+    """Remote Control is Rafiq's only: any other thread on the Claude plan never asks for it and closes when done."""
+    monkeypatch.setenv("FAKE_CLAUDE_SCRIPT", "chat")
+    monkeypatch.setenv("FAKE_CLAUDE_REMOTE", "1")
+    project = tmp_path / "proj"
+    project.mkdir()
+    e = engine_with_claude()
+    sid = asyncio.run(run(e, project, "hi", mode="full"))
+    sent = [x["data"] for x in lines(cc) if x["kind"] == "in"]
+    assert not [x for x in sent if x.get("type") == "control_request" and x["request"]["subtype"] == "remote_control"]
+    args = next(x["data"] for x in lines(cc) if x["kind"] == "args")
+    assert "--replay-user-messages" not in args
+    assert "standing" not in (e._afh(sid).get("claudeCode") or {}) and sid not in claudecode.WATCH
