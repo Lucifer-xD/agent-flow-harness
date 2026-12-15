@@ -509,8 +509,10 @@ export function promptDialog({ title, label, value = "", placeholder = "", confi
 
 // ---- toasts -------------------------------------------------------------------
 
-export function toast(message, kind = "info", ms = 3200) {
-  const t = el(`div.toast.${kind}`, ico(kind === "err" ? "alert" : kind === "ok" ? "check" : "info"), el("span", message));
+/** A line at the corner for a moment. `act`: one thing to do about it, { label, run }. */
+export function toast(message, kind = "info", ms = 3200, act = null) {
+  const t = el(`div.toast.${kind}`, ico(kind === "err" ? "alert" : kind === "ok" ? "check" : "info"), el("span", message),
+    act ? el("button.toast-act", { type: "button", on: { click: () => { t.remove(); act.run(); } } }, act.label) : null);
   document.getElementById("toasts").append(t);
   setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, ms);
 }

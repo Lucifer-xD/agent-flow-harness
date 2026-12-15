@@ -292,6 +292,33 @@ def _find(session_id: str) -> Path | None:
 # ---- one session as an AFH thread ----------------------------------------------------------------
 
 
+def point_after(session_id: str, message: str) -> str | None:
+    """The line of a session's record that a reply (its message id) ends on, the results of its tools included: where
+    `--resume-session-at` cuts. None when the record does not hold it (stopped before it was written, another computer)."""
+    f = _find(session_id)
+    if not f or not message:
+        return None
+    last, calls = None, set()
+    with open(f, "rb") as fh:
+        for raw in fh:
+            if b'"uuid"' not in raw:
+                continue
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get("isSidechain") or not d.get("uuid"):
+                continue
+            m = d.get("message") if isinstance(d.get("message"), dict) else {}
+            body = [c for c in m.get("content") or [] if isinstance(c, dict)] if isinstance(m.get("content"), list) else []
+            if d.get("type") == "assistant" and m.get("id") == message:
+                last = str(d["uuid"])
+                calls |= {str(c.get("id")) for c in body if c.get("type") == "tool_use"}
+            elif last and d.get("type") == "user" and any(c.get("type") == "tool_result" and str(c.get("tool_use_id")) in calls for c in body):
+                last = str(d["uuid"])
+    return last
+
+
 def _chain(f: Path) -> list[int]:
     """Offsets of the lines on the session's current path: from its newest message back to the first, across
     summaries (a compacted session keeps its earlier part) and leaving out branches the user went back from."""

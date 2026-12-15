@@ -705,9 +705,8 @@ class AntigravityRun(Run):
     def _opening(self, meta: dict) -> str:
         msgs = self.engine.store.list_messages(self.sid)
         upto = meta.get("upto")
-        if upto:
-            start = next((i + 1 for i, m in enumerate(msgs) if m["id"] == upto), 0)
-        else:
+        start = next((i + 1 for i, m in enumerate(msgs) if m["id"] == upto), None) if upto else None
+        if start is None:
             start = max((i for i, m in enumerate(msgs) if m.get("type") == "assistant"), default=-1) + 1
         new = [m for m in msgs[start:] if m.get("type") == "user" or (m.get("type") in ("synthetic", "system") and m.get("text"))]
         text = self._words(new)
@@ -717,7 +716,8 @@ class AntigravityRun(Run):
 
             told = transcript_of(earlier)
             if told.strip():
-                text = ("This conversation started in AFH on another model. What was said so far:\n\n" + told[-120_000:]
+                text = (("This conversation was going on before this one. What was said so far:\n\n" if meta.get("rewound")
+                         else "This conversation started in AFH on another model. What was said so far:\n\n") + told[-120_000:]
                         + "\n\n(End of the earlier conversation.)\n\n" + text)
         if msgs:
             self._save(upto=msgs[-1]["id"])
@@ -798,7 +798,7 @@ class AntigravityRun(Run):
                     if not self.cascade:
                         raise ProviderError({"message": "Antigravity did not start a conversation", "status": None, "kind": "stream", "response": ""})
                     self.seen = 0
-                    self._save(cascade=self.cascade, directory=self.directory, seen=0)
+                    self._save(cascade=self.cascade, directory=self.directory, seen=0, rewound=None)
                 pending = (await self._call(LS, "GetCascadeTrajectorySteps", {"cascadeId": self.cascade, "stepOffset": self.seen})).get("steps") or []
                 self.base = self.seen + len(pending)
                 if not text.strip():

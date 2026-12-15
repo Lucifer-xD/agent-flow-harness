@@ -495,6 +495,16 @@ def react(engine: "Engine", mid: str, emoji: str) -> None:
     _save(data)
 
 
+def forget_felt(gone: set[str]) -> None:
+    """The messages were taken back: what they said must not come back through the reactions he is reminded of."""
+    data = _load()
+    felt = data.get("felt") or []
+    left = [r for r in felt if not (isinstance(r, dict) and r.get("id") in gone)]
+    if len(left) != len(felt):
+        data["felt"] = left
+        _save(data)
+
+
 def reactions_prompt() -> str:
     felt = [r for r in _load().get("felt") or [] if isinstance(r, dict) and now_ms() - int(r.get("at") or 0) < 3 * 86_400_000]
     if not felt:

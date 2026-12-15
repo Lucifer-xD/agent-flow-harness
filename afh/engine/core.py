@@ -49,6 +49,18 @@ def used_tokens(tokens: dict) -> int:
     return int(tokens.get("input", 0) or 0) + int(cache.get("read", 0) or 0) + int(cache.get("write", 0) or 0)
 
 
+KEPT_ELSEWHERE = ("claudeCode", "antigravity")  # what AFH knows of a conversation another program keeps on this computer
+
+
+def without_kept(metadata: dict | None) -> dict:
+    """A thread's metadata without the conversations other programs hold for it: a thread that comes from another
+    computer or a file has none here, and tells them what was said instead."""
+    meta = dict(metadata or {})
+    if meta.get("afh"):
+        meta["afh"] = {k: v for k, v in meta["afh"].items() if k not in KEPT_ELSEWHERE}
+    return meta
+
+
 def transcript_of(messages: list[dict], brief: bool = False) -> str:
     """Stored messages as plain text for the summariser, tool calls included (shortened). `brief`
     keeps the conversation but drops tool output, for histories too long to summarise in full."""
@@ -909,13 +921,23 @@ class Engine:
         if before:
             seq = self.store.message_seq(sid, before)
             msgs = [m for m in msgs if (self.store.message_seq(sid, m["id"]) or 0) < (seq or 10**9)]
+        meta = json.loads(json.dumps(src.get("metadata") or {}))
+        afh = meta.get("afh") or {}
+        kept_by = {k: afh.pop(k, None) for k in KEPT_ELSEWHERE}
+        if afh.get("origin") == "agent":
+            afh.pop("origin")  # a copy of Rafiq's conversation is a thread of its own, not a second Rafiq
         new = self.store.create_session(src["location"]["directory"], title=(src.get("title") or "Thread") + " (fork)", agent=src.get("agent"), model=src.get("model"),
-                                        permissions=src.get("permissions"), metadata=src.get("metadata"))
+                                        permissions=src.get("permissions"), metadata=meta)
         self.store.touch(new["id"], idle=True)  # a copy, not a run that was cut off
         for m in msgs:
             copy_ = json.loads(json.dumps(m))
             copy_["id"] = new_id("msg")
             self.store.add_message(new["id"], copy_)
+        if (kept_by.get("claudeCode") or {}).get("session"):
+            from . import claudecode
+
+            # a copy of Claude Code's own conversation too, up to the same point: two threads never write in one
+            self._patch_afh(new["id"], claudeCode=claudecode.cut_back(kept_by["claudeCode"], self.store.list_messages(new["id"])))
         self.publish(event("session.created", new["id"], title=new["title"]))
         return self.store.get_session(new["id"])
 
@@ -1803,11 +1825,37 @@ class Engine:
                     p.unlink()
                 restored.append(FileDiff(file=path, patch="", status="modified" if snap["existed"] else "deleted"))
         # the saved file versions go with their messages: "Put it back" must bring back the way to undo them too
-        self.stashes[sid] = {"seq": seq, "messages": removed, "files": stash_files, "snapshots": self.store.snapshots_from(sid, seq) if messages else []}
+        afh = self._afh(sid)
+        self.stashes[sid] = {"kept": {k: afh.get(k) for k in KEPT_ELSEWHERE}, "seq": seq, "messages": removed, "files": stash_files, "snapshots": self.store.snapshots_from(sid, seq) if messages else []}
         if messages:
             self.store.delete_messages_from(sid, seq)
+            self._went_back(sid)
         self.publish(event("session.revert.staged", sid, revert={"messageID": message_id, "files": [f.to_dict() for f in restored], "messages": messages}))
         return {"messageID": message_id, "files": [f.to_dict() for f in restored], "messages": messages}
+
+    def _went_back(self, sid: str, edited: bool = False) -> None:
+        """Programs that keep the conversation themselves (Claude Code, the Antigravity app) must forget what the thread
+        no longer holds, or they answer from it, and get every earlier message again as if it were new."""
+        from . import claudecode
+        from .tools import seen
+
+        claudecode.gone_back(self, sid, edited)
+        if self._afh(sid).get("antigravity"):  # it has no way back to a point: a new conversation, told what was said
+            self._patch_afh(sid, antigravity={"rewound": True} if self.store.list_messages(sid) else None)
+        ahead = self._ahead.pop(sid, None)  # a summary being written of messages that may be gone
+        if ahead:
+            ahead["task"].cancel()
+        self.pruned.pop(sid, None)
+        seen.forget(sid)
+
+    async def settle(self, sid: str, timeout: float = 15) -> None:
+        """Stop a thread's run and wait until it let go, before its history changes under it."""
+        run = self.runs.get(sid)
+        if not run:
+            return
+        self.interrupt(sid)
+        if run.task:
+            await asyncio.wait({run.task}, timeout=timeout)
 
     def revert_commit(self, sid: str) -> None:
         self.stashes.pop(sid, None)
@@ -1827,6 +1875,11 @@ class Engine:
         for m in stash["messages"]:
             self.store.add_message(sid, m)
         self.store.restore_snapshots(sid, stash.get("snapshots") or [])
+        if stash["messages"]:
+            kept = dict(stash.get("kept") or {})
+            if kept.get("claudeCode"):  # its whole conversation was left as it was; the open process was closed
+                kept["claudeCode"] = {k: v for k, v in kept["claudeCode"].items() if k != "standing"}
+            self._patch_afh(sid, **kept)
         self.publish(event("session.revert.cleared", sid))
 
     # ---- changes / usage ----------------------------------------------------------------------------
@@ -1874,7 +1927,8 @@ class Engine:
         info = payload.get("info") or {}
         messages = payload.get("messages") or []
         s = self.store.create_session(directory, title=info.get("title") or "Imported thread", agent=info.get("agent"), model=info.get("model"),
-                                      permissions=info.get("permissions") or perm.rules_for_mode(self.settings().get("defaultMode", "ask")), metadata=info.get("metadata") or {})
+                                      permissions=info.get("permissions") or perm.rules_for_mode(self.settings().get("defaultMode", "ask")),
+                                      metadata=without_kept(info.get("metadata")))
         for m in messages:
             if m.get("type") in ("idle",):
                 continue
@@ -1886,6 +1940,7 @@ class Engine:
 
     def replace_messages(self, sid: str, messages: list[dict]) -> dict:
         self.store.replace_messages(sid, [json.loads(json.dumps(m)) for m in messages])
+        self._went_back(sid, edited=True)
         return self.store.get_session(sid)
 
     def context(self, sid: str) -> list[dict]:

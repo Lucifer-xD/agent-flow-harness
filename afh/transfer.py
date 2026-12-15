@@ -147,7 +147,9 @@ def import_session(engine, payload: dict, directory: str) -> dict:
     info = clean_info(raw_info, directory)
     messages = renumber([clean_message(m) for m in raw_messages])
     model = usable_model(engine, info.get("model") if isinstance(info.get("model"), dict) and info["model"].get("id") else None)
-    meta = dict(info.get("metadata") or {})
+    from .engine.core import without_kept
+
+    meta = without_kept(info.get("metadata"))
     meta.setdefault("afh", {})
     meta["afh"].setdefault("importedFrom", payload.get("app") or "export")
     meta["afh"].setdefault("mode", "ask")

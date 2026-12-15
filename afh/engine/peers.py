@@ -2221,7 +2221,7 @@ def chat_view(engine: "Engine") -> dict:
     p = profile()
     sid = main_thread(engine, create=False)
     out: dict[str, Any] = {"profile": {"name": p["name"], "instructions": p["instructions"], "born": p["born"], "look": p["look"], "personality": p["personality"]}, "host": info(engine),
-                           "state": "idle", "doing": "", "messages": [], "waiting": [], "thread": sid,
+                           "state": "idle", "doing": "", "messages": [], "waiting": [], "thread": sid, "rewinds": True,  # chat_rewind is here
                            "memory": memory_facts(engine), "memoryMax": memmod.RAFIQ_MAX_FACTS, "projects": projects_view(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
                            "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public(),
                            "companion": companion.settings(), "unsure": [f for f in out_unsure(engine)], "quiet": companion.quiet_now(),
@@ -2680,6 +2680,53 @@ async def chat_send(engine: "Engine", text: str, files: list | None = None, atta
     return chat_view(engine)
 
 
+# ---- going back in his conversation --------------------------------------------------------------
+
+UNDO_FOR = 120  # seconds "Put it back" works after a rewind (and never past the next message)
+
+
+async def chat_rewind(engine: "Engine", body: dict) -> dict:
+    """Rafiq's conversation back to before one of its messages. `op`: back (the words of that message come back, to edit
+    and send), again (the same message once more, for another answer), undo (what the last `back` took away returns).
+
+    He forgets what was said from there on, whichever way he thinks: on a model of AFH's, or inside Claude Code. What he
+    noted in his memory meanwhile and the tasks he sent stay."""
+    sid = main_thread(engine, create=False)
+    if not sid:
+        raise ValueError("There is no conversation to go back in yet")
+    op, mid = str(body.get("op") or "back"), str(body.get("id") or "")[:80]
+    if op == "undo":
+        if sid not in engine.stashes:
+            raise ValueError("It can't be put back any more")
+        await engine.settle(sid)
+        engine.revert_clear(sid)
+        return chat_view(engine)
+    if op not in ("back", "again"):
+        raise ValueError("Go back how: back, again or undo")
+    seq = engine.store.message_seq(sid, mid)
+    if seq is None:
+        raise ValueError("That message is not in the conversation any more")
+    asked = next((m for m in reversed(engine.store.list_messages(sid)) if m.get("type") == "user" and (engine.store.message_seq(sid, m["id"]) or 0) <= seq), None)
+    if not asked or (op == "back" and asked["id"] != mid):
+        raise ValueError("Go back from one of your own messages")
+    await engine.settle(sid)
+    out = engine.revert_stage(sid, asked["id"], files=bool(body.get("files")), messages=True)
+    stash = engine.stashes.get(sid)
+    companion.forget_felt({m["id"] for m in (stash or {}).get("messages") or []})
+    if op == "again":
+        engine.revert_commit(sid)
+        await engine.prompt(sid, asked.get("text") or "", asked.get("files") or None)
+        return chat_view(engine)
+
+    def settle_it() -> None:
+        if stash is not None and engine.stashes.get(sid) is stash:
+            engine.revert_commit(sid)
+
+    asyncio.get_running_loop().call_later(UNDO_FOR, settle_it)
+    said = str(asked.get("text") or "")
+    return {**chat_view(engine), "back": {"text": said[len(VOICE_MARK):] if said.startswith(VOICE_MARK) else said, "files": len(out["files"])}}
+
+
 # ---- a live voice call ------------------------------------------------------------------------
 # On the phone a call can be carried by a real speech-to-speech model (ChatGPT's live voice, through the user's own
 # sign-in). That model is not this agent: it is told who to be before the call (call_brief), it hands real work to the
@@ -2901,7 +2948,7 @@ def home() -> str:
     return str((cloud.load().get("tasks") or {}).get("agent") or HOME_SELF)
 
 
-COMPANION = ("companion", "react", "compact", "reset", "health", "login")  # companion.py: its settings, the user's reactions, folding now, starting over, its computer;
+COMPANION = ("companion", "react", "rewind", "compact", "reset", "health", "login")  # companion.py: its settings, the user's reactions, folding now, starting over, its computer;
 # login: its machine signs in to the ChatGPT plan in the browser of the device the user is on (auth.py, hand_back)
 
 
@@ -2947,6 +2994,8 @@ async def companion_call(engine: "Engine", what: str, body: dict) -> dict:
         return {"health": await asyncio.to_thread(companion.health, engine)}
     if what == "login":
         return await plan_login(engine, body)
+    if what == "rewind":
+        return await chat_rewind(engine, body)
     if what == "companion" and isinstance(body.get("notice"), dict):  # one of the user's computers: a thread of theirs ended or waits
         from . import initiative
 

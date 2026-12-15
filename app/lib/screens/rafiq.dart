@@ -18,6 +18,7 @@ import '../core/store.dart';
 import '../core/voice.dart';
 import '../ui/badge.dart' show Logo;
 import '../ui/composer.dart';
+import '../ui/convo.dart' show selectSheet;
 import '../ui/duo.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
@@ -338,6 +339,44 @@ class _RafiqScreenState extends State<RafiqScreen> {
     }
   }
 
+  /// Going back in his conversation. What you wrote returns to the box, to change and send, and for a moment it can all
+  /// be put back.
+  Future<void> _rewind(String op, {String id = '', bool files = false}) async {
+    Tap.light();
+    try {
+      final back = await r.rewind(op, id: id, files: files);
+      if (!mounted || op != 'back') return;
+      final said = '${back['text'] ?? ''}';
+      if (said.isNotEmpty && _text.text.trim().isEmpty) _say(said);
+      toast(context, t(files && (back['files'] as num? ?? 0) > 0 ? 'Went back, and the files too' : 'Went back to before that message'),
+          icon: LucideIcons.undo2, action: t('Put it back'), onTap: () {
+        if (_text.text == said) _text.clear();
+        unawaited(_rewind('undo'));
+      });
+    } catch (e) {
+      if (mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
+    }
+  }
+
+  List<Act?> _rewinds(String id) => [
+    Act(t('Rewind the chat only'), LucideIcons.undo2, () => _rewind('back', id: id), sub: t('{} forgets this message and what came after', r.name)),
+    Act(t('Rewind chat and files'), LucideIcons.fileX, () => _rewind('back', id: id, files: true), sub: t('And the files it changed since go back too')),
+  ];
+
+  /// Hold one of your messages.
+  void _mineMenu(J m) {
+    final text = '${m['text'] ?? ''}', id = '${m['id']}';
+    unawaited(actions(context, [
+      if (text.isNotEmpty) Act(t('Copy'), LucideIcons.copy, () => copyText(context, text)),
+      if (text.isNotEmpty) Act(t('Select text'), LucideIcons.textSelect, () => selectSheet(context, text)),
+      if (r.canRewind) ...[
+        Act(t('Send it again'), LucideIcons.refreshCw, () => _rewind('again', id: id), sub: t('For another answer')),
+        null,
+        ..._rewinds(id),
+      ],
+    ]));
+  }
+
   /// Photos, the camera, files or what is on the clipboard: they wait in the box until the message goes.
   Future<void> _attach() async {
     _focus.unfocus();
@@ -451,7 +490,8 @@ class _RafiqScreenState extends State<RafiqScreen> {
       8 => _OfficePage(accent: accent),
       11 => RafiqTasksPage(pile: _pile, onChat: () => _go(0), onSay: _say, onScreen: () => _go(1), onRoutines: () => _go(3)),
       12 => RafiqMadePage(onAsk: _say),
-      _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2), reading: reading, pile: _pile, onWrite: _focus.requestFocus, onScreen: () => _go(1)),
+      _ => _Chat(accent: accent, scroll: _scroll, onApp: (id) => _go(2), reading: reading, pile: _pile, onWrite: _focus.requestFocus, onScreen: () => _go(1),
+          onMine: _mineMenu, onBack: (m) => unawaited(actions(context, title: t('Rewind from here'), _rewinds('${m['id']}'))), onAgain: (id) => unawaited(_rewind('again', id: id))),
     };
     return Look(
       pal: p,
@@ -1143,8 +1183,12 @@ Hub? rafiqHub() {
 }
 
 class _Chat extends StatelessWidget {
-  const _Chat({required this.accent, required this.scroll, required this.onApp, required this.pile, required this.onWrite, required this.onScreen, this.reading = false});
+  const _Chat({required this.accent, required this.scroll, required this.onApp, required this.pile, required this.onWrite, required this.onScreen, this.reading = false, this.onMine, this.onBack, this.onAgain});
   final Color accent;
+
+  /// Hold a message of yours; the rewind key under your newest one; another try at a reply of his.
+  final ValueChanged<J>? onMine, onBack;
+  final ValueChanged<String>? onAgain;
 
   /// What you answered here (a question of his, a step that wants a yes), and the ways out of his card.
   final Pile pile;
@@ -1205,6 +1249,8 @@ class _Chat extends StatelessWidget {
             newest: i == lastMine,
             at: (m['at'] as num?)?.toInt(),
             seenAt: (m['seen'] as num?)?.toInt(),
+            onMenu: onMine == null ? null : () => onMine!(m),
+            onBack: onBack == null || !r.canRewind ? null : () => onBack!(m),
             key: ValueKey('u${m['id']}'),
           ),
         );
@@ -1252,7 +1298,7 @@ class _Chat extends StatelessWidget {
         }
       } else {
         final faced = next == null ? !(r.state == 'working' && m['live'] != true) : next['role'] != 'agent';
-        items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, chips: '${m['id']}' == chipsFor, key: ValueKey('a${m['id']}')));
+        items.add(_Theirs(m, accent: accent, faced: faced || m['live'] == true, onApp: onApp, onAgain: r.canRewind ? onAgain : null, chips: '${m['id']}' == chipsFor, key: ValueKey('a${m['id']}')));
       }
     }
     flush(1 << 52);
@@ -1423,8 +1469,11 @@ List<Shot> _shots(dynamic files) {
 
 class _Mine extends StatelessWidget {
   const _Mine(this.text, {super.key, required this.accent, this.react = '', this.waiting = false, this.files = const [], this.voice = false, this.tick = '',
-      this.newest = false, this.at, this.seenAt});
+      this.newest = false, this.at, this.seenAt, this.onMenu, this.onBack});
   final String text, react;
+
+  /// Held: what can be done with it. The small key under the newest one goes back to before it.
+  final VoidCallback? onMenu, onBack;
 
   /// sending | delivered | seen: in the corner of every message, and spelled out under the [newest] one.
   final String tick;
@@ -1450,7 +1499,7 @@ class _Mine extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                AnimatedOpacity(duration: med, opacity: waiting ? .6 : 1, child: _Pop(child: SentFiles(files))),
+                GestureDetector(onLongPress: onMenu, child: AnimatedOpacity(duration: med, opacity: waiting ? .6 : 1, child: _Pop(child: SentFiles(files)))),
                 if (text.isEmpty && react.isNotEmpty)
                   PositionedDirectional(
                     start: -8,
@@ -1493,6 +1542,10 @@ class _Mine extends StatelessWidget {
           key: ValueKey(tick),
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (onBack != null) ...[
+              Ic(LucideIcons.undo2, size: 26, icon_: 13.5, color: p.text3, tip: t('Rewind from here'), onTap: onBack),
+              const SizedBox(width: 4),
+            ],
             Icon(
               tick == 'sending' ? LucideIcons.clock3 : LucideIcons.checkCheck,
               size: 13,
@@ -1542,7 +1595,7 @@ class _Mine extends StatelessWidget {
       builder: (context) => Align(
         alignment: AlignmentDirectional.centerEnd,
         child: Press(
-          onLong: () => copyText(context, text),
+          onLong: onMenu ?? () => copyText(context, text),
           scale: .985,
           haptic: false,
           dim: false,
@@ -1783,8 +1836,8 @@ class _FoldLineState extends State<_FoldLine> {
 
 const _feels = ['❤️', '😂', '👍', '🔥', '😮', '🙏'];
 
-/// Long press on its message: a reaction (it sees it, and it is kept in mind for the next answers), or copy.
-Future<void> _feel(BuildContext context, J m, String text) async {
+/// Long press on its message: a reaction (it sees it, and it is kept in mind for the next answers), copy, or another try.
+Future<void> _feel(BuildContext context, J m, String text, {VoidCallback? onAgain}) async {
   final got = await sheet<String>(
     context,
     (ctx) => Padding(
@@ -1815,13 +1868,21 @@ Future<void> _feel(BuildContext context, J m, String text) async {
             ],
           ),
           const SizedBox(height: 14),
-          Group(children: [Tile(t('Copy'), icon: LucideIcons.copy, onTap: () => Navigator.of(ctx).pop('copy'))]),
+          Group(
+            children: [
+              Tile(t('Copy'), icon: LucideIcons.copy, onTap: () => Navigator.of(ctx).pop('copy')),
+              Tile(t('Select text'), icon: LucideIcons.textSelect, onTap: () => Navigator.of(ctx).pop('select')),
+              if (onAgain != null) Tile(t('Try again'), icon: LucideIcons.refreshCw, onTap: () => Navigator.of(ctx).pop('again')),
+            ],
+          ),
         ],
       ),
     ),
   );
   if (got == null || !context.mounted) return;
   if (got == 'copy') return copyText(context, text);
+  if (got == 'select') return selectSheet(context, text);
+  if (got == 'again') return onAgain?.call();
   Tap.tick();
   try {
     await Rafiq.i.react('${m['id']}', m['felt'] == got ? '' : got);
@@ -1831,7 +1892,8 @@ Future<void> _feel(BuildContext context, J m, String text) async {
 }
 
 class _Theirs extends StatefulWidget {
-  const _Theirs(this.m, {super.key, required this.accent, required this.faced, required this.onApp, this.chips = false});
+  const _Theirs(this.m, {super.key, required this.accent, required this.faced, required this.onApp, this.chips = false, this.onAgain});
+  final ValueChanged<String>? onAgain;
   final J m;
   final Color accent;
   final bool faced, chips;
@@ -1876,7 +1938,7 @@ class _TheirsState extends State<_Theirs> {
                     key: ValueKey('b$i'),
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
                     child: Press(
-                      onLong: () => Rafiq.i.hasCompanion && !live ? _feel(context, m, text) : copyText(context, text),
+                      onLong: () => Rafiq.i.hasCompanion && !live ? _feel(context, m, text, onAgain: widget.onAgain == null ? null : () => widget.onAgain!('${m['id']}')) : copyText(context, text),
                       scale: .99,
                       haptic: false,
                       dim: false,

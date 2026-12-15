@@ -697,29 +697,31 @@ def session_context(sid: str):
 
 
 @app.put("/api/sessions/{sid}/messages")
-def replace_messages(sid: str, body: dict = Body(...)):
+async def replace_messages(sid: str, body: dict = Body(...)):
     """Rewrite the thread's history (the context editor). The session keeps its id."""
     session_or_404(sid)
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
         raise ValueError("Nothing left in the thread")
+    await engine.settle(sid)
     return engine.replace_messages(sid, messages)
 
 
 @app.post("/api/sessions/{sid}/revert")
-def revert_stage(sid: str, body: dict = Body(...)):
+async def revert_stage(sid: str, body: dict = Body(...)):
     session_or_404(sid)
+    await engine.settle(sid)  # a reply still being written would land after the point gone back to
     return engine.revert_stage(sid, body["messageId"], files=bool(body.get("files", True)), messages=bool(body.get("messages", True)))
 
 
 @app.post("/api/sessions/{sid}/revert/commit")
-def revert_commit(sid: str):
+async def revert_commit(sid: str):
     engine.revert_commit(sid)
     return {"ok": True}
 
 
 @app.post("/api/sessions/{sid}/revert/clear")
-def revert_clear(sid: str):
+async def revert_clear(sid: str):
     engine.revert_clear(sid)
     return {"ok": True}
 

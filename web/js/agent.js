@@ -1979,8 +1979,30 @@ export function openAgent(ctx, opts = {}) {
   /** One message. `faced`: its small face stands beside it (the last of its messages in a row, as in any messenger). */
   const TICKS = '<svg class="ac-ticks" viewBox="0 0 18 12" aria-hidden="true"><circle class="clock" cx="6" cy="6" r="4.6"/><path class="t1" d="M1.5 6.5 4.6 9.5 10.5 2.5"/><path class="t2" d="M7.2 9 7.7 9.5 13.6 2.5"/></svg>';
   /** The line under your message: its time and its ticks (sending, sent, delivered, seen), and his face with "Seen" on the newest. */
-  const metaOf = (b, tick, seenBy) => el(`div.ac-meta.${tick}`, b.at ? el("span", clock(b.at)) : null, el("span", { html: TICKS, title: { sending: "Sending", sent: "Sent", delivered: "Delivered", seen: "Seen" }[tick] }),
+  const metaOf = (b, tick, seenBy, keys) => el(`div.ac-meta.${tick}`, keys, b.at ? el("span", clock(b.at)) : null, el("span", { html: TICKS, title: { sending: "Sending", sent: "Sent", delivered: "Delivered", seen: "Seen" }[tick] }),
     seenBy ? el("span.ac-seenby", mface(), b.seen ? `Seen ${clock(b.seen)}` : "Seen") : null);
+  // ---- going back, trying again, copying: the keys under a message, seen when you look for them ----
+  const rewind = async (b, op, files = false) => {
+    let r;
+    try { r = await api.post("/api/agent/chat/rewind", { op, id: b?.id, files }); } catch (e) { toast(e.message, "err", 6000); return; }
+    if (r?.messages) { chat = r; sigs.page = ""; render(); }
+    if (op !== "back") return;
+    const undo = { label: "Put it back", run: () => { if (ta.value === r.back?.text) draft(""); rewind(null, "undo"); } };
+    if (r.back?.text && !ta.value.trim()) draft(r.back.text); // your words again, to change and send
+    toast(files && r.back?.files ? "Went back, and the files too" : "Went back to before that message", "ok", 9000, undo);
+  };
+  const msgKeys = (b) => {
+    if (b.id === "pending" || b.live) return null;
+    const mine = b.role === "user", can = chat?.rewinds;
+    const key = (title, i, run) => el("button.rq-key", { type: "button", title, "aria-label": title, html: icon(i), on: { click: run } });
+    const row = [b.text ? key("Copy", "copy", () => copyText(b.text)) : null,
+      can ? key(mine ? "Send it again" : "Try again", "refresh", () => rewind(b, "again")) : null,
+      can && mine ? key("Rewind from here", "undo", (e) => popover(e.currentTarget, [
+        { title: "Rewind the chat only", sub: `${name()} forgets this message and what came after`, icon: "undo", onSelect: () => rewind(b, "back") },
+        { title: "Rewind chat and files", sub: "And the files it changed since go back too", icon: "file", onSelect: () => rewind(b, "back", true) },
+      ], { width: 290 })) : null].filter(Boolean);
+    return row.length ? el("span.rq-keys", row) : null;
+  };
   const msgNode = (b, cont, seen, faced) => {
     if (b.role === "note" && b.kind === "fold") {
       // older messages folded into its notes (companion.py): a click shows the notes, word for word
@@ -2024,7 +2046,7 @@ export function openAgent(ctx, opts = {}) {
       }), b.text ? null : react) : null;
       return el(`div.ac-msg.user${b.react ? ".reacted" : ""}`, sent,
         b.text || !sent ? el("div.ac-ubub", el("p", { dir: "auto" }, b.voice ? el("span.ac-call", { title: "Said on a call", html: icon("phone") }) : null, b.text), react) : null,
-        seen ? metaOf(b, seen, seen === "seen" && b.last) : null);
+        seen ? metaOf(b, seen, seen === "seen" && b.last, msgKeys(b)) : null);
     }
     const work = L().work === "show";
     // while its first words are still coming it shows dots, like a person typing, never half a sentence
@@ -2046,7 +2068,7 @@ export function openAgent(ctx, opts = {}) {
       return n;
     })) : null;
     const at = !b.live && b.at && parts.length ? el("time.ac-atime", clock(b.at)) : null;
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, el("div.ac-mbody", did, parts.map((h, i) => bub(h, i)), extras, parts.length ? el("div.du-under", at, felt) : null, replies));
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, el("div.ac-mbody", did, parts.map((h, i) => bub(h, i)), extras, parts.length ? el("div.du-under", at, msgKeys(b), felt) : null, replies));
   };
   const drawThread = () => {
     const msgs = chat?.messages || [];
@@ -2103,7 +2125,7 @@ export function openAgent(ctx, opts = {}) {
       if (b.role === "user") b.last = i === lastUser;
       const next = msgs[i + 1];
       const faced = b.role === "agent" && (next ? next.role !== "agent" : !tailBusy);
-      const sig = JSON.stringify([b, lk, cont, b.live ? chat?.state : "", seen, L().work, faced, (b.apps || []).length ? (chat?.abilities?.apps || []).map((a) => a.id + a.state) : 0, b.id === chipsFor]);
+      const sig = JSON.stringify([b, lk, cont, !!chat?.rewinds, b.live ? chat?.state : "", seen, L().work, faced, (b.apps || []).length ? (chat?.abilities?.apps || []).map((a) => a.id + a.state) : 0, b.id === chipsFor]);
       let c = cache.get(b.id);
       if (!c || c.sig !== sig) {
         const n = msgNode(b, cont, seen, faced);

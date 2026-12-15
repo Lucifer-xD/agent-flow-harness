@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:afh_app/core/ai.dart';
 import 'package:afh_app/core/hub.dart';
 import 'package:afh_app/core/l10n.dart';
@@ -447,6 +448,19 @@ void main() {
   testWidgets('rafiq', (tester) async {
     seed();
     await shot(tester, 'rafiq', () => const RafiqScreen(page: 0));
+  });
+
+  testWidgets('rafiq-rewind', (tester) async {
+    seed();
+    Rafiq.i.view['rewinds'] = true;
+    await shot(tester, 'rafiq-rewind', () => const RafiqScreen(page: 0), then: () async {
+      await tester.tap(find.byTooltip(t('Rewind from here')).evaluate().isEmpty ? find.byIcon(LucideIcons.undo2).last : find.byTooltip(t('Rewind from here'))); // the key under your newest message
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      expect(find.text(t('Rewind the chat only')), findsOneWidget);
+      expect(find.text(t('Rewind chat and files')), findsOneWidget);
+    });
   });
 
   testWidgets('rafiq-mem', (tester) async {

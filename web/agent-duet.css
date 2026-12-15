@@ -117,6 +117,14 @@
 .du .ac-atime { margin: 0; font-size: 11.5px; opacity: 0; transition: opacity 0.2s; }
 .du .ac-msg.agent:hover .ac-atime { opacity: 1; }
 .du .ac-feel { margin: 0; }
+/* copy, again, rewind: small keys beside the time of a message, there when the pointer or the keyboard is on it */
+.du .rq-keys { display: inline-flex; gap: 1px; opacity: 0; transition: opacity 0.16s; }
+.du .ac-msg:is(:hover, :focus-within) .rq-keys { opacity: 1; }
+.du .rq-key { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9px; color: var(--mut); transition: color 0.15s, background 0.15s; }
+.du .rq-key:hover { color: var(--fg); background: var(--he); }
+.du .rq-key svg { width: 14px; height: 14px; }
+.du .ac-meta .rq-keys { margin-inline-end: 4px; }
+@media (hover: none) { .du .rq-keys { opacity: 1; } }
 .du .ac-feelbar { background: var(--he); border: 0; }
 .du .ac-felt { background: var(--he); border: 0; }
 /* yours: on the right, in a tint of his colour */

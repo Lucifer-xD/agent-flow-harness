@@ -1223,6 +1223,39 @@ def forget_standing(engine: Any, sid: str, kill: bool = True) -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def cut_back(meta: dict, kept: list[dict]) -> dict | None:
+    """Claude Code keeps the conversation in its own record, so going back in AFH has to reach it too. `kept` are the
+    messages left in the thread; the answer is what AFH then remembers about its Claude Code session:
+
+    - `at`: the line the next run cuts the record at. It goes on as a copy (--fork-session), so the whole one stays
+      and "put it back" still finds it;
+    - no `session` when the record has nothing to cut at: the next run starts a new one and is told what was said."""
+    from .ccimport import point_after
+
+    meta = {k: v for k, v in meta.items() if k not in ("standing", "remote", "upto", "at")}
+    session = str(meta.get("session") or "")
+    for m in reversed(kept) if session else ():
+        if m.get("type") == "assistant" and m.get("via") == "claude-code" and m.get("ccMessage"):
+            at = point_after(session, str(m["ccMessage"]))
+            if at:
+                return {**meta, "upto": m["id"], "at": at}
+    meta.pop("session", None)
+    return {**meta, "rewound": True} if kept else None
+
+
+def gone_back(engine: Any, sid: str, edited: bool = False) -> None:
+    """The thread's messages were cut (a rewind) or rewritten (the context editor, `edited`): Claude Code follows."""
+    meta = dict(engine._afh(sid).get("claudeCode") or {})
+    if not meta:
+        return
+    forget_standing(engine, sid)  # an open one still holds what was taken back
+    meta.pop("standing", None)
+    kept = engine.store.list_messages(sid)
+    if edited:  # its record says what the messages said before: only a new one can say what they say now
+        meta.pop("session", None)
+    engine._patch_afh(sid, claudeCode=cut_back(meta, kept))
+
+
 def stand_rafiq(engine: Any) -> str | None:
     """When AFH starts: Rafiq on the Claude plan gets his Claude Code open again (in the Claude app too) without
     waiting for his next message. A standing one that is still there is watched again; one left from a model he no
@@ -1600,20 +1633,29 @@ class ClaudeCodeRun(Run):
         msgs = self.engine.store.list_messages(self.sid)
         upto = meta.get("upto")
         start = 0
-        if upto:
-            start = next((i + 1 for i, m in enumerate(msgs) if m["id"] == upto), 0)
-        else:
-            last_reply = max((i for i, m in enumerate(msgs) if m.get("type") == "assistant"), default=-1)
-            start = last_reply + 1
+        found = next((i + 1 for i, m in enumerate(msgs) if m["id"] == upto), None) if upto else None
+        last_reply = max((i for i, m in enumerate(msgs) if m.get("type") == "assistant"), default=-1)
+        start = last_reply + 1 if found is None else found
+        away = ""  # turns another model answered since Claude Code was last here: its record does not have them
+        if meta.get("session"):
+            here = max([i + 1 for i, m in enumerate(msgs) if m.get("via") == "claude-code"] + [start])
+            if last_reply >= here:
+                from .core import transcript_of
+
+                away, start = transcript_of(msgs[here:last_reply + 1]).strip(), last_reply + 1
         new = [m for m in msgs[start:] if m.get("type") == "user" or (m.get("type") in ("synthetic", "system") and m.get("text"))]
         blocks = self.user_content(new)
+        if away:
+            blocks.insert(0, {"type": "text", "text": "While you were away, another model carried this conversation on. What was said:\n\n"
+                                                     + away[-120_000:] + "\n\n(End of that part.)"})
         earlier = msgs[:start]
         if not meta.get("session") and any(m.get("type") in ("user", "assistant") for m in earlier):
             from .core import transcript_of
 
             told = transcript_of(earlier)
             if told.strip():
-                blocks.insert(0, {"type": "text", "text": "This conversation started in AFH on another model. What was said so far:\n\n"
+                blocks.insert(0, {"type": "text", "text": ("This conversation was going on before this session. What was said so far:\n\n" if meta.get("rewound")
+                                                          else "This conversation started in AFH on another model. What was said so far:\n\n")
                                                          + told[-120_000:] + "\n\n(End of the earlier conversation.)"})
         if msgs:
             self.engine._patch_afh(self.sid, claudeCode={**meta, "upto": msgs[-1]["id"]})
@@ -1657,6 +1699,8 @@ class ClaudeCodeRun(Run):
                 args += ["--permission-mode", "plan"]
             if meta.get("session"):
                 args += ["--resume", meta["session"]]
+                if meta.get("at"):  # the thread went back (cut_back): the conversation up to there, as a copy
+                    args += ["--resume-session-at", meta["at"], "--fork-session"]
             if brings_afh_tools(e):
                 if rafiq:
                     self.own = own_tools(e, self.session, agent)
@@ -2024,6 +2068,8 @@ class ClaudeCodeRun(Run):
         sub = obj.get("subtype")
         if sub == "init":
             meta = dict(self.engine._afh(self.sid).get("claudeCode") or {})
+            meta.pop("at", None)  # the copy that ends there is this session now
+            meta.pop("rewound", None)
             meta.update({"session": obj.get("session_id"), "directory": self.directory, "model": obj.get("model"),
                          "version": obj.get("claude_code_version")})
             self.engine._patch_afh(self.sid, claudeCode=meta)

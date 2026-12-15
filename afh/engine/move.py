@@ -264,7 +264,7 @@ def _land(engine: "Engine", peer: dict, body: dict, blob: Path) -> dict:
             "metadata": {"notice": "moved", "label": f"Moved here from {src.get('name') or peer.get('name')}"}}
     if twin:
         engine.store.replace_messages(twin["id"], [json.loads(json.dumps(m)) for m in messages] + [note])
-        engine._patch_afh(twin["id"], twin=afh["twin"], movedTo=None)
+        engine._patch_afh(twin["id"], twin=afh["twin"], movedTo=None, claudeCode=None, antigravity=None)
         if info.get("title"):
             engine.store.update_session(twin["id"], title=info["title"])
         sid = twin["id"]

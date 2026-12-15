@@ -576,6 +576,17 @@ class Rafiq extends ChangeNotifier {
   Future<void> setCompanion(J patch) => _do('companion', patch);
   Future<void> react(String id, String emoji) => _do('react', {'id': id, 'emoji': emoji});
   Future<void> foldNow() => _do('compact');
+
+  /// His AFH can go back in the conversation (1.84 on).
+  bool get canRewind => view['rewinds'] == true;
+
+  /// The conversation back to before a message: `back` (its words come back to edit), `again` (the same message once
+  /// more, for another answer), `undo` (what the last `back` took away returns).
+  Future<J> rewind(String op, {String id = '', bool files = false}) async {
+    final got = await _do('rewind', {'op': op, 'id': id, 'files': files});
+    if (op == 'again') _soon(400);
+    return asMap(got['back']);
+  }
   Future<void> resetBrowser() => _do('reset', {'what': 'browser'});
   Future<void> resetAll({bool apps = true}) async {
     await _do('reset', {'what': 'all', 'confirm': 'reset', 'apps': apps});

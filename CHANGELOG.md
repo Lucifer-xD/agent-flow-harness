@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.84.0 (2026-12-15) Rewind that is really forgotten, and Rafiq has it too
+
+- **Rewind works with Claude Code.** In a thread on your Claude plan, rewinding took the messages off the screen, but Claude Code still remembered them, and the older ones could be sent to it again as new. Now its own conversation goes back to the same point, and "Put it back" returns it whole. A fork gets its own copy of the conversation instead of sharing one.
+- **The same for Antigravity.** Antigravity has no way back to a point, so after a rewind it gets a new conversation and is told what was said before that point.
+- **Rewind in Rafiq's chat.** Point at one of your messages: copy it, send it again, or go back to before it, the chat only or the files he changed as well. Your message returns to the box to edit. "Put it back" undoes it. It works the same whether he thinks on a model directly or inside Claude Code. What he saved in his memory and the tasks he already sent stay.
+- **Another answer.** Under his reply: copy it, or try again.
+- **Good to know.** "Chat and files" brings back the files that were changed with the edit tools. What a command in the terminal changed is not undone.
+
+## Phone app 3.7.0 (2026-12-15) Rewind in Rafiq's chat
+
+- **Go back with one tap.** A rewind key sits under your newest message to Rafiq. Hold any older message of yours to copy it, send it again or go back to before it.
+- **Another answer.** Hold a reply of his: try again, or select its text.
+- Needs AFH 1.84.0 where Rafiq lives.
+
 ## 1.83.1 (2026-12-15) Rafiq becomes any character you ask for
 
 - **No more "it belongs to someone else".** Ask Rafiq to look like Olaf, Mario or anyone real and he does it with a real picture of them. It is only the face you see on your own devices, nothing is published. Before, one line of his instructions told him to draw a look-alike instead, so he refused.
