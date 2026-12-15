@@ -505,34 +505,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
 /// A thin strip over the box while it works: what it is doing right now and for how long, wherever you have
 /// scrolled to. A tap goes to the end of the conversation.
-class _Now extends StatefulWidget {
+class _Now extends StatelessWidget {
   const _Now(this.s, {required this.waits, required this.onTap});
   final ThreadStore s;
   final bool waits;
   final VoidCallback onTap;
-  @override
-  State<_Now> createState() => _NowState();
-}
-
-class _NowState extends State<_Now> {
-  late final Timer _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
-
-  @override
-  void initState() {
-    super.initState();
-    _t.isActive;
-  }
-
-  @override
-  void dispose() {
-    _t.cancel();
-    super.dispose();
-  }
 
   /// What it is doing, from the newest thing in the reply being written.
   String _doing() {
-    final s = widget.s;
-    if (widget.waits) return t('Waiting for you');
+    if (waits) return t('Waiting for you');
     if (s.paused) return t('Paused');
     final m = s.msgs.lastOrNull;
     if (m == null || m.type != 'assistant') return t('Starting');
@@ -548,14 +529,15 @@ class _NowState extends State<_Now> {
     return t('Working');
   }
 
+  // the reply being written says what it is doing: the strip follows it
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: s.msgs.lastOrNull ?? s, builder: (c, _) => _strip(c));
+
+  Widget _strip(BuildContext context) {
     final p = context.p;
-    final s = widget.s;
-    final ms = s.startedAt == null ? 0 : DateTime.now().difference(s.startedAt!).inMilliseconds;
     final doing = _doing();
     return Press(
-      onTap: widget.onTap,
+      onTap: onTap,
       scale: .985,
       child: Container(
         height: 38,
@@ -563,18 +545,18 @@ class _NowState extends State<_Now> {
         decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(19)),
         child: Row(
           children: [
-            widget.waits ? Icon(LucideIcons.hand, size: 14, color: p.warn) : (s.paused ? Icon(LucideIcons.pause, size: 14, color: p.text2) : const Busy(size: 9)),
+            waits ? Icon(LucideIcons.hand, size: 14, color: p.warn) : (s.paused ? Icon(LucideIcons.pause, size: 14, color: p.text2) : const Busy(size: 9)),
             const SizedBox(width: 10),
             Expanded(
               child: Swap(
                 align: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-                child: widget.waits || s.paused
+                child: waits || s.paused
                     ? Text(doing, key: ValueKey(doing), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w600))
                     : Shine(doing, key: ValueKey(doing), style: T.small.copyWith(color: p.text, fontWeight: FontWeight.w600)),
               ),
             ),
             const SizedBox(width: 10),
-            if (ms > 0) Text(stepClock(ms), textDirection: TextDirection.ltr, style: T.code.copyWith(color: p.text3, fontSize: 12)),
+            if (s.startedAt != null) LiveClock(s.startedAt!.millisecondsSinceEpoch, style: T.code.copyWith(color: p.text3, fontSize: 12)),
           ],
         ),
       ),

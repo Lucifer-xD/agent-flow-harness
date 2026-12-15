@@ -50,26 +50,10 @@ class Turn extends StatefulWidget {
 class _TurnState extends State<Turn> {
   bool? _shut; // your own choice for the fold; until there is one, a finished reply with three steps or more is folded
   final _open = <String, bool>{}; // steps you opened or closed yourself
-  Timer? _tick;
 
   ThreadStore get s => widget.s;
   List<TMsg> get msgs => widget.msgs;
   bool get live => widget.last && s.running;
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  /// The clock of a running reply moves every second.
-  void _clock() {
-    if (live && _tick == null) _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
-    if (!live && _tick != null) {
-      _tick!.cancel();
-      _tick = null;
-    }
-  }
 
   String get _text => [
     for (final m in msgs)
@@ -79,11 +63,10 @@ class _TurnState extends State<Turn> {
 
   int? get _t0 => widget.since ?? (asMap(msgs.first.d['time'])['created'] as num?)?.toInt();
 
-  /// How long the whole reply took.
+  /// How long the whole reply took, once it is done.
   int get _ms {
     final t0 = _t0;
-    if (t0 == null) return 0;
-    if (live) return DateTime.now().millisecondsSinceEpoch - t0;
+    if (t0 == null || live) return 0;
     var end = 0;
     for (final m in msgs) {
       final tm = asMap(m.d['time']);
@@ -97,7 +80,6 @@ class _TurnState extends State<Turn> {
   Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge(msgs), builder: (c, _) => _body(c));
 
   Widget _body(BuildContext context) {
-    _clock();
     final p = context.p;
     // pictures and videos a tool makes: one card each, the asking-again steps only move it along
     final jobs = genJobs([for (final m in msgs) for (final x in m.parts) if (x['type'] == 'tool') x]);
@@ -196,6 +178,7 @@ class _TurnState extends State<Turn> {
               live: live,
               shut: shut,
               ms: _ms,
+              since: t0,
               doing: doing,
               tools: tools,
               paused: s.paused,
@@ -365,9 +348,10 @@ class _TurnState extends State<Turn> {
 /// "Worked for 1m 12s · 7 steps" over what that added up to, and one thin mark per step. A tap folds the work
 /// under it or brings it back; while the reply runs it says what it is doing right now.
 class _WorkBar extends StatelessWidget {
-  const _WorkBar({required this.live, required this.shut, required this.ms, required this.doing, required this.tools, required this.paused, required this.onTap});
+  const _WorkBar({required this.live, required this.shut, required this.ms, required this.since, required this.doing, required this.tools, required this.paused, required this.onTap});
   final bool live, shut, paused;
   final int ms;
+  final int? since; // when the reply began: its clock counts from there while it runs
   final String doing;
   final List<J> tools;
   final VoidCallback onTap;
@@ -404,16 +388,21 @@ class _WorkBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: live ? (paused ? t('Paused') : t('Working')) : (ms > 0 ? t('Worked for {}', took(ms)) : t('Worked'))),
-                        if (live) TextSpan(text: '  ${stepClock(ms)}', style: T.code.copyWith(color: p.text2, fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          live ? (paused ? t('Paused') : t('Working')) : (ms > 0 ? t('Worked for {}', took(ms)) : t('Worked')),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: title,
+                        ),
+                      ),
+                      if (live && since != null) ...[
+                        const SizedBox(width: 9),
+                        LiveClock(since!, style: T.code.copyWith(color: p.text2, fontSize: 12.5, fontWeight: FontWeight.w500)),
                       ],
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: title,
+                    ],
                   ),
                 ),
                 Text(tools.length == 1 ? t('1 step') : t('{} steps', tools.length), style: T.tiny.copyWith(color: p.text3)),
@@ -447,6 +436,34 @@ class _WorkBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A clock that counts up on its own, so nothing around it is drawn again every second.
+class LiveClock extends StatefulWidget {
+  const LiveClock(this.since, {super.key, required this.style});
+  final int since;
+  final TextStyle style;
+  @override
+  State<LiveClock> createState() => _LiveClockState();
+}
+
+class _LiveClockState extends State<LiveClock> {
+  late final Timer _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+  }
+
+  @override
+  void dispose() {
+    _t.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(stepClock(DateTime.now().millisecondsSinceEpoch - widget.since), textDirection: TextDirection.ltr, style: widget.style);
 }
 
 class _Stat extends StatelessWidget {
