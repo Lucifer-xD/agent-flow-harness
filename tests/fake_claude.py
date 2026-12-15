@@ -126,6 +126,12 @@ def turn():
              "error": "authentication_failed", "parent_tool_use_id": None, "session_id": SID})
         out({"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login", "session_id": SID, "num_turns": 1})
         return
+    if SCRIPT == "send":  # it hands the user a song with its own tool, and the temporary file is gone a moment later
+        song = os.environ["FAKE_CLAUDE_SONG"]
+        tool_message("msg_s1", "tu_send", "SendUserFile", {"files": [song], "caption": "The song you asked for", "status": "normal"})
+        result("tu_send", "1 file delivered to user.")
+        chat("Here it is.")
+        return
     # 1. write a file, after asking
     path = os.path.join(os.getcwd(), "hello.txt")
     inp = {"file_path": path, "content": "hello from claude\n"}

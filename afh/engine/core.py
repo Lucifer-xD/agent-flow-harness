@@ -710,6 +710,9 @@ class Engine:
                 from .initiative import InitiativeTool
 
                 tools.append(InitiativeTool(self))  # what he watches, tomorrow's plan, and calling the user (initiative.py)
+                from .sentfiles import SendFileTool
+
+                tools.append(SendFileTool())  # a song, a video, a report: into the user's chat on every device (sentfiles.py)
             if origin != "agent":  # every thread keeps secrets in the vault and uses them by reference (Rafiq's is added above)
                 from .vault import VaultTool
 

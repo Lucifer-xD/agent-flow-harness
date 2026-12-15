@@ -32,10 +32,11 @@ import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { canCall, openCall } from "./rafiq-call.js";
 import { createRafiq } from "./rafiq3d.js";
 import { SIGN_INS, connectBrowserLogin, signIn } from "./settings-models.js";
+import { saveFile, sentFile, sizeText } from "./sentfiles.js";
 import { openAccount } from "./settings-remote.js";
 import { openSettings } from "./settings.js";
 import { arabicFor } from "./i18n.js";
-import { ago, confirmDialog, copyText, el, ico, icon, markdownDone, modal, popover, toast } from "./ui.js";
+import { ago, confirmDialog, copyText, el, ico, icon, markdownDone, modal, popover, promptDialog, toast } from "./ui.js";
 import { vaultForm as vaultFormOf, vaultRow, vaultTypes, vdraw } from "./vault-kit.js";
 
 const ENDED = ["done", "failed", "stopped"];
@@ -1408,7 +1409,7 @@ export function openAgent(ctx, opts = {}) {
   const liveApp = (c) => !!c && !!c.state && c.state !== "off";
   const appOf = (id) => (apps?.connectors || []).find((c) => c.id === id) || null;
   const appsSig = () => (apps ? `${(apps.connectors || []).length}#${apps.google?.configured ? 1 : 0}#${apps.error || ""}#${[...goingApps].join(",")}#${[...freshApps].join(",")}#`
-    + (apps.connectors || []).filter((c) => liveApp(c) || c.error).map((c) => `${c.id}:${c.state}:${c.tools || 0}:${c.error || ""}`).join("|") : "");
+    + (apps.connectors || []).filter((c) => liveApp(c) || c.error).map((c) => `${c.id}:${c.name}:${c.state}:${c.tools || 0}:${c.error || ""}`).join("|") : "");
   const stateLine = (c) => (c.state === "connected" ? (c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"}` : "On") : c.state === "paused" ? "Paused" : c.state === "signing-in" ? "Waiting for you"
     : c.state === "connecting" ? "Starting up" : c.state === "signin" ? "Sign in again" : c.state === "error" ? "Not working" : "");
   const tryFor = (c) => `What can you do for me with ${c.name}?`;
@@ -1711,6 +1712,12 @@ export function openAgent(ctx, opts = {}) {
     again.addEventListener("click", () => (c.auth === "token" ? apPlug({ ...c, state: "off" }) : start(c, again)));
     const use = el("label.ac-switch", el("span", el("b", `Let ${name()} use it`), el("small", "Switch it off to keep the sign-in but hide the app from it.")),
       el("input", { type: "checkbox", checked: c.state !== "paused", on: { change: async (e) => { try { await appsDo({ op: "enabled", id: c.id, enabled: e.target.checked }); if (pv) apInfo(c); } catch (err) { toast(err.message, "err", 7000); e.target.checked = !e.target.checked; } } } }), el("i.ac-tog"));
+    const call = c.custom ? el("button.ac-ghost", { type: "button" }, ico("edit"), "Rename") : null;
+    call?.addEventListener("click", async () => {
+      const to = (await promptDialog({ title: `Rename ${c.name}`, label: "Name", value: c.name, placeholder: "Account 1" }))?.trim();
+      if (!to || to === c.name) return;
+      try { await appsDo({ op: "rename", id: c.id, name: to }); if (pv) apInfo(c); } catch (e) { toast(e.message, "err", 7000); }
+    });
     const off = el("button.ac-ghost.danger", { type: "button" }, ico("x"), "Disconnect");
     off.addEventListener("click", async () => {
       if (!(await confirmDialog({ title: `Disconnect ${c.name}?`, body: `${name()} loses its tools and the sign-in is forgotten on ${homeName()}. You can plug it in again any time.`, confirm: "Disconnect", danger: true }))) return;
@@ -1723,7 +1730,7 @@ export function openAgent(ctx, opts = {}) {
           el("small", { dir: "auto" }, bad ? c.error || "Its sign-in ran out." : c.tools ? `${c.tools} tool${c.tools === 1 ? "" : "s"} ${name()} can use, on ${homeName()}.` : `On ${homeName()}.`),
           bad ? again : use,
           bad || c.state !== "connected" ? null : el("button.ac-try", { type: "button", dir: "auto", on: { click: () => { closePv(true); useTry(tryFor(c)); } } }, "Try: " + tryFor(c))),
-        el("div.rq-way.about", el("b", "Unplug it"), el("small", { dir: "auto" }, `Forgets the sign-in on ${homeName()} and takes its tools away from ${name()}.`), off)));
+        el("div.rq-way.about", el("b", "Unplug it"), el("small", { dir: "auto" }, `Forgets the sign-in on ${homeName()} and takes its tools away from ${name()}.`), off, call)));
   };
   const apVia = (m) => {
     const hubs = (apps?.hubs || []).map(appOf).filter(Boolean);
@@ -1739,18 +1746,31 @@ export function openAgent(ctx, opts = {}) {
   const apCustom = (seed = {}) => {
     if (!apWait?.inline) apWait = null;
     apShown = null;
-    const nameIn = el("input.rq-key.plain", { placeholder: "Its name, like Our wiki", value: seed.name || "", spellcheck: false });
+    const nameIn = el("input.rq-key.plain", { placeholder: "Like Our wiki, or Account 1", value: seed.name || "", spellcheck: false });
     const urlIn = el("input.rq-key", { placeholder: "https://example.com/mcp", value: seed.url || "", spellcheck: false, autocomplete: "off" });
     const keyIn = el("input.rq-key", { type: "password", placeholder: "Its key or token", autocomplete: "off", spellcheck: false, hidden: seed.auth !== "token" });
     const hint = el("small", { dir: "auto" }, seed.auth === "token" ? seed.hint || "This one wants a key or token from its own site." : `${name()} asks the address how it signs in: a sign-in window, a key, or nothing at all.`);
     const go = el("button.rq-big", { type: "button" }, ico("plug"), "Plug it in");
+    // the same address again is one more account when it has a name of its own; with no name it would take the first one's place
+    const twins = () => (apps?.connectors || []).filter((c) => c.custom && liveApp(c) && c.url === urlIn.value.trim());
+    const nameNote = el("small", { dir: "auto" });
+    const noteName = () => {
+      const t = twins();
+      nameNote.classList.toggle("say", !!t.length);
+      nameNote.textContent = t.length ? `Already plugged in here: ${t.map((c) => c.name).join(", ")}. Give this one its own name to add another account, and sign in with that account on its page.`
+        : "Two accounts on the same app? Add it once for each, with a name of its own.";
+    };
+    urlIn.addEventListener("input", noteName);
+    noteName();
+    const keyF = el("label.rq-fld", { hidden: keyIn.hidden }, el("span", "Key or token"), keyIn);
     const run = async () => {
       if (!urlIn.value.trim()) { urlIn.focus(); R.poke(); return; }
+      if (!nameIn.value.trim() && twins().length) { noteName(); nameIn.focus(); R.poke(); return; }
       if (!keyIn.hidden && !keyIn.value.trim()) { keyIn.focus(); R.poke(); return; }
       go.disabled = true;
       try {
         const r = await appsDo({ op: "custom", name: nameIn.value.trim(), url: urlIn.value.trim(), auth: keyIn.hidden ? "auto" : "token", token: keyIn.value.trim(), header: seed.header || "" });
-        if (r.needs === "token") { keyIn.hidden = false; hint.textContent = "This one wants a key or token from its own site. Paste it and plug in again."; keyIn.focus(); go.disabled = false; return; }
+        if (r.needs === "token") { keyIn.hidden = keyF.hidden = false; hint.textContent = "This one wants a key or token from its own site. Paste it and plug in again."; keyIn.focus(); go.disabled = false; return; }
         const c = appOf(r.id) || { id: r.id, name: nameIn.value.trim() || urlIn.value.trim(), color: hueOf(nameIn.value || urlIn.value), logo: "" };
         if (r.url) { native.openExternal(r.url); apWaiting(c, r.url); } else apDone(c);
       } catch (e) { toast(e.message, "err", 8000); go.disabled = false; R.oops(); }
@@ -1758,9 +1778,10 @@ export function openAgent(ctx, opts = {}) {
     go.addEventListener("click", run);
     for (const i of [nameIn, urlIn, keyIn]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
     pvShell(el("button.rq-crumb.st", { type: "button", on: { click: () => closePv() } }, vico("back"), "All apps"),
-      seed.name ? el("h1.st", appMark({ name: seed.name, color: hueOf(seed.name) }, 54), el("span", { dir: "auto" }, seed.name)) : el("h1.st", "Any app, by its ", el("b", "address")),
+      seed.name ? el("h1.st", appMark({ name: seed.name, color: hueOf(seed.name) }, 54), el("span", { dir: "auto" }, seed.name)) : el("h1.st", el("span", "Any app, by its ", el("b", "address"))),
       el("p.rq-sub.st", { dir: "auto" }, seed.description || "Thousands of apps and services run an MCP server. Paste its address and it is plugged in like the rest."),
-      el("div.rq-plug.duo.st", el("div.rq-way", el("b", "Its address"), hint, nameIn, urlIn, keyIn, go),
+      el("div.rq-plug.duo.st", el("div.rq-way", el("b", "Its address"), hint, el("label.rq-fld", el("span", "Address"), urlIn),
+        el("label.rq-fld", el("span", "Name"), nameIn, nameNote), keyF, go),
         el("div.rq-way.about", el("b", "Good to know"), el("small", { dir: "auto" }, whereLine()),
           el("small", { dir: "auto" }, `Add only a server you trust: ${name()} runs its tools and reads what they return.`),
           seed.source ? el("small", { dir: "auto" }, `Listed in the public MCP registry as ${seed.source}.`) : null,
@@ -2058,7 +2079,10 @@ export function openAgent(ctx, opts = {}) {
         ? el("button.ac-ghost", { type: "button", on: { click: () => native.openExternal(b.verify.url) } }, ico("external"), b.verify.label || "Verify your account") : null) : null, b.stopped ? el("div.ac-stopped", ico("stop"), "Stopped") : null,
       work ? remembered(b) : null, dots ? typing() : null].filter(Boolean);
     const did = work || b.live ? trail(b) : null; // what he does this moment is always said; the steps of a finished reply stay if the Look says so
-    if (!parts.length && !extras.length && !did) return el("div.ac-msg.agent", { hidden: true }); // nothing to show yet
+    // what he sent: a song plays here, anything saves from here
+    const gifts = (b.files || []).filter((f) => f?.path && f.name);
+    const given = gifts.length ? el("div.sf-list", gifts.map((f) => sentFile(f, { pic: picOf, see: (p) => seePic(picOf(p, true)) }))) : null;
+    if (!parts.length && !extras.length && !did && !given) return el("div.ac-msg.agent", { hidden: true }); // nothing to show yet
     // the user's reaction to it (it reads the newest few), and its quick replies under its newest message
     const felt = !b.live && parts.length ? el("span.ac-feel", b.felt ? el("button.ac-felt", { type: "button", title: "Take back", on: { click: () => feel(b, "") } }, b.felt) : null,
       el("span.ac-feelbar", FEELS.map((f) => el(`button${b.felt === f ? ".on" : ""}`, { type: "button", title: `React ${f}`, on: { click: () => feel(b, b.felt === f ? "" : f) } }, f)))) : null;
@@ -2067,8 +2091,8 @@ export function openAgent(ctx, opts = {}) {
       n.style.setProperty("--d", i);
       return n;
     })) : null;
-    const at = !b.live && b.at && parts.length ? el("time.ac-atime", clock(b.at)) : null;
-    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, el("div.ac-mbody", did, parts.map((h, i) => bub(h, i)), extras, parts.length ? el("div.du-under", at, msgKeys(b), felt) : null, replies));
+    const at = !b.live && b.at && (parts.length || given) ? el("time.ac-atime", clock(b.at)) : null;
+    return el(`div.ac-msg.agent${cont ? ".cont" : ""}${b.live ? ".is-live" : ""}${faced ? ".tail" : ""}${b.felt ? ".felt" : ""}`, el("div.ac-mbody", did, parts.map((h, i) => bub(h, i)), given, extras, parts.length || given ? el("div.du-under", at, msgKeys(b), felt) : null, replies));
   };
   const drawThread = () => {
     const msgs = chat?.messages || [];
@@ -2990,7 +3014,6 @@ export function openAgent(ctx, opts = {}) {
     ];
   };
   // ---- Made: what he finished that you can open, in one place (not lost up the chat) ----
-  const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
   const MAKES = [["Web page", "globe", "Make me a web page: "], ["Report", "book", "Write me a report on "], ["Sheet", "list", "Make me a sheet of "], ["Plan", "checklist", "Write me a plan for "], ["Script", "terminal", "Write me a script that "]];
   const STARTERS = [
     ["A page for my business", "One page with what you do, your hours and how to reach you", "Make me a one-page site for my business. Ask me what it does, then build it."],
@@ -3005,6 +3028,7 @@ export function openAgent(ctx, opts = {}) {
     rows = madeSort === "name" ? [...rows].sort((a, b) => String(a.name).localeCompare(String(b.name))) : rows;
     const say = (t) => draft(arabicFor(t) || t);
     const fileMenu = (m, node) => popover(node, [
+      m.sent ? { title: "Save", icon: "download", onSelect: () => saveFile(m) } : null,
       !remoteHome() ? { title: "Show it in its folder", icon: "folder", onSelect: () => api.post("/api/reveal", { path: m.path }).catch((e) => toast(e.message, "err")) } : null,
       { title: "Copy its path", icon: "copy", onSelect: () => copy(m.path) },
       { title: `Ask ${name()} about it`, icon: "send", onSelect: () => toChat(`About the file ${m.name}: `) },

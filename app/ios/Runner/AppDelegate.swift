@@ -1,6 +1,8 @@
 import AVFoundation
+import AVKit
 import CallKit
 import Flutter
+import QuickLook
 import UIKit
 import AuthenticationServices
 
@@ -22,6 +24,87 @@ final class AfhSounds {
     p.prepareToPlay()
     p.play()
     playing.append(p)
+  }
+}
+
+/// A song or a recording Rafiq sent, played by the phone itself. It goes on with the screen off and leaves the sound
+/// to a call while one is on; a video opens in the system's player, a document in its viewer.
+final class SentPlayer: NSObject, AVAudioPlayerDelegate, QLPreviewControllerDataSource {
+  static let shared = SentPlayer()
+  private var player: AVAudioPlayer?
+  private var shown: URL?
+
+  private func own(_ on: Bool) {
+    let session = AVAudioSession.sharedInstance()
+    if session.category == .playAndRecord { return } // a call has it
+    if on {
+      try? session.setCategory(.playback)
+      try? session.setActive(true)
+    } else {
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      try? session.setCategory(.ambient, options: [.mixWithOthers])
+    }
+  }
+
+  func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any]
+    let url = (args?["path"] as? String).map { URL(fileURLWithPath: $0) }
+    switch call.method {
+    case "play":
+      guard let url = url else { return result(FlutterError(code: "play", message: nil, details: nil)) }
+      player?.stop()
+      do {
+        let p = try AVAudioPlayer(contentsOf: url)
+        own(true)
+        p.delegate = self
+        p.prepareToPlay()
+        p.play()
+        player = p
+        result(Int(p.duration * 1000))
+      } catch {
+        player = nil
+        result(FlutterError(code: "play", message: error.localizedDescription, details: nil))
+      }
+    case "pause":
+      player?.pause()
+      result(nil)
+    case "resume":
+      own(true)
+      player?.play()
+      result(nil)
+    case "seek":
+      player?.currentTime = Double((args?["ms"] as? Int) ?? 0) / 1000
+      result(nil)
+    case "state":
+      result(["at": Int((player?.currentTime ?? 0) * 1000), "playing": player?.isPlaying ?? false])
+    case "video":
+      guard let url = url, let top = SentPlayer.top() else { return result(nil) }
+      player?.pause()
+      own(true)
+      let v = AVPlayerViewController()
+      v.player = AVPlayer(url: url)
+      top.present(v, animated: true) { v.player?.play() }
+      result(nil)
+    case "open":
+      guard let url = url, let top = SentPlayer.top(), QLPreviewController.canPreview(url as NSURL) else { return result(false) }
+      shown = url
+      let q = QLPreviewController()
+      q.dataSource = self
+      top.present(q, animated: true)
+      result(true)
+    default: result(FlutterMethodNotImplemented)
+    }
+  }
+
+  func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) { own(false) }
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { shown == nil ? 0 : 1 }
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { shown! as NSURL }
+
+  private static func top() -> UIViewController? {
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    var c = (windows.first { $0.isKeyWindow } ?? windows.first)?.rootViewController
+    while let next = c?.presentedViewController { c = next }
+    return c
   }
 }
 
@@ -202,6 +285,8 @@ final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding
         }
         result(nil)
       }
+    FlutterMethodChannel(name: "afh/player", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+      .setMethodCallHandler { call, result in SentPlayer.shared.handle(call, result) }
     let calls = FlutterMethodChannel(name: "afh/call", binaryMessenger: engineBridge.applicationRegistrar.messenger())
     CallLine.shared.channel = calls
     calls.setMethodCallHandler { call, result in

@@ -206,10 +206,19 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
     }
   }
 
-  /// An app that is not in the list: its address is enough. AFH finds out how it signs in.
+  /// An app that is not in the list: its address is enough. AFH finds out how it signs in. The same address can be
+  /// added once for each account, each with a name of its own.
   Future<void> _byAddress([String? typed]) async {
-    final url = typed ?? (await askText(context, t('Add an app by its address'), hint: 'https://mcp.example.com/mcp', action: t('Connect')))?.trim() ?? '';
-    if (url.isEmpty || !mounted) return;
+    final got = await sheet<(String, String)>(
+      context,
+      title: t('Add an app by its address'),
+      (ctx) => Look(
+        pal: ctx.p.withAccent(rafiqInk(widget.accent, ctx.p)),
+        child: AppAddressSheet(address: typed ?? '', accent: widget.accent, have: [for (final c in _all) if (c['custom'] == true && c['state'] != 'off') c]),
+      ),
+    );
+    if (got == null || !mounted) return;
+    final (url, name) = got;
     FocusManager.instance.primaryFocus?.unfocus();
     if (typed != null) {
       _search.clear();
@@ -217,12 +226,12 @@ class _RafiqAppsPageState extends State<RafiqAppsPage> with WidgetsBindingObserv
     }
     Tap.mid();
     try {
-      var got = await Rafiq.i.appsDo({'op': 'custom', 'url': url});
+      var got = await Rafiq.i.appsDo({'op': 'custom', 'url': url, 'name': name});
       if (!mounted) return;
       if (got['needs'] == 'token') {
         final token = (await askText(context, t('This app wants an access token'), hint: t('Paste the token from the app'), action: t('Connect')))?.trim() ?? '';
         if (token.isEmpty || !mounted) return;
-        got = await Rafiq.i.appsDo({'op': 'custom', 'url': url, 'token': token});
+        got = await Rafiq.i.appsDo({'op': 'custom', 'url': url, 'name': name, 'token': token});
         if (!mounted) return;
       }
       final link = '${got['url'] ?? ''}';
@@ -479,6 +488,74 @@ class _AppCard extends StatelessWidget {
 }
 
 /// One app, opened: what it gives Rafiq, and the one button that plugs it in.
+/// An app by its address: the address, and the name it goes by. Gives back both, or nothing when it is closed.
+class AppAddressSheet extends StatefulWidget {
+  const AppAddressSheet({super.key, required this.address, required this.accent, required this.have});
+  final String address;
+  final Color accent;
+
+  /// The apps added by their address that are already connected.
+  final List<J> have;
+  @override
+  State<AppAddressSheet> createState() => _AppAddressSheetState();
+}
+
+class _AppAddressSheetState extends State<AppAddressSheet> {
+  late final _url = TextEditingController(text: widget.address);
+  final _name = TextEditingController();
+  final _nameAt = FocusNode();
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _name.dispose();
+    _nameAt.dispose();
+    super.dispose();
+  }
+
+  List<String> get _twins => [for (final c in widget.have) if ('${c['url']}' == _url.text.trim()) '${c['name']}'];
+
+  void _go() {
+    final url = _url.text.trim(), name = _name.text.trim();
+    if (url.isEmpty) return;
+    if (name.isEmpty && _twins.isNotEmpty) {
+      // with no name of its own it would take the first one's place
+      Tap.mid();
+      _nameAt.requestFocus();
+      return;
+    }
+    Navigator.pop(context, (url, name));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final twins = _twins;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(gutter, 2, gutter, 16 + MediaQuery.paddingOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Field(_url, label: t('Address'), hint: 'https://mcp.example.com/mcp', type: TextInputType.url, auto: widget.address.isEmpty, onChanged: (_) => setState(() {}), onDone: _nameAt.requestFocus),
+          const SizedBox(height: 14),
+          Field(_name, label: t('Its name'), hint: t('Like Our wiki, or Account 1'), focus: _nameAt, auto: widget.address.isNotEmpty, onDone: _go),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 9, 6, 16),
+            child: Text(
+              twins.isEmpty
+                  ? t('Two accounts on the same app? Add it once for each, with a name of its own.')
+                  : t('Already connected here: {}. Give this one its own name to add another account, and sign in with that account on its page.', twins.join(', ')),
+              style: T.tiny.copyWith(color: twins.isEmpty ? p.text3 : p.text, fontWeight: FontWeight.w400),
+            ),
+          ),
+          _ConnectBtn(label: t('Connect'), accent: widget.accent, onTap: _go),
+        ],
+      ),
+    );
+  }
+}
+
 class _AppSheet extends StatefulWidget {
   const _AppSheet(this.c, {required this.accent, required this.google, required this.onConnect, required this.onDo});
   final J c, google;
@@ -592,6 +669,19 @@ class _AppSheetState extends State<_AppSheet> {
               ],
             ),
             const SizedBox(height: 12),
+            if (c['custom'] == true) ...[
+              Btn(
+                t('Rename'),
+                kind: Kind.soft,
+                icon: LucideIcons.pencil,
+                onTap: () async {
+                  final to = (await askText(context, t('Its name'), value: '${c['name']}', hint: t('Like Our wiki, or Account 1')))?.trim() ?? '';
+                  if (to.isEmpty || to == '${c['name']}' || !mounted) return;
+                  await _run(() => widget.onDo({'op': 'rename', 'id': c['id'], 'name': to}));
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
             Btn(
               t('Disconnect'),
               kind: Kind.danger,

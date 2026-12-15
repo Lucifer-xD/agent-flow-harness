@@ -32,7 +32,8 @@ class FakeTelegram:
         token, method = path.split("/bot", 1)[1].rsplit("/", 1)
         if token != TOKEN:
             return httpx.Response(401, json={"ok": False, "error_code": 401, "description": "Unauthorized"})
-        body = json.loads(request.content or b"{}")
+        form = "multipart" in request.headers.get("content-type", "")
+        body = {"raw": request.content} if form else json.loads(request.content or b"{}")
         self.calls.append((method, body))
         if method == "getMe":
             return httpx.Response(200, json={"ok": True, "result": {"id": 1, "username": "my_rafiq_bot", "first_name": "Rafiq"}})

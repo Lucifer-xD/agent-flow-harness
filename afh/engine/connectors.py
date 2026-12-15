@@ -324,11 +324,19 @@ def find(cid: str) -> dict | None:
         if known:
             return known
         rec = _record(cid, "carry")  # being signed in here for the agent's computer
-    if rec.get("custom"):
-        return {"id": cid, "name": rec.get("name") or cid, "category": rec.get("category") or "custom", "auth": rec.get("auth") or "oauth",
-                "url": rec.get("url"), "description": rec.get("description") or rec.get("url") or "", "logo": rec.get("logo") or "",
-                "color": rec.get("color") or "", "scopes": rec.get("scopes") or [], "custom": True}
-    return None
+    return _custom(cid, rec) if rec.get("custom") else None
+
+
+def _custom(cid: str, rec: dict) -> dict:
+    return {"id": cid, "name": rec.get("name") or cid, "category": rec.get("category") or "custom", "auth": rec.get("auth") or "oauth",
+            "url": rec.get("url"), "description": rec.get("description") or rec.get("url") or "", "logo": rec.get("logo") or "",
+            "color": rec.get("color") or "", "scopes": rec.get("scopes") or [], "custom": True}
+
+
+def _carried(cid: str) -> dict | None:
+    """An app being signed in here for the agent's computer. This computer may have one of its own by the same id."""
+    rec = _record(cid, "carry")
+    return _custom(cid, rec) if rec.get("custom") else find(cid)
 
 
 # ---- what the window sees -------------------------------------------------------------------------
@@ -638,7 +646,7 @@ async def connect(cid: str, *, token: str = "", carry: Any = None, back: str = "
 
     With ``carry`` (an async function), the browser sign-in is done here but not kept here: the finished sign-in is
     given to ``carry`` (which hands it to the agent's computer) and forgotten on this one."""
-    c = find(cid)
+    c = _carried(cid) if carry else find(cid)
     if not c:
         raise KeyError(f"No connector named {cid}")
     box = "carry" if carry else "connected"
@@ -856,7 +864,7 @@ def waiting() -> list[str]:
 
 def parcel(cid: str) -> dict:
     """What the agent's computer needs to keep a sign-in made here: the app, the tokens, the client they belong to."""
-    c = find(cid) or {}
+    c = _carried(cid) or {}
     rec = _record(cid, "carry")
     out: dict = {"id": cid, "entry": {k: c.get(k) for k in ("id", "name", "category", "auth", "url", "logo", "color", "description", "scopes") if c.get(k)},
                  "record": {k: rec[k] for k in ("tokens", "expires_at", "client", "redirect", "method") if rec.get(k)}}
@@ -949,28 +957,56 @@ def _check_url(url: str) -> str:
     return url
 
 
-def add_custom(name: str, url: str, auth: str = "oauth", header: str = "", box: str = "connected") -> str:
-    name, url, header = name.strip(), _check_url(url), header.strip()
+def add_custom(name: str, url: str, auth: str = "oauth", header: str = "", box: str = "connected", there: list[dict] | None = None) -> str:
+    """Keeps an app by its address and returns its id. The same address can be there more than once, one for each
+    account, told apart by the name the user gives: a new name is another account; the name it already has (or none)
+    is the same app, signed in again. ``there``: the apps on the agent's computer, when the sign-in is made here for it."""
+    name, url, header = " ".join(name.split())[:60], _check_url(url), header.strip()
     if auth not in ("oauth", "none", "token"):
         raise ValueError("auth must be oauth, token or none")
     if header and not HEADER_RE.match(header):
         raise ValueError("That is not a header name (like X-API-Key)")
-    base = re.sub(r"[^a-z0-9]+", "-", (name or urlsplit(url).hostname or "connector").lower()).strip("-")[:30] or "connector"
+    host = urlsplit(url).hostname or ""
     data = load()
-    for old, rec in (data.get(box) or {}).items():  # the same address again is the same app, not a second one
-        if rec.get("custom") and rec.get("url") == url:
-            fields = {"auth": auth, **({"name": name} if name else {}), **({"header": header} if auth == "token" and header else {})}
-            _update(old, box, **fields)
-            return old
-    taken = {c["id"] for c in catalog()["connectors"]} | set((data.get("connected") or {}).keys()) | set((data.get("carry") or {}).keys())
+    mine = [(k, rec) for k, rec in (data.get(box) or {}).items() if rec.get("custom") and rec.get("url") == url]
+    mine += [(str(a["id"]), {"name": a.get("name"), "connected": a.get("state") != "off"}) for a in there or []
+             if a.get("custom") and a.get("url") == url and a.get("id")]
+    known = [(k, " ".join(str(rec.get("name") or "").split()), rec) for k, rec in mine]
+    same = next((x for x in known if not name or x[1].casefold() == name.casefold()), None) or next(
+        # one that was never named nor signed in (a first try that was left) takes the name instead of staying behind
+        (x for x in known if x[1] == host and not x[2].get("connected") and not x[2].get("tokens")), None)
+    fields: dict = {"custom": True, "name": name or (same[1] if same else "") or host, "url": url, "auth": auth}
+    if auth == "token" and header:
+        fields["header"] = header
+    if same:
+        _update(same[0], box, **fields)
+        return same[0]
+    slug = lambda text: re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:30].strip("-")  # noqa: E731
+    base = slug(name) or slug(host) or "connector"  # a name in Arabic has no letters an id can hold: its site's are used
+    taken = {c["id"] for c in catalog()["connectors"]} | set(data.get("connected") or {}) | set(data.get("carry") or {}) | {str(a.get("id")) for a in there or []}
     cid, n = base, 2
     while cid in taken:
         cid, n = f"{base}-{n}", n + 1
-    fields: dict = {"custom": True, "name": name or urlsplit(url).hostname, "url": url, "auth": auth}
-    if auth == "token" and header:
-        fields["header"] = header
     _update(cid, box, **fields)
     return cid
+
+
+def rename(cid: str, name: str) -> None:
+    """Another name for an app the user added by its address. Its id, and so its tools' names, stay as they are."""
+    name = " ".join(str(name or "").split())[:60]
+    if not name:
+        raise ValueError("Give it a name")
+    rec = _record(cid)
+    if not rec.get("custom"):
+        raise ValueError("Only an app you added by its address can be renamed")
+    for k, other in (load().get("connected") or {}).items():
+        if k != cid and other.get("custom") and other.get("url") == rec.get("url") and str(other.get("name") or "").casefold() == name.casefold():
+            raise ValueError(f"There is already one called {name} at this address")
+    _update(cid, name=name)
+    if ENGINE is not None:
+        from .types import event
+
+        ENGINE.publish(event("connectors.changed"))
 
 
 async def detect(url: str) -> str:

@@ -42,6 +42,7 @@ POLL = 50  # seconds one long poll waits for the user to write
 PIECE = 3900  # characters in one Telegram message
 BUBBLES = 5  # messages one reply is sent as, at most
 FILE_MOST = 12 * 1024 * 1024
+SEND_MOST = 50 * 1024 * 1024  # what Telegram takes from a bot
 MINE_KEEP = 60
 ENDS = ("session.execution.succeeded", "session.execution.failed", "session.execution.interrupted")
 # Telegram takes only some emoji as a reaction: the agent's own are mapped to the nearest one
@@ -351,6 +352,37 @@ class Telegram:
             except ChannelError:  # markup Telegram did not take: the words as they are
                 await self.api("sendMessage", chat_id=chat, text=part[:4096], **extra)
 
+    async def send_file(self, f: dict, chat: int | None = None) -> bool:
+        """One file he sent the user: a song plays in Telegram's own player, a picture and a video show, the rest is a document."""
+        t = _tg()
+        chat, token = chat or t.get("chat"), t.get("token") or ""
+        path, name, mime = Path(str(f.get("path") or "")), str(f.get("name") or "file"), str(f.get("mime") or "")
+        if not chat or not token:
+            return False
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return False
+        if size > SEND_MOST:
+            await self.say(f"📎 {name}: {size // 1048576} MB. Telegram takes up to 50 MB from a bot, so open it in AFH.", chat)
+            return False
+        kind = path.suffix.lower()
+        how = "audio" if kind in (".mp3", ".m4a") else "video" if kind == ".mp4" else \
+            "photo" if kind in (".png", ".jpg", ".jpeg", ".webp") and size < 10_000_000 else "animation" if kind == ".gif" else "document"
+        data = await asyncio.to_thread(path.read_bytes)
+        for way in dict.fromkeys((how, "document")):  # what Telegram doesn't take one way goes as a plain file
+            try:
+                r = await self._http().post(f"{TG}/bot{token}/send{way.capitalize()}", data={"chat_id": str(chat), **({"caption": str(f["caption"])[:1000]} if f.get("caption") else {})},
+                                            files={way: (name, data, mime or "application/octet-stream")}, timeout=httpx.Timeout(300, connect=15))
+                got = r.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                log.warning("telegram file: %s", type(exc).__name__)
+                return False
+            if isinstance(got, dict) and got.get("ok"):
+                return True
+            log.info("telegram %s refused: %s", way, str((got or {}).get("description") or r.status_code)[:200])
+        return False
+
     def _typing(self, chat: int) -> None:
         async def go() -> None:
             from . import peers
@@ -453,6 +485,8 @@ class Telegram:
                 if text.strip():
                     await self.say(text)
                     sent += 1
+                for f in b.get("files") or []:
+                    sent += await self.send_file(f)
             if last is not None:
                 _set(after=last["id"], afterAt=int((last.get("time") or {}).get("created") or 0) + 1)
             return sent

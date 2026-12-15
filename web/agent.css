@@ -929,6 +929,11 @@ textarea.ac-field { height: auto; padding: 12px 16px; line-height: 1.5; resize: 
 .rq-sub.bad { color: var(--bad); }
 .rq-key.plain { font: 14.5px var(--txt); }
 .rq-key[hidden] { display: none; }
+.rq-fld { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.rq-fld[hidden] { display: none; }
+.rq-fld > span { font: 620 13.5px var(--txt); }
+.rq-fld > small { color: var(--mut); font-size: 12.5px; line-height: 1.45; }
+.rq-fld > small.say { color: var(--fg); }
 .rq-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .ac-ghost.danger { align-self: flex-start; margin-top: auto; color: var(--bad); }
 .ac-ghost.danger:hover { border-color: var(--bad); }

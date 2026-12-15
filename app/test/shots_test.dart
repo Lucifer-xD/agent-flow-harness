@@ -30,6 +30,7 @@ import 'package:afh_app/screens/compose.dart';
 import 'package:afh_app/screens/home.dart';
 import 'package:afh_app/screens/pick.dart';
 import 'package:afh_app/screens/rafiq.dart';
+import 'package:afh_app/screens/rafiq_pages.dart' show AppAddressSheet;
 import 'package:afh_app/screens/rafiq_vault.dart';
 import 'package:afh_app/screens/shell.dart';
 import 'package:afh_app/screens/steps.dart';
@@ -461,6 +462,28 @@ void main() {
       expect(find.text(t('Rewind the chat only')), findsOneWidget);
       expect(find.text(t('Rewind chat and files')), findsOneWidget);
     });
+  });
+
+  testWidgets('rafiq-files', (tester) async {
+    seed();
+    final at = DateTime.now().millisecondsSinceEpoch;
+    Rafiq.i.view['messages'] = <dynamic>[
+      {'id': 'f1', 'role': 'user', 'text': 'ابعتلي الأغنية والتقرير', 'at': at - 9000},
+      {'id': 'f2', 'role': 'agent', 'text': 'اتفضل، الاتنين هنا.', 'at': at - 8000, 'steps': ['send_file'], 'files': [
+        {'name': 'قصة الراوي.mp3', 'path': '/x/a.mp3', 'mime': 'audio/mpeg', 'size': 8808038, 'caption': 'الأغنية كاملة، 5:52'},
+        {'name': 'report.pdf', 'path': '/x/b.pdf', 'mime': 'application/pdf', 'size': 240000},
+        {'name': 'clip.mp4', 'path': '/x/c.mp4', 'mime': 'video/mp4', 'size': 14808038},
+      ]},
+    ];
+    await shot(tester, 'rafiq-files', () => const RafiqScreen(page: 0), then: () async => expect(find.text('قصة الراوي.mp3'), findsOneWidget));
+  });
+
+  testWidgets('rafiq-address', (tester) async {
+    seed();
+    await shot(tester, 'rafiq-address', () => const Scaffold(body: Align(alignment: Alignment.bottomCenter, child: AppAddressSheet(address: 'https://acemusic.ai/mcp', accent: Color(0xFF3FCF8E), have: [
+      {'id': 'acemusic', 'name': 'Account 1', 'url': 'https://acemusic.ai/mcp', 'custom': true, 'state': 'on'},
+    ]))));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('rafiq-mem', (tester) async {

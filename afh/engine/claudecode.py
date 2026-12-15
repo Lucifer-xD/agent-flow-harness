@@ -39,6 +39,7 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from . import sentfiles
 from .runner import Interrupted, ProviderError, Run, _attached_at
 from .types import ChatRequest, ModelInfo, PermissionDenied, ProviderConfig, event, new_id, now_ms
 
@@ -717,7 +718,8 @@ Your own AFH tools reach you as `mcp__afh__<name>`: wherever the instructions be
 chrome, computer, afh, me, vault, trigger, routine, memory, threads, agent, people, identity, goal, design...), call its
 `mcp__afh__` form. For websites and the user's accounts use `mcp__afh__browser`: it is the browser the user can watch
 live and take over, and where your sign-ins live. Messages that arrive as reminders, trigger notices or task reports
-come from AFH waking you, not from the user typing."""
+come from AFH waking you, not from the user typing. Files you want the user to have go with `mcp__afh__send_file`: it puts
+them in the chat they are reading, with a player for sound and video (your SendUserFile lands there too)."""
 
 
 def own_tools(engine: Any, session: dict, agent: Any) -> list:
@@ -773,6 +775,8 @@ async def call_own(key: str, name: str, args: dict) -> dict:
     except Exception as err:
         log.exception("afh tool %s for claude code failed", name)
         result = ToolResult(text=f"{type(err).__name__}: {err}", is_error=True)
+    if (result.metadata or {}).get("sent"):  # Claude Code hands back only the words: what was sent waits here for its step
+        run.own_sent.append((args.get("files"), result.metadata["sent"]))
     text = vaultmod.scrub(result.text, secrets) if secrets else result.text
     if name not in toolfix.UNCAPPED:
         text, _ = toolfix.cap(text, new_id("call"))
@@ -1520,6 +1524,7 @@ class ClaudeCodeRun(Run):
         self.answered: set[str] = set()
         self.own: list = []  # Rafiq's own AFH tools this run serves to Claude Code (own_tools)
         self.own_key: str | None = None
+        self.own_sent: list[tuple[Any, list[dict]]] = []  # files his send_file just gave the user, until that step's result comes by
         self.stands = False  # Rafiq's Claude Code: it stays open when every message is answered (Remote Control)
         self.rested = False  # it did: AFH stopped reading, its keeper holds it
         self.resting = asyncio.Event()
@@ -2356,6 +2361,11 @@ class ClaudeCodeRun(Run):
                                    for q, a in zip(asked, qmod.as_list(structured.get("answers"), asked))] if asked else qmod.as_list(structured.get("answers"))
                 if asked:
                     meta["questions"] = asked
+            if afh_name(name) in (sentfiles.CLAUDE, sentfiles.NAME) and not error:
+                # SendUserFile by itself reaches only the Claude app: the chat the user reads in AFH gets the files too
+                inp = part["state"].get("input") if isinstance(part["state"].get("input"), dict) else {}
+                i = next((i for i, (asked, _) in enumerate(self.own_sent) if asked == inp.get("files")), None) if name != sentfiles.CLAUDE else None
+                meta["sent"] = self.own_sent.pop(i)[1] if i is not None else sentfiles.keep(inp.get("files"), self.directory, str(inp.get("caption") or ""))[0]
             text0 = out[0].get("text", "") if out and out[0].get("type") == "text" else ""
             if error:
                 part["state"] = {"status": "error", "input": part["state"].get("input") or {}, "content": out, "metadata": meta,

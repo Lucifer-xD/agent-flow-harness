@@ -201,6 +201,8 @@ async def agent_call(row: dict, what: str, body: dict, rid: str = "") -> dict:
         attach = [*(body.get("attach") or []), *peers._to_attach(body.get("files") or [])]
         return await request(row, "POST", "/api/agent/chat/send", {"text": body.get("text"), **({"attach": attach} if attach else {}),
                                                                    **({"voice": True} if body.get("voice") else {})}, timeout=120 if attach else 30)
+    if what == "file" and body.get("at") is not None:
+        return await request(row, "POST", "/api/agent/file/piece", body, timeout=90)
     if what == "file":
         data, mime = await request(row, "GET", "/api/agent/file?" + httpx.QueryParams({"path": body.get("path") or "", **({"full": 1} if body.get("full") else {})}).__str__(),
                                    raw=True, timeout=60)

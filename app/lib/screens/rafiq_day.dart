@@ -17,6 +17,7 @@ import '../ui/look.dart';
 import '../ui/md.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_face.dart';
+import '../ui/sent.dart';
 import 'asks.dart' show DesignPick;
 import 'rafiq.dart' show stepWords, rafiqStatus, rafiqInk, rafiqAccent, onRafiq;
 import 'rafiq_office.dart' show jobHub;
@@ -1268,7 +1269,11 @@ class _RafiqMadePageState extends State<RafiqMadePage> {
     final kinds = [t('All types'), t('Files'), t('Reports')];
     void open(J m) {
       if ('${m['kind']}' == 'report') return rafiqTask(context, '${m['job']}');
+      final sent = m['sent'] == true ? SentFile(m) : null; // he sent it to you: it plays, opens and saves from here too
       actions(context, [
+        if (sent != null) Act(sent.sound || sent.video ? t('Play') : t('Open'), sent.sound || sent.video ? LucideIcons.play : LucideIcons.eye, () => sent.sound ? SoundBox.i.toggle(sent).catchError((_) {}) : openSent(context, sent)),
+        if (sent != null) Act(t('Save to this phone'), LucideIcons.download, () => saveSent(context, sent)),
+        if (sent != null) Act(t('Share'), LucideIcons.share2, () => shareSent(context, sent)),
         Act(t('Ask {} about it', r.name), LucideIcons.messageCircle, () => widget.onAsk(t('About the file {}: ', '${m['name']}'))),
         Act(t('Copy its path'), LucideIcons.copy, () => copyText(context, '${m['path']}')),
       ], title: '${m['name']}');

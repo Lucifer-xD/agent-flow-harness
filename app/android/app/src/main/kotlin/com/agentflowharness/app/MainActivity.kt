@@ -63,6 +63,7 @@ class MainActivity : FlutterFragmentActivity() {
             if (call.method == "play" && wav != null && wav.size > 46) thread { playSound(wav) }
             result.success(null)
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "afh/player").setMethodCallHandler { call, result -> SentPlayer.handle(this, call, result) }
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "afh/native").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -151,6 +152,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (isFinishing) {
             stopService(Intent(this, LiveService::class.java))
             stopService(Intent(this, CallService::class.java))
+            SentPlayer.stop()
         }
         super.onDestroy()
     }

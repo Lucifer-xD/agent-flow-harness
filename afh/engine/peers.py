@@ -37,7 +37,7 @@ from . import people as peoplemod
 from . import permissions as perm
 from . import questions as qmod
 from . import schedules
-from . import channels, companion, robotcheck, triggers
+from . import channels, companion, robotcheck, sentfiles, triggers
 from . import line as linemod
 from .types import PermissionDenied, ToolContext, ToolResult, ToolSpec, event, new_id, now_ms
 
@@ -1240,7 +1240,10 @@ PERSONA = (
     "- Every tool call takes `why`: four to ten words in the user's language and dialect saying what that step does and for what "
     "(\"بشوف سعر الأوضة على بوكينج\", \"Checking your flight's gate\"). The user watches your steps live by these words, under your "
     "picture and in the chat, so make each one concrete; never a secret in it. They are how your steps are told: the chat itself still "
-    "never narrates them.\n\n"
+    "never narrates them.\n"
+    "- Files: the user reads you on a phone or another computer, so a path on this one gives them nothing. Anything they should have "
+    "(a song, a video, a picture, a report, a download) goes with `send_file`: it lands in this chat with a player or a download "
+    "button. Never say you can only show pictures, and never just say where a file is.\n\n"
     "{own}\n\n"
     "{job}\n\n"
     "{memory}\n\n"
@@ -1782,14 +1785,21 @@ def brief_text(input: dict) -> tuple[str, list[str]]:
 def apps_prompt() -> str:
     """What the agent is told about the apps the user signed it in to, and what to do about one that is missing."""
     names: list[str] = []
+    twice = False
     try:
         from . import connectors
 
-        names = [str(c.get("name") or c["id"]) for c in connectors.public()["connectors"] if c.get("state") in ("connected", "connecting")]
+        on = [c for c in connectors.public()["connectors"] if c.get("state") in ("connected", "connecting")]
+        # an app added by its address carries the name the user gave it, its tools the id it got then
+        names = [str(c.get("name") or c["id"]) + (f" (its tools start with \"{c['id']}\")" if c.get("custom") else "") for c in on]
+        sites = [c.get("url") for c in on if c.get("custom")]
+        twice = len(set(sites)) < len(sites)
     except Exception as exc:  # the catalog is optional here
         log.debug("apps for the agent's prompt: %s", exc)
     have = ("The user signed you in to these apps: " + ", ".join(names) + ". Their tools are yours: for anything inside one of them, use its "
-            "tools first, before the browser.") if names else "The user has not signed you in to any app yet."
+            "tools first, before the browser."
+            + (" Some of these are the same app on different accounts: use only the one the user names, and ask which when they name none."
+               if twice else "")) if names else "The user has not signed you in to any app yet."
     return (f"\n- {have} When a task is inside the user's own account in an app you are not signed in to (their messages, files, calendar, "
             "posts, customers, orders, money), do not hunt for another way in and do not open that app's site in your browser, unless your "
             "browser is already signed in there. Say in one short line that you need that app and end your message with [app:Name] (for "
@@ -2108,12 +2118,14 @@ def _bubble(m: dict) -> dict | None:
         text, react = _reaction(_widgets(text, at))
         text, want = _app_tags(text)
         text, replies = companion.chips(text)
+        files = [f for p in tools for f in sentfiles.of_part(p, str(workspace()))]
         if not text and not steps and not failed and not react and not want:
             return None
         verify = (err or {}).get("verify") if failed else None
         return {"id": m["id"], "role": "agent", "text": text, "steps": steps, "did": [_step_text(p) for p in tools], "lines": [_step_line(p) for p in tools], "error": failed,
                 **({"verify": verify} if isinstance(verify, dict) and verify.get("url") else {}),
                 "stopped": bool(err) and not failed, "at": at, "react": react, "apps": want, **({"chips": replies} if replies else {}),
+                **({"files": files} if files else {}),
                 **({"voice": True} if (m.get("metadata") or {}).get("voice") else {})}
     if kind == "synthetic" and (m.get("metadata") or {}).get("label"):
         notice = (m.get("metadata") or {}).get("notice")
@@ -2142,7 +2154,8 @@ def _fold_steps(bubbles: list[dict]) -> list[dict]:
         prev = out[-1] if out else None
         if (b["role"] == "agent" and prev and prev["role"] == "agent" and not prev["text"] and not prev.get("error")
                 and not prev.get("stopped")):
-            b = {**b, "steps": [*prev["steps"], *b["steps"]], "did": [*prev.get("did", []), *b.get("did", [])],
+            files = [*prev.get("files", []), *b.get("files", [])]  # what those steps sent the user stays with the answer
+            b = {**b, **({"files": files} if files else {}), "steps": [*prev["steps"], *b["steps"]], "did": [*prev.get("did", []), *b.get("did", [])],
                  "lines": [*prev.get("lines", []), *b.get("lines", [])],
                  "react": prev.get("react") or b.get("react") or ""}
             out[-1] = b
@@ -2299,6 +2312,14 @@ def _made(raw: list[dict]) -> list[dict]:
         at = (m.get("time") or {}).get("created")
         for part in reversed(m.get("content") or []):
             state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            for f in sentfiles.of_part(part, str(root)):  # what he sent the user: it opens and downloads from here too
+                key = str(f.get("name") or "").lower() + ":" + str(f.get("size") or 0)
+                if key not in seen and Path(f["path"]).is_file():
+                    seen.add(key)
+                    out.append({"id": "file:" + str(f["path"]).lower(), "kind": "file", "name": f["name"], "path": f["path"], "size": int(f.get("size") or 0), "at": at,
+                                "ext": Path(f["name"]).suffix.lower().lstrip("."), "mime": f.get("mime") or "", "sent": True})
+            if len(out) >= BOARD_MADE:
+                return out
             if part.get("type") != "tool" or part.get("name") != "write" or state.get("status") != "completed":
                 continue
             inp = state.get("input") if isinstance(state.get("input"), dict) else {}
@@ -2632,20 +2653,52 @@ def _to_attach(paths: list) -> list[dict]:
     return out
 
 
+_IN_CHAT: dict[tuple[str, str], bool] = {}  # (conversation, path) already found in it: a long song is asked for piece by piece
+
+
+def _in_chat(engine: "Engine", path: str) -> bool:
+    """Is this a file of the conversation: one the user sent the agent, or one it sent them? Nothing else is served."""
+    sid = main_thread(engine, create=False)
+    if not path or not sid:
+        return False
+    if (sid, path) in _IN_CHAT:
+        return True
+    root = str(workspace())
+    for m in engine.store.list_messages(sid):
+        have = m.get("files") or [] if m.get("type") == "user" else \
+            [f for p in m.get("content") or [] for f in sentfiles.of_part(p, root)] if m.get("type") == "assistant" else []
+        if any(isinstance(f, dict) and str(f.get("path") or "") == path for f in have):
+            if len(_IN_CHAT) > 500:
+                _IN_CHAT.clear()
+            _IN_CHAT[(sid, path)] = True
+            return True
+    return False
+
+
+def chat_piece(engine: "Engine", path: str, at: int = 0, most: int = sentfiles.PIECE) -> dict:
+    """Part of a file of the conversation as it is, from `at`: how a song is played and a file saved on another device."""
+    import base64
+
+    path, p = str(path or ""), Path(str(path or ""))
+    if not _in_chat(engine, path):
+        raise ValueError("That file is not in this conversation")
+    if not p.is_file():
+        raise ValueError("That file is no longer on the computer")
+    name = sentfiles.STAMP.sub("", p.name)
+    return {"name": name, "mime": sentfiles.mime_of(name), "size": p.stat().st_size, "data": base64.b64encode(sentfiles.piece(p, int(at or 0), int(most or sentfiles.PIECE))).decode()}
+
+
 def chat_file(engine: "Engine", path: str, full: bool = False) -> dict:
-    """A picture the user sent the agent, for a chat that shows it: only one that is in the conversation, and made
-    small (a chat on a phone asks for many of them through the AFH server)."""
+    """A picture of the conversation, for a chat that shows it: only one that is in it, and made small (a chat on a
+    phone asks for many of them through the AFH server)."""
     import base64
     import io
     from pathlib import Path
 
     path = str(path or "")
-    sid = main_thread(engine, create=False)
-    known = {str(f.get("path") or "") for m in (engine.store.list_messages(sid) if sid else []) if m.get("type") == "user"
-             for f in m.get("files") or [] if isinstance(f, dict)}
     p = Path(path)
     mime = IMAGE_TYPES.get(p.suffix.lower())
-    if not path or path not in known or not mime or not p.is_file():
+    if not mime or not _in_chat(engine, path) or not p.is_file():
         raise ValueError("That picture is not in this conversation")
     data = p.read_bytes()
     try:
@@ -2845,6 +2898,8 @@ async def apps_change(engine: "Engine", body: dict) -> dict:
         await connectors.set_enabled(cid, bool(body.get("enabled")))
     elif op == "disconnect":
         await connectors.disconnect(cid)
+    elif op == "rename":
+        connectors.rename(cid, str(body.get("name") or ""))
     elif op == "google":
         connectors.set_google(str(body.get("clientId") or ""), str(body.get("clientSecret") or ""))
     elif op == "custom":
@@ -2853,11 +2908,13 @@ async def apps_change(engine: "Engine", body: dict) -> dict:
             auth = await connectors.detect(url)
         if auth == "token" and not str(body.get("token") or "").strip():
             return {"apps": connectors.public(), "needs": "token"}
+        had = {k for k, rec in (connectors.load().get("connected") or {}).items() if rec.get("connected")}
         cid = connectors.add_custom(str(body.get("name") or ""), url, auth, str(body.get("header") or ""))
         try:
             out.update(await connectors.connect(cid, token=str(body.get("token") or ""), back=str(body.get("back") or "")))
         except Exception:
-            await connectors.disconnect(cid)
+            if cid not in had:  # one that already worked is not lost to a try that failed
+                await connectors.disconnect(cid)
             raise
         out["id"] = cid
     elif op == "adopt":
@@ -2903,7 +2960,9 @@ async def apps_call(engine: "Engine", body: dict) -> dict:
         if auth == "auto":
             auth = await connectors.detect(url)
         if auth == "oauth":
-            cid = connectors.add_custom(str(body.get("name") or ""), url, "oauth", box="carry")
+            # the apps there decide whether this address is one more account, and which id is free
+            there = ((await call("POST", path, {"op": "list"}, timeout=25)).get("apps") or {}).get("connectors") or []
+            cid = connectors.add_custom(str(body.get("name") or ""), url, "oauth", box="carry", there=there)
             try:
                 out.update(await connectors.connect(cid, carry=hand_over))
             except Exception:
@@ -2912,7 +2971,7 @@ async def apps_call(engine: "Engine", body: dict) -> dict:
             out["id"] = cid
         else:
             out.update(await call("POST", path, {**body, "auth": auth}, timeout=90))
-    elif op in ("enabled", "disconnect"):
+    elif op in ("enabled", "disconnect", "rename"):
         out.update(await call("POST", path, body, timeout=90))
     elif op != "list":
         raise KeyError(op)
@@ -2923,7 +2982,7 @@ async def apps_call(engine: "Engine", body: dict) -> dict:
     for wid in connectors.waiting():
         row = next((r for r in rows if r.get("id") == wid), None)
         if row is None:
-            c = connectors.find(wid) or {}
+            c = connectors._carried(wid) or {}
             row = {k: c.get(k) for k in ("id", "name", "description", "category", "auth", "url", "logo", "color", "custom")}
             rows.append(row)
         row["state"] = "signing-in"
@@ -3048,6 +3107,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
         if what == "send":
             return await chat_send(engine, body.get("text"), body.get("files"), body.get("attach"), voice=bool(body.get("voice")))
         if what == "file":
+            if body.get("at") is not None:
+                return await asyncio.to_thread(chat_piece, engine, body.get("path"), body.get("at"), body.get("most"))
             return chat_file(engine, body.get("path"), bool(body.get("full")))
         if what == "stop":
             return chat_stop(engine)
@@ -3116,7 +3177,8 @@ async def agent_call(engine: "Engine", what: str, body: dict | None = None, rid:
                                                           **({"voice": True} if body.get("voice") else {}), **({"away": True} if body.get("away") else {})},
                           timeout=120 if attach else 25)
     if what == "file":
-        return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full"))}, timeout=60)
+        return await call("POST", base + "chat/file", {"path": body.get("path"), "full": bool(body.get("full")),
+                                                       **({"at": body["at"], "most": body.get("most")} if body.get("at") is not None else {})}, timeout=90)
     if what in ("stop", "pause", "desk", "memory", "routine", "trigger", "channel", "models", "model", "usage", "vault", "people", "call", *COMPANION):
         return await call("POST", base + "chat/" + what, body, timeout=120 if what in ("compact", "reset") else 60 if what in ("trigger", "channel") else 40.0)
     if what == "device":  # a sign-in reads the login and loads the provider's models: give it longer

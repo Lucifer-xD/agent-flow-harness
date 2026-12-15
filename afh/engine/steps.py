@@ -200,6 +200,10 @@ def describe(name: str, inp: Any) -> dict:
         return _say("Worked in AFH")
     if tool == "me":
         return _say("Changed how it works") if act == "set" else _say("Looked at its settings")
+    if tool in ("send_file", "senduserfile"):
+        files = inp.get("files")
+        first = files[0] if isinstance(files, list) and files else files if isinstance(files, str) else ""
+        return _say("Sent you {}", _short(_file(first), 48)) if first else _say("Sent you a file")
     if tool == "identity":
         return _say("Changed its look") if act in ("change", "reset") else _say("Looked at its look")
     return {}

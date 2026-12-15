@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.85.0 (2026-12-15) Rafiq sends you files, and two accounts on one app
+
+- **Files reach his chat.** Ask Rafiq for a song, a video, a PDF or anything else as a file, and it arrives in his chat: a song with a player, a video that plays, a picture, and a button that saves any of them. Before, what Claude Code sent went only to the Claude app, and on a direct model he had no way to send a file at all. It works in both.
+- **They stay.** A sent file is kept by AFH, so it still opens after the temporary copy he made is cleaned. It is also in Made. Long files cross to your other devices piece by piece.
+- **On Telegram too.** A song arrives in Telegram's own player, pictures and videos show, the rest come as documents (up to 50 MB).
+- **Two accounts on the same app.** Add the same address twice under two names, such as Account 1 and Account 2. Each has its own sign-in, and Rafiq uses the one you name. Any app you added by its address can be renamed.
+- **The fields on "Any app, by its address" are back.** Since 1.84.0 they were squeezed to a few pixels, and so were the fields for a key or a token. They also have an edge and a label now.
+
+## Phone app 3.8.0 (2026-12-15) Files from Rafiq, and names for your apps
+
+- **Play, open, save, share.** What Rafiq sends is in his chat: a song plays on the phone with the screen off, a video opens full screen, a document opens in the phone's own viewer. Hold it, or tap its dots, to save it or share it.
+- **Name an app you add by its address.** Two accounts on the same app no longer replace one another, and you can rename one later.
+- Needs AFH 1.85.0 where Rafiq lives.
+
 ## 1.84.0 (2026-12-15) Rewind that is really forgotten, and Rafiq has it too
 
 - **Rewind works with Claude Code.** In a thread on your Claude plan, rewinding took the messages off the screen, but Claude Code still remembered them, and the older ones could be sent to it again as new. Now its own conversation goes back to the same point, and "Put it back" returns it whole. A fork gets its own copy of the conversation instead of sharing one.

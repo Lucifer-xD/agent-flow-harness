@@ -2410,11 +2410,13 @@ async def add_custom_connector(body: dict = Body(...)):
         auth = await connectors.detect(url)
     if auth == "token" and not token.strip():
         return {"needs": "token"}
+    had = {k for k, rec in (connectors.load().get("connected") or {}).items() if rec.get("connected")}
     cid = connectors.add_custom(str(body.get("name") or ""), url, auth, str(body.get("header") or ""))
     try:
         result = await connectors.connect(cid, token=token)
     except Exception:
-        await connectors.disconnect(cid)
+        if cid not in had:
+            await connectors.disconnect(cid)
         raise
     return {"id": cid, **result}
 
@@ -2800,7 +2802,7 @@ async def agent_chat_do(what: str, request: Request, body: dict = Body(default={
         # from the phone (or the website) an app is connected too: its sign-in page opens there and comes back through
         # the AFH server. What stays on the computer: its own Google client, and taking over another computer's sign-in.
         away = _away(request)
-        if away and str(body.get("op") or "list") not in ("list", "enabled", "connect", "cancel", "disconnect", "custom"):
+        if away and str(body.get("op") or "list") not in ("list", "enabled", "connect", "cancel", "disconnect", "custom", "rename"):
             return JSONResponse({"error": "That is set up on the computer AFH runs on"}, status_code=403)
         body = {**body, "back": "relay" if away else ""}
     if what == "send":
@@ -2882,6 +2884,64 @@ async def agent_file(path: str, full: bool = False):
         return FastResponse(base64.b64decode(got["data"]), media_type=str(got["mime"]), headers={"cache-control": "private, max-age=604800"})
     except (peers.PeerError, ValueError, KeyError, TypeError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
+
+
+@app.post("/api/agent/file/piece")
+async def agent_file_piece(body: dict = Body(...)):
+    """Part of a file of its conversation, for an AFH that reaches this one down an SSH line."""
+    from .engine import peers
+
+    try:
+        return await peers.agent_call(engine, "file", {"path": body.get("path"), "at": int(body.get("at") or 0), "most": body.get("most")})
+    except (peers.PeerError, ValueError, TypeError, OSError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+
+
+@app.get("/api/agent/file/whole")
+async def agent_file_whole(path: str, request: Request, save: bool = False, at: int | None = None):
+    """A file of its conversation as it is, wherever the agent lives: to play (the player jumps about in it with ranges),
+    open or save. It is carried piece by piece; a phone asks for the pieces itself with `at`."""
+    import base64
+    from urllib.parse import quote
+
+    from .engine import peers
+
+    async def piece(start: int) -> dict:
+        return await peers.agent_call(engine, "file", {"path": path, "at": start})
+
+    ranged = re.match(r"bytes=(\d+)-(\d*)$", request.headers.get("range") or "") if at is None else None
+    start = int(ranged.group(1)) if ranged else int(at or 0)
+    try:
+        first = await piece(start)
+        size, mime, data = int(first["size"]), str(first["mime"]), base64.b64decode(first["data"])
+    except (peers.PeerError, ValueError, KeyError, TypeError, OSError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    inline = not save and (mime.split("/")[0] in ("audio", "video") or mime in ("image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"))
+    headers = {"accept-ranges": "bytes", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "x-afh-size": str(size),
+               "content-disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(str(first.get('name') or 'file'))}"}
+    if not inline or mime != "application/pdf":  # (a browser's own PDF page needs its scripts)
+        headers["content-security-policy"] = "default-src 'none'"
+    if at is not None:
+        return FastResponse(data, media_type=mime, headers=headers)
+    if start and start >= size:
+        return FastResponse(status_code=416, headers={"content-range": f"bytes */{size}"})
+    end = min(size, int(ranged.group(2)) + 1) if ranged and ranged.group(2) else size
+
+    async def body():
+        pos, buf = start, data
+        while buf and pos < end:
+            yield buf[:end - pos]
+            pos += len(buf)
+            if pos < end:
+                try:
+                    buf = base64.b64decode((await piece(pos))["data"])
+                except (peers.PeerError, ValueError, KeyError, TypeError, OSError):
+                    return  # the line dropped: the player asks again from where it stopped
+
+    headers["content-length"] = str(end - start)
+    if ranged:
+        headers["content-range"] = f"bytes {start}-{end - 1}/{size}"
+    return StreamingResponse(body(), status_code=206 if ranged else 200, media_type=mime, headers=headers)
 
 
 @app.get("/api/agent/screen")
@@ -3126,6 +3186,8 @@ async def peer_chat_do(what: str, request: Request, body: dict = Body(default={}
         push.sent_from("away" if body.get("away") else "here")
         return await peers.chat_send(engine, str(body.get("text") or ""), attach=body.get("attach"), voice=bool(body.get("voice")))
     if what == "file":
+        if body.get("at") is not None:  # a song, piece by piece
+            return await asyncio.to_thread(peers.chat_piece, engine, body.get("path"), body.get("at"), body.get("most"))
         return peers.chat_file(engine, str(body.get("path") or ""), bool(body.get("full")))
     if what == "stop":
         return peers.chat_stop(engine)

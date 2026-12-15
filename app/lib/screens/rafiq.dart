@@ -27,6 +27,7 @@ import '../ui/media.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_cast.dart';
 import '../ui/rafiq_face.dart';
+import '../ui/sent.dart';
 import 'account.dart';
 import 'asks.dart';
 import 'pick.dart' show effortName;
@@ -1918,6 +1919,7 @@ class _TheirsState extends State<_Theirs> {
     final did = [for (final s in (m['did'] as List? ?? const [])) '$s'];
     final lines = [for (final l in asList(m['lines'])) stepLine(l)];
     final apps = asList(m['apps']);
+    final sent = SentFile.of(m['files']);
     final failed = '${m['error'] ?? ''}';
     final parts = text.isEmpty ? const <String>[] : Md.parts(text);
     final words = T.body.copyWith(color: p.text, height: 1.45, fontSize: 15.5);
@@ -1954,6 +1956,8 @@ class _TheirsState extends State<_Theirs> {
                       ),
                     ),
                   ),
+                // what he sent: a song plays here, anything opens, saves or goes on from here
+                if (sent.isNotEmpty) SentCards(sent, key: const ValueKey('sent')),
                 if ('${m['felt'] ?? ''}'.isNotEmpty)
                   Transform.translate(
                     offset: const Offset(10, -7),
