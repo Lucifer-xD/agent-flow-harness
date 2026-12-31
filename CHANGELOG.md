@@ -2,6 +2,19 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.87.0 (2026-12-31) One scene on the computer
+
+The Windows and Mac app takes the home and the look of the new phone app. The other interfaces (Onyx, Pebble, Studio) stay as they were.
+
+- **Home is three short lists.** Waiting on you, Running now and Done today, with Earlier under them. Each piece of work says its name, its project and the step it is on in words, rolling by as it changes, with a clock beside it. What waits and what runs come from every project, not only the open one.
+- **Answer in place.** An approval shows its command and two keys, No and Allow, right on home, without opening the thread. Allow, and it becomes the running row it was waiting to be. "No, and say why" tells the model what to do instead.
+- **Rafiq on top.** He stands at the top of home, alive, with a plate under him that says how things stand ("2 at work · One waiting on you"). His eyes follow the pointer. Click him and he travels to his own page.
+- **Work opens out of its own row.** A thread grows out of the row you clicked, and New thread folds it back into it. Its name is large at the top of the thread with its project under it, and moves into the bar once you scroll.
+- **One approval card everywhere.** A white card, the command in a block with the mark's three colours at its edge, and the two keys. The same card in a thread and on home.
+- **A warmer look.** A paper ground and white cards with a hair of an edge. In dark, an ink ground and raised cards.
+- An empty home still greets you, with ideas to start from.
+- The website's and the README's pictures are retaken in this look, and the guide describes the new phone app.
+
 ## Phone app 4.0.0 (2026-12-31) One scene
 
 The phone app is rebuilt as one scene: nothing slides in from the side any more. Things open out of where they are and go back there, and Rafiq stays on top the whole way.

@@ -28,8 +28,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "theme": "dark",  # system | dark | light
         "preset": "one",  # a preset id from web/js/appearance.js PRESETS, or custom
         "accent": "#ff6a45",
-        "bg": "#0d0d0c",
-        "text": "#f2f0eb",
+        "bg": "#0d0d0f",
+        "text": "#f2f0ec",
         "font": "inter",  # inter | system | serif | mono
         "fontSize": 14,
         "radius": 12,
@@ -386,8 +386,8 @@ def _retire_interface(settings: dict) -> dict:
 
 
 # AFH One's own look (web/js/appearance.js PRESETS.one / one-day), for someone moved to it from Onyx
-ONE_LOOK = {"dark": {"preset": "one", "accent": "#ff6a45", "bg": "#0d0d0c", "text": "#f2f0eb"},
-            "light": {"preset": "one-day", "accent": "#e8482a", "bg": "#f7f5f0", "text": "#1b1a17"}}
+ONE_LOOK = {"dark": {"preset": "one", "accent": "#ff6a45", "bg": "#0d0d0f", "text": "#f2f0ec"},
+            "light": {"preset": "one-day", "accent": "#e8482a", "bg": "#f4f2ed", "text": "#19181b"}}
 
 
 def _move_to_one(settings: dict, fresh: bool) -> dict:

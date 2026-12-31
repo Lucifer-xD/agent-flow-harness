@@ -391,7 +391,7 @@ const AR = {
   "Read the page's files": "قرأ ملفات الصفحة",
   "Reading the page's files": "يقرأ ملفات الصفحة",
   "Don't ask again for this site": "لا تسأل مجددًا عن هذا الموقع",
-  "Allow": "السماح",
+  "Allow": "اسمح",
   "Don't allow": "عدم السماح",
   // 1.32: Studio 2 (picker, sidebar, file icons)
   "Choose the effort": "اختر مستوى الجهد",
@@ -424,6 +424,9 @@ const AR = {
   "Auto": "تلقائي",
   "Working…": "يعمل…",
   "Working now": "يعمل الآن",
+  // the start page of AFH One (scene.js), in the words the phone app uses for the same things
+  "Waiting on you": "مستنيك", "Running now": "شغّال دلوقتي", "Done today": "خلص النهارده", "Earlier": "قبل كده", "All quiet": "كله هادي",
+  "One at work": "واحدة شغّالة", "One waiting on you": "واحدة مستنياك", "Open the thread": "افتح المحادثة", "No, and say why": "لأ، وقول ليه",
   "Brain": "العقل",
   "Abilities": "القدرات",
   "People": "الأشخاص",
@@ -878,6 +881,7 @@ const AR_PATTERNS = [
   [/^All (\d+) (.+) accounts are used up\. Waiting until (.+), then continuing\.$/, "نفدت كل حسابات $2 ($1). الانتظار حتى $3 ثم المتابعة."],
   [/^Resting until (.+)$/, "في استراحة حتى $1"], [/^Now using (.+)$/, "يستخدم الآن $1"], [/^(\d+)% of a limit$/, "$1٪ من الحد"],
   [/^Good morning, (.+)$/, "صباح الخير يا $1"], [/^Good afternoon, (.+)$/, "مساء الخير يا $1"], [/^Good evening, (.+)$/, "مساء الخير يا $1"],
+  [/^(\d+) at work$/, "$1 شغّالين"], [/^(\d+) waiting on you$/, "$1 مستنيينك"],
   [/^Thought for (.+)$/, "فكّر لمدة $1"], [/^completed in (.+)$/, "اكتمل في $1"], [/^(\d+) running$/, "$1 قيد التشغيل"], [/^(\d+) working$/, "$1 يعمل"],
   [/^(\d+) subagents?$/, "$1 وكيل فرعي"], [/^(\d+) jobs?$/, "$1 مهمة"], [/^(\d+)\/(\d+) done$/, "$1/$2 منجز"], [/^Autopilot (\d+)\/(\d+)$/, "الطيار الآلي $1/$2"],
   [/^Compacted (\d+) earlier messages? — summary$/, "ضُغطت $1 رسالة سابقة — الملخص"], [/^(.+) is working$/, "$1 يعمل"], [/^Delivered · waiting for (.+)$/, "تم الإرسال · بانتظار $1"],

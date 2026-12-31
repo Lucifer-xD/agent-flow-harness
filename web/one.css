@@ -413,6 +413,152 @@
   & .turn-files .tf-row:hover { background: var(--n-card); }
   & .turn-files .tf-btn { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--n-card); font-weight: 560; }
   /* end:chunk3.css */
+
+  /* chunk:chunk4.css */
+  /* ================= the scene (1.87): the start page, and what the rest of the app takes from it ================= */
+  & { --n-mine: color-mix(in srgb, var(--accent) 14%, #fffdf2); --n-mine-ink: color-mix(in srgb, var(--accent) 25%, #1a0a04);
+    --n-raise-sh: 0 1px 2px rgb(60 50 30 / 0.04), 0 12px 28px -20px rgb(60 50 30 / 0.28);
+    --n-bar: linear-gradient(180deg, var(--one-s1), var(--one-s2) 50%, var(--one-s3)); }
+  &[data-theme="dark"] { --n-mine: color-mix(in srgb, var(--accent) 16%, #15120f); --n-mine-ink: color-mix(in srgb, var(--accent) 12%, #fff3ea);
+    --n-raise-sh: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -20px rgb(0 0 0 / 0.8); }
+
+  /* ---- the start page: him on top with his plate, then what waits on you, what runs, what ended today ---- */
+  & .main.scene .thread-inner { max-width: min(var(--chat-w), 780px); padding-top: 0; }
+  & .main.scene .tb-actions { display: none; }
+  & .main.scene .tb-crumb::after { content: none; }
+  & .scene { display: flex; flex-direction: column; }
+  & .sc-top { display: flex; flex-direction: column; align-items: center; }
+  & .sc-hero { all: unset; position: relative; display: block; width: 184px; height: 184px; margin-top: 10px; border-radius: 50%; cursor: pointer; transition: transform 0.5s var(--n-spring); }
+  & .sc-hero:hover { transform: translateY(-2px) scale(1.02); }
+  & .sc-hero:active { transform: scale(0.97); }
+  & .sc-hero:focus-visible { outline: 2px solid var(--n-line2); outline-offset: 2px; }
+  & .sc-face { position: absolute; inset: -22px; display: block; } /* room around him: a hop never meets the picture's edge */
+  & .sc-face > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+  & .sc-face .ac-av :is(svg, img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+  & .sc-face .sc-3d { opacity: 0; transition: opacity 0.35s; }
+  & .sc-face.is-live .sc-3d { opacity: 1; }
+  & .sc-face.is-live .sc-flat { opacity: 0; transition: opacity 0.35s; }
+  /* the plate hangs from him on two hairlines */
+  & .sc-hang { display: flex; justify-content: space-between; width: 96px; height: 13px; margin-top: -6px; }
+  & .sc-hang i { width: 1px; background: var(--n-line2); }
+  & .sc-plate { all: unset; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px 0 12px; border-radius: 19px; background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--n-line), var(--n-raise-sh); font: 560 14px/1 var(--font); color: var(--text); white-space: nowrap; cursor: pointer; transition: transform 0.35s var(--n-spring); }
+  & .sc-plate:hover { transform: translateY(-1px); }
+  & .sc-plate:focus-visible { outline: 2px solid var(--n-line2); outline-offset: 2px; }
+  & .sc-plate .sc-dot { font-style: normal; color: var(--text-3); }
+  & .sc-plate-mark { display: grid; place-items: center; }
+  /* nothing waits and nothing runs: a line, and what a new thread could start from */
+  & .sc-hello { margin-top: 30px; text-align: center; }
+  & .sc-title { margin: 0; font: 680 28px/1.2 var(--font); letter-spacing: -0.025em; color: var(--text); text-wrap: balance; }
+  & .sc-ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
+  & .sc-idea { all: unset; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 13px; border-radius: 20px; background: var(--n-he); font: 500 14px var(--font);
+    color: var(--text); cursor: pointer; transition: transform 0.35s var(--n-spring), background 0.2s; }
+  & .sc-idea:hover { background: var(--n-he2); transform: translateY(-2px); }
+  & .sc-idea:focus-visible { outline: 2px solid var(--n-line2); outline-offset: 2px; }
+  & .sc-idea .ico { color: var(--text-2); }
+  /* a list: its name and how many, then its rows */
+  & .sc-sec { margin-top: 28px; }
+  & .sc-h { display: flex; align-items: baseline; gap: 8px; padding: 0 8px 11px; font: 560 13.5px/1 var(--font); color: var(--text-2); }
+  & .sc-n { font: 500 12px/1 var(--mono); color: var(--text-3); }
+  & .sc-list { display: flex; flex-direction: column; gap: 10px; }
+  & :is(.sc-done, .sc-earlier) .sc-list { gap: 2px; }
+  & .sc-tag { flex: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11.5px/1.2 var(--mono); letter-spacing: 0.01em; color: var(--text-3); }
+  /* what waits on you: answered here */
+  & .sc-ask { padding: 18px 20px 20px; border-radius: 26px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--n-line), var(--n-raise-sh); animation: ox-rise 0.42s var(--n-out) both; }
+  & .sc-ask-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  & .sc-open { all: unset; display: inline-flex; align-items: center; gap: 3px; margin-block: -6px; margin-inline-end: -6px; padding: 6px 6px 6px 9px; border-radius: 10px; font: 500 13px/1 var(--font);
+    color: var(--text-3); cursor: pointer; transition: color 0.2s, background 0.2s; }
+  & .sc-open:hover, & .sc-open:focus-visible { color: var(--text); background: var(--n-card); }
+  & .sc-open svg { width: 14px; height: 14px; }
+  &[dir="rtl"] .sc-open svg { transform: scaleX(-1); }
+  & .sc-ask-title { margin-top: 9px; font: 680 19px/1.3 var(--font); letter-spacing: -0.015em; color: var(--text); }
+  & .sc-ask-wait { margin-top: 3px; font: 400 14.5px/1.45 var(--font); color: var(--text-2); }
+  & .sc-ask .approval { max-width: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; animation: none; overflow: visible; }
+  & .sc-ask .approval-head > .ico, & .sc-ask .approval-head > .comp-badge { display: none; }
+  & .sc-ask .approval-head > div { margin-top: 3px; padding: 0; font: 400 14.5px/1.45 var(--font); letter-spacing: 0; color: var(--text-2); }
+  & .sc-ask .approval > :is(.diff, .codeblock) { max-height: 240px; overflow: auto; }
+  /* what runs now: the mark at work, the thread and where it lives, the step it is on, how long */
+  & .sc-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: 100%; color: var(--text); cursor: pointer; }
+  & .sc-row:focus-visible { outline: 2px solid var(--n-line2); outline-offset: 2px; }
+  & .sc-row.run { padding: 15px 20px 15px 18px; border-radius: 22px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--n-line), var(--n-raise-sh);
+    transition: transform 0.35s var(--n-spring); animation: ox-rise 0.42s var(--n-out) both; }
+  & .sc-row.run:hover { transform: translateY(-1px); }
+  & .sc-row.run:active { transform: scale(0.992); }
+  & .sc-mark { flex: none; display: grid; place-items: center; width: 30px; height: 30px; }
+  & .sc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  & .sc-l1 { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  & .sc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 640 15.5px/1.25 var(--font); letter-spacing: -0.01em; }
+  & .sc-l2 { display: flex; align-items: baseline; gap: 6px; min-width: 0; font: 400 13.5px/1.3 var(--font); color: var(--text-2); }
+  & .sc-doing { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+  & .sc-doing-w { flex: none; }
+  & .sc-doing-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px/1.3 var(--mono); color: var(--text-3); }
+  & .sc-todo { flex: none; font: 500 12px/1 var(--mono); color: var(--text-3); }
+  & .sc-todo::before { content: "· "; }
+  & .sc-clock { flex: none; font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--text-3); }
+  /* what ended today, and what came before: plain rows on the ground */
+  & .sc-row.flat { min-height: 44px; padding: 0 12px 0 10px; border-radius: 14px; gap: 12px; transition: background 0.2s; }
+  & .sc-row.flat:hover { background: var(--n-card); }
+  & .sc-row.flat .sc-name { flex: 0 1 auto; font: 520 14.5px/1.25 var(--font); letter-spacing: 0; }
+  & .sc-row.flat .sc-tag { margin-inline-end: auto; }
+  & .sc-tick { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
+  & .sc-row.done .sc-tick { background: var(--n-he); color: var(--text-2); }
+  & .sc-tick svg { width: 12px; height: 12px; }
+  & .sc-row.flat:not(.done) .sc-tick::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--n-line2); }
+
+  /* ---- what holds something lies on the paper as a white sheet with a hair edge, like the scene's cards ---- */
+  & .sb-agent, & .sb-now, & .turn-files { background: var(--panel); box-shadow: inset 0 0 0 1px var(--n-line), var(--n-raise-sh); }
+
+  /* ---- what asks you, anywhere: a white card with a hair edge, the command in a block with the three-colour bar, two keys ---- */
+  & .approval { max-width: 600px; padding: 18px 20px 20px; border-radius: 26px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--n-line), var(--n-raise-sh); }
+  & .approval-head > .ico { background: var(--n-he); }
+  & .approval .approval-cmd { position: relative; margin: 14px 0 0; padding: 13px 16px 13px 26px !important; border: 0 !important; border-radius: 16px; background: var(--n-he);
+    font: 500 13px/1.6 var(--mono); }
+  &[dir="rtl"] .approval .approval-cmd { direction: ltr; text-align: left; }
+  & .approval .approval-cmd::before { content: ""; position: absolute; top: 11px; bottom: 11px; left: 12px; width: 3px; border-radius: 2px; background: var(--n-bar); }
+  & .approval .approval-res { margin: 12px 0 0; padding: 12px 16px; border-radius: 16px; background: var(--n-he); }
+  & .approval-actions .btn { height: 46px; border-radius: 16px; font: 640 15px var(--font); }
+  & .approval-actions .btn:not(.primary) { background: var(--n-he); }
+  & .approval-actions .btn:not(.primary):hover { background: var(--n-he2); }
+  /* a word for the agent stays out of the way until you want to say why */
+  & .ap-ask > .inp { display: none; height: 46px !important; border-radius: 16px; background: var(--n-he); }
+  & .approval.why .ap-ask > .inp { display: block; }
+  & .approval-actions.ap-ask > :is(.btn.approval-always, .approval-everytime, .approval-why) { order: 3; grid-column: auto; justify-self: center; align-self: center; height: 30px; padding: 0 10px;
+    border: 0; border-radius: 10px; background: none; color: var(--text-3); font: 500 13px var(--font); cursor: pointer; }
+  & .approval-actions.ap-ask > .approval-everytime { cursor: default; display: inline-flex; align-items: center; }
+  & .approval-actions.ap-ask > :is(.btn.approval-always, .approval-why):hover { background: var(--n-card); color: var(--text); }
+  & .approval-actions.ap-ask > .approval-why { display: inline-flex; align-items: center; order: 4; }
+  & .approval.why .approval-why { display: none; }
+
+  /* ---- a thread: its name large at the top of its own page; the bar keeps a small copy for when that has scrolled away ---- */
+  & .sc-thead { max-width: var(--chat-w); margin: 0 auto; padding: 12px 24px 0; transition: opacity 0.18s; }
+  & .main.th-scrolled .sc-thead { opacity: 0; }
+  & .sc-thead h1 { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; font: 700 24px/1.25 var(--font);
+    letter-spacing: -0.022em; color: var(--text); cursor: text; }
+  & .sc-thead h1 .tb-ttl { font-weight: inherit; overflow-wrap: anywhere; white-space: normal; unicode-bidi: plaintext; }
+  & .sc-thead h1 .tb-edit { flex: none; opacity: 0; color: var(--text-3); transition: opacity 0.2s; }
+  & .sc-thead h1:hover .tb-edit { opacity: 1; }
+  & .sc-thead input { box-sizing: border-box; width: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: 700 24px/1.25 var(--font); letter-spacing: -0.022em; color: var(--text); }
+  & .sc-thead-sub { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  & .tb-mini { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--font); color: var(--text); opacity: 0; transform: translateY(5px);
+    transition: opacity 0.25s, transform 0.35s var(--n-out); }
+  & .tb-crumb.lone::after { transition: opacity 0.25s; }
+  & .main:not(.th-scrolled) .tb-crumb.lone::after { opacity: 0; }
+  & .main.th-scrolled .tb-mini { opacity: 1; transform: none; }
+
+  /* ---- motion between places: a thread opens out of its row and folds back into it; he travels to his own page ---- */
+  &[data-vt="open"]::view-transition-old(root), &[data-vt="close"]::view-transition-old(root), &[data-vt="fly"]::view-transition-old(root) { animation: none; }
+  &[data-vt="open"]::view-transition-new(root), &[data-vt="close"]::view-transition-new(root), &[data-vt="fly"]::view-transition-new(root) { animation: vt-in 0.2s ease both; }
+  &::view-transition-group(sc-open) { animation-duration: 0.48s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); overflow: clip; border-radius: 24px; }
+  &::view-transition-old(sc-open), &::view-transition-new(sc-open) { height: 100%; object-fit: none; object-position: top center; mix-blend-mode: normal; }
+  &[data-vt="open"]::view-transition-old(sc-open) { animation: vt-out 0.2s 0.06s ease both; }
+  &[data-vt="open"]::view-transition-new(sc-open) { animation: vt-in 0.3s 0.12s ease both; }
+  &[data-vt="close"]::view-transition-old(sc-open) { animation: vt-out 0.24s ease both; }
+  &[data-vt="close"]::view-transition-new(sc-open) { animation: vt-in 0.22s 0.2s ease both; }
+  &::view-transition-group(rq-fly) { animation-duration: 0.6s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  &::view-transition-old(rq-fly), &::view-transition-new(rq-fly) { height: 100%; object-fit: contain; mix-blend-mode: normal; }
+  &::view-transition-old(rq-fly) { animation: vt-out 0.2s 0.42s ease both; }
+  &::view-transition-new(rq-fly) { animation: vt-in 0.2s 0.42s ease both; }
+  /* end:chunk4.css */
 }
 
 /* the picker's drawing of it */

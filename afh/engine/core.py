@@ -1123,6 +1123,7 @@ class Engine:
                 run = agapp.AntigravityRun(self, session)
         except Exception:  # no model yet: the ordinary run says so in its own words
             pass
+        run.began = time.time()  # for a list of threads: how long this one has been at work
         self.runs[session["id"]] = run
         run.task = asyncio.create_task(run.run())
         run.task.add_done_callback(run.ended)

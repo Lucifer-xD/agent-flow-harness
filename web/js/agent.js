@@ -411,6 +411,7 @@ function miniHead(btn, box) {
   btn.addEventListener("pointerenter", () => { if (btn.dataset.motion !== "off" && !still()) mini?.hop(0.8); });
   const blink = () => {
     if (mini && !page && !document.hidden && btn.dataset.motion === "full" && !still() && c.offsetParent) mini.blink();
+    if (hero && !page && !document.hidden && heroBox?.isConnected && heroBox.dataset.motion === "full" && !still()) hero.blink();
     miniBlink = setTimeout(blink, 3400 + Math.random() * 3800);
   };
   clearTimeout(miniBlink);
@@ -475,6 +476,76 @@ function paintButton(p) {
   const unread = btn.dataset.unread === "1";
   if (unread && !wasUnread && L.motion !== "off" && !still()) mini?.hop(1.25);
   wasUnread = unread;
+  paintHero(L, s);
+}
+
+// ---- the scene's top (AFH One's start page): him, large and alive, where the list of work begins ----
+let hero = null, heroBox = null, heroKey = "", heroOff = false, heroRaf = 0, heroNow = null;
+/** Him, for the top of the start page. One element for the app's life: the page puts it back each time it shows. */
+export function sceneHero() {
+  if (!heroBox) {
+    heroBox = el("span.sc-face", { "aria-hidden": "true" });
+    // his eyes follow the pointer while it is over the page he stands on; he hops when you reach him
+    addEventListener("pointermove", (e) => {
+      if (!hero || page || heroRaf || !heroBox.isConnected || heroBox.dataset.motion === "off" || still() || !e.target?.closest?.(".scene")) return;
+      heroRaf = requestAnimationFrame(() => {
+        heroRaf = 0;
+        const r = heroBox.getBoundingClientRect();
+        if (r.width) hero.look((e.clientX - r.left - r.width / 2) / 520, (e.clientY - r.top - r.height / 2) / 520);
+      });
+    }, { passive: true });
+    heroBox.addEventListener("pointerenter", () => { if (heroBox.dataset.motion !== "off" && !still()) hero?.hop(0.7); });
+  }
+  queueMicrotask(() => paintHero()); // once the page has put him in
+  return heroBox;
+}
+function paintHero(L, s) {
+  if (L) heroNow = [L, s];
+  if (!heroBox?.isConnected) return;
+  if (!heroNow) { // the app has just opened: what was saved, until the first news of him comes
+    const saved = fullLook(savedLook());
+    heroNow = [saved, "awake"];
+  }
+  [L, s] = heroNow;
+  paintVars(heroBox, L);
+  heroBox.dataset.motion = L.motion;
+  heroBox.dataset.state = s;
+  if (!L.avatar && !heroOff && !hero) {
+    hero = createRafiq(el("canvas.sc-3d"), { floor: false, zoom: 1.06, max: 520 });
+    if (!hero) heroOff = true;
+  }
+  if (hero && !L.avatar) {
+    if (heroBox.dataset.av !== "3d") {
+      // the flat face holds his place until the graphics card has built the live one
+      const flat = avatar(L, s, ".sc-flat");
+      heroBox.dataset.av = "3d";
+      heroBox.replaceChildren(flat, hero.canvas);
+      heroBox.classList.remove("is-live");
+      hero.ready(L).then(() => heroBox.classList.add("is-live")).catch(() => {});
+    }
+    if (heroKey !== shapeKey(L)) { heroKey = shapeKey(L); hero.style(L, true); }
+    hero.state(s);
+    hero.strands(Math.min(3, running()));
+  } else if (heroBox.dataset.av !== shapeKey(L) + s) {
+    heroBox.dataset.av = shapeKey(L) + s;
+    heroBox.classList.remove("is-live");
+    heroBox.replaceChildren(avatar(L, s));
+  }
+}
+/** Opens his page with him travelling there from `node` (where he stood on the start page). */
+export function openAgentFrom(node, ctx, opts = {}) {
+  const root = document.documentElement;
+  if (page || !node?.isConnected || !document.startViewTransition || still() || root.dataset.vt) return openAgent(ctx, opts);
+  node.style.viewTransitionName = "rq-fly";
+  root.dataset.vt = "fly";
+  let to = null;
+  const t = document.startViewTransition(() => {
+    node.style.viewTransitionName = "";
+    openAgent(ctx, opts);
+    to = document.querySelector("#agent-app .rq-body");
+    if (to) to.style.viewTransitionName = "rq-fly";
+  });
+  t.finished.finally(() => { if (to) to.style.viewTransitionName = ""; node.style.viewTransitionName = ""; delete root.dataset.vt; });
 }
 
 /** What it just wrote, in a bubble over its head in the sidebar. False when the button is out of sight. */

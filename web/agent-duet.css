@@ -8,7 +8,7 @@
    transform and opacity. */
 
 .ag-app.du {
-  --bg: #0d0d0c; --fg: #f2f0eb; --mut: #96948c; --line: rgba(255, 255, 255, 0.075); --line2: rgba(255, 255, 255, 0.15);
+  --bg: #0d0d0f; --fg: #f2f0ec; --mut: #96948c; --line: rgba(255, 255, 255, 0.075); --line2: rgba(255, 255, 255, 0.15);
   --card: rgba(255, 255, 255, 0.055); --card2: rgba(255, 255, 255, 0.1);
   --he: #1b1b19; --he2: #232321; --he-line: transparent; --he-shadow: none; --box: #1b1b19; --say: #f2f0eb; --say-ink: #121210;
   --glass: rgba(38, 38, 35, 0.78); --glass-line: rgba(255, 255, 255, 0.09); --glass-sh: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
@@ -21,7 +21,7 @@
   background: var(--bg); font: 15px/1.5 var(--txt);
 }
 :root[data-theme="light"] .ag-app.du {
-  --bg: #f7f5f0; --fg: #1b1a17; --mut: #74726a; --line: rgba(27, 26, 23, 0.09); --line2: rgba(27, 26, 23, 0.17);
+  --bg: #f4f2ed; --fg: #19181b; --mut: #74726a; --line: rgba(27, 26, 23, 0.09); --line2: rgba(27, 26, 23, 0.17);
   --card: rgba(27, 26, 23, 0.045); --card2: rgba(27, 26, 23, 0.085);
   --he: #ece9e2; --he2: #e3e0d8; --he-line: transparent; --he-shadow: none; --box: #ffffff; --say: #1b1a17; --say-ink: #ffffff;
   --glass: rgba(255, 255, 255, 0.8); --glass-line: rgba(27, 26, 23, 0.08); --glass-sh: 0 8px 22px -14px rgba(60, 50, 30, 0.45);
@@ -36,10 +36,10 @@
 :root[data-theme="light"] .ag-app.du[data-crest="1"] { --mine: #ffe4d6; --mine-ink: #4d1b09; --hi: #bc3b15; }
 .ag-app.du[data-desk="1"] { --deskw: 360px; }
 /* Look → Paper: the ground takes a little of his colour */
-.ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 2.5%, #0d0d0c); }
-.ag-app.du[data-tint="strong"] { --bg: color-mix(in srgb, var(--c1) 6%, #0d0d0c); --he: color-mix(in srgb, var(--c1) 5%, #1b1b19); }
-:root[data-theme="light"] .ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 3%, #f7f5f0); }
-:root[data-theme="light"] .ag-app.du[data-tint="strong"] { --bg: color-mix(in srgb, var(--c1) 8%, #f7f5f0); --he: color-mix(in srgb, var(--c1) 7%, #ece9e2); }
+.ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 2.5%, #0d0d0f); }
+.ag-app.du[data-tint="strong"] { --bg: color-mix(in srgb, var(--c1) 6%, #0d0d0f); --he: color-mix(in srgb, var(--c1) 5%, #1b1b19); }
+:root[data-theme="light"] .ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 3%, #f4f2ed); }
+:root[data-theme="light"] .ag-app.du[data-tint="strong"] { --bg: color-mix(in srgb, var(--c1) 8%, #f4f2ed); --he: color-mix(in srgb, var(--c1) 7%, #ece9e2); }
 .ag-app.du, .ag-app.du[data-hero="small"], .ag-app.du[data-desk="1"], .ag-app.du[data-desk="1"][data-hero="small"] { grid-template-columns: minmax(0, 1fr) var(--deskw); grid-template-rows: minmax(0, 1fr); }
 .ag-app.du :is(i, em):not(.ac-md *) { font-style: normal !important; }
 .du .rq-main { grid-column: 1; grid-row: 1; margin: var(--top) 0 0; }

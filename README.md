@@ -163,7 +163,8 @@ Then type `afh` in a project folder. It's the same AFH, full screen: threads, mo
 - **Bring your threads:** import from OpenCode or Zadloop, and export any thread as JSON or Markdown.
 
 **Make it yours**
-- **AFH One, the default look:** the same design language as the phone app and Rafiq's chat: soft cards with no outlines, an ink key for the main action, the controls in a floating bar under the box, and your accent only where something needs you.
+- **AFH One, the default look:** the same design language as the phone app and Rafiq's chat: a paper ground and white cards, an ink key for the main action, the controls in a floating bar under the box, and your accent only where something needs you.
+- **One home for all your work:** three short lists, Waiting on you, Running now and Done today, from every project. Answer an approval right there with No or Allow, and watch each running thread say the step it is on. Rafiq stands on top with a plate that says how things stand.
 - **Three more interfaces:** Pebble (your message as a bubble, the model's words in full, and its steps as a row of pebbles that open in place), Onyx (dense and monochrome, steps as quiet lines that fold when the reply is done) or Studio. Each is laid out differently, with its own parts, motion and themes.
 - **59 themes** (37 dark, 22 light), the same in the app and the terminal, with your own accent colour, or build your own.
 - **English and Arabic**, with a full right-to-left layout, switchable live.

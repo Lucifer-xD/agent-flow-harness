@@ -23,6 +23,7 @@ import { exportThread, openImportDialog } from "./transfer-ui.js";
 import { openClaudeImport } from "./claude-import.js";
 import { initUpdates } from "./updates.js";
 import "./one-dock.js";
+import { makeScene } from "./scene.js";
 import { initUsage, refreshUsage, renderUsage } from "./usage.js";
 import { applyWorkEvent, goalsPopover, jobsPopover, loadJobs, openGoalDialog, renderDock, renderPlan, planCount, renderJobsChip, setRedraw, syncState } from "./work.js";
 import {
@@ -46,6 +47,55 @@ export const S = {
   search: "",
   drawer: null, // the open workbench tab: "live" | "changes" | "browser" | "context" | "harness" | "watch", or null when closed
 };
+
+// What a new thread can start from, on every interface's start page.
+const IDEAS = [
+  ["book", "Explain this codebase", "Give me a tour of the architecture and the main entry points."],
+  ["bug", "Find and fix a bug", "Run the tests, find what's failing, and fix it."],
+  ["checklist", "Write tests", "Add tests for the parts of this project that have none."],
+  ["diff", "Review my changes", "Review the uncommitted changes and point out problems."],
+];
+/** "Good morning, <name>", for the time of day. */
+function greeting() {
+  const hour = new Date().getHours(), name = S.settings?.personalization?.name;
+  const greet = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  return name ? `${greet}, ${name}` : greet;
+}
+// AFH One's start page is the scene (scene.js): Rafiq and his plate, what waits on you, what runs, what ended today.
+const sceneSkin = () => document.documentElement.dataset.skin === "one";
+export const scene = makeScene({ S, get ctx() { return ctx; }, project: () => project(), threadState: (s) => threadState(s), threadStatus: (s) => threadStatus(s),
+  workingNow: () => workingNow(), open: (s, node) => sceneOpen(s, node), redraw: () => renderThreads(), greeting,
+  setInput: (text) => { setInput(text); $("input").focus(); }, ideas: IDEAS });
+const calm = () => S.settings?.ui?.animations === false || matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Opens a thread out of the row it was picked from: the row grows into the thread's page, and nothing else moves. */
+function sceneOpen(s, node) {
+  const go = () => (s.project && s.project !== project() ? openThreadIn(s.id, s.project) : openThread(s.id));
+  const root = document.documentElement, pane = $("thread");
+  if (!node?.isConnected || !document.startViewTransition || root.dataset.vt || calm()) return go();
+  node.style.viewTransitionName = "sc-open";
+  root.dataset.vt = "open";
+  const t = document.startViewTransition(async () => {
+    node.style.viewTransitionName = "";
+    await go();
+    pane.style.viewTransitionName = "sc-open";
+  });
+  t.finished.finally(() => { pane.style.viewTransitionName = ""; delete root.dataset.vt; });
+}
+/** Back to the start page. In AFH One the open thread folds back into its row there. */
+function goHome() {
+  const was = S.current?.id, root = document.documentElement, pane = $("thread");
+  if (!was || !sceneSkin() || !document.startViewTransition || root.dataset.vt || calm()) return showHome();
+  pane.style.viewTransitionName = "sc-open";
+  root.dataset.vt = "close";
+  let row = null;
+  const t = document.startViewTransition(() => {
+    pane.style.viewTransitionName = "";
+    showHome();
+    row = scene.row(was);
+    if (row) row.style.viewTransitionName = "sc-open";
+  });
+  t.finished.finally(() => { if (row) row.style.viewTransitionName = ""; pane.style.viewTransitionName = ""; delete root.dataset.vt; });
+}
 
 const MODES = {
   ask: { label: "Ask first", icon: "shield", sub: "Approve file edits and commands" },
@@ -73,7 +123,11 @@ const view = new ChatView($("messages"), $("thread"), {
   },
 });
 // Studio draws replies differently (grouped steps, logos), so switching the interface redraws the thread.
-new MutationObserver(() => { if (view.thread) view.renderAll(true); syncPanelTabs(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui", "data-skin"] });
+new MutationObserver(() => {
+  if (view.thread) { view.renderAll(true); renderTopbar(); }
+  else if (S.settings && !S.current && document.querySelector(".main").classList.contains("scene") !== sceneSkin()) showHome(); // the start page is another one now
+  syncPanelTabs();
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui", "data-skin"] });
 
 // ---- boot -----------------------------------------------------------------------
 
@@ -739,6 +793,7 @@ function renderNow() {
 const shownThreads = new Set(); // rows already on screen don't replay their entrance animation
 function renderThreads() {
   renderNow();
+  scene.draw();
   const box = $("threads");
   box.replaceChildren();
   if (!project()) {
@@ -840,23 +895,24 @@ function showHome() {
       el("button.btn.primary", { on: { click: chooseFolder } }, ico("folder-plus"), "Open a folder")));
     return;
   }
+  if (sceneSkin()) { // AFH One: the scene, in the thread's own column; the box stays where it is in a thread
+    document.querySelector(".main").classList.add("scene");
+    scene.mount(root);
+    document.querySelector(".topbar").classList.remove("scrolled"); // a page that starts at its top: nothing is under the bar yet
+    root.append(el("div.plugin-slot", { dataset: { slot: "home" } }));
+    drawHomeSlots();
+    return;
+  }
   const name = S.settings.personalization?.name;
-  const ideas = [
-    ["book", "Explain this codebase", "Give me a tour of the architecture and the main entry points."],
-    ["bug", "Find and fix a bug", "Run the tests, find what's failing, and fix it."],
-    ["checklist", "Write tests", "Add tests for the parts of this project that have none."],
-    ["diff", "Review my changes", "Review the uncommitted changes and point out problems."],
-  ];
+  const ideas = IDEAS;
   // The welcome: a greeting for the time of day, the project as a chip, the last few threads as
   // cards with a status ring, and the suggested tasks as icon tiles. Same hooks as before (.hero,
   // .hero-proj, .suggest, .sg-ico); only the layout around them is new.
-  const hour = new Date().getHours();
-  const greet = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const recent = S.sessions.slice(0, 4);
   root.append(el("div.hero.hero-2",
     el("div.hero-top", el("span.hero-mark", logoNode({ size: 72, working: S.busy.size > 0 })),
       el("div.hero-text",
-        el("h2", name ? `${greet}, ${name}` : greet),
+        el("h2", greeting()),
         el("p", el("span", "Working in"), el("span.hero-proj", ico("folder"), basename(project())), el("span.hero-sub", "What are we building?")))),
     recent.length ? el("section.hero-sec.hero-recent",
       el("h3.hero-h", ico("clock"), el("span", "Recent threads")),
@@ -873,13 +929,13 @@ function showHome() {
         el("span.sg-ico", ico(icon)), el("b", title), el("span", text)))))));
   root.append(el("div.plugin-slot", { dataset: { slot: "home" } }));
   drawHomeSlots();
-  mountWelcome(name ? `${greet}, ${name}` : greet, ideas);
+  mountWelcome(greeting(), ideas);
 }
 
 // Studio's new-thread screen: the greeting above the chat box and the ideas under it, all centred. They live
 // in the composer's own column (not the scrolling thread) so they always line up; other interfaces hide them.
 function clearWelcome() {
-  document.querySelector(".main")?.classList.remove("welcome");
+  document.querySelector(".main")?.classList.remove("welcome", "scene");
   for (const n of document.querySelectorAll(".wel-top, .wel-ideas, .wel-recent")) n.remove();
 }
 function mountWelcome(title, ideas) {
@@ -1094,6 +1150,9 @@ function renderTopbar() {
   const box = $("tb-title");
   box.replaceChildren();
   const t = S.current;
+  const big = $("sc-thead"), one = sceneSkin();
+  big.hidden = !(t && one);
+  if (big.hidden) big.replaceChildren();
   $("tb-thread").textContent = t ? t.session.title || "New thread" : project() ? basename(project()) : "";
   $("btn-thread-menu").hidden = !t;
   $("btn-changes").hidden = !t;
@@ -1131,7 +1190,11 @@ function renderTopbar() {
   const moved = t.session.metadata?.afh?.movedTo;
   const away = moved ? el("button.tb-moved", { type: "button", title: `Its files, chat and context went to ${moved.name}. Bring them back here.`,
     on: { click: () => moveThread(t.id, { id: moved.computer, name: moved.name }).catch(() => {}) } }, ico("send"), el("span", `Continues on ${moved.name}`), el("b", "Bring it here")) : null;
-  box.append(h, el("span.tb-crumb", { title: project() }, el("span.tb-sep"), ico("folder"), el("span.tb-path", basename(project()))), away, subChip);
+  const crumb = el(`span.tb-crumb${one ? ".lone" : ""}`, { title: project() }, el("span.tb-sep"), ico("folder"), el("span.tb-path", basename(project())));
+  if (one) { // AFH One: the name is large at the top of the thread's own page; the bar keeps a small copy for when that has scrolled away
+    big.replaceChildren(h, el("div.sc-thead-sub", el("span.sc-tag", { title: project() }, basename(project()))));
+    box.append(crumb, el("span.tb-mini", { dir: "auto" }, t.session.title || "New thread"), away, subChip);
+  } else box.append(h, crumb, away, subChip);
   renderWork();
   syncPills();
 }
@@ -2385,6 +2448,7 @@ function onEvent(ev) {
   trackEvent(ev); // delegation children register themselves on session.created
   const sid = ev.data?.sessionID || ev.data?.session_id || (type.startsWith("session.") ? ev.data?.id : null);
   if (type === "session.execution.started" && sid) S.busy.add(sid);
+  scene.event(type, ev, sid); // the start page's rows: the step a thread is on, since when, what it asks
   if (/^session\.execution\.(paused|resumed)$/.test(type) && sid && S.current?.id === sid) queueMicrotask(renderComposerState);
   if (type.startsWith("session.execution.")) queueMicrotask(syncBrowserRuns); // the agent's bar in its browser tab
   if (/^session\.execution\.(succeeded|failed|interrupted)$/.test(type) && sid) {
@@ -2455,7 +2519,7 @@ function onEvent(ev) {
  *  (also when that thread has not been opened in this window yet). */
 function threadAsks(type, ev, sid) {
   const t = S.threads.get(sid), s = S.sessions.find((x) => x.id === sid);
-  if (s) s.waiting = type === "permission.asked";
+  if (s) s.waiting = type === "permission.asked" || scene.waits(sid); // one answer given, another still open
   queueMicrotask(() => { renderThreads(); if (t && S.current === t) renderComposerState(); }); // after the event itself has been applied
   if (type !== "permission.asked" || !(t?.loaded || s)) return;
   const asking = ev.data?.action === "question", title = t?.session.title || s?.title || "A thread";
@@ -2583,7 +2647,11 @@ function wire() {
   $("pick-model").addEventListener("click", () => modelMenu());
   $("pick-agent").addEventListener("click", agentMenu);
   $("pick-mode").addEventListener("click", modeMenu);
-  $("btn-new").addEventListener("click", () => { showHome(); closeSidebarOverlay(); ta.focus(); });
+  $("btn-new").addEventListener("click", () => { goHome(); closeSidebarOverlay(); ta.focus(); });
+  // AFH One: a thread's name is large at the top of its page; the bar shows its small copy once that has scrolled away
+  // the name moves into the bar as soon as it starts to go under it, so a half-cut name never shows
+  new IntersectionObserver(([e]) => document.querySelector(".main").classList.toggle("th-scrolled", e.intersectionRatio < 0.85 && !$("sc-thead").hidden),
+    { root: $("thread"), rootMargin: "-60px 0px 0px 0px", threshold: [0, 0.85, 1] }).observe($("sc-thead"));
   $("project-picker").addEventListener("click", projectMenu);
   $("btn-settings").addEventListener("click", () => openSettings("general", ctx));
   if ($("btn-account")) {
@@ -2635,7 +2703,7 @@ function wire() {
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const overlay = document.querySelector(".scrim, .pop");
-    if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); showHome(); ta.focus(); }
+    if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); goHome(); ta.focus(); }
     else if (mod && e.shiftKey && e.key.toLowerCase() === "w") { e.preventDefault(); S.drawer ? closeDrawer() : reopenWorkbench(); }
     else if (mod && e.key.toLowerCase() === "b" && !e.shiftKey) { e.preventDefault(); toggleSidebar(); }
     else if (mod && e.key === ",") { e.preventDefault(); openSettings("general", ctx); }

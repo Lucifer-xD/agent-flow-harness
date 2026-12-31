@@ -1565,6 +1565,7 @@ body.resizing-drawer .workbench, body.resizing-drawer .app { transition: none !i
 :root[data-vt="fade"]::view-transition-new(root) { animation: vt-in calc(0.45s / var(--anim-speed, 1)) ease both; }
 :root[data-vt="blur"]::view-transition-old(root) { animation: vt-blur-out calc(0.55s / var(--anim-speed, 1)) ease both; }
 :root[data-vt="blur"]::view-transition-new(root) { animation: vt-blur-in calc(0.55s / var(--anim-speed, 1)) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.approval-why { display: none; } /* AFH One shows it: the word for the agent opens from this line (one.css) */
 @keyframes vt-out { to { opacity: 0; } }
 @keyframes vt-in { from { opacity: 0; } }
 @keyframes vt-blur-out { to { opacity: 0; filter: blur(16px); transform: scale(0.985); } }

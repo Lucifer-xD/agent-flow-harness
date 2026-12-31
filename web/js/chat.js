@@ -1830,17 +1830,21 @@ export function permissionCard(p, sid, onDone) {
     }
   };
   const feedback = el("input.inp", { placeholder: "Tell the agent what to do instead (optional)", style: { flex: "1 1 220px", height: "28px", fontSize: "12.5px" } });
+  // AFH One: two plain keys, "No" and "Allow"; the word for the agent opens from a quiet line under them
+  const one = document.documentElement.dataset.skin === "one";
+  const sayWhy = (e) => { const box = e.currentTarget.closest(".approval"); box.classList.add("why"); box.querySelector("input")?.focus(); };
   return el("div.approval",
     el("div.approval-head", ico(action === "shell" ? "terminal" : "shield"), el("div", title, p.message || p.metadata?.description ? el("div.approval-sub", p.message || p.metadata.description) : null)),
     cmd ? el("pre.tool-pre.approval-cmd", { style: { borderTop: "1px solid var(--border)", paddingTop: "10px" } }, cmd) : null,
     !files.length && (p.resources || []).length && p.resources.join("\n") !== cmd ? el("div.approval-res", p.resources.join("\n")) : null,
     files.map((f) => el("div", el("div.tool-section-label", { style: { paddingBottom: "6px" } }, `${f.status || "change"} · ${f.file}`), diffView(f.patch))),
     el("div.approval-actions.ap-ask",
-      el("button.btn.primary.sm", { on: { click: (e) => reply("once", e.currentTarget) } }, ico("check"), "Approve"),
+      el("button.btn.primary.sm", { on: { click: (e) => reply("once", e.currentTarget) } }, ico("check"), one ? "Allow" : "Approve"),
       alwaysButton(p, (e) => reply("always", e.currentTarget)),
       el("span.spacer"),
       feedback,
-      el("button.btn.danger.sm", { on: { click: (e) => reply("reject", e.currentTarget) } }, "Reject")));
+      el("button.btn.danger.sm", { on: { click: (e) => reply("reject", e.currentTarget) } }, one ? "No" : "Reject"),
+      el("button.approval-why", { type: "button", on: { click: sayWhy } }, "No, and say why")));
 }
 
 /** "Always allow" says exactly what it remembers (a command's start, this app tool, file changes), and is not there

@@ -70,8 +70,8 @@ export const PRESETS = {
   onyx: { name: "Onyx", accent: "#2f71e3", accent0: "#2f71e3", accent2: "#2f71e3", ...dark("#070708", "#111114", "#131317", "#15151a", "#1f1f24", "#1b1b1c", "#272728", "#ffffff", "#bcbdc6", "#87888f", "#0d0d11") },
   "onyx-day": { name: "Onyx Day", accent: "#2b6fd9", accent0: "#2b6fd9", accent2: "#2b6fd9", ...light("#ffffff", "#f3f3f5", "#ffffff", "#f6f6f8", "#ececef", "#e9e9ec", "#dcdce1", "#0a0a0c", "#3a3a41", "#6b6b74", "#f6f6f8") },
   // AFH One's own themes: the phone app's greys, your accent (ember by default), and the logo's strand colours at the two ends
-  one: { name: "AFH One", accent: "#ff6a45", accent0: "#ffb11f", accent2: "#ff3d8a", ...dark("#0d0d0c", "#0d0d0c", "#1b1b19", "#1b1b19", "#262624", "#242422", "#32322f", "#f2f0eb", "#b5b2a9", "#84827a", "#141413") },
-  "one-day": { name: "AFH One Day", accent: "#e8482a", accent0: "#ff9d1f", accent2: "#e8366f", ...light("#f7f5f0", "#f7f5f0", "#ffffff", "#ece9e2", "#e3e0d8", "#e6e3db", "#d8d4ca", "#1b1a17", "#55534c", "#8a877e", "#efece5") },
+  one: { name: "AFH One", accent: "#ff6a45", accent0: "#ffb11f", accent2: "#ff3d8a", ...dark("#0d0d0f", "#0d0d0f", "#19191c", "#232327", "#2f2f34", "#202023", "#2f2f34", "#f2f0ec", "#aaa7a1", "#72706b", "#141416") },
+  "one-day": { name: "AFH One Day", accent: "#e8482a", accent0: "#ff9d1f", accent2: "#e8366f", ...light("#f4f2ed", "#f4f2ed", "#ffffff", "#ece9e2", "#dedad1", "#e2dfd9", "#d3cfc5", "#19181b", "#5e5b56", "#8e8a83", "#ece9e2") },
 };
 
 /** The signature themes, listed first in Settings. */
