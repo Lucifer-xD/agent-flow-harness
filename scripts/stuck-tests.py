@@ -38,4 +38,5 @@ def close_or_tell(loop: asyncio.AbstractEventLoop) -> None:
 
 
 asyncio.runners._cancel_all_tasks = close_or_tell
+sys.path.insert(0, os.getcwd())  # as `python -m pytest` does: the tests import afh from the folder they run in
 sys.exit(pytest.main(sys.argv[1:]))
