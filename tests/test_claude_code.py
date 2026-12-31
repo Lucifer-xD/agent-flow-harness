@@ -520,6 +520,8 @@ def test_the_whole_set_up_from_an_app_by_link_and_code(home, cc, tmp_path, monke
         assert st["signedIn"] and st["connected"] and st["plan"] == "max"
         with pytest.raises(ValueError):
             await claudecode.setup(e, {"op": "code", "code": "GOOD#abc"})  # that sign-in is over
+        # the sign-in's own task may still be fetching the plan's models: it ends here, not under a closing loop
+        await asyncio.gather(*claudecode.LOGIN.tasks, return_exceptions=True)
         return st
 
     st = asyncio.run(go())
