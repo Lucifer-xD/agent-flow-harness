@@ -240,7 +240,7 @@ class _ComposerState extends State<Composer> {
             ),
           // the box: one piece of glass. Add on one side, dictate and send on the other, the words between
           Glassy(
-            r: 28,
+            r: 29,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

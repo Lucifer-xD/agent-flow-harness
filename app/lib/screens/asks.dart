@@ -1,5 +1,6 @@
 // What a thread needs from you: permission for a step, an answer, or a choice between designs.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -9,7 +10,9 @@ import '../core/hub.dart';
 import '../core/l10n.dart';
 import '../core/relay.dart';
 import '../ui/diff.dart';
+import '../ui/next.dart';
 import '../ui/zero.dart';
+import 'thread.dart' show openThread, spotOf;
 
 /// What it wants to do, in a few words, with an icon.
 (IconData, String) askTitle(Ask a) {
@@ -32,15 +35,20 @@ import '../ui/zero.dart';
 }
 
 class AskCard extends StatefulWidget {
-  const AskCard(this.ask, {super.key, this.showThread = false, this.onOpen});
+  const AskCard(this.ask, {super.key, this.showThread = false, this.onOpen, this.spot});
   final Ask ask;
+
+  /// On home: the card names the thread it belongs to and opens it. Inside the thread it only says what is asked.
   final bool showThread;
   final VoidCallback? onOpen;
+
+  /// Its place on home, for the thread to open out of the card and be put back into it.
+  final String? spot;
   @override
   State<AskCard> createState() => _AskCardState();
 }
 
-class _AskCardState extends State<AskCard> {
+class _AskCardState extends State<AskCard> with TickerProviderStateMixin {
   Ask get a => widget.ask;
   bool _busy = false;
   late final _qs = asList(a.meta['questions']);
@@ -48,8 +56,14 @@ class _AskCardState extends State<AskCard> {
   late final List<TextEditingController> _other = [for (final _ in _qs) TextEditingController()];
   int _at = 0;
 
+  /// Allowed: "No" folds away, the word lifts off the key and a tick draws itself. Denied: the card shakes its head.
+  late final _went = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+  late final _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 340));
+
   @override
   void dispose() {
+    _went.dispose();
+    _shake.dispose();
     for (final c in _other) {
       c.dispose();
     }
@@ -61,58 +75,83 @@ class _AskCardState extends State<AskCard> {
     setState(() => _busy = true);
     decision == 'reject' ? Tap.heavy() : Tap.mid();
     decision == 'reject' || decision == 'dismiss' ? Snd.no() : Snd.yes();
+    // the answer shows on the card before the card goes (it leaves the moment the answer is sent)
+    if (!calmOf(context) && !a.isQuestion && !a.isDesign) {
+      if (decision == 'reject') {
+        await _shake.forward(from: 0).orCancel.catchError((_) {});
+      } else {
+        unawaited(_went.forward().orCancel.catchError((_) {}));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
     try {
       await a.reply(decision, message: message, answers: answers);
     } catch (e) {
       if (mounted) {
+        _went.value = 0;
         setState(() => _busy = false);
         toast(context, '$e', bad: true);
       }
     }
   }
 
+  void _open() {
+    if (widget.onOpen != null) return widget.onOpen!();
+    openThread(context, a.hub, a.sid, spots: [?widget.spot, spotOf(a.hub, a.sid)], title: a.thread, titleAt: (row, rtl) => Offset(rtl ? row.right - 16 : row.left + 16, row.top + 38));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final (icon, title) = askTitle(a);
-    final where = widget.showThread ? '${a.thread} · ${a.hub.computer.name}' : '';
-    // needs you: the question is the biggest thing on the card, its answer one press under it
-    return Container(
-      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(28)),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+    final (_, what) = askTitle(a);
+    final s = a.hub.session(a.sid);
+    final where = [a.hub.computer.name, if (s != null) baseName(dirOf(s))].where((x) => x.isNotEmpty).join(' · ');
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    // waits for you: whose it is, what it wants, and the answer one press under it
+    final card = Container(
+      key: widget.spot == null ? null : rowSpot(widget.spot!),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(26), boxShadow: p.edge),
+      padding: const EdgeInsets.all(16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Press(
-            onTap: widget.onOpen,
+            onTap: widget.showThread ? _open : null,
             scale: .985,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Icon(icon, size: 16, color: p.accent),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        where.isEmpty ? t('Needs you') : where,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.small.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: p.accent),
-                      ),
-                    ),
-                    if (widget.onOpen != null) Icon(LucideIcons.arrowUpRight, size: 17, color: p.text3),
-                  ],
-                ),
-                const SizedBox(height: 9),
-                Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: Z.ask.copyWith(color: p.text)),
+                if (widget.showThread) ...[
+                  Row(
+                    children: [
+                      Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: Tag(where))),
+                      Text(t('Open it'), style: T.small.copyWith(fontSize: 12, color: p.text3)),
+                      Icon(rtl ? LucideIcons.chevronLeft : LucideIcons.chevronRight, size: 14, color: p.text3),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(a.thread, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: isRtl(a.thread) ? TextDirection.rtl : TextDirection.ltr, style: N.title.copyWith(color: p.text)),
+                  const SizedBox(height: 2),
+                  Text(what, maxLines: 2, overflow: TextOverflow.ellipsis, style: T.sub.copyWith(fontSize: 14, color: p.text2)),
+                ] else
+                  Text(what, maxLines: 3, overflow: TextOverflow.ellipsis, style: N.title.copyWith(color: p.text)),
               ],
             ),
           ),
           if (a.isQuestion) ..._question() else if (a.isDesign) ..._design() else ..._permission(),
         ],
       ),
+    );
+    return AnimatedBuilder(
+      animation: _shake,
+      child: card,
+      builder: (context, child) {
+        final v = _shake.value;
+        // 7 one way, 6 back, 4 again, then still
+        final x = v == 0 || v == 1 ? 0.0 : (v < .2 ? 7 * v / .2 : v < .45 ? 7 - 13 * (v - .2) / .25 : v < .7 ? -6 + 10 * (v - .45) / .25 : 4 - 4 * (v - .7) / .3);
+        return Transform.translate(offset: Offset(x, 0), child: child);
+      },
     );
   }
 
@@ -123,22 +162,16 @@ class _AskCardState extends State<AskCard> {
     final files = asList(a.meta['files']);
     final cmd = '${a.meta['command'] ?? a.meta['script'] ?? ''}'.trim();
     final url = a.action == 'web' ? '${a.meta['url'] ?? ''}' : '';
+    Widget quiet(String label, VoidCallback onTap) => Press(
+      onTap: _busy ? null : onTap,
+      scale: .96,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(label, style: T.small.copyWith(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.text3)),
+      ),
+    );
     return [
-      if (cmd.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        Container(
-          constraints: const BoxConstraints(maxHeight: 130),
-          width: double.infinity,
-          decoration: BoxDecoration(color: p.dark ? const Color(0x52000000) : p.soft, borderRadius: BorderRadius.circular(18)),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(12),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Text(cmd, style: T.code.copyWith(color: p.text)),
-            ),
-          ),
-        ),
-      ],
+      if (cmd.isNotEmpty) ...[const SizedBox(height: 12), CmdBlock(cmd, lines: widget.showThread ? 2 : 6)],
       if (url.isNotEmpty) ...[
         const SizedBox(height: 10),
         Text(
@@ -166,37 +199,84 @@ class _AskCardState extends State<AskCard> {
         ),
       ],
       const SizedBox(height: 14),
-      Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Btn(t('Allow'), busy: _busy, onTap: () => _reply('once')),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Btn(t('Deny'), kind: Kind.soft, onTap: _busy ? null : () => _reply('reject')),
-          ),
-          const SizedBox(width: 8),
-          Ic(
-            LucideIcons.ellipsis,
-            size: 54,
-            color: p.text,
-            fill: p.soft,
-            tip: t('More'),
-            onTap: () => actions(context, [
-              if (a.always == null)
-                Act(t('Allow for the rest of this thread'), LucideIcons.checkCheck, () => _reply('always'), sub: t('Never asks for this kind of step again here'))
-              else if (a.always!.isNotEmpty)
-                Act(t('Always allow this here'), LucideIcons.checkCheck, () => _reply('always'), sub: a.action == 'edit' ? t('file changes') : a.always),
-              Act(t('Deny and say why'), LucideIcons.messageSquareX, () async {
-                final m = await askText(context, t('What should it do instead?'), lines: 3, action: t('Deny'));
-                if (m != null) _reply('reject', message: m);
-              }),
-            ]),
-          ),
-        ],
+      AnimatedBuilder(
+        animation: _went,
+        builder: (context, _) {
+          final v = ease.transform(_went.value);
+          TextStyle word(Color c) => T.btn.copyWith(fontSize: 15, fontWeight: FontWeight.w600, color: c);
+          return SizedBox(
+            height: 50,
+            child: Row(
+              children: [
+                if (v < 1)
+                  Expanded(
+                    flex: math.max(1, ((1 - v) * 1000).round()),
+                    child: Opacity(
+                      opacity: (1 - v * 1.6).clamp(0.0, 1.0),
+                      child: Press(
+                        onTap: _busy ? null : () => _reply('reject'),
+                        onLong: _busy ? null : _denyWhy,
+                        scale: .96,
+                        label: t('No'),
+                        child: Container(
+                          height: 50,
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.hardEdge,
+                          decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(17)),
+                          child: Text(t('No'), maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: word(p.text)),
+                        ),
+                      ),
+                    ),
+                  ),
+                SizedBox(width: 10 * (1 - v)),
+                Expanded(
+                  flex: 1000,
+                  child: Press(
+                    onTap: _busy ? null : () => _reply('once'),
+                    scale: .96,
+                    label: t('Allow'),
+                    child: Container(
+                      height: 50,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: p.inv, borderRadius: BorderRadius.circular(17)),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Opacity(
+                            opacity: (1 - _went.value * 3).clamp(0.0, 1.0),
+                            child: Transform.translate(offset: Offset(0, -10 * v), child: Text(t('Allow'), style: word(p.onInv))),
+                          ),
+                          if (_went.value > 0) CustomPaint(size: const Size(24, 24), painter: _Tick(((_went.value - .25) / .75).clamp(0.0, 1.0), p.onInv)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+      const SizedBox(height: 8),
+      Center(
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          children: [
+            if (a.always == null)
+              quiet(t('Allow for the rest of this thread'), () => _reply('always'))
+            else if (a.always!.isNotEmpty)
+              quiet(a.action == 'shell' ? t('Always allow this command') : t('Always allow this here'), () => _reply('always')),
+            quiet(t('No, and say why'), _denyWhy),
+          ],
+        ),
       ),
     ];
+  }
+
+  Future<void> _denyWhy() async {
+    final m = await askText(context, t('What should it do instead?'), lines: 3, action: t('Deny'));
+    if (m != null) _reply('reject', message: m);
   }
 
   // ---- question ----
@@ -804,4 +884,33 @@ class _DesignScreenState extends State<DesignScreen> {
       ),
     );
   }
+}
+
+/// A tick that draws itself, stroke by stroke.
+class _Tick extends CustomPainter {
+  _Tick(this.v, this.color);
+  final double v;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (v <= 0) return;
+    final k = size.width / 24;
+    final path = Path()
+      ..moveTo(5 * k, 12.5 * k)
+      ..lineTo(9.5 * k, 17 * k)
+      ..lineTo(19 * k, 7 * k);
+    final m = path.computeMetrics().first;
+    canvas.drawPath(
+      m.extractPath(0, m.length * Curves.easeOut.transform(v)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4 * k
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Tick o) => o.v != v || o.color != color;
 }

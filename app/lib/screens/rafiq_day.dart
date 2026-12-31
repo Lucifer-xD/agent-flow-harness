@@ -20,6 +20,7 @@ import '../ui/rafiq_face.dart';
 import '../ui/rafiq_mark.dart';
 import '../ui/sent.dart';
 import 'asks.dart' show DesignPick;
+import 'pick.dart' show effortName;
 import 'rafiq.dart' show stepWords, rafiqStatus, rafiqInk, rafiqAccent, onRafiq, ownName;
 import 'rafiq_office.dart' show jobHub;
 import 'thread.dart' show openThread, moveSession;
@@ -293,6 +294,101 @@ class RafiqDock extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Everything else of Rafiq's, in one sheet over his conversation: ring him, what waits and what he made, his
+/// pages, his brain and where he lives. Each row by its name.
+Future<void> rafiqMore(BuildContext from, {required ValueChanged<int> onOpen, required VoidCallback onModel, VoidCallback? onCall, int waiting = 0}) => sheet<void>(
+  from,
+  title: Rafiq.i.name,
+  (context) => ListenableBuilder(
+    listenable: Rafiq.i,
+    builder: (context, _) {
+      final p = context.p, r = Rafiq.i, m = r.model;
+      final model = '${m['name'] ?? m['id'] ?? ''}';
+      final efforts = [for (final v in (m['variants'] as List? ?? const [])) '$v'];
+      final effort = '${m['variant'] ?? ''}';
+      final on = r.routines.where((x) => x['enabled'] == true).length;
+      void to(VoidCallback then) {
+        Navigator.pop(context);
+        then();
+      }
+
+      Widget row(String label, VoidCallback? onTap, {String? value, Widget? lead, int count = 0, bool last = false}) => Press(
+        onTap: onTap,
+        scale: .985,
+        label: label,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: p.line))),
+          child: Row(
+            children: [
+              if (lead != null) ...[SizedBox(width: 24, child: Center(child: lead)), const SizedBox(width: 12)],
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.row.copyWith(fontSize: 15, fontWeight: FontWeight.w500, color: onTap == null ? p.text3 : p.text)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(value ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: T.small.copyWith(color: p.text3)),
+              ),
+              if (count > 0) ...[const SizedBox(width: 8), Count(count)],
+            ],
+          ),
+        ),
+      );
+      Widget label(String s) => Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(6, 18, 6, 4),
+        child: Text(s, style: T.label.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.text3)),
+      );
+      Icon ic(IconData i) => Icon(i, size: 19, color: p.text2);
+      return ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          row(t('Call {}', r.name), onCall == null ? null : () => to(onCall), lead: Duo('call', size: 20, color: onCall == null ? p.text3 : null)),
+          row(t('Tasks'), () => to(() => onOpen(11)), lead: Duo('cards', size: 20), count: waiting, value: waiting > 0 ? t('Waiting for you') : null),
+          row(t('Made'), () => to(() => onOpen(12)), lead: ic(LucideIcons.folderOpen), value: t('What it made for you'), last: true),
+          label(t('Its pages')),
+          row(t("{}'s office", r.name), () => to(() => onOpen(8)), lead: ic(LucideIcons.monitor)),
+          row(t('Browser'), () => to(() => onOpen(1)), lead: ic(LucideIcons.globe), value: r.browser ? t('Open now: watch it live') : null),
+          row(t('Apps'), () => to(() => onOpen(2)), lead: ic(LucideIcons.plug), value: r.apps.isEmpty ? null : r.apps.take(3).map((a) => '${a['name']}').join(', ')),
+          row(t('Routines'), () => to(() => onOpen(3)), lead: ic(LucideIcons.clock3), value: on > 0 ? t('{} switched on', on) : null),
+          row(t('Memory'), () => to(() => onOpen(4)), lead: ic(LucideIcons.pin)),
+          row(t('People'), () => to(() => onOpen(7)), lead: ic(LucideIcons.users)),
+          row(t('Vault'), () => to(() => onOpen(6)), lead: ic(LucideIcons.lock), last: true),
+          label(t('Its brain')),
+          row(t('Brain'), () => to(onModel), lead: ic(LucideIcons.brain), value: model.isEmpty ? t('It needs a model to think') : model, last: efforts.isEmpty),
+          if (efforts.isNotEmpty)
+            row(t('How hard it thinks'), () => rafiqEffort(context, efforts, effort), lead: ic(LucideIcons.gauge), value: effort.isEmpty ? t('Default') : effortName(effort), last: true),
+          label(t('Where it lives')),
+          row(
+            r.host?.name ?? t('Nowhere yet'),
+            () => to(() => onOpen(5)),
+            lead: Duo('server', size: 20, color: p.text2),
+            value: r.online ? t('Online') : t('Offline'),
+          ),
+          row(t('Settings'), () => to(() => onOpen(5)), lead: ic(LucideIcons.settings), value: t('Its name, how it talks and where it lives'), last: true),
+          if (ownName(r.name)) Padding(padding: const EdgeInsets.only(top: 16), child: Center(child: RafiqSign(height: 20, color: p.text2))),
+        ],
+      );
+    },
+  ),
+);
+
+/// How hard he thinks, for the model he has.
+Future<void> rafiqEffort(BuildContext context, List<String> efforts, String now) async {
+  final r = Rafiq.i, m = r.model;
+  String? picked;
+  await actions(context, title: t('How hard {} thinks', r.name), [
+    for (final e in efforts) Act(effortName(e), LucideIcons.brain, () => picked = e, on: e == now),
+  ]);
+  if (picked == null || picked == now) return;
+  try {
+    await r.setModel({'providerID': m['provider'], 'id': m['id'], 'variant': picked});
+    r.joy.value++;
+    Tap.mid();
+  } catch (e) {
+    if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
   }
 }
 

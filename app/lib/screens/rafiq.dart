@@ -16,7 +16,6 @@ import '../core/relay.dart';
 import '../core/signin.dart' show openVerify;
 import '../core/store.dart';
 import '../core/voice.dart';
-import '../ui/badge.dart' show Logo;
 import '../ui/composer.dart';
 import '../ui/convo.dart' show selectSheet;
 import '../ui/duo.dart';
@@ -26,6 +25,9 @@ import '../ui/mark.dart';
 import '../ui/md.dart';
 import '../ui/media.dart';
 import '../ui/motion.dart';
+import '../ui/next.dart' show RowRoute, PullTop, EdgeBack, ease, NextPal;
+import '../ui/sound.dart' show Snd;
+import '../ui/zero.dart' show Glassy;
 import '../ui/rafiq_cast.dart';
 import '../ui/rafiq_face.dart';
 import '../ui/rafiq_mark.dart';
@@ -37,6 +39,7 @@ import 'rafiq_call.dart';
 import 'rafiq_device.dart';
 import 'rafiq_pages.dart';
 import 'rafiq_day.dart';
+import 'scene.dart';
 import 'rafiq_more.dart';
 import 'rafiq_office.dart';
 import 'rafiq_people.dart';
@@ -58,52 +61,11 @@ Color onRafiq(Color c) => c.toARGB32() == RafiqLook.crest ? const Color(0xFF1918
 /// What you say to him, when his page takes its colour from his crest: the ground of your bubble and the words on it.
 (Color, Color) crestBubble(Pal p) => p.dark ? (const Color(0xFF3A2018), const Color(0xFFFFE2D5)) : (const Color(0xFFFFE4D6), const Color(0xFF4D1B09));
 
-/// Opens Rafiq's place, growing out of where the finger was.
+/// Opens Rafiq's conversation: it rises under him while home steps back, and he comes down to his place over it.
+/// Pulled down by its top, it goes back.
 Future<void> openRafiq(BuildContext context, {Offset? from, int page = 0}) {
-  final size = MediaQuery.sizeOf(context);
-  return Navigator.of(context, rootNavigator: true).push(_RafiqRoute(from ?? Offset(size.width / 2, size.height - 60), rafiqAccent(Rafiq.i.look), page));
-}
-
-class _RafiqRoute extends PageRouteBuilder<void> {
-  _RafiqRoute(Offset from, Color color, int page)
-    : super(
-        transitionDuration: const Duration(milliseconds: 620),
-        reverseTransitionDuration: const Duration(milliseconds: 380),
-        pageBuilder: (_, _, _) => RafiqScreen(page: page),
-        transitionsBuilder: (context, a, _, child) {
-          if (calmOf(context)) return FadeTransition(opacity: a, child: child);
-          final grow = CurvedAnimation(parent: a, curve: Curves.easeInOutCubic, reverseCurve: Curves.easeInCubic);
-          return AnimatedBuilder(
-            animation: grow,
-            child: child,
-            builder: (context, child) {
-              final size = MediaQuery.sizeOf(context);
-              final far = math.sqrt(math.pow(math.max(from.dx, size.width - from.dx), 2) + math.pow(math.max(from.dy, size.height - from.dy), 2));
-              final r = 26 + (far - 26) * grow.value;
-              return ClipPath(
-                clipper: _Hole(from, r),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    child!,
-                    if (grow.value < .7) IgnorePointer(child: ColoredBox(color: color.withValues(alpha: (1 - grow.value / .7).clamp(0, 1)))),
-                  ],
-                ),
-              );
-            },
-          );
-        },
-      );
-}
-
-class _Hole extends CustomClipper<Path> {
-  _Hole(this.c, this.r);
-  final Offset c;
-  final double r;
-  @override
-  Path getClip(Size size) => Path()..addOval(Rect.fromCircle(center: c, radius: r));
-  @override
-  bool shouldReclip(_Hole o) => o.r != r || o.c != c;
+  Snd.open();
+  return Navigator.of(context, rootNavigator: true).push(RowRoute<void>(builder: (_) => RafiqScreen(page: page), under: true));
 }
 
 String rafiqStatus(Rafiq r) => switch (r.state) {
@@ -158,14 +120,11 @@ class _RafiqScreenState extends State<RafiqScreen> {
   /// 11 tasks · 12 made. Three of them are his places along the bottom (0, 11, 12); the rest are pages of his,
   /// opened from the drawer.
   late int _page = widget.page;
-  static const _places = [0, 11, 12];
+  static const _places = [0];
   bool get _place => _places.contains(_page);
 
   /// Where back goes from one of his pages: to the place it was opened from.
   int _back = 0;
-
-  /// The drawer with every page of his is open.
-  bool _drawer = false;
 
   /// What waits for you, and the answer that can still be taken back.
   final _pile = Pile();
@@ -300,12 +259,11 @@ class _RafiqScreenState extends State<RafiqScreen> {
 
   /// To one of his places, or to a page of his (which goes back to the place it was opened from).
   void _go(int i) {
-    if (i == _page && !_drawer) return;
+    if (i == _page) return;
     Tap.tick();
     _focus.unfocus();
     setState(() {
       if (!_places.contains(i) && _place) _back = _page;
-      _drawer = false;
       _page = i;
     });
   }
@@ -313,10 +271,18 @@ class _RafiqScreenState extends State<RafiqScreen> {
   /// One step back: a page of his to where it was opened from, Tasks and Made to the chat.
   void _up() => _go(_place ? 0 : _back);
 
+  /// Everything else of his, in one sheet: his call, his tasks and what he made, his pages, his brain.
   void _menu() {
-    Tap.tick();
     _focus.unfocus();
-    setState(() => _drawer = !_drawer);
+    final accent = rafiqAccent(r.look);
+    final ready = r.host != null && r.online;
+    rafiqMore(
+      context,
+      waiting: r.hasBoard ? _pile.queue(r).length : r.waiting.length,
+      onOpen: _go,
+      onModel: () => pickRafiqModel(context, accent),
+      onCall: ready ? () => callRafiq(context) : null,
+    );
   }
 
   /// To the chat with words waiting in the box, for you to finish.
@@ -490,10 +456,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
     final titles = {1: t('Browser'), 2: t('Apps'), 3: t('Routines'), 4: t('Memory'), 5: t('Settings'), 6: t('Vault'), 7: t('People'), 8: t("{}'s office", r.name), 11: t('Tasks'), 12: t('Made')};
     final queue = r.hasBoard ? _pile.queue(r).length : r.waiting.length;
     final keys = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final calm = calmOf(context);
     final busy = ready && (r.state == 'working' || out.isNotEmpty);
-    final width = MediaQuery.sizeOf(context).width;
-    final drawerW = math.min(330.0, width * .84);
     final body = switch (_page) {
       1 => RafiqBrowserPage(accent: p.text),
       2 => RafiqAppsPage(accent: p.text),
@@ -511,11 +474,10 @@ class _RafiqScreenState extends State<RafiqScreen> {
     return Look(
       pal: p,
       child: PopScope(
-        // back closes the drawer, then steps out of a page of his, then goes from Tasks and Made to the chat
-        canPop: _page == 0 && !_drawer,
+        // back steps out of a page of his to the conversation, then out of his place
+        canPop: _page == 0,
         onPopInvokedWithResult: (did, _) {
-          if (did) return;
-          _drawer ? _menu() : _up();
+          if (!did) _up();
         },
         child: Scaffold(
           backgroundColor: p.bg,
@@ -535,14 +497,11 @@ class _RafiqScreenState extends State<RafiqScreen> {
                             switchOutCurve: Curves.easeInCubic,
                             transitionBuilder: (child, a) => FadeTransition(
                               opacity: a,
-                              child: calm ? child : SlideTransition(position: Tween(begin: const Offset(0, .018), end: Offset.zero).animate(a), child: child),
+                              child: calmOf(context) ? child : SlideTransition(position: Tween(begin: const Offset(0, .018), end: Offset.zero).animate(a), child: child),
                             ),
                             child: KeyedSubtree(key: ValueKey(_page), child: body),
                           ),
                   ),
-                  // Keyed: the line above and the dock below leave while the keyboard is up, and without keys the box
-                  // between them would be built anew at that moment, lose its focus and close the keyboard it opened.
-                  if (_page == 0 && here && !keys) _BrainLine(key: const ValueKey('brain'), accent: accent),
                   if (_page == 0 && here)
                     _Island(
                       key: const ValueKey('island'),
@@ -558,17 +517,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
                       onSend: _send,
                       onStop: () => r.stop().catchError((_) {}),
                     ),
-                  // his three places, floating; the keyboard takes its room while you write
-                  if (here && _place && !keys)
-                    RafiqDock(
-                      key: const ValueKey('dock'),
-                      at: _places.indexOf(_page),
-                      onGo: (i) => _go(_places[i]),
-                      onScreen: () => _go(1),
-                      waiting: queue,
-                      working: asList(r.board['working']).length,
-                      live: r.browser,
-                    ),
+                  if (_page == 0 && here && !keys) SizedBox(height: math.max(12.0, mq.bottom)),
                 ],
               ),
               if (chat)
@@ -576,13 +525,13 @@ class _RafiqScreenState extends State<RafiqScreen> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: mq.top + 132,
+                  height: mq.top + 196,
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         // the page is whole behind his picture and the round keys, and only then lets the chat through:
                         // a message never shows through them
-                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.bg, p.bg, p.bg.withValues(alpha: 0)], stops: const [0, .74, 1]),
+                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [p.bg, p.bg, p.bg.withValues(alpha: 0)], stops: const [0, .8, 1]),
                       ),
                     ),
                   ),
@@ -591,20 +540,14 @@ class _RafiqScreenState extends State<RafiqScreen> {
                 top: mq.top,
                 left: 0,
                 right: 0,
-                child: _Top(
+                child: PullTop(
+                 child: _Top(
                   title: titles[_page],
                   place: _place || !here,
-                  waiting: r.waiting.length,
+                  waiting: queue,
                   onBack: _place || !here ? () => Navigator.of(context).maybePop() : _up,
                   onMenu: here ? _menu : null,
                   onChat: !_place && here ? () => _go(0) : null,
-                  onModel: here ? () => pickRafiqModel(context, accent) : null,
-                  onCall: ready
-                      ? (from) {
-                          _focus.unfocus();
-                          callRafiq(context, from: from);
-                        }
-                      : null,
                   orb: chat
                       ? _Orb(
                           look: look,
@@ -619,33 +562,11 @@ class _RafiqScreenState extends State<RafiqScreen> {
                           onHold: _menu,
                         )
                       : null,
-                  plate: chat ? _Plate(text: plate, icon: plateIcon, tone: plateTone, mark: plateMark, since: quietJob ? lostAt : away ? (out.last['sent'] as num?)?.toInt() : null, onTap: () => _onPlate(plate)) : null,
+                  plate: chat ? _Plate(text: plate.isEmpty && ready ? t('Here') : plate, icon: plateIcon, tone: plateTone, mark: plateMark, since: quietJob ? lostAt : away ? (out.last['sent'] as num?)?.toInt() : null, onTap: () => _onPlate(plate)) : null,
+                 ),
                 ),
               ),
-              if (here) ...[
-                Positioned.fill(
-                  child: IgnorePointer(
-                    ignoring: !_drawer,
-                    child: GestureDetector(
-                      onTap: _menu,
-                      behavior: HitTestBehavior.opaque,
-                      child: AnimatedOpacity(opacity: _drawer ? 1 : 0, duration: med, child: const ColoredBox(color: Color(0x80000000))),
-                    ),
-                  ),
-                ),
-                AnimatedPositionedDirectional(
-                  duration: calm ? Duration.zero : const Duration(milliseconds: 380),
-                  curve: const Cubic(.16, 1, .3, 1),
-                  start: _drawer ? 0 : -drawerW - 50,
-                  top: 0,
-                  bottom: 0,
-                  width: drawerW,
-                  child: TickerMode(
-                    enabled: _drawer,
-                    child: RafiqDrawer(status: status, state: state, onOpen: _go, onModel: () => pickRafiqModel(context, accent), onLeave: () => Navigator.of(context).pop()),
-                  ),
-                ),
-              ],
+              if (_page == 0) const EdgeBack(),
             ],
           ),
         ),
@@ -667,7 +588,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
 
 /// Up top: back and the drawer, then him (in the chat) or the page's name, then his call and his brain.
 class _Top extends StatelessWidget {
-  const _Top({required this.place, required this.onBack, this.title, this.orb, this.plate, this.onMenu, this.onChat, this.onCall, this.onModel, this.waiting = 0});
+  const _Top({required this.place, required this.onBack, this.title, this.orb, this.plate, this.onMenu, this.onChat, this.waiting = 0});
 
   /// One of his three places (the chat, Tasks, Made): the drawer and the pill show. A page of his has back and the chat.
   final bool place;
@@ -676,65 +597,32 @@ class _Top extends StatelessWidget {
   /// Him, and the plate under him that says what he is doing (the chat only).
   final Widget? orb, plate;
   final VoidCallback onBack;
-  final VoidCallback? onMenu, onChat, onModel;
+  final VoidCallback? onMenu, onChat;
 
   /// Questions waiting in the conversation: counted on the way back to it.
   final int waiting;
 
-  /// Rings him; gets where the button is, so the call opens out of it.
-  final void Function(Offset from)? onCall;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p, name = Rafiq.i.name;
-    // the keys sit level with the middle of his round
-    final top = orb == null ? 8.0 : 13.0;
-    final pill = Container(
-      padding: const EdgeInsets.all(3),
-      decoration: GlassBox(p, r: 21),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Builder(
-            builder: (here) => _Mini(
-              Duo('call', size: 19, color: onCall == null ? p.text3 : null),
-              tip: t('Call {}', name),
-              onTap: onCall == null
-                  ? null
-                  : () {
-                      final box = here.findRenderObject() as RenderBox?;
-                      onCall!(box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
-                    },
-            ),
-          ),
-          _Mini(Icon(LucideIcons.brain, size: 18, color: onModel == null ? p.text3 : p.text), tip: t('Brain'), onTap: onModel),
-        ],
-      ),
-    );
     return SizedBox(
-      height: orb == null ? 58 : 92,
+      height: orb == null ? 58 : 160,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          PositionedDirectional(
-            start: 14,
-            top: top,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _Key('back', tip: t('Back'), onTap: onBack),
-                if (place && onMenu != null) ...[const SizedBox(width: 8), _Key('', lucide: LucideIcons.menu, tip: t('Its pages'), onTap: onMenu!)],
-              ],
-            ),
-          ),
+          PositionedDirectional(start: 14, top: orb == null ? 7 : 10, child: SceneKey('back', tip: t('Back'), onTap: onBack)),
+          // in the conversation: one key for everything else of his. On a page of his: the way back to the conversation
           PositionedDirectional(
             end: 14,
-            top: top,
-            child: place ? pill : (onChat == null ? const SizedBox.shrink() : _Key('chat', tip: t('Back to the chat'), n: waiting, onTap: onChat!)),
+            top: orb == null ? 7 : 10,
+            child: place
+                ? (onMenu == null ? const SizedBox.shrink() : SceneKey('', lucide: LucideIcons.ellipsis, tip: t('More'), badge: waiting, onTap: onMenu))
+                : (onChat == null ? const SizedBox.shrink() : SceneKey('chat', tip: t('Back to the chat'), badge: waiting, onTap: onChat)),
           ),
           Positioned.fill(
-            left: 112,
-            right: 112,
+            left: 70,
+            right: 70,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 260),
               switchInCurve: Curves.easeOutCubic,
@@ -742,7 +630,7 @@ class _Top extends StatelessWidget {
               layoutBuilder: (now, old) => Stack(alignment: Alignment.topCenter, children: [...old, ?now]),
               child: orb != null
                   // on its way out it keeps its own height
-                  ? OverflowBox(key: const ValueKey('orb'), alignment: Alignment.topCenter, minHeight: 0, maxHeight: 68, child: orb!)
+                  ? OverflowBox(key: const ValueKey('orb'), alignment: Alignment.topCenter, minHeight: 0, maxHeight: 112, child: orb!)
                   : Padding(
                       key: ValueKey(title),
                       padding: const EdgeInsets.only(top: 8),
@@ -755,27 +643,12 @@ class _Top extends StatelessWidget {
                     ),
             ),
           ),
-          // what he is doing hangs from his round, over its lower edge
-          if (plate != null) Positioned(top: 58, left: 28, right: 28, child: Center(child: plate!)),
+          // what he is doing hangs under him
+          if (plate != null) Positioned(top: 110, left: 28, right: 28, child: Center(child: plate!)),
         ],
       ),
     );
   }
-}
-
-/// A plain round key inside the glass pill.
-class _Mini extends StatelessWidget {
-  const _Mini(this.icon, {required this.tip, this.onTap});
-  final Widget icon;
-  final String tip;
-  final VoidCallback? onTap;
-  @override
-  Widget build(BuildContext context) => Press(
-    onTap: onTap,
-    scale: .86,
-    label: tip,
-    child: SizedBox(width: 38, height: 36, child: Center(child: icon)),
-  );
 }
 
 /// Him, up top in the chat: his live face in a round of glass, a ring of his colour turning around it while he
@@ -799,37 +672,32 @@ class _Orb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.p;
     final asleep = state == 'asleep' || state == 'lost';
-    Widget him = Press(
+    return Press(
       onTap: onTap,
       onLong: onHold,
-      scale: .9,
+      scale: .92,
       dim: false,
       label: Rafiq.i.name,
       child: SizedBox(
-        width: 68,
-        height: 68,
-        child: Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            Container(width: 62, height: 62, decoration: GlassBox(p, r: 31)),
-            if (busy) const StateRing('working', size: 68, stroke: 2.2),
-            AnimatedOpacity(
-              opacity: asleep ? .7 : 1,
-              duration: const Duration(milliseconds: 400),
+        width: 112,
+        height: 112,
+        child: Center(
+          child: AnimatedOpacity(
+            opacity: asleep ? .7 : 1,
+            duration: const Duration(milliseconds: 400),
+            child: Hero(
+              tag: rafiqHero,
+              flightShuttleBuilder: rafiqFlight,
               child: ValueListenableBuilder<int>(
                 valueListenable: joy,
-                builder: (_, j, _) => RafiqFace(look, size: 50, state: state, joy: j, floor: false, feel: feel, gaze: gaze, lean: lean, idle: true, act: act),
+                builder: (_, j, _) => RafiqFace(look, size: 88, state: state, joy: j, floor: false, feel: feel, gaze: gaze, lean: lean, idle: true, act: act),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
-    if (!calmOf(context)) him = him.animate().scaleXY(begin: .7, end: 1, duration: 520.ms, curve: Curves.easeOutBack).fadeIn(duration: 220.ms);
-    return him;
   }
 }
 
@@ -854,44 +722,53 @@ class _Plate extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final ink = tone == 'warn' ? p.warn : (tone == 'quiet' ? p.text3 : p.text);
-    final words = T.small.copyWith(color: ink, fontWeight: FontWeight.w700, fontSize: 12.5, height: 1.2);
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 280),
-      switchInCurve: Curves.easeOutBack,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, a) => FadeTransition(
-        opacity: a,
-        child: ScaleTransition(scale: Tween(begin: .82, end: 1.0).animate(a), alignment: Alignment.topCenter, child: child),
-      ),
-      child: text.isEmpty
-          ? const SizedBox(key: ValueKey('none'), height: 28)
-          : Press(
-              key: ValueKey('$text$tone'),
-              onTap: onTap,
-              scale: .95,
-              dim: false,
-              label: text,
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: p.dark ? p.raised : p.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p.line2),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: p.dark ? .32 : .08), blurRadius: 12, offset: const Offset(0, 4))],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (mark) ...[AfhLogo(width: 22, intro: false, working: !calmOf(context), inStep: true), const SizedBox(width: 7)] else if (icon != null) ...[Icon(icon, size: 13, color: tone == 'warn' ? p.warn : p.text2), const SizedBox(width: 6)],
-                    Flexible(
-                      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: words),
+    final words = T.small.copyWith(color: ink, fontWeight: FontWeight.w500, fontSize: 13, height: 1.2);
+    Widget wire() => Container(width: 1, height: 8, color: p.text3.withValues(alpha: .55));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedOpacity(
+          opacity: text.isEmpty ? 0 : 1,
+          duration: const Duration(milliseconds: 220),
+          child: SizedBox(width: 44, child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [wire(), wire()])),
+        ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          switchInCurve: ease,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, a) => FadeTransition(
+            opacity: a,
+            child: SlideTransition(position: Tween(begin: const Offset(0, -.15), end: Offset.zero).animate(a), child: child),
+          ),
+          child: text.isEmpty
+              ? const SizedBox(key: ValueKey('none'), height: 34)
+              : Press(
+                  key: ValueKey('$text$tone'),
+                  onTap: onTap,
+                  scale: .95,
+                  dim: false,
+                  label: text,
+                  child: Glassy(
+                    r: 17,
+                    shadow: false,
+                    child: Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (mark) ...[AfhLogo(width: 26, intro: false, working: !calmOf(context), inStep: true), const SizedBox(width: 9)] else if (icon != null) ...[Icon(icon, size: 14, color: tone == 'warn' ? p.warn : p.text2), const SizedBox(width: 7)],
+                          Flexible(
+                            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: words),
+                          ),
+                          if (since != null) ...[const SizedBox(width: 8), _Out(since!)],
+                        ],
+                      ),
                     ),
-                    if (since != null) ...[const SizedBox(width: 7), _Out(since!)],
-                  ],
+                  ),
                 ),
-              ),
-            ),
+        ),
+      ],
     );
   }
 }
@@ -1027,31 +904,6 @@ class _OfficePage extends StatelessWidget {
     padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 30 + MediaQuery.paddingOf(context).bottom),
     children: [OfficeBody(accent: accent, onModel: () => pickRafiqModel(context, accent))],
   );
-}
-
-/// A round glass key on the stage.
-class _Key extends StatelessWidget {
-  const _Key(this.icon, {required this.tip, required this.onTap, this.n = 0, this.lucide});
-  final String icon, tip;
-  final IconData? lucide;
-  final int n;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.p;
-    return Press(
-      onTap: onTap,
-      scale: .88,
-      label: tip,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(width: 42, height: 42, decoration: GlassBox(p, r: 21), child: Center(child: lucide != null ? Icon(lucide, size: 19, color: p.text) : Duo(icon, size: 20))),
-          if (n > 0) PositionedDirectional(top: -3, end: -4, child: Count(n, ring: p.bg)),
-        ],
-      ),
-    );
-  }
 }
 
 /// His office: where he sits and what he sees, the model he thinks with, and what is left on its plans.
@@ -1394,7 +1246,7 @@ class _Chat extends StatelessWidget {
       controller: scroll,
       reverse: true,
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-      padding: const EdgeInsets.only(top: 104, bottom: 10),
+      padding: const EdgeInsets.only(top: 176, bottom: 10),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: items.length,
       itemBuilder: (_, i) => items[items.length - 1 - i],
@@ -1769,7 +1621,7 @@ class _Lesson extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         child: Container(
           padding: const EdgeInsetsDirectional.fromSTEB(11, 11, 16, 12),
-          decoration: BoxDecoration(color: p.dark ? p.raised : p.fill, borderRadius: BorderRadius.circular(22)),
+          decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(22), boxShadow: p.edge),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1968,7 +1820,7 @@ class _TheirsState extends State<_Theirs> {
                       child: Container(
                         width: _wide.hasMatch(b) ? double.infinity : null,
                         padding: const EdgeInsets.fromLTRB(16, 10, 16, 11),
-                        decoration: BoxDecoration(color: Rafiq.i.look.reply != null ? Color(Rafiq.i.look.reply!) : (p.dark ? p.raised : p.fill), borderRadius: BorderRadius.circular(22)),
+                        decoration: BoxDecoration(color: Rafiq.i.look.reply != null ? Color(Rafiq.i.look.reply!) : p.raised, borderRadius: BorderRadius.circular(22), boxShadow: Rafiq.i.look.reply != null ? null : p.edge),
                         child: () {
                           final said = _wide.hasMatch(b) ? Md(b, live: live && i == parts.length - 1, style: words) : IntrinsicWidth(child: Md(b, live: live && i == parts.length - 1, style: words));
                           final own = Rafiq.i.look.reply;
@@ -2108,7 +1960,6 @@ class _Steps extends StatelessWidget {
     // while he works: the step he is on, as he put it; once he answered, how many there were
     final head = live ? words(n - 1) : (n == 1 ? words(0) : t('{} steps', n));
     final touched = live && !said(n - 1) && did.length >= n && did[n - 1].isNotEmpty ? did[n - 1] : '';
-    final calm = calmOf(context);
     final type = T.label.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600);
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 6, end: 6, top: 2, bottom: 8),
@@ -2127,7 +1978,7 @@ class _Steps extends StatelessWidget {
                   live ? const StateRing('working', size: 16) : Icon(LucideIcons.listChecks, size: 15, color: p.text3),
                   const SizedBox(width: 9),
                   Flexible(
-                    child: live && !calm
+                    child: live && !calmOf(context)
                         ? Shine(head, max: 2, style: type.copyWith(color: p.text))
                         : Text(head, maxLines: 2, overflow: TextOverflow.ellipsis, style: type.copyWith(color: live ? p.text : p.text2)),
                   ),
@@ -2200,7 +2051,7 @@ class _Steps extends StatelessWidget {
                         ),
                       );
                       // they come in one after the other as the list opens
-                      return calm ? row : row.animate(target: open ? 1 : 0).fadeIn(delay: (40 * i).ms, duration: 200.ms).slideY(begin: -.2, end: 0, delay: (40 * i).ms, duration: 320.ms, curve: Curves.easeOutCubic);
+                      return calmOf(context) ? row : row.animate(target: open ? 1 : 0).fadeIn(delay: (40 * i).ms, duration: 200.ms).slideY(begin: -.2, end: 0, delay: (40 * i).ms, duration: 320.ms, curve: Curves.easeOutCubic);
                     }(),
                 ],
               ),
@@ -2215,73 +2066,6 @@ class _Steps extends StatelessWidget {
 /// Where you write to it: an island with its colour around the edge.
 /// What he thinks with, in the chat itself: his model, and how hard he thinks. A touch on either changes it, with no
 /// trip to his office.
-class _BrainLine extends StatelessWidget {
-  const _BrainLine({super.key, required this.accent});
-  final Color accent;
-
-  Future<void> _effort(BuildContext context, J m, List<String> efforts, String now) async {
-    final r = Rafiq.i;
-    String? picked;
-    await actions(context, title: t('How hard {} thinks', r.name), [
-      for (final e in efforts) Act(effortName(e), LucideIcons.brain, () => picked = e, on: e == now),
-    ]);
-    if (picked == null || picked == now) return;
-    try {
-      await r.setModel({'providerID': m['provider'], 'id': m['id'], 'variant': picked});
-      r.joy.value++;
-      Tap.mid();
-    } catch (e) {
-      if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.p;
-    final m = Rafiq.i.model;
-    final name = '${m['name'] ?? ''}';
-    if (name.isEmpty || m['ready'] == false) return const SizedBox.shrink();
-    final efforts = [for (final v in (m['variants'] as List? ?? const [])) '$v'];
-    final effort = '${m['variant'] ?? ''}';
-    final style = T.small.copyWith(color: p.text2, fontSize: 12.5);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 2, 22, 6),
-      child: Row(
-        children: [
-          Flexible(
-            child: Press(
-              onTap: () => pickRafiqModel(context, accent),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Logo('${m['provider'] ?? ''}', name: '${m['providerName'] ?? ''}', model: '${m['id'] ?? ''}', size: 14, family: true),
-                  const SizedBox(width: 6),
-                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
-                  if (efforts.isEmpty) ...[const SizedBox(width: 2), Icon(LucideIcons.chevronDown, size: 13, color: p.text3)],
-                ],
-              ),
-            ),
-          ),
-          if (efforts.isNotEmpty) ...[
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 7), child: Text('·', style: style.copyWith(color: p.text3))),
-            Press(
-              onTap: () => _effort(context, m, efforts, effort),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(effort.isEmpty ? t('Default') : effortName(effort), style: style),
-                  const SizedBox(width: 2),
-                  Icon(LucideIcons.chevronDown, size: 13, color: p.text3),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _Island extends StatefulWidget {
   const _Island({super.key, required this.controller, required this.focus, required this.accent, required this.hint, required this.working, required this.enabled, required this.files, required this.onAdd, required this.onRemove, required this.onSend, required this.onStop});
   final TextEditingController controller;
@@ -2368,14 +2152,14 @@ class _IslandState extends State<_Island> {
     // the one key: it listens while nothing is written, sends what is, and stops him while he works
     final what = _dictating ? 'hear' : (stop ? 'stop' : (has ? 'send' : 'mic'));
     return Padding(
-      padding: EdgeInsets.fromLTRB(14, 4, 14, kb > 0 ? 8 : 2),
+      padding: EdgeInsets.fromLTRB(12, 4, 12, kb > 0 ? 8 : 2),
       // one floating box: add, your words, the mic and the key, all inside it
       child: AnimatedContainer(
         duration: med,
         curve: Curves.easeOut,
-        constraints: const BoxConstraints(minHeight: 54),
-        padding: const EdgeInsets.all(6),
-        decoration: GlassBox(p, r: 27, lift: true, edge: _dictating ? rafiqInk(a, p).withValues(alpha: .8) : (focused ? p.line2 : null)),
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: const EdgeInsets.all(7),
+        decoration: GlassBox(p, r: 29, lift: true, edge: _dictating ? rafiqInk(a, p).withValues(alpha: .8) : (focused ? p.line2 : null)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

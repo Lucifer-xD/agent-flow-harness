@@ -24,6 +24,7 @@ import 'package:afh_app/screens/search.dart';
 import 'package:afh_app/screens/rafiq_call.dart';
 import 'package:afh_app/screens/providers.dart';
 import 'package:afh_app/screens/lists.dart';
+import 'package:afh_app/screens/new_work.dart';
 import 'package:afh_app/screens/files.dart';
 import 'package:afh_app/screens/computer.dart';
 import 'package:afh_app/screens/compose.dart';
@@ -42,6 +43,7 @@ import 'package:afh_app/ui/convo.dart';
 import 'package:afh_app/screens/you.dart';
 import 'package:afh_app/ui/kit.dart' show LucideIcons, sheet;
 import 'package:afh_app/ui/look.dart';
+import 'package:afh_app/ui/next.dart' show sceneDepth;
 import 'package:afh_app/ui/rafiq_face.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -224,6 +226,7 @@ void seed() {
       {'id': 's3', 'model': {'id': 'gpt-5.6-sol', 'providerID': 'chatgpt'}, 'title': x('صفحة الأسعار'), 'location': {'directory': 'C:/projects/shop'}, 'time': {'updated': now - 3600000, 'created': now - 7200000}},
     ];
   h.now['s2'] = x('بيعدّل ٣ ملفات');
+  h.since['s2'] = now - 96000; // running for a minute and a half: its row shows the clock
   h.asks['a1'] = Ask(h, {'id': 'a1', 'sessionID': 's1', 'action': 'shell', 'title': 'Run the build', 'metadata': {'command': 'npm run build'}, 'resources': ['npm run build']});
   Hubs.i.all
     ..clear()
@@ -525,13 +528,13 @@ void main() {
   testWidgets('rafiq-task', (tester) async {
     seed();
     seedDay();
-    await shot(tester, 'rafiq-task', () => const RafiqScreen(page: 12), then: () => tester.tap(find.text('مقارنة أسعار الموردين')));
+    await shot(tester, 'rafiq-task', () => const RafiqScreen(page: 12), then: () => tester.tap(find.text(x('مقارنة أسعار الموردين'))));
   });
 
   testWidgets('rafiq-drawer', (tester) async {
     seed();
     seedDay();
-    await shot(tester, 'rafiq-drawer', () => const RafiqScreen(), then: () => tester.tap(find.byIcon(LucideIcons.menu)));
+    await shot(tester, 'rafiq-drawer', () => const RafiqScreen(), then: () => tester.tap(find.byIcon(LucideIcons.ellipsis)));
   });
 
   // he went out to a session and came back: its name hangs on a thread in the chat
@@ -702,11 +705,14 @@ void main() {
 
     await settle();
     Rafiq.i.still();
-    expect(find.text('ابعته'), findsOneWidget); // the chat comes first, with its quick replies
-    await tester.tap(find.bySemanticsLabel(t('Tasks')).first);
+    expect(find.text(x('ابعته')), findsOneWidget); // the chat comes first, with its quick replies
+    // his tasks are one of the rows behind "more"
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
     await settle();
-    expect(find.text('أبعت التقرير لمين؟'), findsOneWidget); // what waits for you is on top of his list
-    expect(find.text('ابعته'), findsNothing);
+    await tester.tap(find.text(t('Tasks')).first);
+    await settle();
+    expect(find.text(x('أبعت التقرير لمين؟')), findsOneWidget); // what waits for you is on top of his list
+    expect(find.text(x('ابعته')), findsNothing);
     // a yes can be taken back for a few seconds
     await tester.tap(find.text(t('Allow')));
     await settle();
@@ -721,19 +727,23 @@ void main() {
     await tester.tap(find.text(t('All')));
     await settle();
     expect(find.text(t('Scheduled')), findsOneWidget);
-    // the drawer, and a page of his
-    await tester.tap(find.byIcon(LucideIcons.menu));
-    await settle();
-    await tester.tap(find.text(t('What it remembers')));
-    await settle();
-    expect(find.textContaining('بيحب الرد قصير'), findsOneWidget); // his memory page
-    expect(find.bySemanticsLabel(t('Made')), findsNothing); // a page of his is a step in: no bar
+    // back to the conversation, then a page of his from "more"
     await tester.tap(find.bySemanticsLabel(t('Back')).first);
     await settle();
-    expect(find.text('أبعت التقرير لمين؟'), findsOneWidget); // back in Tasks, where it was opened from
-    await tester.tap(find.bySemanticsLabel(t('Made')).first);
+    expect(find.text(x('ابعته')), findsOneWidget);
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
     await settle();
-    expect(find.text('خطة-الافتتاح.md'), findsOneWidget);
+    await tester.tap(find.text(t('Memory')).first);
+    await settle();
+    expect(find.textContaining(x('Preference: بيحب الرد قصير ومباشر').split(': ').last), findsOneWidget); // his memory page
+    await tester.tap(find.bySemanticsLabel(t('Back')).first);
+    await settle();
+    expect(find.text(x('ابعته')), findsOneWidget); // back in the conversation, where it was opened from
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
+    await settle();
+    await tester.tap(find.text(t('Made')).first);
+    await settle();
+    expect(find.text(x('خطة-الافتتاح.md')), findsOneWidget);
     // a kind of thing to make puts its words in the chat's box
     await tester.tap(find.text(t('Report')).first);
     await settle();
@@ -1088,7 +1098,103 @@ void main() {
 
   testWidgets('home', (tester) async {
     seed();
-    await shot(tester, 'home', () => const ShellFrame(), height: 1400);
+    await shot(tester, 'home', () => const ShellFrame());
+  });
+
+  // scrolled: Rafiq has risen into his ring between the two keys, and the plate has gone
+  testWidgets('home-scrolled', (tester) async {
+    seed();
+    await shot(tester, 'home-scrolled', () => const ShellFrame(), then: () async {
+      await tester.drag(find.text(t('Waiting on you')), const Offset(0, -320), warnIfMissed: false);
+    });
+  });
+
+  // The scene (AFH Next), by hand: an approval answered in place turns into running work, a row opens its thread
+  // out of itself and the thread is pulled back down into it, "new" asks where and which project by their names.
+  testWidgets('next-flow', (tester) async {
+    seed();
+    final old = Hubs.i.all['pc1']!;
+    final h = Hub(old.computer, pc: _MorePc(old.computer))
+      ..settings = old.settings
+      ..state = 'live'
+      ..loaded = true
+      ..sessions = old.sessions;
+    h.now.addAll(old.now);
+    h.asks['a1'] = Ask(h, {'id': 'a1', 'sessionID': 's1', 'action': 'shell', 'title': 'Run the build', 'metadata': {'command': 'npm run build'}, 'resources': ['npm run build']});
+    h.thread('s2').loaded = true;
+    // as the app wires every computer: what changes on one is heard by the list of them all
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    h.addListener(Hubs.i.notifyListeners);
+    Hubs.i.all['pc1'] = h;
+    Settings.i.put('look.mode', 'light', quiet: true);
+    final p = Pal.pick();
+    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: themeData(p),
+        builder: (context, child) => Look(pal: p, child: Directionality(textDirection: TextDirection.rtl, child: child!)),
+        home: const ShellFrame(),
+      ),
+    );
+    Future<void> settle([int n = 12]) async {
+      for (var i = 0; i < n; i++) {
+        await tester.pump(const Duration(milliseconds: 120));
+      }
+    }
+
+    await settle();
+    Rafiq.i.still();
+    expect(find.text(t('Waiting on you')), findsOneWidget);
+    expect(find.text(t('Running now')), findsOneWidget);
+    expect(find.text('npm run build'), findsOneWidget);
+
+    // yes, in place: the card goes, and the same work is now a row that runs
+    await tester.tap(find.text(t('Allow')));
+    await settle();
+    expect(find.text(t('Allow')), findsNothing);
+    expect(find.text(t('Waiting on you')), findsNothing);
+    expect(find.text(x('لاندنج بيدج المطعم')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // a row opens its thread out of itself; home steps back behind it
+    await tester.tap(find.text(x('إصلاح سلة المشتريات')).first);
+    await settle();
+    expect(find.byType(ThreadScreen), findsOneWidget);
+    expect(sceneDepth.value, greaterThan(.95));
+    // pulled down by its top, it goes back into its row
+    await tester.drag(find.bySemanticsLabel(t('Back')).first, const Offset(0, 260), warnIfMissed: false);
+    await settle();
+    expect(find.byType(ThreadScreen), findsNothing);
+    expect(sceneDepth.value, lessThan(.01));
+    expect(tester.takeException(), isNull);
+
+    // "new" asks where, then which project, by their names
+    await tester.tap(find.text(t('New')).first);
+    await settle();
+    expect(find.text(t('New work')), findsOneWidget);
+    await tester.tap(find.text(x('لابتوب الشغل')).last);
+    await settle(6);
+    expect(find.widgetWithText(Opt, 'shop'), findsOneWidget);
+    expect(find.widgetWithText(Opt, 'restaurant'), findsOneWidget);
+    await tester.tapAt(const Offset(195, 60)); // outside the sheet: it closes
+    await settle();
+    expect(find.text(t('New work')), findsNothing);
+
+    // a touch on the ink key says what it wants: a hold
+    await tester.tap(find.bySemanticsLabel(t('Hold and talk')).first);
+    await settle(4);
+    expect(find.text(t('Hold and talk')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+    Rafiq.i.still();
+  });
+
+  testWidgets('new-work', (tester) async {
+    seed();
+    await shot(tester, 'new-work', () => _Opener((c) => openNew(c)));
   });
 
   // A new thread: the device by its name, the project by its name (or a new one by a name alone), then the message.
@@ -1165,6 +1271,6 @@ void main() {
 
   testWidgets('library', (tester) async {
     seed();
-    await shot(tester, 'library', () => _Opener((c) => openLibrary(c)));
+    await shot(tester, 'library', () => _Opener((c) => openYou(c)));
   });
 }

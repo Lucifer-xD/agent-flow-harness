@@ -31,12 +31,18 @@ const topKeys = 58.0;
 
 extension ZeroPal on Pal {
   /// What floats: a tinted glass with a faint rim and a deep, soft shadow.
-  Color get glass => dark ? const Color(0xD6222220) : const Color(0xE0FFFFFF);
-  Color get rim => dark ? const Color(0x14FFFFFF) : const Color(0x0F1B1A17);
-  List<BoxShadow> get lift => [BoxShadow(color: dark ? const Color(0xB8000000) : const Color(0x3D1B1A17), blurRadius: 34, spreadRadius: -14, offset: const Offset(0, 16))];
+  Color get glass => dark ? const Color(0xC2202024) : const Color(0xC2FFFFFF);
+  Color get rim => dark ? const Color(0x16FFFFFF) : const Color(0x1618140C);
+  List<BoxShadow> get lift => [
+    BoxShadow(color: dark ? const Color(0x9E000000) : const Color(0x42281E0A), blurRadius: 38, spreadRadius: -12, offset: const Offset(0, 16)),
+    BoxShadow(color: dark ? const Color(0x4D000000) : const Color(0x0F281E0A), blurRadius: 6, offset: const Offset(0, 2)),
+  ];
 
-  /// The user's own words: the accent washed into the ground.
-  Color get mineFill => Color.lerp(bg, accent, dark ? .17 : .12)!;
+  /// The user's own words: a warm peach with the ember accent (the look AFH comes with), else the accent washed
+  /// into the ground.
+  Color get mineFill => _ember ? (dark ? const Color(0xFF3A2018) : const Color(0xFFFFE4D6)) : Color.lerp(bg, accent, dark ? .17 : .12)!;
+  Color get mineText => _ember ? (dark ? const Color(0xFFFFE2D5) : const Color(0xFF4D1B09)) : text;
+  bool get _ember => accent == accents['ember']!.$2 || accent == accents['ember']!.$3;
   Color get addFill => good.withValues(alpha: dark ? .13 : .12);
   Color get delFill => bad.withValues(alpha: dark ? .13 : .1);
 }
@@ -1011,7 +1017,7 @@ Future<R?> sheet<R>(BuildContext context, Widget Function(BuildContext) builder,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    barrierColor: const Color(0x73000000),
+    barrierColor: Theme.of(context).brightness == Brightness.dark ? const Color(0x8F000000) : const Color(0x5714100A),
     sheetAnimationStyle: const AnimationStyle(duration: Duration(milliseconds: 520), reverseDuration: Duration(milliseconds: 240), curve: Spring(.82, 9)),
     builder: (c) {
       final p = c.p;
@@ -1022,8 +1028,8 @@ Future<R?> sheet<R>(BuildContext context, Widget Function(BuildContext) builder,
           height: full ? MediaQuery.sizeOf(c).height * .93 - kb : null,
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .93 - kb),
           decoration: BoxDecoration(
-            color: p.dark ? Color.lerp(p.bg, p.raised, .5) : p.bg,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
+            color: p.raised,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 60, offset: Offset(0, -20))],
           ),
           clipBehavior: Clip.antiAlias,
@@ -1034,14 +1040,14 @@ Future<R?> sheet<R>(BuildContext context, Widget Function(BuildContext) builder,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
-                  child: Container(margin: const EdgeInsets.only(top: 12, bottom: 10), width: 38, height: 5, decoration: BoxDecoration(color: p.soft, borderRadius: BorderRadius.circular(3))),
+                  child: Container(margin: const EdgeInsets.only(top: 12, bottom: 10), width: 38, height: 5, decoration: BoxDecoration(color: p.fill2, borderRadius: BorderRadius.circular(3))),
                 ),
                 if (title != null)
                   Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(gutter + 4, 4, 12, 12),
                     child: Row(
                       children: [
-                        Expanded(child: Text(title, style: T.h1.copyWith(color: p.text, fontSize: 21, fontWeight: FontWeight.w700))),
+                        Expanded(child: Text(title, style: T.h1.copyWith(color: p.text, fontSize: 22, fontWeight: FontWeight.w700))),
                         ?trail,
                       ],
                     ),

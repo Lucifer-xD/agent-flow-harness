@@ -70,7 +70,7 @@ class Pal {
         text: ink, text2: ink.withValues(alpha: .78), text3: ink.withValues(alpha: .6), accent: ink, good: good, warn: warn, bad: bad);
   }
 
-  Color get onInv => dark ? const Color(0xFF0C0C0E) : const Color(0xFFFFFFFF);
+  Color get onInv => dark ? const Color(0xFF141416) : const Color(0xFFF7F5F0);
   Color get onAccent => accent.computeLuminance() > .45 ? const Color(0xFF141416) : const Color(0xFFFFFFFF);
   Color get code => dark ? Color.lerp(bg, surface, .75)! : const Color(0xFFFAFAF8);
   Color tint(Color c) => c.withValues(alpha: dark ? .14 : .1);
@@ -88,15 +88,16 @@ class Pal {
     if (!dark) {
       return Pal(
         dark: false,
-        bg: const Color(0xFFF6F6F3),
+        // AFH Next: a warm paper ground, white for what is raised off it, ink for what you press
+        bg: const Color(0xFFF4F2ED),
         surface: const Color(0xFFFFFFFF),
         raised: const Color(0xFFFFFFFF),
-        fill: const Color(0xFFEEEEEB),
-        fill2: const Color(0xFFE2E2DE),
-        line: const Color(0x160A0A0C),
-        text: const Color(0xFF161618),
-        text2: const Color(0xFF5C5C64),
-        text3: const Color(0xFF8E8E97),
+        fill: const Color(0xFFECE9E2),
+        fill2: const Color(0xFFDAD6CC),
+        line: const Color(0x1618140C),
+        text: const Color(0xFF19181B),
+        text2: const Color(0xFF5E5B56),
+        text3: const Color(0xFF9A968F),
         accent: a.$3,
         good: const Color(0xFF15875A),
         warn: const Color(0xFFB26A00),
@@ -106,15 +107,15 @@ class Pal {
     final black = s.black;
     return Pal(
       dark: true,
-      bg: black ? const Color(0xFF000000) : const Color(0xFF0C0C0E),
-      surface: black ? const Color(0xFF0E0E10) : const Color(0xFF151518),
-      raised: black ? const Color(0xFF131316) : const Color(0xFF1B1B1F),
-      fill: black ? const Color(0xFF18181B) : const Color(0xFF202025),
-      fill2: const Color(0xFF2C2C33),
-      line: const Color(0x13FFFFFF),
-      text: const Color(0xFFF4F4F6),
-      text2: const Color(0xFFA6A6B1),
-      text3: const Color(0xFF73737F),
+      bg: black ? const Color(0xFF000000) : const Color(0xFF0D0D0F),
+      surface: black ? const Color(0xFF0E0E10) : const Color(0xFF151517),
+      raised: black ? const Color(0xFF131316) : const Color(0xFF19191C),
+      fill: black ? const Color(0xFF18181B) : const Color(0xFF232327),
+      fill2: black ? const Color(0xFF2C2C33) : const Color(0xFF36363C),
+      line: const Color(0x16FFFFFF),
+      text: const Color(0xFFF2F0EC),
+      text2: const Color(0xFFAAA7A1),
+      text3: const Color(0xFF72706B),
       accent: a.$2,
       good: const Color(0xFF45C98A),
       warn: const Color(0xFFF0B24A),

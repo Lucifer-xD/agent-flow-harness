@@ -15,24 +15,36 @@ import '../ui/convo.dart';
 import '../ui/diff.dart';
 import '../ui/zero.dart';
 import '../ui/media.dart';
+import '../ui/next.dart';
 import 'asks.dart';
 import 'chat.dart' show ConvoBar;
 import 'files.dart';
 import 'pick.dart';
 import 'rafiq.dart';
+import 'scene.dart';
 import 'steps.dart';
 import 'thread_more.dart';
 import 'turn.dart';
 import 'vault_sheet.dart';
 import 'work.dart';
 
-void openThread(BuildContext context, Hub h, String sid) {
+/// The name a piece of work has on home, whatever shape it is in there (an approval, running work, ended work).
+String spotOf(Hub h, String sid) => '${h.computer.id}/$sid';
+
+/// Where a thread's own title starts on its page: the words of the row it opened from travel to here.
+Offset threadTitleTo(BuildContext c) => Offset(Directionality.of(c) == TextDirection.rtl ? MediaQuery.sizeOf(c).width - 22 : 22, MediaQuery.paddingOf(c).top + 70);
+
+/// Opens a thread out of its own row (the first of [spots] on screen, else whatever was pressed), and it is put
+/// back there when it closes.
+void openThread(BuildContext context, Hub h, String sid, {List<String>? spots, String? title, Offset Function(Rect row, bool rtl)? titleAt}) {
   // the agent's own conversation is Rafiq's screen, not a thread
   if (h.rafiqs(sid)) {
     openRafiq(context);
     return;
   }
-  go(context, ThreadScreen(h, sid));
+  Tap.light();
+  Snd.open();
+  openFromRow(context, ThreadScreen(h, sid), spots: spots ?? [spotOf(h, sid)], title: title, titleAt: titleAt, titleTo: threadTitleTo);
 }
 
 Att2 toAtt2(Att a) => Att2(a.label, a.mime, () => a.file.readAsBytes(), local: a.name);
@@ -348,7 +360,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           : const Center(child: Loading()))
                     : ConvoScroll(
                         controller: _scroll,
-                        top: mq.top + 74,
+                        top: mq.top + 150,
                         bottom: 14,
                         count: items.length + s.sending.length,
                         live: s.running,
@@ -420,20 +432,33 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           ],
                         ),
                       ),
+                // the top of the scene: back, Rafiq, more. Under them the thread's own name, big while you are at
+                // its end and small once you scroll back through it. Pull it down to put the thread back in its row.
                 Positioned(
                   left: 0,
                   right: 0,
                   top: 0,
-                  child: ConvoBar(
-                    title: s.title,
-                    sub: _status(p).$2,
-                    subLead: s.running && h.state == 'live' ? const Busy(size: 8) : Dot(_status(p).$1, size: 6),
-                    onTitle: _menu,
-                    actions: [
-                      Ic(LucideIcons.ellipsis, tip: t('More'), onTap: _menu),
-                    ],
+                  child: PullTop(
+                    child: TopGround(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SceneTop(onMore: _menu, working: s.running && asks.isEmpty && h.state == 'live'),
+                          _Head(
+                            title: s.title,
+                            where: _status(p).$2,
+                            sign: s.running && h.state == 'live' ? const Busy(size: 8) : Dot(_status(p).$1, size: 6),
+                            scroll: _scroll,
+                            onTap: _menu,
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
+                const EdgeBack(),
                 PositionedDirectional(end: gutter, bottom: 10, child: ToEnd(_scroll, live: s.running)),
               ],
             ),
@@ -462,7 +487,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   ),
                 Composer(
                   controller: _text,
-                  hint: s.paused ? t('Paused · add a note, then Resume') : s.running ? t('Add a note while it works') : t('What should it do next?'),
+                  hint: s.paused ? t('Paused · add a note, then Resume') : s.running ? t('Add a note while it works') : t('Carry on with this work…'),
                   draft: s.sid,
                   running: s.running,
                   onStop: () => _try(() => h.stop(s.sid)),
@@ -499,6 +524,71 @@ class _ThreadScreenState extends State<ThreadScreen> {
         title: i == 1 ? t('Plan and progress') : t('Changes'),
         builder: (top) => i == 1 ? WorkPage(s, top: top, onGoal: _goal) : ChangesPage(s, top: top),
       ),
+    );
+  }
+}
+
+/// A thread's name under the top keys. At the end of the conversation (where you arrive) it is big, with where it
+/// runs under it; scroll back through the conversation and it steps down to one small line, out of the way.
+class _Head extends StatelessWidget {
+  const _Head({required this.title, required this.where, required this.sign, required this.scroll, this.onTap});
+  final String title, where;
+  final Widget sign;
+  final ScrollController scroll;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final route = RowRoute.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([scroll, ?route?.animation]),
+      builder: (context, _) {
+        final away = scroll.hasClients && scroll.offset > 60;
+        // while the row's own words are still travelling here, they are the title
+        final flying = route != null && route.title != null && route.animation != null && route.animation!.status != AnimationStatus.completed;
+        return Press(
+          onTap: onTap,
+          scale: .99,
+          dim: false,
+          label: title,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(22, 6, 22, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Opacity(
+                  opacity: flying ? 0 : 1,
+                  child: AnimatedDefaultTextStyle(
+                    duration: calmOf(context) ? Duration.zero : const Duration(milliseconds: 320),
+                    curve: ease,
+                    style: (away ? N.title : N.big).copyWith(color: p.text),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    child: Text(title, textDirection: isRtl(title) ? TextDirection.rtl : TextDirection.ltr),
+                  ),
+                ),
+                AnimatedSize(
+                  duration: calmOf(context) ? Duration.zero : const Duration(milliseconds: 320),
+                  curve: ease,
+                  alignment: AlignmentDirectional.topStart,
+                  child: away
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            children: [
+                              sign,
+                              const SizedBox(width: 7),
+                              Flexible(child: Tag(where)),
+                            ],
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

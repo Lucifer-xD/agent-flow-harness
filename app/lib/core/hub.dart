@@ -150,6 +150,14 @@ class Hub extends ChangeNotifier {
     final all = asList(got);
     rafiqSids = {for (final s in all) if (isRafiqs(s)) '${s['id']}'};
     sessions = [for (final s in all) if (!isRafiqs(s)) s];
+    // a run that was already going when we looked: its last word is the nearest we know to when it began
+    final live = <String>{};
+    for (final s in sessions) {
+      if (s['running'] != true) continue;
+      live.add('${s['id']}');
+      since.putIfAbsent('${s['id']}', () => updatedOf(s).millisecondsSinceEpoch);
+    }
+    since.removeWhere((k, _) => !live.contains(k));
   }
 
   bool rafiqs(String sid) => rafiqSids.contains(sid) || Rafiq.i.isIts(computer.id, sid);
@@ -161,6 +169,7 @@ class Hub extends ChangeNotifier {
   String version = '';
   final Map<String, Ask> asks = {};
   final Map<String, String> now = {}; // thread → what it is doing this second
+  final Map<String, int> since = {}; // thread → when the run it is on began (ms), for the clock beside it
   final Map<String, ThreadStore> _threads = {};
   StreamSubscription<J>? _sub;
   Timer? _later;
@@ -351,6 +360,7 @@ class Hub extends ChangeNotifier {
       case 'session.execution.started':
         s?['running'] = true;
         now[sid] = 'Thinking';
+        since[sid] = DateTime.now().millisecondsSinceEpoch;
         if (s == null) _reloadSoon();
         Notify.working();
       case 'session.execution.succeeded' || 'session.execution.failed' || 'session.execution.interrupted':
@@ -360,6 +370,7 @@ class Hub extends ChangeNotifier {
           s['failed'] = type.endsWith('failed');
         }
         now.remove(sid);
+        since.remove(sid);
         asks.removeWhere((_, a) => a.sid == sid);
         if (s != null && asMap(s)['parentID'] == null && !type.endsWith('interrupted')) {
           final failed = type.endsWith('failed'), why = '${asMap(d['error'])['message'] ?? ''}';

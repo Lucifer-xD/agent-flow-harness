@@ -43,7 +43,8 @@ void main() {
       final p = Pal.pick();
       expect(p.dark, mode == 'dark');
       expect(p.inv, p.text); // the key is ink on light, white on dark: never the accent
-      expect(p.bg, mode == 'dark' ? const Color(0xFF0C0C0E) : const Color(0xFFF6F6F3));
+      // the ground of the scene (4.0.0): warm paper in light, near black in dark
+      expect(p.bg, mode == 'dark' ? const Color(0xFF0D0D0F) : const Color(0xFFF4F2ED));
       final key = GlobalKey();
       tester.view.physicalSize = const Size(390, 780);
       tester.view.devicePixelRatio = 1;

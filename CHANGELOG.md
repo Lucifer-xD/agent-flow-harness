@@ -2,6 +2,20 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## Phone app 4.0.0 (2026-12-31) One scene
+
+The phone app is rebuilt as one scene: nothing slides in from the side any more. Things open out of where they are and go back there, and Rafiq stays on top the whole way.
+
+- **Home is three short lists.** Waiting on you, Running now, Done today. Each piece of work says its name, where it runs, and the step it is on, rolling by as it changes, with a clock beside it. When something starts, ends or is approved, the rows glide to their new place.
+- **Answer in place.** An approval shows its command and two keys, No and Allow, right on home. Allow, and the card becomes the running row it was waiting to be.
+- **Work opens out of its own row.** Its name travels up to become the title. Pull the page down by its top, or swipe from the edge, and it goes back into the row it came from.
+- **Rafiq on top.** Big at the top of home with a plate under him that says how things stand ("2 running · one waiting on you"). Scroll, and he rises into a small ring between the two keys. Touch him and his conversation opens under him.
+- **One box.** "New" asks where (your devices by name, this phone, or leave it to Rafiq) and which project by its name. What you write goes to Rafiq. Hold the key and talk: your words show big on the screen, let go to send, slide up to throw away.
+- **Two sheets instead of the side menu.** "You" holds what is set once: look, sounds, account, models, your devices by name, the long lists and settings. "New work" starts anything.
+- **Rafiq's place is his conversation.** His tasks, what he made, his browser, apps, routines, memory, people, vault, his call and his brain are all one touch away behind "more".
+- **A warmer look.** A paper ground, white cards with a hair of an edge, glass keys, and your own bubble in peach.
+- **Fixed: the version shown in the app.** It had said 3.0.1 since December 11, whatever was installed.
+
 ## 1.86.0 (2026-12-31) Rafiq has a look of his own
 
 - **A new first look.** Rafiq is now an ink stone with an open face, bone-white eyes and a crest: three strands in the colours of AFH's mark, each ending in a point. The green box with a screen is still there as "Classic", one tap away in Look.

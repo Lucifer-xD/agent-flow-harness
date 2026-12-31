@@ -26,7 +26,9 @@ import 'claude_signin.dart';
 import 'chat.dart' show phoneStepIcon;
 import 'providers.dart';
 
-const appVersion = '3.0.1';
+/// The version shown in the menu and on this page. test/version_test.dart holds it to pubspec.yaml: it once stayed
+/// at 3.0.1 through eight releases.
+const appVersion = '4.0.0';
 
 void openWeb(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 

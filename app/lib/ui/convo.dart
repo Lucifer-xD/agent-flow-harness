@@ -303,23 +303,18 @@ class Mine extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
                   decoration: BoxDecoration(
                     color: p.mineFill,
-                    borderRadius: const BorderRadiusDirectional.only(
-                      topStart: Radius.circular(22),
-                      topEnd: Radius.circular(22),
-                      bottomStart: Radius.circular(22),
-                      bottomEnd: Radius.circular(7),
-                    ),
+                    borderRadius: BorderRadius.circular(22),
                   ),
                   child: text.contains('{{vault:')
                       ? Text.rich(
                           TextSpan(children: vaultSpans(context, text)),
                           textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
-                          style: T.body.copyWith(color: p.text, height: 1.45),
+                          style: T.body.copyWith(color: p.mineText, fontSize: 15.5, height: 1.6),
                         )
                       : Text(
                           text,
                           textDirection: isRtl(text) ? TextDirection.rtl : TextDirection.ltr,
-                          style: T.body.copyWith(color: p.text, height: 1.45),
+                          style: T.body.copyWith(color: p.mineText, fontSize: 15.5, height: 1.6),
                         ),
                 ),
               ),

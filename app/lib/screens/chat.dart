@@ -15,6 +15,7 @@ import '../core/voice.dart';
 import '../ui/badge.dart';
 import '../ui/box.dart';
 import '../ui/convo.dart';
+import '../ui/next.dart';
 import '../ui/zero.dart';
 import '../ui/media.dart';
 import 'assistants.dart';
@@ -373,7 +374,8 @@ class ConvoBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final top = MediaQuery.paddingOf(context).top;
-    return SizedBox(
+    return PullTop(
+      child: SizedBox(
       width: double.infinity,
       child: Stack(
         children: [
@@ -400,6 +402,7 @@ class ConvoBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
