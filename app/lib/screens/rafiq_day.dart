@@ -17,9 +17,10 @@ import '../ui/look.dart';
 import '../ui/md.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_face.dart';
+import '../ui/rafiq_mark.dart';
 import '../ui/sent.dart';
 import 'asks.dart' show DesignPick;
-import 'rafiq.dart' show stepWords, rafiqStatus, rafiqInk, rafiqAccent, onRafiq;
+import 'rafiq.dart' show stepWords, rafiqStatus, rafiqInk, rafiqAccent, onRafiq, ownName;
 import 'rafiq_office.dart' show jobHub;
 import 'thread.dart' show openThread, moveSession;
 
@@ -408,7 +409,13 @@ class RafiqDrawer extends StatelessWidget {
             ),
           ),
           Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 22), color: p.line),
-          line(LucideIcons.logOut, t('Back to AFH'), '', onLeave),
+          Row(
+            children: [
+              Expanded(child: line(LucideIcons.logOut, t('Back to AFH'), '', onLeave)),
+              // his name as it is signed: Rafiq, from AFH
+              if (ownName(r.name)) Padding(padding: const EdgeInsetsDirectional.only(end: 22), child: RafiqSign(height: 20, color: p.text2)),
+            ],
+          ),
           SizedBox(height: mq.bottom + 8),
         ],
       ),

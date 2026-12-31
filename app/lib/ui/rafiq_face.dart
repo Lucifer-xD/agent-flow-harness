@@ -1,10 +1,15 @@
-// Rafiq's body: a soft, glossy little character drawn by hand, alive. It breathes, blinks, follows a finger, hops when it
+// Rafiq's body: a soft little character drawn by hand, alive. It breathes, blinks, follows a finger, hops when it
 // has something to say, looks around while it works and sleeps when its computer is off. It can be one of eight bodies
 // with things to wear; it feels with its whole body (a laugh jumps, love pulses, sad shrinks), moves the way its
 // personality does when idle, and leans in to read along while you type.
+// Since 3.9.0 his own look is an ink stone with an open face, bone-white eyes and a crest: three strands in the colours of
+// AFH's mark, each ending in a point (the same lines as the Windows app's). The crest says what he is doing: still when
+// he is awake, its points swelling in turn while he thinks, a light running along it while he works, raised when he
+// waits for you, down when he sleeps. A look that keeps its visor thinks in AFH's own mark, working across the glass.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +17,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/rafiq.dart';
+import 'mark.dart';
 import 'motion.dart';
 import 'rafiq_cast.dart';
 import 'rafiq_moves.dart';
@@ -98,6 +104,8 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
   late final _blink = AnimationController(vsync: this, duration: const Duration(milliseconds: 150));
   late final _hop = AnimationController(vsync: this, duration: const Duration(milliseconds: 1050));
   late final _think = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
+  // his crest's beat while he works: the beat of AFH's mark
+  late final _crest = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200));
   late final _feel = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
   late final _idle = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700));
   late final _lean = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
@@ -190,9 +198,12 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
     }
     if (widget.alive && !calm && widget.state == 'working') {
       if (!_think.isAnimating) _think.repeat();
+      if (!_crest.isAnimating) _crest.repeat();
     } else {
       _think.stop();
       _think.value = 0;
+      _crest.stop();
+      _crest.value = 0;
     }
     if (_hasMoves && widget.alive && !calm) {
       if (!_clock.isAnimating) _clock.repeat();
@@ -238,7 +249,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
   void dispose() {
     _next?.cancel();
     _nextIdle?.cancel();
-    for (final c in [_breath, _blink, _hop, _think, _feel, _idle, _lean, _gaze, _clock, _once]) {
+    for (final c in [_breath, _blink, _hop, _think, _crest, _feel, _idle, _lean, _gaze, _clock, _once]) {
       c.dispose();
     }
     super.dispose();
@@ -270,7 +281,7 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
     final own = widget.look.avatar.isNotEmpty;
     Widget body = RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge([_blink, _hop, _think, _feel, _idle, _lean, _clock, _once, ?widget.talk]),
+        animation: Listenable.merge([_blink, _hop, _think, _crest, _feel, _idle, _lean, _clock, _once, ?widget.talk]),
         builder: (_, _) {
           final hop = _hop.isAnimating ? _hop.value : 0.0;
           // a hop: down a little, up high, land, settle
@@ -443,6 +454,8 @@ class _RafiqFaceState extends State<RafiqFace> with TickerProviderStateMixin {
                         dark: Theme.of(context).brightness == Brightness.dark,
                         mood: mood,
                         arm: arm,
+                        pulse: _crest.isAnimating ? _crest.value : -1,
+                        sign: widget.act == 'wait' ? '' : (widget.act == 'think' || widget.act.isEmpty ? 'think' : 'work'),
                       ),
                     ),
             ),
@@ -633,10 +646,17 @@ class _BodyPainter extends CustomPainter {
     this.talk = 0,
     this.mood = '',
     this.arm = 0,
+    this.pulse = -1,
+    this.sign = '',
   });
   final RafiqLook l;
   final String state, mood;
   final double blink, talk, arm;
+
+  /// Where his crest is in its beat while he works (0..1), below 0 when it is still; and what the beat says:
+  /// think (its points swell in turn; on a visor AFH's mark works) | work (a light runs along it) | '' (nothing).
+  final double pulse;
+  final String sign;
   final bool happy, floor, dark;
   final Offset look;
 
@@ -660,7 +680,9 @@ class _BodyPainter extends CustomPainter {
       c2 = _mix(c2, const Color(0xFF4A535C), .55);
       cw = _mix(cw, grey, .5);
     }
-    final hi = _mix(c1, Colors.white, .42), deep = _mix(c2, Colors.black, .28);
+    // an ink body with an open face is a soft stone, not a glossy toy: its lights are low
+    final soft = l.face == 'bare' && l.darkBody;
+    final hi = _mix(c1, Colors.white, soft ? .2 : .42), deep = _mix(c2, Colors.black, .28);
     final kind = l.kind;
     // its frame on the sheet, by shape
     var (x, y, w, h, r) = switch (l.shape) {
@@ -668,6 +690,7 @@ class _BodyPainter extends CustomPainter {
       'square' => (17.0, 28.0, 86.0, 80.0, 21.0),
       'tall' => (24.0, 16.0, 72.0, 92.0, 30.0),
       'wide' => (8.0, 38.0, 104.0, 70.0, 32.0),
+      'stone' => (21.0, 40.0, 78.0, 66.0, 27.0),
       _ => (14.0, 28.0, 92.0, 80.0, 34.0),
     };
     if (kind == 'robot') {
@@ -732,7 +755,7 @@ class _BodyPainter extends CustomPainter {
       'ghost' => top + h * .45,
       'cloud' => top + h * .6,
       'mushroom' => top + h * .7,
-      _ => top + h * .5,
+      _ => top + h * (l.shape == 'stone' ? .59 : .5),
     };
     final half = switch (kind) {
       'mushroom' => w * .32,
@@ -742,6 +765,13 @@ class _BodyPainter extends CustomPainter {
     };
     final pw = math.min(66.0, half * 2 - 14), ph = kind == 'mushroom' ? 32.0 : 40.0;
     final dx = look.dx, dy = look.dy;
+    // his crest needs room over his head: with it on, the whole figure stands a little smaller, so it stays in the picture
+    final fit = l.wearsCrest ? math.min(1.0, 110 / (149 - head)) : 1.0;
+    if (fit < 1) {
+      canvas.translate(60, 114);
+      canvas.scale(fit);
+      canvas.translate(-60, -114);
+    }
 
     // the floor under it
     if (floor) {
@@ -755,9 +785,6 @@ class _BodyPainter extends CustomPainter {
 
     // on top of its head, behind it
     switch (l.extra) {
-      case 'antenna':
-        canvas.drawLine(Offset(cx, head + 4), Offset(cx + dx * 2, head - 15), _stroke(c2, 4));
-        _ball(canvas, Offset(cx + dx * 2, head - 18), 6.2, hi, c1, deep);
       case 'halo':
         final ring = Rect.fromCenter(center: Offset(cx, head - 8), width: 50, height: 13);
         canvas.drawOval(
@@ -810,19 +837,8 @@ class _BodyPainter extends CustomPainter {
       case 'none':
         break;
       default:
-        if (kind == 'mushroom') break;
-        final tuft = Path()
-          ..moveTo(cx - 3, head + 6)
-          ..cubicTo(cx - 7, head - 7, cx, head - 16, cx + 13 + dx * 2, head - 15);
-        canvas.drawPath(
-          tuft,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 8
-            ..strokeCap = StrokeCap.round
-            ..shader = LinearGradient(begin: Alignment.bottomLeft, end: Alignment.topRight, colors: [c2, c1, hi]).createShader(Rect.fromLTWH(cx - 10, head - 18, 28, 26)),
-        );
-        _ball(canvas, Offset(cx + 13 + dx * 2, head - 15), 4.6, hi, c1, c2);
+        // his crest: the three strands of AFH's mark (what an older AFH calls a tuft or an antenna is the crest too)
+        _crestOn(canvas, cx, head, dx, asleep);
     }
 
     // feet or legs, behind the body
@@ -836,14 +852,14 @@ class _BodyPainter extends CustomPainter {
           _ball(canvas, Offset(lx + sgn * 2, 111), 8, c1, c2, deep, squash: .55);
         }
       default:
-        final spread = math.min(19.0, half * .5);
+        final spread = math.min(l.shape == 'stone' ? 15.0 : 19.0, half * .5);
         for (final sgn in const [-1.0, 1.0]) {
           _ball(canvas, Offset(cx + sgn * spread, bot - 1.5), kind == 'mushroom' ? 8.5 : 10.5, c1, c2, deep, squash: .72);
         }
     }
     // arms: the right one lifts when it laughs, cheers or waves
     if (kind != 'cloud') {
-      final ay = fcy + 6, ar = kind == 'ghost' ? 6.5 : (kind == 'mushroom' ? 6.5 : 8.2);
+      final ay = fcy + (l.shape == 'stone' ? 1 : 6), ar = kind == 'ghost' ? 6.5 : (kind == 'mushroom' ? 6.5 : (l.shape == 'stone' ? 7.5 : 8.2));
       final ax = cx - half + 1.5, bx = cx + half - 1.5;
       _ball(canvas, Offset(ax, ay), ar, hi, c1, c2, squash: 1.12);
       _ball(canvas, Offset(bx + arm * 6, ay - arm * 26), ar, c1, c2, deep, squash: 1.12 - arm * .2);
@@ -871,14 +887,14 @@ class _BodyPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 7
-        ..color = Colors.white.withValues(alpha: .34)
+        ..color = Colors.white.withValues(alpha: soft ? .13 : .34)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
     );
     // a gloss
     canvas.drawOval(
       Rect.fromLTWH(box.left + box.width * .14, box.top + box.height * .07, box.width * .42, box.height * .16),
       Paint()
-        ..color = Colors.white.withValues(alpha: .38)
+        ..color = Colors.white.withValues(alpha: soft ? .12 : .38)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5),
     );
     if (kind == 'robot') {
@@ -936,21 +952,32 @@ class _BodyPainter extends CustomPainter {
     }
 
     // eyes and mouth
-    final fg = plate ? Colors.white : const Color(0xFF10151A);
+    // on an ink body dark eyes would be lost: they are lit in bone white
+    final fg = plate ? Colors.white : (l.darkBody ? const Color(0xFFFFF1DF) : const Color(0xFF10151A));
     final glow = Paint()
       ..color = (plate ? _mix(Colors.white, c1, .35) : Colors.transparent).withValues(alpha: plate && !asleep ? .55 : 0)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.2);
-    final ink = Paint()..color = asleep && plate ? Colors.white.withValues(alpha: .55) : fg;
+    final ink = Paint()..color = asleep && (plate || l.darkBody) ? fg.withValues(alpha: .55) : fg;
     final line = _stroke(ink.color, 3.4);
     final ex = fx + dx * 5, ey = fy + dy * 3.5;
     final open = (1 - blink).clamp(0.08, 1.0);
-    final gap = math.min(13.0, pw * .2);
+    final gap = l.shape == 'stone' && !plate ? 13.5 : math.min(13.0, pw * .2);
     final ecy = fcy - 4;
     final glad = happy || mood == 'laugh' || mood == 'hype' || mood == 'bow';
     final shades = l.wear == 'shades';
+    // a look that keeps its visor thinks in AFH's own mark, working across the glass (one mark everywhere: no dots, no bars)
+    final marked = plate && !shades && !asleep && state == 'working' && sign == 'think' && pulse >= 0;
+    if (marked) {
+      canvas.save();
+      final ms = math.min((pw - 16) / 178, (ph - 12) / 114);
+      canvas.translate(glass.center.dx - 120 * ms, glass.center.dy - 70 * ms);
+      canvas.scale(ms);
+      paintAfhMark(canvas, pulse);
+      canvas.restore();
+    }
     for (final (n, side) in const [(0, -1.0), (1, 1.0)]) {
       final c = Offset(cx + side * gap + ex, ecy + ey);
-      if (shades) continue;
+      if (shades || marked) continue;
       if (asleep) {
         canvas.drawPath(
           Path()
@@ -990,8 +1017,10 @@ class _BodyPainter extends CustomPainter {
         }
       }
     }
-    final m = Offset(cx + ex * .9, ecy + 16 + ey * .9);
-    if (asleep) {
+    final m = Offset(cx + ex * .9, ecy + (l.shape == 'stone' && !plate ? 12 : 16) + ey * .9);
+    if (marked) {
+      // the mark stands where his face was
+    } else if (asleep) {
       canvas.drawCircle(m.translate(0, 1), 2.1, ink);
     } else if (talk > .01) {
       // speaking aloud: its mouth opens and shuts with the words
@@ -1120,6 +1149,63 @@ class _BodyPainter extends CustomPainter {
     }
   }
 
+  // His crest on the 120 sheet, as it stands on a head whose top is at 40: each strand's curve from where it is planted
+  // to its point (the lines of the Windows app's flat face), and its two colours, which are those of AFH's mark.
+  static const _strandLines = [
+    [66.0, 44.0, 70.0, 24.0, 60.0, 9.0, 43.5, 14.5],
+    [58.0, 44.0, 61.5, 28.0, 47.0, 28.5, 33.5, 22.5],
+    [50.0, 44.0, 49.7, 33.0, 38.5, 38.5, 27.0, 32.5],
+  ];
+  static const _strandInk = [(Color(0xFFFFB11F), Color(0xFFFF7A3D)), (Color(0xFFFF7747), Color(0xFFFF4A68)), (Color(0xFFFF3D8A), Color(0xFFE0169A))];
+
+  void _crestOn(Canvas canvas, double cx, double head, double dx, bool asleep) {
+    canvas.save();
+    canvas.translate(cx - 60, head - 40);
+    // raised when he waits for you, down when he sleeps: it turns about where it is planted
+    final waiting = state == 'waiting';
+    if (waiting || asleep) {
+      canvas.translate(58, 44);
+      canvas.rotate(waiting ? .157 : -.227);
+      canvas.scale(waiting ? 1.06 : .94);
+      canvas.translate(-58, -44);
+    }
+    // it follows his head a beat late: the further along a strand, the more it swings
+    final sway = dx * 2.4;
+    for (final i in const [0, 2, 1]) {
+      final q = _strandLines[i];
+      var (a, b) = _strandInk[i];
+      if (asleep) {
+        a = _mix(a, const Color(0xFF7C8791), .62);
+        b = _mix(b, const Color(0xFF7C8791), .62);
+      }
+      final p0 = Offset(q[0], q[1]), p1 = Offset(q[2] + sway * .12, q[3]), p2 = Offset(q[4] + sway * .55, q[5]), tip = Offset(q[6] + sway, q[7]);
+      canvas.drawPath(
+        Path()
+          ..moveTo(p0.dx, p0.dy)
+          ..cubicTo(p1.dx, p1.dy, p2.dx, p2.dy, tip.dx, tip.dy),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6.6
+          ..strokeCap = StrokeCap.round
+          ..shader = ui.Gradient.linear(Offset(q[0], 42), tip, [a, b]),
+      );
+      var grow = happy ? .22 : 0.0; // a job of his ended, or he was poked: its points beat once with his hop
+      if (pulse >= 0 && sign == 'think') {
+        // thinking: its points swell one after another, in the beat of AFH's mark
+        final u = ((pulse - i / 3) % 1) * 3;
+        if (u < 1) grow += .36 * math.sin(u * math.pi);
+      } else if (pulse >= 0 && sign == 'work') {
+        // working: a light runs along each strand, from where it is planted to its point
+        final u = (pulse + i / 3) % 1, v = 1 - u;
+        final at = p0 * (v * v * v) + p1 * (3 * v * v * u) + p2 * (3 * v * u * u) + tip * (u * u * u);
+        canvas.drawCircle(at, 2.6, Paint()..color = Colors.white.withValues(alpha: .9 * math.sin(u * math.pi)));
+        if (u > .8) grow += .3 * math.sin((u - .8) / .2 * math.pi);
+      }
+      canvas.drawCircle(tip, 5.8 * (1 + grow), Paint()..color = b);
+    }
+    canvas.restore();
+  }
+
   void _ball(Canvas canvas, Offset c, double r, Color hi, Color mid, Color low, {double squash = 1}) {
     final rect = Rect.fromCenter(center: c, width: r * 2, height: r * 2 * squash);
     canvas.drawOval(rect, Paint()..shader = RadialGradient(center: const Alignment(-.4, -.5), radius: 1.1, colors: [hi, mid, low], stops: const [0, .5, 1]).createShader(rect));
@@ -1127,7 +1213,7 @@ class _BodyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BodyPainter o) =>
-      o.blink != blink || o.talk != talk || o.happy != happy || o.look != look || o.state != state || o.l.key != l.key || o.dark != dark || o.floor != floor || o.mood != mood || o.arm != arm;
+      o.blink != blink || o.talk != talk || o.happy != happy || o.look != look || o.state != state || o.l.key != l.key || o.dark != dark || o.floor != floor || o.mood != mood || o.arm != arm || o.pulse != pulse || o.sign != sign;
 }
 
 /// Its name, drawn as an outline behind it on the stage.

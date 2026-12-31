@@ -20,7 +20,17 @@
 .ac-av .eyes { transition: transform 0.25s ease-out; }
 .ac-av .eye { transform-box: fill-box; transform-origin: center; transition: transform 0.14s ease-out; }
 .ac-av .mouth { transform-box: fill-box; transform-origin: center; transition: opacity 0.2s; }
-.ac-av .x-tuft, .ac-av .x-antenna { transform-origin: 60px 30px; transition: transform 0.3s ease-out; }
+/* his crest (1.86): three strands in the AFH mark's colours. It lifts when he waits for you and hangs when he sleeps;
+   while he thinks or works its three points swell one after the other, in the mark's own time (no dots beside him) */
+.ac-av .x-crest { transform-origin: 58px 44px; transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.ac-av .x-crest circle { transform-box: fill-box; transform-origin: center; }
+.ac-av[data-x="strands"] .dots { display: none; }
+.ac-av.s-thinking .x-crest circle, .ac-av.s-working .x-crest circle { animation: rq-tip 3.2s ease-in-out infinite; }
+.ac-av.s-thinking .x-crest .t1, .ac-av.s-working .x-crest .t1 { animation-delay: -1.05s; }
+.ac-av.s-thinking .x-crest .t0, .ac-av.s-working .x-crest .t0 { animation-delay: -2.1s; }
+.ac-av.s-waiting .x-crest { transform: rotate(9deg) scale(1.06); }
+.ac-av.s-asleep .x-crest { transform: rotate(-13deg) scale(0.94); opacity: 0.5; }
+@keyframes rq-tip { 0%, 30%, 100% { transform: scale(0.9); } 40% { transform: scale(1.32); } 58% { transform: scale(1); } }
 .ac-av .x-halo { transform-box: fill-box; transform-origin: center; }
 .ac-av .dots circle { opacity: 0; fill: var(--text-3, #888); }
 .ac-av .zz { opacity: 0; transition: opacity 0.3s; font: 700 13px var(--font); fill: var(--text-3, #888); }
@@ -39,7 +49,6 @@
 .ac-av.s-working .eyes { transform: translate(4px, 1px); }
 .ac-av.s-working .eye { transform: scaleY(0.8); }
 .ac-av.s-working .body { animation: rq-breathe 2.2s ease-in-out infinite; }
-.ac-av.s-thinking .x-tuft, .ac-av.s-working .x-tuft, .ac-av.s-thinking .x-antenna, .ac-av.s-working .x-antenna { animation: rq-wag 1.4s ease-in-out infinite; }
 .ac-av.s-thinking .x-halo, .ac-av.s-working .x-halo { animation: rq-float 1.6s ease-in-out infinite; }
 .ac-av.s-waiting .whole { transform: rotate(-7deg); }
 .ac-av.s-waiting .q { opacity: 1; transform: none; }
@@ -380,6 +389,17 @@ body.electron.agent-open .titlebar > :not(.win-controls) { visibility: hidden; }
 :root[data-theme="light"] .rq-intro h2 b, :root[data-theme="light"] .rq-pg h1 b { color: color-mix(in srgb, var(--c1) 72%, #000); }
 .rq-intro p { margin: 0 0 26px; color: var(--mut); font-size: 16.5px; max-width: 46ch; }
 .rq-ideas { display: flex; flex-wrap: wrap; gap: 10px; }
+/* his drawn name beside AFH's mark. The word takes the text colour; only its three upper dots are coloured. */
+.rq-sig { display: inline-flex; align-items: center; gap: 12px; color: var(--fg); direction: ltr; }
+.rq-word-w { display: block; height: 34px; aspect-ratio: 1883 / 1142; }
+.rq-word-w svg { display: block; width: 100%; height: 100%; }
+.rq-sig > i { width: 1px; height: 18px; background: color-mix(in srgb, var(--fg) 22%, transparent); }
+.rq-sig .afh-logo { flex: none; }
+.rq-sig.sm { gap: 9px; color: color-mix(in srgb, var(--fg) 74%, transparent); }
+.rq-sig.sm .rq-word-w { height: 22px; }
+.rq-sig.sm > i { height: 13px; }
+.rq-intro > .rq-sig { margin: 0 0 20px; }
+.ag-app.in .rq-intro > .rq-sig { animation: rq-up 0.7s var(--out) both; animation-delay: 560ms; }
 .rq-idea { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 12px 17px 12px 13px; border-radius: 20px; background: var(--he); border: 1px solid var(--he-line); box-shadow: var(--he-shadow);
   font-weight: 560; font-size: 14.5px; text-align: start; transition: transform 0.35s var(--spring), border-color 0.2s; }
 .rq-idea i { font-style: normal; font-size: 19px; transition: transform 0.4s var(--spring); }

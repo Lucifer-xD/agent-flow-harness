@@ -1265,19 +1265,23 @@ REACT = re.compile(r"\[react:\s*([^\]\w\s]{1,12})\s*\]\s*")
 
 # How the agent looks on its page: the avatar and the page around it. Every key is the user's to change (Look, on the
 # Agent page); kept with the profile so it moves with the agent to a server and every computer shows the same face.
+# Since 1.86 he is an ink stone with a crest: a dark, soft body with no screen on it, bone-white eyes, and on top three
+# strands in the colours of the AFH mark (yellow, orange, pink). A strand runs for each job he follows. His page takes its
+# colour from the crest, not from the dark body (RAFIQ_COLOUR; see look_colour).
 LOOK = {
-    "body": "#3fcf8e", "body2": "#1f9d6b",     # the avatar's two flat tones: its body, and the shade down its side
-    "face": "plate",                            # plate (a dark visor) | bare (eyes on the colour)
-    "eyes": "pill",                             # pill | round | dot | happy
+    "body": "#34312f", "body2": "#161514",     # the avatar's two flat tones: its body, and the shade down its side
+    "face": "bare",                             # plate (a dark visor) | bare (eyes on the colour)
+    "eyes": "round",                            # pill | round | dot | happy
     "mouth": "smile",                           # smile | open | none
-    "extra": "tuft",                            # on top: tuft (a curl of its colour) | antenna | halo | none | cat | bunny | bear | horns
-    "shape": "pebble",                          # pebble | round | square | tall | wide
+    "extra": "strands",                         # on top: strands (his crest, the AFH mark's three colours) | halo | none | cat | bunny | bear | horns
+    "shape": "stone",                           # stone | pebble | round | square | tall | wide
     "kind": "box",                              # its body: box | ball | ghost | egg | robot | mushroom | cloud | pear
     "wear": "none",                             # what it wears: none | glasses | shades | cap | headphones | bowtie | crown | partyhat | flower
     "wear2": "#ff4d5e",                         # the colour of what it wears (and of the mushroom's cap)
     "persona": "cheerful",                      # how it moves when idle and the reactions it likes (web/js/agent.js PERSONAS)
     "preset": "",                               # the avatar it was picked from in the gallery ("" = made by hand)
-    "accent": "",                               # the page's accent colour; "" = the avatar's colour
+    "gen": 2,                                   # which first look this one was kept under (1: the green box with a visor, before 1.86)
+    "accent": "",                               # the page's accent colour; "" = the avatar's colour (the crest's, when it wears one)
     "mine": "",                                 # the user's message bubbles in its chat: a colour of their own; "" = from the avatar's colour
     "reply": "",                                # its own message bubbles: a colour of their own; "" = the page's plain card
     "tint": "soft",                             # its colour in the page's paper: none | soft (a little) | strong
@@ -1324,7 +1328,8 @@ def moves_missing(moves: dict) -> list[str]:
 PERSONAS = ("cheerful", "lazy", "shy", "calm", "mischief", "kind", "robot", "jelly", "floaty", "dreamy", "curious", "wise", "groove", "proud",
             "hype", "sweet", "sporty")
 LOOK_CHOICES = {"face": ("plate", "bare"), "eyes": ("pill", "round", "dot", "happy"), "mouth": ("smile", "open", "none"),
-                "extra": ("tuft", "antenna", "halo", "none", "cat", "bunny", "bear", "horns"), "shape": ("pebble", "round", "square", "tall", "wide"),
+                "extra": ("strands", "halo", "none", "cat", "bunny", "bear", "horns"),  # the tuft and the antenna are gone: his crest stands where they did
+                "shape": ("stone", "pebble", "round", "square", "tall", "wide"),
                 "kind": ("box", "ball", "ghost", "egg", "robot", "mushroom", "cloud", "pear"),
                 "wear": ("none", "glasses", "shades", "cap", "headphones", "bowtie", "crown", "partyhat", "flower"),
                 "persona": PERSONAS, "tint": ("none", "soft", "strong"),
@@ -1341,6 +1346,24 @@ def colour(v: Any) -> str:
         s = "".join(c * 2 for c in s)
     return "#" + s.lower() if re.fullmatch(r"[0-9a-fA-F]{6}", s) else ""
 _FIRST_LOOK = ("#8b7bff", "#ff8fc8")  # the colours it came with before 1.45, when its face was redrawn flat
+# The look everybody had until 1.86 (and the gallery's "Rafiq", which was the same one). A look kept under it that still is
+# exactly it was never changed by its user, so it becomes today's; it stays in the gallery as "Classic" for who wants it back.
+_SECOND_LOOK = {"body": "#3fcf8e", "body2": "#1f9d6b", "face": "plate", "eyes": "pill", "mouth": "smile", "extra": "tuft", "shape": "pebble",
+                "kind": "box", "wear": "none"}
+_FACE_KEYS = ("body", "body2", "face", "eyes", "mouth", "extra", "shape", "kind", "wear")
+RAFIQ_COLOUR = ("#ff5f4e", "#e8452f")  # the colour his page takes from his crest: the middle strand, and its shade
+
+
+def look_colour(look: dict) -> str:
+    """The one colour that stands for him on his page and outside it (a notification, a Telegram button): his accent when
+    he was given one; his crest's colour when he wears it over a body with no colour of its own (ink, graphite); otherwise
+    his body's. The same rule is in web/js/agent.js (pageColours) and app/lib/ui/rafiq_cast.dart (rafiqColour)."""
+    body = colour(look.get("body")) or LOOK["body"]
+    if look.get("accent"):
+        return look["accent"]
+    r, g, b = (int(body[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    plain = max(r, g, b) - min(r, g, b) < 0.12
+    return RAFIQ_COLOUR[0] if look.get("extra") == "strands" and plain and not look.get("avatar") else body
 
 
 def clean_look(raw: Any, base: dict | None = None) -> dict:
@@ -1348,12 +1371,17 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
     out = {**LOOK, **(base or {})}
     if not isinstance(raw, dict):
         return out
+    # a look kept before 1.86 has no "gen": what it does not say is the old first look's, not today's
+    if base is None and raw and raw.get("gen") != LOOK["gen"]:
+        out.update(_SECOND_LOOK)
     for k, v in raw.items():
         if k in ("body", "body2", "wear2") and isinstance(v, str) and colour(v):
             out[k] = colour(v)
         elif k in OWN_COLOURS and isinstance(v, str) and (v.strip() == "" or colour(v)):
             out[k] = colour(v)
         elif k in LOOK_CHOICES and v in LOOK_CHOICES[k]:
+            out[k] = v
+        elif k == "extra" and v in ("tuft", "antenna"):  # what an older AFH kept: read as it was, then the crest takes its place below
             out[k] = v
         elif k == "met" and isinstance(v, bool):
             out[k] = v
@@ -1365,11 +1393,17 @@ def clean_look(raw: Any, base: dict | None = None) -> dict:
             out[k] = " ".join(v.split())[:120]
         elif k == "moves":
             out[k] = clean_moves(v)
-    # a look kept by an older AFH: the star on top is gone, and colours nobody chose become today's
+    # a look kept by an older AFH: colours nobody chose become the first look's of its day
+    if (out.get("body"), out.get("body2")) == _FIRST_LOOK:
+        out["body"], out["body2"] = _SECOND_LOOK["body"], _SECOND_LOOK["body2"]
+    untouched = base is None and raw.get("gen") != LOOK["gen"] and not out.get("avatar") and out.get("preset") in ("", "rafiq") \
+        and all(out.get(k) == v for k, v in _SECOND_LOOK.items())
+    if untouched:
+        out.update({k: LOOK[k] for k in _FACE_KEYS})   # nobody chose the old first look: he wears today's
+    # what is no longer worn on top (the star, the tuft, the antenna): his crest stands there
     if out.get("extra") not in LOOK_CHOICES["extra"]:
         out["extra"] = LOOK["extra"]
-    if (out.get("body"), out.get("body2")) == _FIRST_LOOK:
-        out["body"], out["body2"] = LOOK["body"], LOOK["body2"]
+    out["gen"] = LOOK["gen"]
     return out
 
 
@@ -3508,7 +3542,7 @@ class IdentityTool:
             "into its code yourself; a code they gave you is used exactly as given.\n"
             "Actions: `show` (your name and look now), `change` (any of: name; character, a few words on who you are now; picture, a "
             "real picture that becomes your face; avatar, an SVG you draw; look, an object with any of " +
-            ", ".join(k for k in LOOK if k not in ("met", "avatar", "character")) +
+            ", ".join(k for k in LOOK if k not in ("met", "avatar", "character", "gen")) +
             "), `reset` (the built-in face and colours, keeping your name unless you give one).\n"
             "To look like someone or something that really exists (a person, a character from a film, a game or a show, an animal, "
             "a place, a thing), always use `picture`, never a drawing: a drawing is never really them. Give `picture` the best you "
@@ -3565,7 +3599,7 @@ class IdentityTool:
             except ValueError:
                 raw_look = None
         if isinstance(raw_look, dict):
-            patch.update({k: v for k, v in raw_look.items() if k in LOOK and k not in ("avatar", "met")})
+            patch.update({k: v for k, v in raw_look.items() if k in LOOK and k not in ("avatar", "met", "gen")})
         if input.get("character") is not None:
             patch["character"] = str(input.get("character") or "")
         notes = []
@@ -3612,7 +3646,7 @@ class IdentityTool:
             patch["avatar"] = svg
         if not patch and not name:
             return ToolResult("Nothing to change: give a name, character, picture, avatar or look.", is_error=True)
-        dropped = [k for k in (raw_look or {}) if k not in LOOK or k in ("avatar", "met")] if isinstance(raw_look, dict) else []
+        dropped = [k for k in (raw_look or {}) if k not in LOOK or k in ("avatar", "met", "gen")] if isinstance(raw_look, dict) else []
         not_colours = [f"{k}: {patch[k]}" for k in ("body", "body2", "wear2", *OWN_COLOURS)
                        if k in patch and str(patch[k]).strip() and not colour(patch[k])]
         if not_colours:  # said before anything changes: half a change is worse than none

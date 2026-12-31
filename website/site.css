@@ -150,7 +150,7 @@ body:has(.world) .nav:not(.scrolled), body:has(.world) .nav:not(.scrolled) ~ .me
 .nav-links a { position: relative; padding: 7px 14px; border-radius: 999px; font: 500 14px var(--body); color: var(--ink-2); transition: color 0.2s, background 0.3s var(--ease); white-space: nowrap; }
 .nav-links a:hover { color: var(--ink); background: rgb(var(--ink-rgb) / 0.07); }
 .nav-links a.active { color: var(--on-ink); background: var(--ink); }
-.nav-links a[href="/rafiq"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #3fcf8e; box-shadow: 0 0 0 3px rgba(63, 207, 142, 0.2); vertical-align: 1px; }
+.nav-links a[href="/rafiq"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #ff5f4e; box-shadow: 0 0 0 3px rgba(255, 95, 78, 0.2); vertical-align: 1px; }
 .nav-auth { display: inline-flex; align-items: center; }
 .nav-signin { padding: 8px 12px; font: 500 14px var(--body); color: var(--ink-2); transition: color 0.2s; }
 .nav-signin:hover { color: var(--ink); }

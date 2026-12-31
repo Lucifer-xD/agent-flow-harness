@@ -1382,7 +1382,7 @@ class _TelegramSheetState extends State<_TelegramSheet> {
                 if ('${tg['error'] ?? ''}'.isNotEmpty) ...[Text('${tg['error']}', style: T.small.copyWith(color: p.bad)), const SizedBox(height: 12)],
                 if (!on) ...[
                   step(1, t('In Telegram, open @BotFather and send /newbot.')),
-                  step(2, t('Give the bot a name, then copy the token it gives you.')),
+                  step(2, t('Give the bot a name (it signs as “{} · AFH”), then copy the token it gives you.', Rafiq.i.name)),
                   step(3, t('Paste it here.')),
                   const SizedBox(height: 4),
                   Btn(t('Open @BotFather'), icon: LucideIcons.externalLink, kind: Kind.soft, onTap: () => _open('https://t.me/BotFather')),
@@ -1766,6 +1766,7 @@ class RafiqMemoryPage extends StatelessWidget {
 const _wearColours = ['#ff4d5e', '#ffd60a', '#ff4fa3', '#1d4ed8', '#2ec4b6', '#f2c14e', '#ffffff', '#23262b'];
 
 const _bodies = <(String, String)>[
+  ('#34312f', '#161514'),
   ('#3fcf8e', '#1f9d6b'),
   ('#5b8cff', '#2f55d4'),
   ('#b28cff', '#7a4fe0'),
@@ -2064,8 +2065,8 @@ class RafiqSettingsPage extends StatelessWidget {
                           scale: .86,
                           child: AnimatedContainer(
                             duration: med,
-                            width: 31,
-                            height: 31,
+                            width: 28, // nine of them in the row since ink joined: still inside a narrow phone
+                            height: 28,
                             decoration: BoxDecoration(
                               gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(RafiqLook({'body': b1}).body), Color(RafiqLook({'body': b2}).body)]),
                               shape: BoxShape.circle,
@@ -2091,11 +2092,10 @@ class RafiqSettingsPage extends StatelessWidget {
                     ('robot', t('Robot')),
                     ('mushroom', t('Mushroom')),
                   ]),
-                  chips(t('Shape'), 'shape', [('pebble', t('Pebble')), ('round', t('Round')), ('square', t('Square')), ('tall', t('Tall')), ('wide', t('Wide'))]),
+                  chips(t('Shape'), 'shape', [('stone', t('Stone')), ('pebble', t('Pebble')), ('round', t('Round')), ('square', t('Square')), ('tall', t('Tall')), ('wide', t('Wide'))]),
                   choice(t('Eyes'), 'eyes', [('pill', t('Tall')), ('round', t('Round')), ('dot', t('Dots')), ('happy', t('Happy'))]),
                   chips(t('On top'), 'extra', [
-                    ('tuft', t('Tuft')),
-                    ('antenna', t('Antenna')),
+                    ('strands', t('Crest')),
                     ('halo', t('Halo')),
                     ('cat', t('Cat ears')),
                     ('bunny', t('Bunny ears')),

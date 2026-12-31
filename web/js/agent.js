@@ -31,6 +31,8 @@ import { fileIcon } from "./fileicons.js";
 import { effortLabel, modelsChanged, providerMark } from "./model-picker.js";
 import { canCall, openCall } from "./rafiq-call.js";
 import { createRafiq } from "./rafiq3d.js";
+import { logoNode } from "./logo.js";
+import { wordSvg } from "./rafiqmark.js";
 import { SIGN_INS, connectBrowserLogin, signIn } from "./settings-models.js";
 import { saveFile, sentFile, sizeText } from "./sentfiles.js";
 import { openAccount } from "./settings-remote.js";
@@ -54,22 +56,24 @@ const AREAS = [["About", "About you"], ["Preference", "How you like things"], ["
   ["Goal", "Goals"], ["Routine", "Routines"], ["Lesson", "Lessons"]];
 
 // ---- the Look (the same keys and defaults as peers.LOOK) ----
-const LOOK = { body: "#3fcf8e", body2: "#1f9d6b", face: "plate", eyes: "pill", mouth: "smile", extra: "tuft", shape: "pebble", kind: "box", wear: "none",
+// Since 1.86 he is an ink stone with a crest: a dark, soft body with no screen, bone-white eyes, and three strands in the
+// colours of the AFH mark on top. His page takes its colour from the crest, not from the dark body (pageColours).
+const LOOK = { body: "#34312f", body2: "#161514", face: "bare", eyes: "round", mouth: "smile", extra: "strands", shape: "stone", kind: "box", wear: "none",
   wear2: "#ff4d5e", persona: "cheerful", preset: "", accent: "", mine: "", reply: "", tint: "soft",
   bubbles: "round", talk: "bubbles", work: "hide", text: "m", hero: "big", window: "right", motion: "full", met: false, avatar: "", character: "" };
 const DEFAULT_NAME = "Rafiq"; // peers.DEFAULT_NAME: Arabic for a companion on the road
 // two flat tones each: the body and the shade down its side
-const PRESETS = [["Leaf", "#3fcf8e", "#1f9d6b"], ["Sky", "#5aa9ff", "#2f7de0"], ["Coral", "#ff7a59", "#e0522f"], ["Sun", "#ffc53d", "#f09a1a"],
+const PRESETS = [["Ink", "#34312f", "#161514"], ["Leaf", "#3fcf8e", "#1f9d6b"], ["Sky", "#5aa9ff", "#2f7de0"], ["Coral", "#ff7a59", "#e0522f"], ["Sun", "#ffc53d", "#f09a1a"],
   ["Lilac", "#a58bff", "#7b5fe0"], ["Rose", "#ff6f91", "#e04a70"], ["Sand", "#d9c7a8", "#b8a37f"], ["Graphite", "#8a8f9c", "#5b5f6b"]];
 const swatch = (a, b) => `linear-gradient(135deg, ${a} 50%, ${b} 50%)`;
 const CHOICES = [
   ["Face", [
     ["kind", "Body", [["box", "Box"], ["ball", "Ball"], ["egg", "Egg"], ["pear", "Jelly"], ["ghost", "Ghost"], ["cloud", "Cloud"], ["robot", "Robot"], ["mushroom", "Mushroom"]]],
-    ["shape", "Shape", [["pebble", "Pebble"], ["round", "Round"], ["square", "Square"], ["tall", "Tall"], ["wide", "Wide"]]],
+    ["shape", "Shape", [["stone", "Stone"], ["pebble", "Pebble"], ["round", "Round"], ["square", "Square"], ["tall", "Tall"], ["wide", "Wide"]]],
     ["face", "Visor", [["plate", "On"], ["bare", "Off"]]],
     ["eyes", "Eyes", [["pill", "Pill"], ["round", "Round"], ["dot", "Dot"], ["happy", "Happy"]]],
     ["mouth", "Mouth", [["smile", "Smile"], ["open", "Open"], ["none", "None"]]],
-    ["extra", "On top", [["tuft", "Tuft"], ["antenna", "Antenna"], ["halo", "Halo"], ["cat", "Cat ears"], ["bunny", "Bunny ears"], ["bear", "Bear ears"], ["horns", "Horns"], ["none", "Nothing"]]],
+    ["extra", "On top", [["strands", "Crest"], ["halo", "Halo"], ["cat", "Cat ears"], ["bunny", "Bunny ears"], ["bear", "Bear ears"], ["horns", "Horns"], ["none", "Nothing"]]],
     ["wear", "Wears", [["none", "Nothing"], ["glasses", "Glasses"], ["shades", "Shades"], ["cap", "Cap"], ["headphones", "Headphones"], ["bowtie", "Bow tie"], ["crown", "Crown"], ["partyhat", "Party hat"], ["flower", "Flower"]]],
     ["persona", "Personality", [["cheerful", "Cheerful"], ["lazy", "Lazy"], ["shy", "Shy"], ["calm", "Calm"], ["mischief", "Mischief"], ["kind", "Kind"], ["robot", "Robot"],
       ["jelly", "Jelly"], ["floaty", "Floaty"], ["dreamy", "Dreamy"], ["curious", "Curious"], ["wise", "Wise"], ["groove", "Groovy"], ["proud", "Proud"], ["hype", "Party"], ["sweet", "Sweet"], ["sporty", "Sporty"]]]]],
@@ -107,24 +111,25 @@ const persona = (L) => PERSONAS[L.persona] || PERSONAS.cheerful;
 /** The reaction it puts on your message, the way its personality says it (a cat laughs 😹). */
 const styled = (L, emoji) => persona(L).react[emoji] || emoji;
 const CHARACTERS = [
-  { id: "rafiq", name: "Rafiq", sub: "The original. Always up for it", hi: "أهلاً يا كبير! أنا رجعت 😄", persona: "cheerful", kind: "box", wear: "none", body: "#3fcf8e", body2: "#1f9d6b", shape: "pebble", eyes: "pill", mouth: "smile", extra: "tuft", face: "plate" },
+  { id: "rafiq", name: "Rafiq", sub: "The original. Holds every thread", hi: "أهلاً يا كبير! أنا رجعت 😄", persona: "cheerful", kind: "box", wear: "none", body: "#34312f", body2: "#161514", shape: "stone", eyes: "round", mouth: "smile", extra: "strands", face: "bare" },
   { id: "mishmish", name: "Mishmish", sub: "A lazy cat. Stretches a lot", hi: "ميااو… صحيتني ليه 😴", persona: "lazy", kind: "ball", wear: "none", body: "#ff9f43", body2: "#d9661f", shape: "round", eyes: "round", mouth: "smile", extra: "cat", face: "plate" },
   { id: "arnab", name: "Arnab", sub: "Quick, and a bit shy", hi: "إ… إزيك؟ 🙈", persona: "shy", kind: "egg", wear: "none", body: "#f6d6e4", body2: "#d58db0", shape: "tall", eyes: "dot", mouth: "smile", extra: "bunny", face: "bare" },
   { id: "dobb", name: "Dobb", sub: "Big, calm and warm", hi: "أهلاً يا صاحبي، على مهلك 🐻", persona: "calm", kind: "box", wear: "none", body: "#a86b45", body2: "#6b3f25", shape: "wide", eyes: "round", mouth: "smile", extra: "bear", face: "plate" },
   { id: "afreet", name: "Afreet", sub: "Mischief, in shades", hi: "مين ندهلي؟ 😏", persona: "mischief", kind: "box", wear: "shades", body: "#ff5a5f", body2: "#b0242c", shape: "square", eyes: "pill", mouth: "smile", extra: "horns", face: "plate" },
   { id: "nour", name: "Nour", sub: "Kind, and glows a little", hi: "نورت يا حبيبي ✨", persona: "kind", kind: "ball", wear: "none", body: "#ffd166", body2: "#e09c1a", shape: "round", eyes: "happy", mouth: "smile", extra: "halo", face: "bare" },
-  { id: "zizo", name: "Zizo", sub: "A robot. Fast and exact", hi: "تم التشغيل. جاهز للأوامر 🤖", persona: "robot", kind: "robot", wear: "none", body: "#8b7bff", body2: "#4b3bd1", shape: "tall", eyes: "pill", mouth: "none", extra: "antenna", face: "plate" },
-  { id: "boba", name: "Boba", sub: "Soft as jelly", hi: "بوبا هنا! 🫧", persona: "jelly", kind: "pear", wear: "none", body: "#4cc9f0", body2: "#1f7fb5", shape: "round", eyes: "dot", mouth: "open", extra: "none", face: "bare" },
-  { id: "shabah", name: "Shabah", sub: "A friendly ghost. Floats around", hi: "بووو! 👻 خضيتك؟", persona: "floaty", kind: "ghost", wear: "none", body: "#eceaff", body2: "#a59fd6", shape: "round", eyes: "round", mouth: "open", extra: "none", face: "bare" },
-  { id: "ghayma", name: "Ghayma", sub: "A cloud with its head in the sky", hi: "صباح الهدوء ☁️", persona: "dreamy", kind: "cloud", wear: "none", body: "#f2f6ff", body2: "#9fb4d9", shape: "wide", eyes: "happy", mouth: "smile", extra: "none", face: "bare" },
-  { id: "fetr", name: "Fetr", sub: "A mushroom. Curious about everything", hi: "إيه ده؟ وده؟ وده كمان؟ 🍄", persona: "curious", kind: "mushroom", wear: "none", wear2: "#e63946", body: "#f5ead6", body2: "#cdb48e", shape: "tall", eyes: "round", mouth: "smile", extra: "none", face: "bare" },
-  { id: "ostaz", name: "Ostaz", sub: "Glasses, bow tie, answers", hi: "اتفضل، أنا سامعك 🧐", persona: "wise", kind: "egg", wear: "glasses", wear2: "#f2c14e", body: "#3d5a80", body2: "#1d2d44", shape: "tall", eyes: "round", mouth: "smile", extra: "none", face: "plate" },
-  { id: "dj", name: "DJ Bass", sub: "Lives with headphones on", hi: "يلا نشغّلها 🎧", persona: "groove", kind: "ball", wear: "headphones", wear2: "#ff4fa3", body: "#b388ff", body2: "#6a3fd1", shape: "round", eyes: "happy", mouth: "smile", extra: "none", face: "plate" },
-  { id: "malik", name: "Malik", sub: "A king. Knows it, too", hi: "الملك وصل 👑", persona: "proud", kind: "box", wear: "crown", body: "#2ec4b6", body2: "#13807a", shape: "pebble", eyes: "pill", mouth: "smile", extra: "none", face: "plate" },
-  { id: "farha", name: "Farha", sub: "Every day is a party", hi: "هييييه! 🥳🎉", persona: "hype", kind: "ball", wear: "partyhat", wear2: "#ffd60a", body: "#ff70a6", body2: "#d63a78", shape: "round", eyes: "happy", mouth: "open", extra: "none", face: "bare" },
-  { id: "warda", name: "Warda", sub: "Sweet, with a flower", hi: "صباح الورد 🌸", persona: "sweet", kind: "egg", wear: "flower", wear2: "#ff8fab", body: "#b8f2e6", body2: "#5fbfa8", shape: "round", eyes: "dot", mouth: "smile", extra: "none", face: "bare" },
-  { id: "captain", name: "Captain", sub: "Sporty. Never sits still", hi: "يلا بينا يا بطل! 💪", persona: "sporty", kind: "box", wear: "cap", wear2: "#1d4ed8", body: "#ff9e00", body2: "#c76a00", shape: "pebble", eyes: "pill", mouth: "smile", extra: "none", face: "plate" },
-  { id: "tito", name: "Tito", sub: "A small robot with a bow tie", hi: "تيتو في الخدمة 🎀", persona: "robot", kind: "robot", wear: "bowtie", wear2: "#e63946", body: "#d9dde3", body2: "#8a93a0", shape: "pebble", eyes: "round", mouth: "smile", extra: "none", face: "plate" },
+  { id: "zizo", name: "Zizo", sub: "A robot. Fast and exact", hi: "تم التشغيل. جاهز للأوامر 🤖", persona: "robot", kind: "robot", wear: "none", body: "#8b7bff", body2: "#4b3bd1", shape: "tall", eyes: "pill", mouth: "none", extra: "strands", face: "plate" },
+  { id: "boba", name: "Boba", sub: "Soft as jelly", hi: "بوبا هنا! 🫧", persona: "jelly", kind: "pear", wear: "none", body: "#4cc9f0", body2: "#1f7fb5", shape: "round", eyes: "dot", mouth: "open", extra: "strands", face: "bare" },
+  { id: "shabah", name: "Shabah", sub: "A friendly ghost. Floats around", hi: "بووو! 👻 خضيتك؟", persona: "floaty", kind: "ghost", wear: "none", body: "#eceaff", body2: "#a59fd6", shape: "round", eyes: "round", mouth: "open", extra: "strands", face: "bare" },
+  { id: "ghayma", name: "Ghayma", sub: "A cloud with its head in the sky", hi: "صباح الهدوء ☁️", persona: "dreamy", kind: "cloud", wear: "none", body: "#f2f6ff", body2: "#9fb4d9", shape: "wide", eyes: "happy", mouth: "smile", extra: "strands", face: "bare" },
+  { id: "fetr", name: "Fetr", sub: "A mushroom. Curious about everything", hi: "إيه ده؟ وده؟ وده كمان؟ 🍄", persona: "curious", kind: "mushroom", wear: "none", wear2: "#e63946", body: "#f5ead6", body2: "#cdb48e", shape: "tall", eyes: "round", mouth: "smile", extra: "strands", face: "bare" },
+  { id: "ostaz", name: "Ostaz", sub: "Glasses, bow tie, answers", hi: "اتفضل، أنا سامعك 🧐", persona: "wise", kind: "egg", wear: "glasses", wear2: "#f2c14e", body: "#3d5a80", body2: "#1d2d44", shape: "tall", eyes: "round", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "dj", name: "DJ Bass", sub: "Lives with headphones on", hi: "يلا نشغّلها 🎧", persona: "groove", kind: "ball", wear: "headphones", wear2: "#ff4fa3", body: "#b388ff", body2: "#6a3fd1", shape: "round", eyes: "happy", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "malik", name: "Malik", sub: "A king. Knows it, too", hi: "الملك وصل 👑", persona: "proud", kind: "box", wear: "crown", body: "#2ec4b6", body2: "#13807a", shape: "pebble", eyes: "pill", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "farha", name: "Farha", sub: "Every day is a party", hi: "هييييه! 🥳🎉", persona: "hype", kind: "ball", wear: "partyhat", wear2: "#ffd60a", body: "#ff70a6", body2: "#d63a78", shape: "round", eyes: "happy", mouth: "open", extra: "strands", face: "bare" },
+  { id: "warda", name: "Warda", sub: "Sweet, with a flower", hi: "صباح الورد 🌸", persona: "sweet", kind: "egg", wear: "flower", wear2: "#ff8fab", body: "#b8f2e6", body2: "#5fbfa8", shape: "round", eyes: "dot", mouth: "smile", extra: "strands", face: "bare" },
+  { id: "captain", name: "Captain", sub: "Sporty. Never sits still", hi: "يلا بينا يا بطل! 💪", persona: "sporty", kind: "box", wear: "cap", wear2: "#1d4ed8", body: "#ff9e00", body2: "#c76a00", shape: "pebble", eyes: "pill", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "classic", name: "Classic", sub: "His first look: green, with a visor", hi: "أهلاً! رجعت بشكلي القديم 😄", persona: "cheerful", kind: "box", wear: "none", body: "#3fcf8e", body2: "#1f9d6b", shape: "pebble", eyes: "pill", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "tito", name: "Tito", sub: "A small robot with a bow tie", hi: "تيتو في الخدمة 🎀", persona: "robot", kind: "robot", wear: "bowtie", wear2: "#e63946", body: "#d9dde3", body2: "#8a93a0", shape: "pebble", eyes: "round", mouth: "smile", extra: "strands", face: "plate" },
 ];
 /** A character as Look keys (its name, its line and its blurb stay out: the name is yours to give). */
 const asLook = (c) => ({ body: c.body, body2: c.body2, shape: c.shape, eyes: c.eyes, mouth: c.mouth, extra: c.extra, face: c.face, kind: c.kind, wear: c.wear,
@@ -177,20 +182,37 @@ function inkOn(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? "#0e1311" : "#ffffff";
 }
 
+const RAFIQ_COLOUR = ["#ff5f4e", "#e8452f"]; // peers.RAFIQ_COLOUR: the middle strand of his crest, and its shade
+const BONE = "#fff1df", INK = "#19181b";
+/** His page's two tones (peers.look_colour): his body's, or his crest's when the body under it has no colour of its own (ink, graphite). */
+function pageColours(L) {
+  const n = parseInt(String(L.body || "#000000").slice(1), 16) || 0, c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const plain = (Math.max(...c) - Math.min(...c)) / 255 < 0.12;
+  return L.extra === "strands" && plain && !L.avatar ? RAFIQ_COLOUR : [L.body, L.body2];
+}
+/** A body dark enough that dark eyes would be lost on it: its bare face is lit in bone white (the same rule as rafiq3d.js). */
+function darkBody(hex) {
+  const n = parseInt(String(hex || "#000000").slice(1), 16) || 0;
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.pow(v / 255, 2.2));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.17;
+}
 /** The page's colours from the Look, as custom properties on `node` (everything inside follows them). */
 function paintVars(node, L) {
-  const accent = L.accent || L.body;
-  node.style.setProperty("--c1", L.body);
-  node.style.setProperty("--c2", L.body2);
-  node.style.setProperty("--on", inkOn(L.body));
+  const [c1, c2] = pageColours(L), crest = c1 === RAFIQ_COLOUR[0];
+  const accent = L.accent || c1;
+  node.style.setProperty("--b1", L.body);   // his body, as it is drawn
+  node.style.setProperty("--b2", L.body2);
+  node.style.setProperty("--c1", c1);       // his colour on the page
+  node.style.setProperty("--c2", c2);
+  node.style.setProperty("--on", crest ? INK : inkOn(c1));
   node.style.setProperty("--ac", accent);
-  node.style.setProperty("--ac-ink", inkOn(accent));
+  node.style.setProperty("--ac-ink", crest && !L.accent ? INK : inkOn(accent));
   // the messages' own colours, when the user (or Rafiq, asked) gave them one by its code
   for (const [key, v, ink] of [["mine", "--mine", "--mine-ink"], ["reply", "--reply", "--reply-ink"]]) {
     if (L[key]) { node.style.setProperty(v, L[key]); node.style.setProperty(ink, inkOn(L[key])); }
     else { node.style.removeProperty(v); node.style.removeProperty(ink); }
   }
-  if (node.dataset) node.dataset.reply = L.reply ? "1" : "";
+  if (node.dataset) { node.dataset.reply = L.reply ? "1" : ""; node.dataset.crest = crest && !L.accent ? "1" : ""; node.dataset.top = L.avatar ? "" : L.extra; }
 }
 /** A colour as it is kept (#rrggbb) from what was typed: with or without the #, three digits, any case; "" when it is not one. */
 const hexOf = (v) => { let s = String(v || "").trim().replace(/^#/, ""); if (/^[0-9a-f]{3}$/i.test(s)) s = [...s].map((c) => c + c).join(""); return /^[0-9a-f]{6}$/i.test(s) ? "#" + s.toLowerCase() : ""; };
@@ -267,6 +289,17 @@ const MOVE_ROWS = [["idle", "Idle", "Nothing is happening"], ["listen", "Listeni
   ["hello", "Hello", "You open its page or poke it (played once)"], ["trail", "Trail", "What follows it as it moves"]];
 const moveKey = (L) => (L.avatar && L.moves ? Object.entries(L.moves).map((p) => p.join(":")).join(",") : "");
 const VISOR = "#101214";
+// His crest, flat: three strands in the AFH mark's colours, each from his head to a point. Drawn for a body whose top is
+// at y 40 (the stone) and made smaller over a taller one, so it always stays inside the picture.
+const CREST = [["M66 44 C70 24 60 9 43.5 14.5", 43.5, 14.5, 66, "#ffb11f", "#ff7a3d"], ["M58 44 C61.5 28 47 28.5 33.5 22.5", 33.5, 22.5, 58, "#ff7747", "#ff4a68"],
+  ["M50 44 C49.7 33 38.5 38.5 27 32.5", 27, 32.5, 50, "#ff3d8a", "#e0169a"]];
+function crestSvg(id, top = 40) {
+  const k = Math.min(1, (top + 1) / 41);
+  const defs = CREST.map(([, x, y, rx, a, b], i) => `<linearGradient id="${id}s${i}" gradientUnits="userSpaceOnUse" x1="${rx}" y1="42" x2="${x}" y2="${y}"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join("");
+  const lines = [0, 2, 1].map((i) => `<path class="s${i}" d="${CREST[i][0]}" stroke="url(#${id}s${i})"/>`).join("");
+  const tips = [0, 2, 1].map((i) => `<circle class="t${i}" cx="${CREST[i][1]}" cy="${CREST[i][2]}" r="5.8" fill="${CREST[i][5]}"/>`).join("");
+  return `<g class="x-crest"><g transform="translate(${(60 * (1 - k)).toFixed(2)} ${(top + 4 - 44 * k).toFixed(2)}) scale(${k.toFixed(3)})"><defs>${defs}</defs><g fill="none" stroke-linecap="round" stroke-width="6.6">${lines}</g>${tips}</g></g>`;
+}
 /** A face that is a real picture (who it was asked to look like): only one the engine made. */
 const PICTURE = /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/;
 function avatarSvg(L) {
@@ -277,28 +310,28 @@ function avatarSvg(L) {
     if (own) return `<svg viewBox="0 0 120 120" aria-hidden="true"><g class="whole">${trailSvg(L)}${own}${BADGES}</g></svg>`;
   }
   const clip = "rqc" + (++avSeq);
-  const [x, y, w, h, r] = { round: [14, 20, 92, 90, 45], square: [16, 26, 88, 84, 22] }[L.shape] || [12, 26, 96, 84, 38];
+  const [x, y, w, h, r] = { round: [14, 20, 92, 90, 45], square: [16, 26, 88, 84, 22], stone: [21, 40, 78, 66, 27] }[L.shape] || [12, 26, 96, 84, 38];
   const plate = L.face !== "bare";
-  const fg = plate ? "#ffffff" : VISOR;
+  const fg = plate ? "#ffffff" : darkBody(L.body) ? BONE : VISOR;
+  const low = L.shape === "stone" ? 11 : 0;   // the stone is a shorter body: its face sits lower in the picture
   const eyes = {
-    round: `<circle class="eye" cx="47" cy="64" r="6.2" fill="${fg}"/><circle class="eye" cx="73" cy="64" r="6.2" fill="${fg}"/>`,
+    round: `<circle class="eye" cx="46.5" cy="64" r="6.4" fill="${fg}"/><circle class="eye" cx="73.5" cy="64" r="6.4" fill="${fg}"/>`,
     dot: `<circle class="eye" cx="47" cy="64" r="4.2" fill="${fg}"/><circle class="eye" cx="73" cy="64" r="4.2" fill="${fg}"/>`,
     happy: `<path class="eye" d="M41 67 q6 -8 12 0" stroke="${fg}" stroke-width="3.6" fill="none" stroke-linecap="round"/><path class="eye" d="M67 67 q6 -8 12 0" stroke="${fg}" stroke-width="3.6" fill="none" stroke-linecap="round"/>`,
   }[L.eyes] || `<rect class="eye" x="42.5" y="56" width="9" height="16" rx="4.5" fill="${fg}"/><rect class="eye" x="68.5" y="56" width="9" height="16" rx="4.5" fill="${fg}"/>`;
   const mouth = { open: `<ellipse class="mouth" cx="60" cy="80" rx="4" ry="3.2" fill="${fg}"/>`, none: "" }[L.mouth]
     ?? `<path class="mouth" d="M55 79 q5 3.6 10 0" stroke="${fg}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
   const extra = {
-    antenna: `<g class="x-antenna"><line x1="60" y1="${y + 4}" x2="60" y2="13" stroke-width="4" stroke-linecap="round" style="stroke:var(--c1)"/><circle cx="60" cy="10" r="6" style="fill:var(--c2)"/></g>`,
-    halo: `<ellipse class="x-halo" cx="60" cy="${y - 9}" rx="24" ry="6" fill="none" stroke-width="4" style="stroke:var(--c2)"/>`,
-    none: "",
-  }[L.extra] ?? `<path class="x-tuft" d="M58 ${y + 5} C55 ${y - 7} 61 ${y - 15} 73 ${y - 14}" fill="none" stroke-width="7" stroke-linecap="round" style="stroke:var(--c1)"/>`;
+    halo: `<ellipse class="x-halo" cx="60" cy="${y - 9}" rx="24" ry="6" fill="none" stroke-width="4" style="stroke:var(--b2)"/>`,
+    strands: crestSvg(clip, y),
+  }[L.extra] ?? "";
   const body = `x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"`;
   return `<svg viewBox="0 0 120 120" aria-hidden="true"><defs><clipPath id="${clip}"><rect ${body}/></clipPath></defs>
     <g class="whole">${extra}
-      <g class="body"><rect ${body} style="fill:var(--c2)"/>
-        <circle cx="${x + w * 0.4}" cy="${y + h * 0.36}" r="${w * 0.57}" clip-path="url(#${clip})" style="fill:var(--c1)"/>
-        ${plate ? `<rect x="27" y="47" width="66" height="42" rx="21" fill="${VISOR}"/>` : ""}
-        <g class="eyes">${eyes}</g>${mouth}</g>
+      <g class="body"><rect ${body} style="fill:var(--b2)"/>
+        <circle cx="${x + w * 0.4}" cy="${y + h * 0.36}" r="${w * 0.57}" clip-path="url(#${clip})" style="fill:var(--b1)"/>
+        <g${low ? ` transform="translate(0 ${low})"` : ""}>${plate ? `<rect x="27" y="47" width="66" height="42" rx="21" fill="${VISOR}"/>` : ""}
+        <g class="eyes">${eyes}</g></g><g${low ? ` transform="translate(0 ${plate ? low : 7.5})"` : ""}>${mouth}</g></g>
       ${BADGES}
     </g></svg>`;
 }
@@ -428,6 +461,7 @@ function paintButton(p) {
     if (box.dataset.av !== "3d") { box.dataset.av = "3d"; box.classList.add("has-av", "is-3d"); box.replaceChildren(head.canvas, el("i")); }
     if (miniKey !== shapeKey(L)) { miniKey = shapeKey(L); head.style(L, true); }
     head.state(s);
+    head.strands(Math.min(3, running()));
   } else {
     if (box.dataset.av !== shapeKey(L)) {
       box.dataset.av = shapeKey(L);
@@ -622,7 +656,7 @@ const QUIPS = {
     dizzy: "Whoa. Who spun the room?",
     hi: ["Hey! What are we doing today?", "There you are. I was getting bored.", "Reporting for duty. Mostly."],
     brain: ["Ooh. Big brain time.", "New brain, who dis?", "I can feel the tokens."],
-    max: "Maximum effort. Hold my tuft.",
+    max: "Maximum effort. Hold my crest.",
     look: ["New paint. Who's this handsome guy?", "I look good. Admit it.", "Fashion week called."],
     plug: (n) => `${n}? Fancy.`,
     app: (n) => `${n}! Now we're cooking.`,
@@ -758,6 +792,7 @@ export function openAgent(ctx, opts = {}) {
   const jobs = () => chat?.jobs || [];
   const outJobs = () => jobs().filter((j) => !j.ended && !ENDS.includes(j.state));
   const awayOn = () => (chat?.state === "idle" || !chat?.state) ? outJobs().at(-1) : null;
+  let jobsWas = 0, bodyWas = null;
   const OFFICE = {
     server: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>',
     case: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/></svg>',
@@ -833,7 +868,15 @@ export function openAgent(ctx, opts = {}) {
     if (!pi) return;
     plateEl.className = `du-plate${pi.tone ? " " + pi.tone : ""}`;
     plateEl.title = pi.tip || (pi.go === "menu" ? "Hold it after this step, stop it, or watch its screen" : pi.go === "task" ? "See this task" : pi.go === "screen" ? "Open its screen" : "");
-    plateEl.replaceChildren(el("i", { html: icon(pi.ico) }), el("span", { dir: "auto" }, pi.text), pi.since ? el("time", { "data-since": pi.since }, since(pi.since)) : "");
+    // while he works the sign is the AFH mark itself, working (one mark everywhere: no dots, no bars); it is kept across
+    // his steps so its motion never starts over. Asleep, paused or waiting for you, the plate keeps its plain sign.
+    const mk = pi.act ? plateEl.querySelector("i.mk") || el("i.mk", logoNode({ size: 22, working: moving() })) : null;
+    if (mk && mk.parentNode === plateEl && plateEl.children.length === (pi.since ? 3 : 2)) {
+      plateEl.children[1].textContent = pi.text;
+      if (pi.since) { plateEl.children[2].dataset.since = pi.since; plateEl.children[2].textContent = since(pi.since); }
+      return;
+    }
+    plateEl.replaceChildren(mk || el("i", { html: icon(pi.ico) }), el("span", { dir: "auto" }, pi.text), pi.since ? el("time", { "data-since": pi.since }, since(pi.since)) : "");
     if (moving()) { plateEl.classList.remove("landing"); void plateEl.offsetWidth; plateEl.classList.add("landing"); }
   };
   plateEl.addEventListener("click", () => {
@@ -904,6 +947,9 @@ export function openAgent(ctx, opts = {}) {
     /** Leaning in toward what you write (x, y as for look), or back to himself. */
     watch: (on, x = 0, y = 0) => { if (body3d) body3d.watch(on, x, y); else if (on) R.look(x, y); },
     idle: (move) => { if (lively()) body3d?.idle(move); },
+    /** His crest: a strand runs for each job he follows (up to three); one beat of a strand when its job ends. */
+    strands: (n) => body3d?.strands(n),
+    beat: (i) => { if (moving()) body3d?.beat(i); },
   };
   // his personality shows when nothing is going on: his own little moves, now and then
   const idleLoop = () => {
@@ -1944,7 +1990,12 @@ export function openAgent(ctx, opts = {}) {
 
   // ---- an empty chat: a question, and things to try ----
   const draft = (t) => { ta.value = t; drafts.text = t; typingAt = Date.now(); fit(); ta.focus(); ta.setSelectionRange(t.length, t.length); toBox(); };
+  // his drawn name, always beside AFH's mark (never alone): over an empty chat while he still has his own name, and
+  // small at the foot of his drawer
+  const sign = (cls = "") => el(`span.rq-sig${cls}`, { title: "Rafiq, from AFH", role: "img", "aria-label": "Rafiq, from AFH" }, el("span.rq-word-w", { html: wordSvg() }), el("i"), logoNode({ size: cls ? 26 : 34 }));
+  const ownName = () => /^(rafiq|رفيق)$/i.test(String(name() || "").trim());
   const drawIntro = () => intro.replaceChildren(
+    ...(ownName() ? [sign()] : []),
     el("h2", { style: { "--i": 0 }, dir: "auto" }, "What are we doing today?"),
     el("p", { style: { "--i": 1 }, dir: "auto" }, `Ask, or hand me something to do. I do it on my own computer, ${homeName()}, and tell you how it went.`),
     el("div.rq-ideas", triesList().map(([e, t], i) => el("button.rq-idea", { type: "button", dir: "auto", style: { "--i": i + 2 }, on: { click: () => draft(t) } }, el("i", e), el("span", t.trim())))));
@@ -2668,7 +2719,7 @@ export function openAgent(ctx, opts = {}) {
         el("div.tg-tele-head", el("span.tg-badge", vico("plane")), el("div", el("b", `${name()} on Telegram`),
           el("small", `Write to ${name()} from Telegram, and hear from it there when a routine or a trigger has something for you, with AFH closed.`))),
         el("ol.tg-steps", el("li", "In Telegram, open ", el("button.ac-link.in", { type: "button", on: { click: () => native.openExternal("https://t.me/BotFather") } }, "@BotFather"), " and send /newbot."),
-          el("li", "Give the bot a name, then copy the token it gives you."), el("li", "Paste it here.")),
+          el("li", `Give the bot a name (it signs as “${name()} · AFH”), then copy the token it gives you.`), el("li", "Paste it here.")),
         el("div.rq-line", tok, el("button.ac-go", { type: "button", on: { click: go } }, "Connect")),
         el("p.ac-fine", "The bot is yours alone. Its token stays on the computer the agent lives on."));
     }
@@ -3098,7 +3149,7 @@ export function openAgent(ctx, opts = {}) {
         const [, label, ic] = VIEWS.find(([v]) => v === k);
         return el(`button${view === k ? ".on" : ""}`, { type: "button", dataset: { v: k }, on: { click: () => { toggleDrawer(false); setView(k); } } }, el("i", vico(ic)), el("span", el("b", label), el("small", { dir: "auto" }, hisLine(k))));
       })),
-      el("footer.du-dr-f", el("button", { type: "button", on: { click: () => close() } }, vico("back"), "Back to AFH")));
+      el("footer.du-dr-f", el("button", { type: "button", on: { click: () => close() } }, vico("back"), "Back to AFH"), sign(".sm")));
   };
   // ---- the dock under the box (the chat, his tasks, what he made) and what the top says ----
   const navSig = () => JSON.stringify([view, taskOpen, name(), queue().length, board().working.length, deskOpen, !!shot?.open, chat?.state]);
@@ -3537,6 +3588,10 @@ export function openAgent(ctx, opts = {}) {
     once("name", name(), drawName);
     once("body", shapeKey(l), drawBody);
     R.state(shown);
+    { // a strand of his crest for each session he is out on; the one whose job just ended beats once
+      const nj = Math.min(3, outJobs().length);
+      if (nj !== jobsWas || bodyWas !== body3d) { R.strands(nj); if (nj < jobsWas && entered && bodyWas === body3d) R.beat(nj); jobsWas = nj; bodyWas = body3d; }
+    }
     // out at work on a session: he is busy and looks away at it, like a person at his desk
     if (shown === "awake" && !preview && awayOn()) { R.state("working"); if (!awayLook) { awayLook = true; R.look(-0.85, 0.45); } } else awayLook = false;
     {

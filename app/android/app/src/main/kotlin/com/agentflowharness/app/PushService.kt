@@ -60,7 +60,7 @@ object Push {
         val tap = PendingIntent.getActivity(c, ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         @Suppress("DEPRECATION")
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else Notification.Builder(c).setPriority(Notification.PRIORITY_HIGH)
-        val n = b.setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+        val n = b.setSmallIcon(R.drawable.ic_rafiq).setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setColor(prefs.getInt("color", 0xFFFF5A3C.toInt())).setContentIntent(tap).setAutoCancel(true).setShowWhen(true).build()
         try {
             nm.notify(ID, n)

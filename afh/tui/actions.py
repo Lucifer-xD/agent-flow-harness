@@ -24,6 +24,14 @@ from .dialogs import Confirm, Field, Form, Item, MultiPicker, Picker, Prompt, Qu
 from .panels import all_done
 from .widgets import bar, diff_content
 
+# Rafiq's sign in a terminal: the three points of his crest, in the colours of AFH's mark, before his name (1.86.0).
+# It is the same sign as the small one his notifications carry on a phone.
+CREST = ("#ffb11f", "#ff7747", "#ff3d8a")
+
+
+def rafiq_sign(text: str) -> Content:
+    return Content.assemble(*((("●", c)) for c in CREST), " ", text)
+
 SIGN_INS = [
     {"method": "antigravity-app", "provider": "antigravity-app", "name": "Antigravity app", "custom": True,
      "sub": "Your Google AI plan through Google's own Antigravity on this computer; you sign in in Antigravity's window"},
@@ -1440,7 +1448,7 @@ class Actions:
                 items.append(Item("  " + S.one_line(m.get("name"), 62), ("made", m), f"{what} · {S.ago(m.get('at'))}", group="Made"))
             line = (f"{things(len(queue))} wait{'s' if len(queue) == 1 else ''} for you" + (f", and {name} is on {len(working)} more." if working else ".")) if queue else \
                 (f"{name} is on {things(len(working))}. Nothing needs you." if working else f"Nothing needs you. {name} is free.")
-            picked = await self.push_screen_wait(Picker(f"{name}'s tasks", items, search=False, sub=line, hint="Enter answer or open   Esc close", width=96))
+            picked = await self.push_screen_wait(Picker(rafiq_sign(f"{name}'s tasks"), items, search=False, sub=line, hint="Enter answer or open   Esc close", width=96))
             if not picked:
                 return
             await self.task_open(chat, name, *picked)
@@ -1480,7 +1488,7 @@ class Actions:
                 items.append(Item("○ " + S.one_line(p, 70), ("plan", None), "from last night's review", group="Planned for today"))
             sub = f"Of its last {took['spoke']} messages of its own you answered {took.get('answered', 0)}." if took.get("spoke") else \
                 f"What is safe and can be undone {name} does first and brings back done. Tell it in the chat what to watch."
-            picked = await self.push_screen_wait(Picker(f"{name} on his own", items, search=False, sub=sub, hint="Enter change   Esc close", width=96))
+            picked = await self.push_screen_wait(Picker(rafiq_sign(f"{name} on his own"), items, search=False, sub=sub, hint="Enter change   Esc close", width=96))
             if not picked:
                 return
             what, x = picked

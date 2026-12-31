@@ -1,0 +1,6 @@
+<!-- Rafiq's small sign for what he says in a notification: the three points of his crest over his head, in one colour
+     (the same drawing as the app's RafiqGlyph). The eyes are cut out both by winding and by the even-odd rule. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M5.6,5.4 m-2.1,0 a2.1,2.1 0,1 1,4.2 0 a2.1,2.1 0,1 1,-4.2 0 M12,3.3 m-2.1,0 a2.1,2.1 0,1 1,4.2 0 a2.1,2.1 0,1 1,-4.2 0 M18.4,5.4 m-2.1,0 a2.1,2.1 0,1 1,4.2 0 a2.1,2.1 0,1 1,-4.2 0" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M8.5,9.5 h7 a5.5,5.5 0,0 1,5.5 5.5 v2.5 a5.5,5.5 0,0 1,-5.5 5.5 h-7 a5.5,5.5 0,0 1,-5.5 -5.5 v-2.5 a5.5,5.5 0,0 1,5.5 -5.5 Z M10.5,16.2 a1.9,1.9 0,1 0,-3.8 0 a1.9,1.9 0,1 0,3.8 0 Z M17.3,16.2 a1.9,1.9 0,1 0,-3.8 0 a1.9,1.9 0,1 0,3.8 0 Z" />
+</vector>

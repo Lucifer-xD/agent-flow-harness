@@ -1,7 +1,11 @@
 // Rafiq in real 3D: one solid glossy character drawn by a ray-marched shader (no library, no model file).
-// It turns its head, squashes, hops, blinks, and shows what it feels on its visor and with its whole body. Its body (a box,
+// It turns its head, squashes, hops, blinks, and shows what it feels with its face and its whole body. Its body (a box,
 // a ball, a ghost, a robot…), shape, eyes, mouth, what it has on top and what it wears come from the Look. It draws only
-// while something moves: an idle Rafiq costs nothing. Each body is its own small program, built in the background the
+// while something moves: an idle Rafiq costs nothing.
+// Since 1.86 his own look is an ink stone with an open face, bone-white eyes and a crest: three strands in the colours of
+// AFH's mark, each ending in a point. The crest is how he shows what he is doing: still when awake, pulsing while he
+// thinks, lit along its length while he works, raised when he waits for you, down when he sleeps; one strand beats when
+// a job of his ends. No dots and no scan line anywhere: on a look that keeps the visor, AFH's own mark works across it. Each body is its own small program, built in the background the
 // first time it shows: one program holding every body took the graphics driver 7 to 14 seconds to build on Windows.
 
 const VERT = `attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -21,6 +25,15 @@ uniform vec4 uKind;   // -, -, legs, how high it floats. KIND (its body) and WEA
 uniform vec3 uC3;     // the colour of what it wears
 uniform float uZoom;
 uniform mat3 uRot;    // how its head is turned, worked out once a frame
+uniform vec4 uPl;     // its plume: how far it swings sideways, how far it is stretched, -, -
+uniform vec3 uPa;     // the point at the tip of each strand: how much bigger it is right now
+uniform vec3 uPr;     // the point at the root of each strand, the same
+uniform vec3 uPt;     // where the light that runs along each strand is (0 its root, 1 its tip; below 0: none)
+uniform vec3 uEye;    // the colour its eyes are lit in
+uniform vec4 uMat;    // its finish: how strong the highlight is, how tight, the light behind it, how much of the room it mirrors
+uniform float uLit;     // 1: with no visor, its eyes are lit in their own colour (a dark body)
+uniform sampler2D uMk;   // the AFH mark, drawn fresh each frame while it thinks or works
+uniform float uMkOn;     // how much of its visor the mark has taken
 const float FLOOR = -0.84;
 float sdEll(vec3 p, vec3 r){ float k0 = length(p / r), k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / max(k1, 1e-4); }
 
@@ -182,7 +195,7 @@ float body(vec3 q){
     vec3 h = q - vec3(0.0, top + 0.15, 0.0);
     d = min(d, length(vec2(length(h.xz) - 0.34, h.y)) - 0.048);
   }
-#elif TOP >= 4
+#elif TOP >= 4 && TOP < 8
   d = smin(d, ears(q, top), TOP == 7 ? 0.03 : 0.06);
 #endif
 #if KIND == 4
@@ -200,6 +213,50 @@ float body(vec3 q){
   float a = min(length(q - vec3(-ax, up, 0.10)) - 0.13, length(q - vec3(ax, up, 0.10)) - 0.13);
   return smin(d, a, 0.09);
 }
+#if TOP == 8
+// its plume: three strands of the AFH mark planted in its head, each from a point to a point. They lean the way Arabic is read.
+vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+// each strand has its own gesture, like the three in the mark: a tall arch, a soft S, a short flick
+void plCtl(float i, out vec3 a, out vec3 b, out vec3 c, out vec3 d){
+  float top = topOf(), k = 1.0 - 0.2 * i;
+  if (i < 0.5)      { a = vec3( 0.105, top - 0.035, -0.02); b = vec3( 0.175, top + 0.300, -0.02); c = vec3( 0.000, top + 0.585, -0.02); d = vec3(-0.330, top + 0.470, -0.02); }
+  else if (i < 1.5) { a = vec3(-0.045, top - 0.035,  0.05); b = vec3( 0.030, top + 0.215,  0.05); c = vec3(-0.250, top + 0.200,  0.05); d = vec3(-0.520, top + 0.305,  0.05); }
+  else              { a = vec3(-0.195, top - 0.040,  0.00); b = vec3(-0.200, top + 0.115,  0.00); c = vec3(-0.420, top + 0.000,  0.00); d = vec3(-0.650, top + 0.105,  0.00); }
+  b.x += uPl.x * 0.12 * k; c.x += uPl.x * 0.55 * k; d.x += uPl.x * k;
+  b.y += uPl.y * 0.10 * k; c.y += uPl.y * 0.55 * k; d.y += uPl.y * k;
+}
+// how far q is from strand i, and how far along it (0 its root, 1 its tip) the nearest place is
+float plOne(vec3 q, float i, out float along){
+  vec3 a, b, c, d; plCtl(i, a, b, c, d);
+  float dist = 1e3; vec3 p0 = a; along = 0.0;
+  for (int k = 1; k <= 7; k++) {
+    float t = float(k) / 7.0, u = 1.0 - t;
+    vec3 p1 = u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
+    vec3 pa = q - p0, ba = p1 - p0; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    float dk = length(pa - ba * h) - 0.050;
+    if (dk < dist) { dist = dk; along = (float(k) - 1.0 + h) / 7.0; }
+    p0 = p1;
+  }
+  float tip = length(q - d) - 0.088 * (1.0 + 0.30 * (i < 0.5 ? uPa.x : i < 1.5 ? uPa.y : uPa.z));
+  if (tip < dist) { dist = tip; along = 1.0; }
+  float root = length(q - a) - 0.068 * (1.0 + 0.25 * (i < 0.5 ? uPr.x : i < 1.5 ? uPr.y : uPr.z));
+  if (root < dist) { dist = root; along = 0.0; }
+  return dist;
+}
+float plume(vec3 q, out float id, out float along){
+  id = 0.0; along = 0.0;
+  if (q.y < topOf() - 0.13) return 1e3;
+  float d = 1e3;
+  for (int i = 0; i < 3; i++) { float al; float di = plOne(q, float(i), al); if (di < d) { d = di; id = float(i); along = al; } }
+  return d;
+}
+// the mark's own colours: each strand runs from the colour of its first point to the colour of its last
+vec3 plCol(float id, float along){
+  vec3 a = id < 0.5 ? vec3(1.0, 0.694, 0.122) : id < 1.5 ? vec3(1.0, 0.467, 0.278) : vec3(1.0, 0.239, 0.541);
+  vec3 b = id < 0.5 ? vec3(1.0, 0.478, 0.239) : id < 1.5 ? vec3(1.0, 0.290, 0.408) : vec3(0.878, 0.086, 0.604);
+  return lin(mix(a, b, along));
+}
+#endif
 float visor(vec3 q){ vec2 v = abs(q.xy - vec2(0.0, 0.05 + lift())) - vec2(0.30, 0.06); return length(max(v, 0.0)) + min(max(v.x, v.y), 0.0) - 0.215; }
 float map(vec3 p){
   vec3 q = toHead(p);
@@ -208,6 +265,9 @@ float map(vec3 p){
   if (uOpt.w > 0.5 && q.z > 0.2) d += 0.022 * smoothstep(0.03, -0.03, visor(q));
 #if WEAR != 0
   d = min(d, acc(q));
+#endif
+#if TOP == 8
+  { float pi, pa; d = min(d, plume(q, pi, pa)); }
 #endif
   return d * 0.82;
 }
@@ -232,18 +292,18 @@ float marchLite(vec3 ro, vec3 rd){
   }
   return -1.0;
 }
-float march(vec3 ro, vec3 rd, out float near){
-  near = 1e3;
+float march(vec3 ro, vec3 rd, out float near, out vec3 np){
+  near = 1e3; np = ro;
   // nothing of it is outside this ball, so most rays stop here
   vec3 oc = ro - vec3(0.0, 0.1 + uHead.w + uKind.w, 0.0);
-  float b = dot(oc, rd), c = dot(oc, oc) - 2.1;
+  float b = dot(oc, rd), c = dot(oc, oc) - (TOP == 8 ? 2.9 : 2.1);
   float h = b * b - c;
   if (h < 0.0) return -1.0;
   h = sqrt(h);
   float t = max(0.0, -b - h), end = -b + h;
   for (int i = 0; i < 56; i++) {
     float d = map(ro + rd * t);
-    near = min(near, d);
+    if (d < near) { near = d; np = ro + rd * t; }
     if (d < 0.0012) return t;
     t += d;
     if (t > end) break;
@@ -310,11 +370,24 @@ float face(vec2 e){
 vec3 shade(vec3 p, vec3 rd){
   vec3 n = normalAt(p);
   vec3 q = toHead(p);
+#if KIND == 0
+  if (uLit > 0.5) {
+    vec3 nl = uRot * n; vec2 bq = q.xy - vec2(0.0, lift());
+    float onBody = step(abs(bq.x), uShape.x + uShape.w) * step(abs(bq.y), uShape.y + uShape.w);
+    nl.xy += 0.8 * bq * smoothstep(0.7, 1.0, abs(nl.z)) * onBody;
+    n = normalize(nl) * uRot;
+  }
+#endif
   float v = visor(q);
   bool front = q.z > 0.2;
   float da = acc(q), dc = cap(q);
   bool worn = da < 0.006, capped = !worn && dc < 0.006;
   bool glass = uOpt.w > 0.5 && front && v < 0.0 && !worn && !capped;
+  float pid = 0.0, pal = 0.0; bool onPl = false;
+#if TOP == 8
+  onPl = !worn && plume(q, pid, pal) < 0.012;
+  if (onPl) glass = false;
+#endif
   vec3 L = normalize(vec3(0.45, 0.8, 0.62));
   float dif = clamp(dot(n, L), 0.0, 1.0);
   vec3 h = normalize(L - rd);
@@ -330,7 +403,11 @@ vec3 shade(vec3 p, vec3 rd){
     col = vec3(0.004, 0.005, 0.007) + 0.03 * sky + 0.22 * window + pow(ndh, 90.0) * 1.1 + fre * 0.3 * uC1;
     // working: a band of light sweeps the visor
     col += uMore.x * 0.10 * uC1 * smoothstep(0.16, 0.0, abs(e.x - (fract(uT * 0.55) * 1.6 - 0.8)));
-    col += face(e) * mix(vec3(1.0), uC1, 0.3) * 1.5;
+    col += face(e) * uEye * 1.5 * (1.0 - uMkOn);
+    if (uMkOn > 0.004) {                                                      // the mark, across the visor
+      vec2 mu = vec2(e.x / 0.80 + 0.5, 0.5 - e.y / 0.4667);
+      if (mu.x > 0.0 && mu.x < 1.0 && mu.y > 0.0 && mu.y < 1.0) { vec4 tx = texture2D(uMk, mu); col += pow(tx.rgb, vec3(2.2)) * tx.a * uMkOn * 2.0; }
+    }
     float warm = max(mood(1.0), mood(4.0));
     if (warm > 0.0) {
       float ch = smoothstep(0.075, 0.0, length((vec2(abs(e.x), e.y) - vec2(0.3, -0.08)) * vec2(1.0, 1.6)));
@@ -350,7 +427,7 @@ vec3 shade(vec3 p, vec3 rd){
     float glow = 0.0, shine = 0.9;
     if (uOpt.z > 1.5 && uOpt.z < 2.5 && crown > 0.06) { alb = mix(uC1, vec3(1.0, 0.93, 0.62), 0.75); glow = 0.3; }   // the halo is its own light
     if (uOpt.z > 0.5 && uOpt.z < 1.5 && crown > 0.17) alb = uC2;                                                       // the ball on the antenna
-    if (uOpt.z > 6.5 && crown > -0.02) alb = mix(vec3(0.96, 0.92, 0.84), uC2, 0.15);                                 // horns
+    if (uOpt.z > 6.5 && uOpt.z < 7.5 && crown > -0.02) alb = mix(vec3(0.96, 0.92, 0.84), uC2, 0.15);                                 // horns
     if (uOpt.z > 3.5 && uOpt.z < 5.5 && crown > 0.02 && q.z > 0.0) alb = mix(alb, vec3(1.0, 0.7, 0.76), 0.45 * smoothstep(0.0, 0.08, q.z));   // pink inside the ears
 #if KIND == 5
     if (capped) {                                                                // a red cap with white spots
@@ -374,14 +451,34 @@ vec3 shade(vec3 p, vec3 rd){
       else alb = length(g - vec3(0.0, 0.0, 0.03)) < 0.05 ? vec3(1.0, 0.8, 0.2) : uC3;                // petals, a yellow middle
     }
 #endif
+    float gp = uMat.y, room = uMat.w;
+    vec3 rim = uC1;
+    if (onPl) {
+#if TOP == 8
+      alb = plCol(pid, pal); rim = alb;
+      float lt = pid < 0.5 ? uPt.x : pid < 1.5 ? uPt.y : uPt.z;
+      glow = 0.20 + 0.85 * smoothstep(0.24, 0.0, abs(pal - lt)) * step(0.0, lt);
+      shine = 1.1; gp = 60.0; room = 1.0;
+#endif
+    } else shine *= uMat.x;
     col = alb * (0.26 + 0.9 * dif) * ao + alb * glow;
     col += alb * 0.22 * clamp(-n.y, 0.0, 1.0);                                  // its own colour, back off the floor
-    col += pow(ndh, 70.0) * shine + 0.09 * window + 0.05 * sky;
-    col += pow(clamp(dot(n, normalize(vec3(-0.75, 0.3, -0.55))), 0.0, 1.0), 2.0) * 0.5 * mix(uC1, vec3(1.0), 0.65);   // a light behind it
-    col += fre * 0.30 * mix(uC1, vec3(1.0), 0.6);
-    if (worn || capped) {}
-    else if (uOpt.w > 0.5) col *= 1.0 - 0.5 * smoothstep(0.035, 0.0, abs(v)) * step(0.2, q.z);   // the seam around the visor
-    else if (front) col = mix(col, vec3(0.012, 0.014, 0.018), clamp(face(e), 0.0, 1.0) * 0.94);   // no visor: its face is drawn on its colour
+    // on a bare dark face a sharp window reads as a screen, so there it is a soft sheen
+    float win = uLit > 0.5 && !onPl ? 0.62 * exp(-dot(r.xy - vec2(0.35, 0.52), r.xy - vec2(0.35, 0.52)) * 7.5) : window;
+    col += pow(ndh, gp) * shine + (0.09 * win + 0.05 * sky) * room;
+    col += pow(clamp(dot(n, normalize(vec3(-0.75, 0.3, -0.55))), 0.0, 1.0), 2.0) * (onPl ? 0.5 : uMat.z) * mix(rim, vec3(1.0), 0.65);   // a light behind it
+    col += fre * 0.30 * mix(rim, vec3(1.0), 0.6);
+    if (worn || capped || onPl) {}
+    else if (uOpt.w > 0.5) {                                                   // the seam around the visor: a shade on a light body, a hairline of light on a dark one
+      float sm = smoothstep(0.035, 0.0, abs(v)) * step(0.2, q.z);
+      if (dot(uC1, vec3(0.3, 0.6, 0.1)) < 0.06) col += sm * vec3(0.075, 0.072, 0.07) * (0.55 + 0.45 * n.y); else col *= 1.0 - 0.5 * sm;
+    }
+    else if (front) { float fl = clamp(face(e), 0.0, 1.0); col = uLit > 0.5 ? mix(col, uEye * mix(1.15, 0.5, uFx.y), smoothstep(0.3, 0.9, fl / (1.0 - uFx.y * 0.85))) : mix(col, vec3(0.012, 0.014, 0.018), fl * 0.94);
+      float warm = max(mood(1.0), mood(4.0));                                  // warm cheeks, and a tear, on a face with no visor
+      if (warm > 0.0) col = mix(col, vec3(1.0, 0.22, 0.34) * 0.8, 0.6 * warm * smoothstep(0.075, 0.0, length((vec2(abs(e.x), e.y) - vec2(0.335, -0.075)) * vec2(1.0, 1.6))));
+      float tear = mood(3.0);
+      if (tear > 0.0) col = mix(col, vec3(0.45, 0.75, 1.0), tear * smoothstep(0.024, 0.0, length((e - vec2(-0.205, -0.10 - fract(uT * 0.45) * 0.14)) * vec2(1.4, 1.0))));
+    }   // no visor: its face is drawn on its colour
     col += uMore.z * uC1 * 0.35;
   }
   return col * mix(1.0, 0.42, uFx.y);
@@ -390,10 +487,16 @@ void main(){
   vec2 uv = (gl_FragCoord.xy * 2.0 - uRes) / min(uRes.x, uRes.y);
   vec3 ro = vec3(0.0, 0.22, 4.1);
   vec3 ta = vec3(0.0, mix(0.02, -0.16, uMore.y), 0.0);
+#if TOP == 8
+  ro.y += 0.12; ta.y += 0.12;                                                  // room for the plume
+#if KIND == 5
+  ro.y += 0.15; ta.y += 0.15;                                                  // and more over the mushroom's cap
+#endif
+#endif
   vec3 f = normalize(ta - ro), rt = normalize(cross(f, vec3(0.0, 1.0, 0.0))), up = cross(rt, f);
   vec3 rd = normalize(f * 3.0 * uZoom + uv.x * rt + uv.y * up);
-  float near;
-  float t = march(ro, rd, near);
+  float near; vec3 np;
+  float t = march(ro, rd, near, np);
   vec4 outc = vec4(0.0);
   float px = 2.6 / min(uRes.x, uRes.y);
   if (t > 0.0) {
@@ -419,17 +522,25 @@ void main(){
       }
       outc = vec4(col, clamp(alpha, 0.0, 1.0)) * fade;
     }
-    if (edge > 0.0) { vec3 ec = mix(uC2, uC1, 0.5) * 0.8; outc = mix(outc, vec4(ec, 1.0), edge * 0.85); }
+    if (edge > 0.0) {
+      vec3 ec = mix(uC2, uC1, 0.5) * 0.8;
+#if TOP == 8
+      { float ei, ea; if (plume(toHead(np), ei, ea) < near / 0.82 + 0.02) ec = plCol(ei, ea) * 0.95; }
+#endif
+      outc = mix(outc, vec4(ec, 1.0), edge * 0.85);
+    }
   }
   gl_FragColor = vec4(pow(outc.rgb / (1.0 + 0.18 * outc.rgb), vec3(0.4545)), outc.a);
 }`;
 
-const hex = (h) => { const n = parseInt(String(h || "#3fcf8e").slice(1), 16) || 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255].map((v) => Math.pow(v, 2.2)); };
+const CREST_ZOOM = 0.84, CREST_ZOOM_TALL = 0.74;
+const hex = (h) => { const n = parseInt(String(h || "#34312f").slice(1), 16) || 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255].map((v) => Math.pow(v, 2.2)); };
 const SHAPES = { pebble: [0.34, 0.24, 0.22, 0.42], round: [0.14, 0.12, 0.10, 0.60], square: [0.50, 0.42, 0.30, 0.22],
-  tall: [0.26, 0.40, 0.20, 0.36], wide: [0.52, 0.18, 0.24, 0.40] };
+  tall: [0.26, 0.40, 0.20, 0.36], wide: [0.52, 0.18, 0.24, 0.40],
+  seed: [0.29, 0.33, 0.23, 0.38], stone: [0.27, 0.19, 0.19, 0.49] };
 const KINDS = ["box", "ball", "ghost", "egg", "robot", "mushroom", "cloud", "pear"];
 const WEARS = ["none", "glasses", "shades", "cap", "headphones", "bowtie", "crown", "partyhat", "flower"];
-const EYES = ["pill", "round", "dot", "happy"], MOUTHS = ["smile", "open", "none"], TOPS = ["tuft", "antenna", "halo", "none", "cat", "bunny", "bear", "horns"];
+const EYES = ["pill", "round", "dot", "happy"], MOUTHS = ["smile", "open", "none"], TOPS = ["tuft", "antenna", "halo", "none", "cat", "bunny", "bear", "horns", "strands"];
 /** What he feels when he reacts: the emoji he puts on your message → his face. */
 export const MOODS = { love: 1, surprise: 2, sad: 3, laugh: 4, wink: 5 };
 export const MOOD_OF = { "❤️": "love", "😍": "love", "🥰": "love", "😘": "love", "💖": "love", "😮": "surprise", "😲": "surprise", "🤯": "surprise", "😱": "surprise",
@@ -446,7 +557,7 @@ const at = (list, v) => Math.max(0, list.indexOf(v));
 export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) {
   let gl = null, vs = null, prog = null, U = {};
   const progs = new Map();
-  const NAMES = ["uRes", "uT", "uC1", "uC2", "uHead", "uFace", "uFx", "uMore", "uShape", "uOpt", "uZoom", "uRot", "uMood", "uKind", "uC3"];
+  const NAMES = ["uRes", "uT", "uC1", "uC2", "uHead", "uFace", "uFx", "uMore", "uShape", "uOpt", "uZoom", "uRot", "uMood", "uKind", "uC3", "uPl", "uPa", "uPr", "uPt", "uEye", "uMat", "uMk", "uMkOn", "uLit"];
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   // one small program per body and thing it wears, built the first time it is needed. The graphics card builds it in
   // the background (KHR_parallel_shader_compile): the page never waits; he keeps his old body until the new one is ready.
@@ -505,10 +616,19 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
   // every value is a spring: set a target and it gets there with a little life
   const S = {};
   for (const [n, k, d] of [["yaw", 120, 16], ["pitch", 120, 16], ["roll", 90, 12], ["hop", 260, 13], ["eyeX", 220, 22], ["eyeY", 220, 22], ["blink", 900, 50],
-    ["happy", 160, 20], ["dots", 140, 22], ["sleep", 40, 12], ["talk", 500, 32], ["squash", 320, 11], ["scan", 100, 20], ["flash", 60, 14], ["spin", 46, 9.5], ["mood", 150, 17], ["arms", 180, 12], ["float", 30, 6], ["lean", 90, 15]]) S[n] = { v: 0, vel: 0, to: 0, k, d };
+    ["happy", 160, 20], ["dots", 140, 22], ["sleep", 40, 12], ["talk", 500, 32], ["squash", 320, 11], ["scan", 100, 20], ["flash", 60, 14], ["spin", 46, 9.5], ["mood", 150, 17], ["arms", 180, 12], ["float", 30, 6], ["lean", 90, 15], ["plX", 30, 4.6], ["plY", 64, 7], ["mk", 90, 17]]) S[n] = { v: 0, vel: 0, to: 0, k, d };
   let moodId = 0, moodTimer = 0;
-  let c1 = hex("#3fcf8e"), c2 = hex("#1f9d6b"), c3 = hex("#ff4d5e"), shape = SHAPES.pebble, opt = [0, 0, 0, 1], kindv = [0, 0, 0, 0];
+  let c1 = hex("#34312f"), c2 = hex("#161514"), c3 = hex("#ff4d5e"), shape = SHAPES.pebble, opt = [0, 0, 0, 1], kindv = [0, 0, 0, 0];
   let bounce = 1;   // how much of a jumper it is (its personality)
+  let droop = 0;   // his crest hangs while he is sad
+  let eye = null, mat = [1, 70, 0.5, 1], sign = "";   // the eyes' own colour, the finish, and "mark": the AFH mark is its thinking and working face
+  const beats = [0, 0, 0]; let aliveSet = [false, false, false];   // a strand's one beat (when it began), and which strands run all the time
+  const pulse = { a: [0, 0, 0], r: [0, 0, 0], t: [-1, -1, -1] };
+  const mark = markPainter();
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   let state = "awake", raf = 0, last = 0, look = [0, 0], talking = false, alive = true, lost = false;
   const t0 = performance.now();
 
@@ -547,7 +667,14 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
     gl.uniform3fv(U.uC3, c3);
     gl.uniform4fv(U.uShape, shape); gl.uniform4fv(U.uOpt, opt);
     gl.uniform4f(U.uMood, moodId, clamp01(S.mood.v), 0, 0);
-    gl.uniform1f(U.uZoom, zoom);
+    gl.uniform1f(U.uZoom, zoom * (opt[2] === 8 ? (kindv[0] === 5 ? CREST_ZOOM_TALL : CREST_ZOOM) : 1));   // with his crest he stands a little further back, so it stays in the picture
+    gl.uniform4f(U.uPl, S.plX.v, S.plY.v, 0, 0);
+    gl.uniform3fv(U.uPa, pulse.a); gl.uniform3fv(U.uPr, pulse.r); gl.uniform3fv(U.uPt, pulse.t);
+    gl.uniform3fv(U.uEye, eye || c1.map((v) => 0.7 + 0.3 * v));
+    gl.uniform4fv(U.uMat, mat); gl.uniform1f(U.uLit, eye && opt[3] < 0.5 ? 1 : 0);
+    const mk = clamp01(S.mk.v);
+    if (mk > 0.004) { gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mark.draw(time / 1000)); }
+    gl.uniform1i(U.uMk, 0); gl.uniform1f(U.uMkOn, mk);
     gl.uniformMatrix3fv(U.uRot, false, turn());
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
@@ -559,6 +686,19 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
     if (state === "working") { S.squash.to = 0.03 * Math.sin(time / 380); S.eyeX.to = 0.55 * Math.sin(time / 520); }
     if (talking) S.talk.to = 0.55 + 0.45 * Math.sin(time / 70) * Math.sin(time / 190);
     let moving = busy() && !document.hidden;
+    // the plume follows his head a beat late, like anything light on top of something that moves
+    S.plX.vel += (S.roll.vel * 0.55 - S.yaw.vel * 0.30 - S.spin.vel * 0.06) * dt * 9;
+    S.plY.vel += (-S.hop.vel * 0.10 + S.squash.vel * 0.35) * dt * 9;
+    // each strand's beat is one turn of the mark's own motion: its first point swells, light runs along it, its last point swells
+    const all = state === "thinking" || state === "working";
+    for (let i = 0; i < 3; i++) {
+      let ph = -1;
+      if (all || aliveSet[i]) ph = (((time / 1000 + [2.1, 1.05, 0][i]) % 3.2) + 3.2) % 3.2 / 3.2;
+      else if (beats[i]) { ph = (time - beats[i]) / 3200; if (ph >= 0.72) { beats[i] = 0; ph = -1; } }
+      const k = ph < 0 ? null : markAt(ph);
+      pulse.r[i] = k ? (k.sl - 1) / 0.25 : 0; pulse.a[i] = k ? Math.max(0, (k.sr - 1) / 0.3) : 0; pulse.t[i] = k && ph < 0.5 ? k.to : -1;
+      if (ph >= 0 && !document.hidden) moving = true;
+    }
     for (const s of Object.values(S)) {
       s.vel += ((s.to - s.v) * s.k - s.vel * s.d) * dt; s.v += s.vel * dt;
       if (Math.abs(s.to - s.v) > 0.0006 || Math.abs(s.vel) > 0.004) moving = true;
@@ -569,16 +709,22 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
   const wake = () => { if (!raf && alive) { last = performance.now(); raf = requestAnimationFrame(tick); } };
   const pose = () => {
     const awake = state === "awake";
-    S.dots.to = state === "thinking" ? 1 : 0;
-    S.scan.to = state === "working" ? 1 : 0;
+    const ownSign = sign === "mark" || sign === "crest";   // crest: his strands alone say he thinks or works
+    S.dots.to = state === "thinking" && !ownSign ? 1 : 0;
+    S.scan.to = state === "working" && !ownSign ? 1 : 0;
+    S.mk.to = sign === "mark" && (state === "thinking" || state === "working") ? 1 : 0;
     S.sleep.to = state === "asleep" ? 1 : 0;
     S.blink.to = state === "asleep" ? 1 : state === "working" ? 0.3 : 0;
     S.roll.to = state === "waiting" ? 0.2 : state === "thinking" ? -0.07 : 0;
-    S.yaw.to = awake ? look[0] * 0.55 : state === "working" ? -0.12 : 0;
+    S.yaw.to = awake ? look[0] * 0.55 : state === "working" ? -0.42 : 0; // at work: turned to it, like a person at a desk
     S.pitch.to = state === "asleep" ? 0.2 : state === "thinking" ? -0.16 : state === "working" ? 0.12 : awake ? look[1] * 0.3 : 0;
-    S.eyeX.to = awake ? look[0] : 0;
+    S.eyeX.to = awake ? look[0] : state === "working" ? -0.75 : 0;
     S.eyeY.to = awake ? -look[1] : state === "working" ? -0.6 : 0;
     if (state !== "working") S.squash.to = 0;
+    // his crest: up when he waits for you (as a hoopoe raises its own when alert), down when he sleeps or is sad
+    S.plY.to = (state === "asleep" ? -0.15 : state === "waiting" ? 0.07 : 0) - droop * 0.13;
+    S.plX.to = (state === "asleep" ? -0.06 : state === "waiting" ? 0.2 : 0) - droop * 0.05;
+    if (ownSign && state === "thinking") { S.eyeX.to = -0.45; S.eyeY.to = 0.9; }
     wake();
   };
   const style = (L) => {
@@ -590,6 +736,14 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
     const k = at(KINDS, L.kind);
     kindv = [k, at(WEARS, L.wear), k === 4 ? 0.14 : 0, k === 2 || k === 6 ? 0.13 : 0];
     bounce = L.bounce ?? 1;
+    // a face with no visor on a dark body: its eyes are lit in bone white (dark eyes would be lost on it), and its body
+    // is a soft stone rather than a glossy toy. Nothing new is kept in the Look for this: it follows from the colours.
+    const dark = opt[3] < 0.5 && 0.2126 * c1[0] + 0.7152 * c1[1] + 0.0722 * c1[2] < 0.17;
+    eye = L.eye ? hex(L.eye) : dark ? hex("#fff1df") : null;
+    mat = L.mat || (dark ? [0.55, 38, 0.9, 0.7] : [1, 70, 0.5, 1]);
+    // no dots and no scan line on him any more (1.86): on a visor the AFH mark itself works while he thinks or works; with
+    // no visor his eyes stay, look up, and his crest (when he wears it) says it
+    sign = L.sign || (opt[3] < 0.5 ? "crest" : "mark");
   };
   const onLost = (e) => { e.preventDefault(); lost = true; };
   const onBack = () => { lost = false; };   // the page is redrawn by whoever owns it; nothing is kept on the card
@@ -625,6 +779,8 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
       const name = MOODS[what] || ["hype", "agree", "bow", "think"].includes(what) ? what : MOOD_OF[what];
       const p = strength * bounce;
       const arms = (v, hold) => { S.arms.to = v; setTimeout(() => { S.arms.to = 0; wake(); }, hold); };
+      if (name === "surprise") { S.plY.vel += 2.6 * strength; S.plX.vel += 3.4 * strength; }
+      if (name === "sad" && strength >= 1) { droop = 1; pose(); setTimeout(() => { droop = 0; pose(); }, ms); }
       if (name === "think") { S.roll.to = -0.16; S.eyeY.to = -0.7; S.roll.vel = -1.4 * strength; wake(); setTimeout(() => { S.roll.to = 0; pose(); }, ms); return; }
       if (name === "agree") { api.nod(1.1 * strength); setTimeout(() => api.nod(0.9 * strength), 260); api.hop(0.3 * p); arms(0.5 * strength, 500); wake(); return; }
       if (name === "bow") { S.lean.to = 0.5 * strength; arms(0.4, 900); wake(); setTimeout(() => { S.lean.to = 0; wake(); }, 900); }
@@ -655,7 +811,7 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
       else if (move === "squish") { S.squash.vel = 3.4; at(300, () => { S.squash.vel = -2.6; }); }
       else if (move === "stretch") { S.squash.to = -0.08; S.arms.to = 1; S.blink.to = 1; at(900, () => { S.squash.to = 0; S.arms.to = 0; S.blink.to = 0; }); }
       else if (move === "doze") { S.blink.to = 0.8; S.lean.to = 0.18; at(1600, () => { S.blink.to = 0; S.lean.to = 0; api.poke(); }); }
-      else if (move === "scan") { S.scan.to = 1; S.eyeX.to = -1; at(500, () => { S.eyeX.to = 1; }); at(1000, () => { S.scan.to = 0; pose(); }); }
+      else if (move === "scan") { S.eyeX.to = -1; at(500, () => { S.eyeX.to = 1; }); at(1000, () => pose()); }
       else if (move === "proud") { S.pitch.to = -0.25; S.roll.to = 0.08; at(1200, () => pose()); }
       else if (move === "groove") [0, 220, 440, 660, 880].forEach((t, i) => at(t, () => { S.roll.vel = i % 2 ? -1.4 : 1.4; S.squash.vel = 1.6; }));
       else if (move === "wave") { S.arms.to = 1; at(700, () => { S.arms.to = 0; }); }
@@ -668,6 +824,10 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
       else pose();
       wake();
     },
+    /** One beat of a strand (0 the tallest): something of its job just happened. */
+    beat: (i = 0) => { beats[Math.max(0, Math.min(2, i))] = performance.now(); wake(); },
+    /** Which strands run all the time: a count (the first n), or one yes/no each. A strand is a job he follows. */
+    strands: (a = 0) => { aliveSet = Array.isArray(a) ? [0, 1, 2].map((i) => !!a[i]) : [0, 1, 2].map((i) => i < a); wake(); },
     talk: (on) => { if (talking === !!on) return; talking = !!on; if (!on) S.talk.to = 0; wake(); },
     draw: () => draw(performance.now()),
     /** Whether the body of this Look is built (a portrait of it can be taken now); asking starts the build. */
@@ -700,4 +860,55 @@ export function createRafiq(canvas, { floor = true, zoom = 1, max = 760 } = {}) 
   };
   pose();
   return api;
+}
+
+// ---- the AFH mark as a picture that moves: the same paths, colours and timing as the mark in the app (web/js/logo.js, app.css)
+const MARK = [
+  { y: 28, a: "#ffb11f", b: "#ff7a3d", d: "M46 28 C104 28 108 74 134 74 C160 74 164 28 194 28" },
+  { y: 70, a: "#ff7747", b: "#ff4a68", d: "M46 70 C92 70 98 58 120 60 C150 63 152 82 194 70" },
+  { y: 112, a: "#ff3d8a", b: "#e0169a", d: "M46 112 C108 112 116 66 146 66 C172 66 170 112 194 112" },
+];
+// a CSS cubic-bezier(x1, y1, x2, y2) as a function of time
+function bez(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  return (x) => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (f(x1, x2, m) < x) lo = m; else hi = m; } return f(y1, y2, (lo + hi) / 2); };
+}
+const LINK = bez(0.65, 0, 0.35, 1), SOFT = bez(0.42, 0, 0.58, 1);
+const key = (p, stops, ease) => {      // stops: [at, value] in order
+  for (let i = 1; i < stops.length; i++) if (p <= stops[i][0]) { const [a, va] = stops[i - 1], [b, vb] = stops[i]; return b === a ? vb : va + (vb - va) * ease((p - a) / (b - a)); }
+  return stops[stops.length - 1][1];
+};
+/** One strand of the mark at a moment of its 3.2 seconds (p from 0 to 1): what is drawn of it, and how big its two points are. */
+function markAt(p) {
+  const off = key(p, [[0, 100], [0.38, 0], [0.58, 0], [1, -100]], LINK);
+  return { from: off < 0 ? -off / 100 : 0, to: off < 0 ? 1 : 1 - off / 100,
+    sl: key(p, [[0, 1], [0.06, 1.25], [0.2, 1], [1, 1]], SOFT),
+    sr: key(p, [[0, 0.85], [0.3, 0.85], [0.4, 1.3], [0.58, 1], [1, 0.85]], SOFT),
+    or: key(p, [[0, 0.6], [0.3, 0.6], [0.4, 1], [0.58, 1], [1, 0.6]], SOFT) };
+}
+function markPainter() {
+  const c = document.createElement("canvas"); c.width = 480; c.height = 280;
+  const x = c.getContext("2d"); let len = null, paths = null;
+  const measure = () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.style.cssText = "position:absolute;width:0;height:0;visibility:hidden"; document.body.appendChild(svg);
+    len = MARK.map((m) => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", m.d); svg.appendChild(p); return p.getTotalLength(); });
+    svg.remove(); paths = MARK.map((m) => new Path2D(m.d));
+  };
+  return { canvas: c, draw: (t, still = false) => {
+    if (!len) measure();
+    x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, 240, 140);
+    x.lineWidth = 18; x.lineCap = "round";
+    for (const i of [2, 1, 0]) {
+      const m = MARK[i], k = still ? { from: 0, to: 1, sl: 1, sr: 1, or: 1 } : markAt((((t + [2.1, 1.05, 0][i]) % 3.2) + 3.2) % 3.2 / 3.2);
+      if (k.to - k.from > 0.004) {
+        const g = x.createLinearGradient(46, 0, 194, 0); g.addColorStop(0, m.a); g.addColorStop(1, m.b);
+        x.strokeStyle = g; x.globalAlpha = 0.92;
+        x.setLineDash([(k.to - k.from) * len[i], len[i] * 3]); x.lineDashOffset = -k.from * len[i]; x.stroke(paths[i]);
+      }
+      x.setLineDash([]); x.globalAlpha = 1; x.fillStyle = m.a; x.beginPath(); x.arc(46, m.y, 15 * k.sl, 0, 7); x.fill();
+      x.globalAlpha = k.or; x.fillStyle = m.b; x.beginPath(); x.arc(194, m.y, 15 * k.sr, 0, 7); x.fill(); x.globalAlpha = 1;
+    }
+    return c;
+  } };
 }

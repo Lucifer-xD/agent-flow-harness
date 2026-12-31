@@ -3,6 +3,7 @@
 // and its browser.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -18,16 +19,16 @@ import 'store.dart';
 /// How it looks: the colours and choices of its Look, with what the phone needs filled in.
 class RafiqLook {
   RafiqLook(J raw)
-    : body = _colour(raw['body'], 0xFF3FCF8E),
-      body2 = _colour(raw['body2'], 0xFF1F9D6B),
+    : body = _colour(raw['body'], 0xFF34312F),
+      body2 = _colour(raw['body2'], 0xFF161514),
       accentRaw = '${raw['accent'] ?? ''}',
       mineRaw = '${raw['mine'] ?? ''}',
       replyRaw = '${raw['reply'] ?? ''}',
-      face = '${raw['face'] ?? 'plate'}',
-      eyes = '${raw['eyes'] ?? 'pill'}',
+      face = '${raw['face'] ?? 'bare'}',
+      eyes = '${raw['eyes'] ?? 'round'}',
       mouth = '${raw['mouth'] ?? 'smile'}',
-      extra = '${raw['extra'] ?? 'tuft'}',
-      shape = '${raw['shape'] ?? 'pebble'}',
+      extra = '${raw['extra'] ?? 'strands'}',
+      shape = '${raw['shape'] ?? 'stone'}',
       avatar = '${raw['avatar'] ?? ''}',
       character = '${raw['character'] ?? ''}',
       kind = '${raw['kind'] ?? 'box'}',
@@ -48,7 +49,30 @@ class RafiqLook {
   final Map<String, String> moves;
   final J raw;
 
-  int get accent => accentRaw.isEmpty ? body : _colour(accentRaw, body);
+  /// The colour his crest gives his page (AFH 1.86): the middle strand of AFH's mark.
+  static const crest = 0xFFFF5F4E;
+
+  /// His crest is on: the three strands of AFH's mark. Anything that is not another thing to have on top is the crest
+  /// (an AFH before 1.86 still says tuft or antenna: the crest stands where they did).
+  bool get wearsCrest => !const {'none', 'halo', 'cat', 'bunny', 'bear', 'horns'}.contains(extra);
+
+  /// His page takes its colour from his crest, not from his body: he wears it over a body with no colour of its own
+  /// (ink, graphite), with the face he came with, and was given no accent. The same rule as the Windows app's
+  /// (web/js/agent.js pageColours) and the engine's (peers.look_colour).
+  bool get crestColoured => accentRaw.isEmpty && avatar.isEmpty && extra == 'strands' && _plain(body);
+
+  /// A body dark enough that dark eyes would be lost on it: a bare face on it is lit in bone white.
+  bool get darkBody {
+    double lin(int v) => math.pow(v / 255, 2.2).toDouble();
+    return .2126 * lin((body >> 16) & 255) + .7152 * lin((body >> 8) & 255) + .0722 * lin(body & 255) < .17;
+  }
+
+  static bool _plain(int c) {
+    final r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+    return (math.max(r, math.max(g, b)) - math.min(r, math.min(g, b))) / 255 < .12;
+  }
+
+  int get accent => accentRaw.isEmpty ? (crestColoured ? crest : body) : _colour(accentRaw, body);
 
   /// The messages' own colours in its chat, when one was given by its code: yours, and its own. Null: they follow its colour.
   int? get mine => mineRaw.isEmpty ? null : _colour(mineRaw, body);

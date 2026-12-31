@@ -231,6 +231,19 @@ def search(q: str, limit: int = 30, owner: str | None = None) -> dict:
     return {"data": data, "query": q, "searchType": body.get("searchType"), "count": body.get("count", len(data))}
 
 
+def _by_week(view: str, rows: list[dict]) -> list[dict]:
+    """The all-time rows in the order of another view, from their weekly installs. Rows with no weeks keep their place
+    after the rest."""
+    def weeks(r: dict) -> list[float]:
+        w = [x for x in (r.get("weeklyInstalls") or []) if isinstance(x, (int, float))]
+        return w[:-1] if len(w) > 1 else w  # without the week still running
+    def rank(r: dict) -> tuple:
+        w = weeks(r)
+        last = w[-1] if w else -1
+        return (last - w[-2] if len(w) > 1 else -1, last) if view == "hot" else (last, r.get("installs") or 0)
+    return sorted(rows, key=rank, reverse=True)
+
+
 def browse(view: str = "trending", page: int = 0, per_page: int = 40, source: str | None = None) -> dict:
     """Leaderboard page. Returns {data, pagination:{page, perPage, total, hasMore}, view}."""
     if view not in VIEWS:
@@ -258,7 +271,17 @@ def browse(view: str = "trending", page: int = 0, per_page: int = 40, source: st
     status, text = _get(path, rsc=True)
     if status >= 400 or not isinstance(text, str):
         raise SkillsError(f"skills.sh leaderboard unavailable ({status})", status if status >= 400 else 502)
-    rows = [_from_site(s) for s in _rsc_value(text, "initialSkills") if isinstance(s, dict)]
+    if view != "all-time" and '"initialSkills":' not in text:
+        # Since December 2026 the site sends one leaderboard and orders the other two views in the browser, so their
+        # pages come without the list. Read the all-time one and order it here from each row's installs week by week
+        # (the last number is the week still running): trending = most installed in the last full week, hot = grew
+        # the most over the week before it.
+        status, text = _get("/", rsc=True)
+        if status >= 400 or not isinstance(text, str):
+            raise SkillsError(f"skills.sh leaderboard unavailable ({status})", status if status >= 400 else 502)
+        rows = _by_week(view, [_from_site(s) for s in _rsc_value(text, "initialSkills") if isinstance(s, dict)])
+    else:
+        rows = [_from_site(s) for s in _rsc_value(text, "initialSkills") if isinstance(s, dict)]
     if source:
         rows = [r for r in rows if r["source"].lower() == source.lower()]
     start = page * per_page

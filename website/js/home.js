@@ -243,10 +243,16 @@ const say = (el, text) => {
   if (!R) { stage?.classList.add("flat"); return; }
   let who = CHARACTERS[0], seen = false, idleT = 0;
   const bubble = $("#rq-say"), name = $("#rq-name"), castBox = $("#rq-cast");
+  // the section takes his colour: his crest's over a body with no colour of its own (ink, graphite), else his body's
+  // (the same rule as the app's: web/js/agent.js pageColours)
+  const pageColour = (c) => {
+    const n = parseInt(String(c.body || "#000000").slice(1), 16) || 0, v = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    return c.extra === "strands" && (Math.max(...v) - Math.min(...v)) / 255 < 0.12 ? "#ff5f4e" : c.body;
+  };
   const pick = (c, quiet) => {
     who = c;
     R.style(asLook(c), !!quiet);
-    sec.style.setProperty("--k", c.body);
+    sec.style.setProperty("--k", pageColour(c));
     name.textContent = c.name;
     $$("button", castBox).forEach((b) => b.classList.toggle("on", b.dataset.id === c.id));
     if (!quiet) { say(bubble, `${c.name}. ${c.sub}.`); R.joy(900); }

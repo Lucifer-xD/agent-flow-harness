@@ -21,24 +21,25 @@ export const PERSONAS = {
 };
 
 export const CHARACTERS = [
-  { id: "rafiq", name: "Rafiq", sub: "The original. Always up for it", persona: "cheerful", kind: "box", wear: "none", body: "#3fcf8e", body2: "#1f9d6b", shape: "pebble", eyes: "pill", mouth: "smile", extra: "tuft", face: "plate" },
+  { id: "rafiq", name: "Rafiq", sub: "The original. Holds every thread", persona: "cheerful", kind: "box", wear: "none", body: "#34312f", body2: "#161514", shape: "stone", eyes: "round", mouth: "smile", extra: "strands", face: "bare" },
   { id: "mishmish", name: "Mishmish", sub: "A lazy cat. Stretches a lot", persona: "lazy", kind: "ball", wear: "none", body: "#ff9f43", body2: "#d9661f", shape: "round", eyes: "round", mouth: "smile", extra: "cat", face: "plate" },
   { id: "arnab", name: "Arnab", sub: "Quick, and a bit shy", persona: "shy", kind: "egg", wear: "none", body: "#f6d6e4", body2: "#d58db0", shape: "tall", eyes: "dot", mouth: "smile", extra: "bunny", face: "bare" },
   { id: "dobb", name: "Dobb", sub: "Big, calm and warm", persona: "calm", kind: "box", wear: "none", body: "#a86b45", body2: "#6b3f25", shape: "wide", eyes: "round", mouth: "smile", extra: "bear", face: "plate" },
   { id: "afreet", name: "Afreet", sub: "Mischief, in shades", persona: "mischief", kind: "box", wear: "shades", body: "#ff5a5f", body2: "#b0242c", shape: "square", eyes: "pill", mouth: "smile", extra: "horns", face: "plate" },
   { id: "nour", name: "Nour", sub: "Kind, and glows a little", persona: "kind", kind: "ball", wear: "none", body: "#ffd166", body2: "#e09c1a", shape: "round", eyes: "happy", mouth: "smile", extra: "halo", face: "bare" },
-  { id: "zizo", name: "Zizo", sub: "A robot. Fast and exact", persona: "robot", kind: "robot", wear: "none", body: "#8b7bff", body2: "#4b3bd1", shape: "tall", eyes: "pill", mouth: "none", extra: "antenna", face: "plate" },
-  { id: "boba", name: "Boba", sub: "Soft as jelly", persona: "jelly", kind: "pear", wear: "none", body: "#4cc9f0", body2: "#1f7fb5", shape: "round", eyes: "dot", mouth: "open", extra: "none", face: "bare" },
-  { id: "shabah", name: "Shabah", sub: "A friendly ghost. Floats around", persona: "floaty", kind: "ghost", wear: "none", body: "#eceaff", body2: "#a59fd6", shape: "round", eyes: "round", mouth: "open", extra: "none", face: "bare" },
-  { id: "ghayma", name: "Ghayma", sub: "A cloud with its head in the sky", persona: "dreamy", kind: "cloud", wear: "none", body: "#f2f6ff", body2: "#9fb4d9", shape: "wide", eyes: "happy", mouth: "smile", extra: "none", face: "bare" },
-  { id: "fetr", name: "Fetr", sub: "A mushroom. Curious about everything", persona: "curious", kind: "mushroom", wear: "none", wear2: "#e63946", body: "#f5ead6", body2: "#cdb48e", shape: "tall", eyes: "round", mouth: "smile", extra: "none", face: "bare" },
-  { id: "ostaz", name: "Ostaz", sub: "Glasses, bow tie, answers", persona: "wise", kind: "egg", wear: "glasses", wear2: "#f2c14e", body: "#3d5a80", body2: "#1d2d44", shape: "tall", eyes: "round", mouth: "smile", extra: "none", face: "plate" },
-  { id: "dj", name: "DJ Bass", sub: "Lives with headphones on", persona: "groove", kind: "ball", wear: "headphones", wear2: "#ff4fa3", body: "#b388ff", body2: "#6a3fd1", shape: "round", eyes: "happy", mouth: "smile", extra: "none", face: "plate" },
-  { id: "malik", name: "Malik", sub: "A king. Knows it, too", persona: "proud", kind: "box", wear: "crown", body: "#2ec4b6", body2: "#13807a", shape: "pebble", eyes: "pill", mouth: "smile", extra: "none", face: "plate" },
-  { id: "farha", name: "Farha", sub: "Every day is a party", persona: "hype", kind: "ball", wear: "partyhat", wear2: "#ffd60a", body: "#ff70a6", body2: "#d63a78", shape: "round", eyes: "happy", mouth: "open", extra: "none", face: "bare" },
-  { id: "warda", name: "Warda", sub: "Sweet, with a flower", persona: "sweet", kind: "egg", wear: "flower", wear2: "#ff8fab", body: "#b8f2e6", body2: "#5fbfa8", shape: "round", eyes: "dot", mouth: "smile", extra: "none", face: "bare" },
-  { id: "captain", name: "Captain", sub: "Sporty. Never sits still", persona: "sporty", kind: "box", wear: "cap", wear2: "#1d4ed8", body: "#ff9e00", body2: "#c76a00", shape: "pebble", eyes: "pill", mouth: "smile", extra: "none", face: "plate" },
-  { id: "tito", name: "Tito", sub: "A small robot with a bow tie", persona: "robot", kind: "robot", wear: "bowtie", wear2: "#e63946", body: "#d9dde3", body2: "#8a93a0", shape: "pebble", eyes: "round", mouth: "smile", extra: "none", face: "plate" },
+  { id: "zizo", name: "Zizo", sub: "A robot. Fast and exact", persona: "robot", kind: "robot", wear: "none", body: "#8b7bff", body2: "#4b3bd1", shape: "tall", eyes: "pill", mouth: "none", extra: "strands", face: "plate" },
+  { id: "boba", name: "Boba", sub: "Soft as jelly", persona: "jelly", kind: "pear", wear: "none", body: "#4cc9f0", body2: "#1f7fb5", shape: "round", eyes: "dot", mouth: "open", extra: "strands", face: "bare" },
+  { id: "shabah", name: "Shabah", sub: "A friendly ghost. Floats around", persona: "floaty", kind: "ghost", wear: "none", body: "#eceaff", body2: "#a59fd6", shape: "round", eyes: "round", mouth: "open", extra: "strands", face: "bare" },
+  { id: "ghayma", name: "Ghayma", sub: "A cloud with its head in the sky", persona: "dreamy", kind: "cloud", wear: "none", body: "#f2f6ff", body2: "#9fb4d9", shape: "wide", eyes: "happy", mouth: "smile", extra: "strands", face: "bare" },
+  { id: "fetr", name: "Fetr", sub: "A mushroom. Curious about everything", persona: "curious", kind: "mushroom", wear: "none", wear2: "#e63946", body: "#f5ead6", body2: "#cdb48e", shape: "tall", eyes: "round", mouth: "smile", extra: "strands", face: "bare" },
+  { id: "ostaz", name: "Ostaz", sub: "Glasses, bow tie, answers", persona: "wise", kind: "egg", wear: "glasses", wear2: "#f2c14e", body: "#3d5a80", body2: "#1d2d44", shape: "tall", eyes: "round", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "dj", name: "DJ Bass", sub: "Lives with headphones on", persona: "groove", kind: "ball", wear: "headphones", wear2: "#ff4fa3", body: "#b388ff", body2: "#6a3fd1", shape: "round", eyes: "happy", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "malik", name: "Malik", sub: "A king. Knows it, too", persona: "proud", kind: "box", wear: "crown", body: "#2ec4b6", body2: "#13807a", shape: "pebble", eyes: "pill", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "farha", name: "Farha", sub: "Every day is a party", persona: "hype", kind: "ball", wear: "partyhat", wear2: "#ffd60a", body: "#ff70a6", body2: "#d63a78", shape: "round", eyes: "happy", mouth: "open", extra: "strands", face: "bare" },
+  { id: "warda", name: "Warda", sub: "Sweet, with a flower", persona: "sweet", kind: "egg", wear: "flower", wear2: "#ff8fab", body: "#b8f2e6", body2: "#5fbfa8", shape: "round", eyes: "dot", mouth: "smile", extra: "strands", face: "bare" },
+  { id: "captain", name: "Captain", sub: "Sporty. Never sits still", persona: "sporty", kind: "box", wear: "cap", wear2: "#1d4ed8", body: "#ff9e00", body2: "#c76a00", shape: "pebble", eyes: "pill", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "classic", name: "Classic", sub: "His first look: green, with a visor", persona: "cheerful", kind: "box", wear: "none", body: "#3fcf8e", body2: "#1f9d6b", shape: "pebble", eyes: "pill", mouth: "smile", extra: "strands", face: "plate" },
+  { id: "tito", name: "Tito", sub: "A small robot with a bow tie", persona: "robot", kind: "robot", wear: "bowtie", wear2: "#e63946", body: "#d9dde3", body2: "#8a93a0", shape: "pebble", eyes: "round", mouth: "smile", extra: "strands", face: "plate" },
 ];
 
 /** A character as the renderer's Look. */

@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 class AfhLogo extends StatefulWidget {
-  const AfhLogo({super.key, this.width = 96, this.intro = true, this.working = false, this.fast = false, this.knock = 0, this.mono});
+  const AfhLogo({super.key, this.width = 96, this.intro = true, this.working = false, this.fast = false, this.knock = 0, this.mono, this.inStep = false});
   final double width;
 
   /// Draws itself once when it first shows.
@@ -23,6 +23,10 @@ class AfhLogo extends StatefulWidget {
 
   /// One flat colour instead of the logo's own (on a coloured ground).
   final Color? mono;
+
+  /// Starts its working beat where the clock is, so a mark that takes the place of another carries on its motion
+  /// instead of starting over (the plate under Rafiq, redrawn at each of his steps).
+  final bool inStep;
 
   @override
   State<AfhLogo> createState() => _AfhLogoState();
@@ -41,7 +45,10 @@ class _AfhLogoState extends State<AfhLogo> with TickerProviderStateMixin {
     } else {
       _draw.value = 1;
     }
-    if (widget.working) _flow.repeat();
+    if (widget.working) {
+      if (widget.inStep) _flow.value = (DateTime.now().millisecondsSinceEpoch % _flow.duration!.inMilliseconds) / _flow.duration!.inMilliseconds;
+      _flow.repeat();
+    }
   }
 
   @override
@@ -102,6 +109,59 @@ final _strands = [
 
 const _ease = Cubic(.65, 0, .35, 1);
 
+/// Where one strand is in its working beat ([k] 0..1): how much of it is drawn (from, to), and how big its first and
+/// last points are, and how solid the last one is. It connects, holds, then lets go from its first point.
+(double, double, double, double, double) _beat(double k) {
+  var from = 0.0, to = 1.0, right = 1.0, rightOp = 1.0;
+  if (k < .38) {
+    to = _ease.transform(k / .38); // connects
+  } else if (k > .58) {
+    from = _ease.transform((k - .58) / .42); // lets go from its first point
+  }
+  final left = k < .06 ? 1 + .25 * (k / .06) : (k < .2 ? 1.25 - .25 * ((k - .06) / .14) : 1.0);
+  if (k < .3) {
+    right = .85;
+    rightOp = .6;
+  } else if (k < .4) {
+    final u = (k - .3) / .1;
+    right = .85 + .45 * u;
+    rightOp = .6 + .4 * u;
+  } else if (k < .58) {
+    right = 1.3 - .3 * ((k - .4) / .18);
+  } else {
+    final u = (k - .58) / .42;
+    right = 1 - .15 * u;
+    rightOp = 1 - .4 * u;
+  }
+  return (from, to, left, right, rightOp);
+}
+
+void _strandOn(Canvas canvas, _Strand st, double from, double to, double left, double right, double rightOp, Color? mono) {
+  final len = st.metric.length;
+  if (to > from) {
+    canvas.drawPath(
+      st.metric.extractPath(len * from, len * to),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 18
+        ..strokeCap = StrokeCap.round
+        ..shader = mono != null ? null : ui.Gradient.linear(const Offset(46, 0), const Offset(194, 0), [st.from, st.to])
+        ..color = mono ?? const Color(0xFFFFFFFF),
+    );
+  }
+  canvas.drawCircle(st.a, 15 * left, Paint()..color = mono ?? st.from);
+  canvas.drawCircle(st.b, 15 * right, Paint()..color = (mono ?? st.to).withValues(alpha: rightOp));
+}
+
+/// The mark at one moment of its working beat ([flow] 0..1), on its own 240 × 140 sheet: for where it works inside
+/// another drawing (Rafiq's visor while he thinks). The very same strands and beat as [AfhLogo]: never a second drawing.
+void paintAfhMark(Canvas canvas, double flow, {Color? mono}) {
+  for (final st in _strands) {
+    final (from, to, left, right, rightOp) = _beat((flow + st.phase) % 1.0);
+    _strandOn(canvas, st, from, to, left, right, rightOp, mono);
+  }
+}
+
 class _MarkPainter extends CustomPainter {
   _MarkPainter(this.draw, this.flow, this.knock, this.mono) : super(repaint: Listenable.merge([draw, flow, knock]));
   final Animation<double> draw, flow, knock;
@@ -114,7 +174,6 @@ class _MarkPainter extends CustomPainter {
     final moving = flow.value > 0 || flow.status == AnimationStatus.forward;
     for (var i = 0; i < _strands.length; i++) {
       final st = _strands[i];
-      final len = st.metric.length;
       var from = 0.0, to = 1.0, left = 1.0, right = 1.0, rightOp = 1.0;
       if (draw.value < 1) {
         // the first time: each strand draws across, a little after the one before; its points pop in
@@ -122,46 +181,14 @@ class _MarkPainter extends CustomPainter {
         left = Curves.easeOutBack.transform(((t * 3) - i * .25).clamp(0.0, 1.0));
         right = Curves.easeOutBack.transform(((to - .85) / .15).clamp(0.0, 1.0));
       } else if (moving) {
-        final k = (flow.value + st.phase) % 1.0;
-        if (k < .38) {
-          to = _ease.transform(k / .38); // connects
-        } else if (k > .58) {
-          from = _ease.transform((k - .58) / .42); // lets go from its first point
-        }
-        left = k < .06 ? 1 + .25 * (k / .06) : (k < .2 ? 1.25 - .25 * ((k - .06) / .14) : 1);
-        if (k < .3) {
-          right = .85;
-          rightOp = .6;
-        } else if (k < .4) {
-          final u = (k - .3) / .1;
-          right = .85 + .45 * u;
-          rightOp = .6 + .4 * u;
-        } else if (k < .58) {
-          right = 1.3 - .3 * ((k - .4) / .18);
-        } else {
-          final u = (k - .58) / .42;
-          right = 1 - .15 * u;
-          rightOp = 1 - .4 * u;
-        }
+        (from, to, left, right, rightOp) = _beat((flow.value + st.phase) % 1.0);
       }
       if (knock.isAnimating) {
         // three knocks of 1.1 s, each end point a moment after the one above it
         final u = ((knock.value * 3 - (2 - i) * .11) % 1.0).clamp(0.0, 1.0);
         right *= 1 + .45 * (u < .4 ? Curves.easeOut.transform(u / .4) : 1 - Curves.easeOut.transform((u - .4) / .6));
       }
-      if (to > from) {
-        canvas.drawPath(
-          st.metric.extractPath(len * from, len * to),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 18
-            ..strokeCap = StrokeCap.round
-            ..shader = mono != null ? null : ui.Gradient.linear(const Offset(46, 0), const Offset(194, 0), [st.from, st.to])
-            ..color = mono ?? const Color(0xFFFFFFFF),
-        );
-      }
-      canvas.drawCircle(st.a, 15 * left, Paint()..color = mono ?? st.from);
-      canvas.drawCircle(st.b, 15 * right, Paint()..color = (mono ?? st.to).withValues(alpha: rightOp));
+      _strandOn(canvas, st, from, to, left, right, rightOp, mono);
     }
   }
 

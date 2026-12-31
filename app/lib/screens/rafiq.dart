@@ -22,11 +22,13 @@ import '../ui/convo.dart' show selectSheet;
 import '../ui/duo.dart';
 import '../ui/kit.dart';
 import '../ui/look.dart';
+import '../ui/mark.dart';
 import '../ui/md.dart';
 import '../ui/media.dart';
 import '../ui/motion.dart';
 import '../ui/rafiq_cast.dart';
 import '../ui/rafiq_face.dart';
+import '../ui/rafiq_mark.dart';
 import '../ui/sent.dart';
 import 'account.dart';
 import 'asks.dart';
@@ -42,10 +44,19 @@ import 'rafiq_vault.dart';
 
 /// Rafiq's colour, and what reads on it.
 Color rafiqAccent(RafiqLook l) => Color(l.accent);
-/// Its colour where it is drawn as words and thin lines: a pale one is deepened on a light page so it can be read.
-Color rafiqInk(Color c, Pal p) => p.dark || c.computeLuminance() < .4 ? c : HSLColor.fromColor(c).withLightness(.36).toColor();
 
-Color onRafiq(Color c) => c.computeLuminance() > .42 ? const Color(0xFF06140E) : Colors.white;
+/// He still has the name he came with (in either writing), so his drawn name can stand for it.
+bool ownName(String name) => RegExp(r'^(rafiq|رفيق)$', caseSensitive: false).hasMatch(name.trim());
+/// Its colour where it is drawn as words and thin lines: a pale one is deepened on a light page so it can be read.
+/// The colour of his crest has its two written shades, one for each page (the Windows app's --hi).
+Color rafiqInk(Color c, Pal p) => c.toARGB32() == RafiqLook.crest
+    ? Color(p.dark ? 0xFFFF8A5C : 0xFFBC3B15)
+    : (p.dark || c.computeLuminance() < .4 ? c : HSLColor.fromColor(c).withLightness(.36).toColor());
+
+Color onRafiq(Color c) => c.toARGB32() == RafiqLook.crest ? const Color(0xFF19181B) : (c.computeLuminance() > .42 ? const Color(0xFF06140E) : Colors.white);
+
+/// What you say to him, when his page takes its colour from his crest: the ground of your bubble and the words on it.
+(Color, Color) crestBubble(Pal p) => p.dark ? (const Color(0xFF3A2018), const Color(0xFFFFE2D5)) : (const Color(0xFFFFE4D6), const Color(0xFF4D1B09));
 
 /// Opens Rafiq's place, growing out of where the finger was.
 Future<void> openRafiq(BuildContext context, {Offset? from, int page = 0}) {
@@ -472,6 +483,9 @@ class _RafiqScreenState extends State<RafiqScreen> {
           };
     final plateTone = check || (r.state == 'waiting' && !away) ? 'warn' : quietJob || (held || r.state == 'asleep' || r.state == 'lost') && !away ? 'quiet' : '';
     final act = reading ? 'read' : writing ? 'write' : quietJob ? 'wait' : away ? 'run' : r.state == 'waiting' ? 'wait' : actOf(r.doing);
+    // while he works the sign on his plate is AFH's own mark, working (one mark everywhere: no dots, no bars); asleep, paused,
+    // waiting for you or for a computer, the plate keeps its plain sign
+    final plateMark = !check && !held && !updating && !quietJob && (away || reading || writing || r.state == 'working');
     final chat = _page == 0 && here;
     final titles = {1: t('Browser'), 2: t('Apps'), 3: t('Routines'), 4: t('Memory'), 5: t('Settings'), 6: t('Vault'), 7: t('People'), 8: t("{}'s office", r.name), 11: t('Tasks'), 12: t('Made')};
     final queue = r.hasBoard ? _pile.queue(r).length : r.waiting.length;
@@ -605,7 +619,7 @@ class _RafiqScreenState extends State<RafiqScreen> {
                           onHold: _menu,
                         )
                       : null,
-                  plate: chat ? _Plate(text: plate, icon: plateIcon, tone: plateTone, since: quietJob ? lostAt : away ? (out.last['sent'] as num?)?.toInt() : null, onTap: () => _onPlate(plate)) : null,
+                  plate: chat ? _Plate(text: plate, icon: plateIcon, tone: plateTone, mark: plateMark, since: quietJob ? lostAt : away ? (out.last['sent'] as num?)?.toInt() : null, onTap: () => _onPlate(plate)) : null,
                 ),
               ),
               if (here) ...[
@@ -822,9 +836,12 @@ class _Orb extends StatelessWidget {
 /// What he says he is doing, on a small plate that hangs from his round: a sign, a few words, and how long he has
 /// been out when he is away at a session. Nothing to say, no plate. A touch opens what it is about.
 class _Plate extends StatelessWidget {
-  const _Plate({required this.text, this.icon, this.since, this.tone = '', this.onTap});
+  const _Plate({required this.text, this.icon, this.since, this.tone = '', this.mark = false, this.onTap});
   final String text;
   final IconData? icon;
+
+  /// He is at work: AFH's mark, working, stands where the icon would.
+  final bool mark;
 
   /// Out at a session since then (ms): the time runs beside the words.
   final int? since;
@@ -866,7 +883,7 @@ class _Plate extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (icon != null) ...[Icon(icon, size: 13, color: tone == 'warn' ? p.warn : p.text2), const SizedBox(width: 6)],
+                    if (mark) ...[AfhLogo(width: 22, intro: false, working: !calmOf(context), inStep: true), const SizedBox(width: 7)] else if (icon != null) ...[Icon(icon, size: 13, color: tone == 'warn' ? p.warn : p.text2), const SizedBox(width: 6)],
                     Flexible(
                       child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: words),
                     ),
@@ -1404,6 +1421,8 @@ class _Hello extends StatelessWidget {
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(gutter, 14, gutter, 40),
       children: [
+        // his name as it is signed, while he still has the one he came with: Rafiq, from AFH
+        if (ownName(r.name)) ...[Rise(0, child: Center(child: RafiqSign(height: 34, color: p.text))), const SizedBox(height: 18)],
         Rise(
           0,
           child: Text(
@@ -1573,7 +1592,7 @@ class _Mine extends StatelessWidget {
   Widget _bubble(BuildContext context, {bool flush = false}) {
     final p = context.p;
     final own = Rafiq.i.look.mine;
-    final on = own == null ? p.text : p.on(Color(own)).text;
+    final on = own == null ? (Rafiq.i.look.crestColoured ? crestBubble(p).$2 : p.text) : p.on(Color(own)).text;
     final w = MediaQuery.sizeOf(context).width;
     final bubble = _bubbleOnly(context, p, on, w);
     return Padding(
@@ -1610,7 +1629,9 @@ class _Mine extends StatelessWidget {
                   constraints: BoxConstraints(maxWidth: w * .78),
                   padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
                   decoration: BoxDecoration(
-                    color: Rafiq.i.look.mine != null ? Color(Rafiq.i.look.mine!) : Color.alphaBlend(accent.withValues(alpha: p.dark ? .26 : .3), p.dark ? p.raised : p.surface),
+                    color: Rafiq.i.look.mine != null
+                        ? Color(Rafiq.i.look.mine!)
+                        : (Rafiq.i.look.crestColoured ? crestBubble(p).$1 : Color.alphaBlend(accent.withValues(alpha: p.dark ? .26 : .3), p.dark ? p.raised : p.surface)),
                     borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(22), topEnd: Radius.circular(22), bottomStart: Radius.circular(22), bottomEnd: Radius.circular(8)),
                   ),
                   child: Stamped(

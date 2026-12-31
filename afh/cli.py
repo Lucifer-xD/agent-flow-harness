@@ -1060,7 +1060,9 @@ def cmd_tasks(client: Client, a: argparse.Namespace) -> int:
     kinds = {"question": "a question for you", "step": "needs your yes", "session": "a session stopped to ask", "check": "a robot check", "fact": "not sure it should keep this"}
     queue, working = b.get("queue") or [], b.get("working") or []
     things = lambda n: "1 thing" if n == 1 else f"{n} things"  # noqa: E731
-    print(paint("1", f"{name}'s tasks") + "  " + dim((f"{things(len(queue))} wait{'s' if len(queue) == 1 else ''} for you" + (f", {len(working)} in hand" if working else "")) if queue else
+    # his sign in a terminal: the three points of his crest, in the colours of AFH's mark, before his name
+    crest = "".join(paint(f"38;2;{c}", "●") for c in ("255;177;31", "255;119;71", "255;61;138")) + " " if use_color(sys.stderr) else ""
+    print(crest + paint("1", f"{name}'s tasks") + "  " + dim((f"{things(len(queue))} wait{'s' if len(queue) == 1 else ''} for you" + (f", {len(working)} in hand" if working else "")) if queue else
                                              (f"on {things(len(working))}, nothing needs you" if working else "nothing needs you")))
     rows: list[tuple[str, list[tuple[str, str]]]] = [
         ("Waiting for you", [("◉ " + one(x.get("text") if x.get("kind") == "fact" else f"{x.get('action')}: {x.get('detail')}" if x.get("kind") == "step" else x.get("title")), kinds.get(x.get("kind"), "")) for x in queue]),

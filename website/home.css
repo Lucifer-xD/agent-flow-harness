@@ -48,7 +48,7 @@
   opacity: calc(1 - var(--t, 0) * 1.6); transform: translateY(calc(var(--t, 0) * var(--dy, 60px))); }
 .chipf i { width: 9px; height: 9px; border-radius: 50%; background: var(--orange); }
 .chipf i.ok { background: var(--green); }
-.chipf i.rqd { background: #3fcf8e; box-shadow: 0 0 0 4px rgba(63, 207, 142, 0.22); }
+.chipf i.rqd { background: #ff5f4e; box-shadow: 0 0 0 4px rgba(255, 95, 78, 0.22); }
 .chipf.c1 { left: -18px; top: 70%; --dy: 80px; }
 .chipf.c2 { right: -22px; top: 46%; --dy: 120px; }
 .chipf.c3 { left: 6%; bottom: -18px; --dy: 40px; }
@@ -183,7 +183,7 @@
 }
 
 /* ---- 6 · Rafiq: his own stage, always night, lit in his colour ---- */
-.rq { --k: #3fcf8e; position: relative; z-index: 1; margin: clamp(40px, 8vh, 100px) clamp(8px, 1.4vw, 20px); padding: clamp(56px, 10vh, 120px) 0; border-radius: clamp(28px, 4vw, 56px); color: #f5f4f0; overflow: hidden;
+.rq { --k: #ff5f4e; position: relative; z-index: 1; margin: clamp(40px, 8vh, 100px) clamp(8px, 1.4vw, 20px); padding: clamp(56px, 10vh, 120px) 0; border-radius: clamp(28px, 4vw, 56px); color: #f5f4f0; overflow: hidden;
   background: radial-gradient(60% 70% at 72% 44%, color-mix(in srgb, var(--k) 30%, transparent), transparent 70%), #08090a; transition: background 0.8s; }
 .rq .kicker { color: rgba(245, 244, 240, 0.7); }
 .rq .sub { color: rgba(245, 244, 240, 0.72); }

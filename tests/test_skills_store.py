@@ -55,6 +55,33 @@ def test_browse_live():
         ss.browse("weekly")
 
 
+def test_trending_and_hot_are_ordered_here_when_their_pages_come_without_the_list(monkeypatch):
+    """skills.sh stopped sending the list on /trending and /hot (December 2026): they are ordered from the all-time
+    page's installs week by week, and a page that does carry its list is still read as it is."""
+    rows = [{"source": "a/one", "skillId": "big", "name": "big", "installs": 900, "weeklyInstalls": [50, 50, 50, 7]},
+            {"source": "b/two", "skillId": "rising", "name": "rising", "installs": 300, "weeklyInstalls": [10, 20, 80, 3]},
+            {"source": "c/three", "skillId": "busy", "name": "busy", "installs": 500, "weeklyInstalls": [90, 95, 100, 1]},
+            {"source": "d/four", "skillId": "quiet", "name": "quiet", "installs": 700}]
+    full = '1:"x"\n2:["$","$L3",null,{"initialSkills":' + json.dumps(rows) + ',"totalSkills":4}]\n'
+    asked = []
+
+    def get(path, params=None, *, rsc=False, auth=False):
+        asked.append(path)
+        return 200, full if path == "/" else '0:{"c":["","trending"]}\n'
+
+    monkeypatch.setattr(ss, "_get", get)
+    monkeypatch.setattr(ss, "_v1", lambda *a, **k: None)
+    assert [r["slug"] for r in ss.browse("all-time")["data"]] == ["big", "rising", "busy", "quiet"]
+    assert [r["slug"] for r in ss.browse("trending")["data"]] == ["busy", "rising", "big", "quiet"]  # last full week: 100, 80, 50
+    assert [r["slug"] for r in ss.browse("hot")["data"]] == ["rising", "busy", "big", "quiet"]  # grew by 60, 5, 0
+    assert asked == ["/", "/trending", "/", "/hot", "/"]
+    out = ss.browse("trending", page=1, per_page=2)
+    assert [r["slug"] for r in out["data"]] == ["big", "quiet"] and out["pagination"]["total"] == 4 and out["pagination"]["hasMore"] is False
+    # a page that still carries its own list is taken as it is
+    monkeypatch.setattr(ss, "_get", lambda path, params=None, **k: (200, full))
+    assert [r["slug"] for r in ss.browse("trending")["data"]] == ["big", "rising", "busy", "quiet"]
+
+
 def test_curated_live():
     out = ss.curated()
     assert out["totalOwners"] >= len(out["data"]) > 10

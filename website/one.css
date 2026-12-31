@@ -120,7 +120,7 @@ a.link, .prose a, .doc a:not(.btn) { text-decoration-color: color-mix(in srgb, v
 .world .w-cap h1 { padding-bottom: 0.14em; }
 
 /* ---- the home tour, said in AFH One: the 3D place is the stage; what is said on it is glass cards and white keys ---- */
-:root { --rc: #3fcf8e; --good: #18a664; }
+:root { --rc: #ff5f4e; --good: #18a664; }
 :root[data-theme="dark"] { --good: #3fcf8e; }
 .oh-live { position: relative; display: flex; align-items: center; gap: 13px; padding: 15px 16px 17px; border-radius: 22px; overflow: hidden; background: var(--surface); box-shadow: var(--glass); }
 .oh-ring { position: relative; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); }

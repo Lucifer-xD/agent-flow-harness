@@ -2,6 +2,24 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.86.0 (2026-12-31) Rafiq has a look of his own
+
+- **A new first look.** Rafiq is now an ink stone with an open face, bone-white eyes and a crest: three strands in the colours of AFH's mark, each ending in a point. The green box with a screen is still there as "Classic", one tap away in Look.
+- **His crest says what he is doing.** It is still when he is awake. Its points swell in turn while he thinks, a light runs along it while he works, it rises when he waits for you and drops when he sleeps. When a job of his ends he hops and its strand beats once.
+- **No more three dots.** The dots and the scan line on his screen are gone. While he works, the sign on the plate under him is AFH's own mark, working. A look that keeps its screen thinks in the same mark.
+- **His colour.** His page takes the colour of his crest: your bubble, "Seen" and the accents. A body you coloured yourself keeps its own colour.
+- **His name, drawn.** Over an empty chat and at the foot of his menu: the word رفيق with its dots in the mark's colours, always beside AFH's mark. It shows while he keeps the name he came with.
+- **Nothing you chose is lost.** A colour, a body, a character or a picture you picked stays as it is. Only a look nobody touched becomes the new one. The tuft and the antenna are gone from "On top": the crest stands where they did.
+- **19 characters.** Classic joins them. Fourteen wear the crest; the cat, the bunny, the bear, the devil and the angel keep what they had.
+- **In the terminal.** His three points stand before his name in `/tasks`, `/own` and `afh tasks`.
+- **Fixed: the skills store's Trending and Hot.** skills.sh stopped sending those two lists ready-made, so both pages failed with "page layout changed". AFH now orders them itself from the installs of each week.
+
+## Phone app 3.9.0 (2026-12-31) Rafiq's new look on the phone
+
+- **The same look, drawn for the phone.** The stone, the crest and what it says, the colours of his page, his drawn name, and AFH's mark on his plate while he works.
+- **His own sign on notifications.** On Android, what Rafiq says carries his small sign: the three points over his head. An iPhone always shows the app's icon there.
+- His new first look arrives once the AFH where Rafiq lives is 1.86.0.
+
 ## 1.85.0 (2026-12-15) Rafiq sends you files, and two accounts on one app
 
 - **Files reach his chat.** Ask Rafiq for a song, a video, a PDF or anything else as a file, and it arrives in his chat: a song with a player, a video that plays, a picture, and a button that saves any of them. Before, what Claude Code sent went only to the Claude app, and on a direct model he had no way to send a file at all. It works in both.

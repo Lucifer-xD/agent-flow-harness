@@ -755,20 +755,47 @@ def test_tool_only_steps_join_the_answer_bubble():
 
 def test_the_agents_look_is_kept_checked_and_merged(home):
     p = peers.profile()
-    assert p["look"]["eyes"] == "pill" and p["look"]["met"] is False
+    assert p["look"]["eyes"] == "round" and p["look"]["extra"] == "strands" and p["look"]["met"] is False
     peers.set_profile(look={"body": "#22C08A", "eyes": "happy", "extra": "rocket", "accent": "red", "met": True, "evil": 1})
     look = peers.profile()["look"]
     assert look["body"] == "#22c08a" and look["eyes"] == "happy" and look["met"] is True
-    assert look["extra"] == "tuft" and look["accent"] == "" and "evil" not in look  # unknown values and keys are dropped
-    # a look kept by an AFH before 1.45 gets today's first colours and crest; colours the user chose stay
+    assert look["extra"] == "strands" and look["accent"] == "" and "evil" not in look  # unknown values and keys are dropped
+    # a look kept by an AFH before 1.45 gets the first colours of the look that followed it, and the crest; colours the user chose stay
     old = peers.clean_look({}, {**peers.LOOK, "body": "#8b7bff", "body2": "#ff8fc8", "extra": "spark"})
-    assert (old["body"], old["body2"], old["extra"]) == (peers.LOOK["body"], peers.LOOK["body2"], "tuft")
+    assert (old["body"], old["body2"], old["extra"]) == ("#3fcf8e", "#1f9d6b", "strands")
     assert peers.clean_look({"body": "#8b7bff"}, look)["body2"] == look["body2"]
     peers.set_profile(look={"tint": "strong"})  # a later change keeps the rest
     look = peers.profile()["look"]
     assert look["tint"] == "strong" and look["eyes"] == "happy"
     peers.set_profile(name="Nour")
     assert peers.profile()["look"]["tint"] == "strong"
+
+
+def test_the_first_look_of_1_86_replaces_only_a_look_nobody_chose():
+    old = {"body": "#3fcf8e", "body2": "#1f9d6b", "face": "plate", "eyes": "pill", "mouth": "smile", "extra": "tuft", "shape": "pebble",
+           "kind": "box", "wear": "none", "tint": "strong", "met": True}
+    new = peers.clean_look(old)   # as it is read from a file an older AFH kept
+    assert all(new[k] == peers.LOOK[k] for k in ("body", "body2", "face", "eyes", "mouth", "extra", "shape", "kind", "wear"))
+    assert (new["body"], new["shape"], new["extra"], new["face"]) == ("#34312f", "stone", "strands", "bare")
+    assert new["tint"] == "strong" and new["met"] is True and new["gen"] == peers.LOOK["gen"]   # the rest of what it kept stays
+    assert peers.clean_look(new) == new   # and it is not changed again
+    # one thing chosen is enough for the whole look to stay; only the tuft and the antenna give way to the crest
+    blue = peers.clean_look({**old, "body": "#5aa9ff"})
+    assert (blue["body"], blue["face"], blue["shape"], blue["eyes"], blue["extra"]) == ("#5aa9ff", "plate", "pebble", "pill", "strands")
+    wired = peers.clean_look({**old, "extra": "antenna"})
+    assert (wired["body"], wired["face"], wired["shape"], wired["extra"]) == ("#3fcf8e", "plate", "pebble", "strands")
+    assert peers.clean_look({**old, "preset": "zizo"})["face"] == "plate"
+    # the old look chosen again from the gallery is a choice, and stays
+    classic = peers.clean_look({**old, "extra": "strands", "preset": "classic", "gen": peers.LOOK["gen"]})
+    assert (classic["body"], classic["face"], classic["shape"]) == ("#3fcf8e", "plate", "pebble")
+    # a look with nothing kept, or one written by this AFH, is today's
+    assert peers.clean_look({})["shape"] == "stone" and peers.clean_look(None)["extra"] == "strands"
+    # the colour that stands for him: his crest's over a body with no colour of its own, else his body's; his accent first
+    assert peers.look_colour(peers.LOOK) == peers.RAFIQ_COLOUR[0] == "#ff5f4e"
+    assert peers.look_colour({**peers.LOOK, "body": "#5aa9ff"}) == "#5aa9ff"
+    assert peers.look_colour({**peers.LOOK, "body": "#8a8f98"}) == "#ff5f4e"
+    assert peers.look_colour({**peers.LOOK, "extra": "none"}) == "#34312f"
+    assert peers.look_colour({**peers.LOOK, "accent": "#123456"}) == "#123456"
 
 
 def test_steps_say_what_they_touched_but_never_typed_text():

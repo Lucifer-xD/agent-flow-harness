@@ -316,6 +316,8 @@ class Notify {
             importance: ask || loud ? Importance.high : Importance.defaultImportance,
             priority: ask || loud ? Priority.high : Priority.defaultPriority,
             styleInformation: BigTextStyleInformation(body),
+            // what Rafiq says carries his own small sign; everything else carries AFH's mark
+            icon: channel == 'rafiq' ? 'ic_rafiq' : null,
             color: color ?? const Color(0xFFFF5A3C),
             actions: ask
                 ? [

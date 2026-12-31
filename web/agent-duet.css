@@ -30,6 +30,10 @@
   --hi: color-mix(in srgb, var(--c1) 78%, #000);
   --ok: #1f9d62; --warn: #b97a06; --bad: #d14a3d;
 }
+/* his own colour since 1.86 is his crest's middle strand. On the page it is said in the identity's exact tones, not a mix:
+   your messages a warm paper, and one text tone that reads on each ground (5 : 1 on light, 8.4 : 1 on dark) */
+.ag-app.du[data-crest="1"] { --mine: #3a2018; --mine-ink: #ffe2d5; --hi: #ff8a5c; }
+:root[data-theme="light"] .ag-app.du[data-crest="1"] { --mine: #ffe4d6; --mine-ink: #4d1b09; --hi: #bc3b15; }
 .ag-app.du[data-desk="1"] { --deskw: 360px; }
 /* Look → Paper: the ground takes a little of his colour */
 .ag-app.du[data-tint="soft"] { --bg: color-mix(in srgb, var(--c1) 2.5%, #0d0d0c); }
@@ -79,6 +83,8 @@
 .du .du-orb .rq-body:active { cursor: pointer; }
 .du .du-orb .rq-own { width: 100%; height: 100%; }
 .ag-app.du[data-gl=""] .du-orb .rq-body { width: 84%; translate: -50% -50%; }
+/* with his crest he sits a little lower in his round, so the whole crest is inside it */
+.ag-app.du[data-top="strands"]:not([data-gl=""]) .du-orb .rq-body { width: 136%; translate: -50% -37%; }
 .ag-app.du.in .du-orb .rq-body { animation: none; }
 .ag-app.du.in .du-orb { animation: rq-pop2 0.7s var(--spring) both 0.3s; }
 .du-orb:hover { transform: scale(1.06); }
@@ -455,10 +461,10 @@
 .du-dr-home span, .du-dr-list span:not(.ico) { display: flex; flex-direction: column; min-width: 0; }
 .du-dr-home b, .du-dr-list b { font-weight: 560; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .du-dr-home small, .du-dr-list small { font-size: 12.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.du-dr-f { margin-top: auto; padding-top: 12px; }
+.du-dr-f { margin-top: auto; padding-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .du-dr-f button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 10px; border-radius: 20px; background: var(--he); font-weight: 560; font-size: 14px; transition: background 0.2s; }
 .du-dr-f button:hover { background: var(--he2); }
-.du-dr-f svg { width: 17px; height: 17px; }
+.du-dr-f button svg { width: 17px; height: 17px; }
 .du-dr-f .ico { display: grid; }
 
 /* ---- his computer: a panel on the right ---- */
@@ -504,6 +510,7 @@
 .du-plate:hover { background: var(--he); }
 .du-plate i { width: 13px; height: 13px; flex: none; display: grid; color: var(--mut); }
 .du-plate i svg { width: 100%; height: 100%; }
+.du-plate i.mk { width: 22px; height: 13px; }   /* the AFH mark, working, while he works */
 .du-plate span { overflow: hidden; text-overflow: ellipsis; }
 .du-plate time { font: 500 11.5px var(--txt); color: var(--mut); font-variant-numeric: tabular-nums; }
 .du-plate.warn, .du-plate.warn i { color: var(--warn); }
