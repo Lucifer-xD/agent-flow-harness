@@ -162,4 +162,8 @@ const shotsEn = <String, String>{
       'Make me an animated sign-in page',
   'بعتّها لجلسة على الكمبيوتر، ورجعتلك بتلات اتجاهات. اختار اللي يعجبك من هنا.':
       'I sent it to a session on the computer and came back with three directions. Pick the one you like here.',
+  'إيكو': 'Echo',
+  'روبوت نحاسي هادي': 'a quiet copper robot',
+  'Preference: عايزني أبقى اسمي إيكو وأتكلم رسمي': 'Preference: wants me to be called Echo and to talk formally',
+  'Decision (2026-12-20): شكلي روبوت نحاسي هادي': 'Decision (2026-12-20): my look is a quiet copper robot',
 };

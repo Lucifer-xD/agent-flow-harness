@@ -2,6 +2,22 @@
 
 Every desktop and phone release. The same list is at [agentflowharness.com/changelog](https://agentflowharness.com/changelog).
 
+## 1.88.0 (2027-01-01) Back to the original
+
+Rafiq's face, colours, name, page and way of talking each go back to how he came, on their own. Until now there was one key at the bottom of his Look page, and it left his name and what he remembered of himself where they were.
+
+- **Back to the original.** On top of his Look page and in Settings → Start over. Tick what goes back: face and body, colours, name, his chat page, the way he talks, and what he kept about who he was. The rest of him stays: your conversation, what he knows about you, his routines, his apps and his model.
+- **His page says what is not as he came.** A strip on top of Look names the parts you changed, before you open anything.
+- **What he remembers of it goes too, line by line.** The lines of his memory that speak of his name or his look are listed, each with its own tick. Untick one to keep it. Nothing else in his memory is touched.
+- **He is told.** A line in his chat says what went back, and he stops speaking and signing as the character he was.
+- **Ask him.** "Go back to your own name" in his chat works: he puts that one part back himself.
+- A picture of his own is kept nowhere else, and the dialog says so before it goes.
+
+## Phone app 4.1.0 (2027-01-01) Back to the original
+
+- **Back to the original, on the phone.** A card on Rafiq's settings page while something about him is not as he came, and a row under Start over. The same ticks: face and body, colours, name, his chat page, the way he talks, and the lines he kept about it.
+- Needs AFH 1.88 on the computer or server Rafiq lives on.
+
 ## 1.87.0 (2026-12-31) One scene on the computer
 
 The Windows and Mac app takes the home and the look of the new phone app. The other interfaces (Onyx, Pebble, Studio) stay as they were.

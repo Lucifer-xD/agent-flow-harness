@@ -28,7 +28,7 @@ import 'providers.dart';
 
 /// The version shown in the menu and on this page. test/version_test.dart holds it to pubspec.yaml: it once stayed
 /// at 3.0.1 through eight releases.
-const appVersion = '4.0.0';
+const appVersion = '4.1.0';
 
 void openWeb(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 

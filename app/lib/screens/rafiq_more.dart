@@ -14,6 +14,7 @@ import '../ui/motion.dart';
 import 'account.dart';
 import 'claude_setup.dart';
 import 'rafiq.dart';
+import 'rafiq_original.dart';
 
 void _oops(BuildContext context, Object e) => toast(context, e is ApiError ? e.message : '$e', bad: true);
 
@@ -412,6 +413,17 @@ List<Widget> rafiqCompanionSections(BuildContext context, Color accent) {
     Head(t('Start over')),
     Group(
       children: [
+        if (r.original != null)
+          Tile(
+            t('Back to the original'),
+            sub: r.notOriginal.isEmpty
+                ? t('His name, face, colours and page are as he came. Nothing to put back.')
+                : t('His name, face, colours, page and what he kept about them: put any back on its own. Your conversation and what he knows about you stay.'),
+            subMax: 4,
+            icon: LucideIcons.undo2,
+            arrow: r.notOriginal.isNotEmpty,
+            onTap: () => openRafiqOriginal(context, accent),
+          ),
         Tile(t('Reset its browser'), sub: t('Signs {}\'s browser out of every site and clears its cookies and history.', r.name), subMax: 3, icon: LucideIcons.globe, onTap: () async {
           if (!await confirm(context, t('Reset its browser?'), t('{} is signed out of every site in its browser. Your own browser is not touched.', r.name), t('Reset'))) return;
           try {

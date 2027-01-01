@@ -1728,6 +1728,110 @@ def set_profile(**fields: Any) -> dict:
     return profile()
 
 
+# ---- back to the original, one part at a time ------------------------------------------------------------------
+# The user made him someone else (a name, a face, colours, a way of talking) and wants one part of that undone without
+# starting him over. Each part goes back on its own. "memory" is what he holds about being that someone: the words under
+# his name, and the lines of his memory that speak of his own name and look. A note in his conversation tells him what
+# is gone, so he does not go on answering as a character whose face is no longer there.
+ORIGINAL = {  # a part of his look -> the Look keys it owns (name, voice and memory are not Look keys)
+    "face": (*_FACE_KEYS, "wear2", "persona", "preset", "avatar", "character", "moves"),
+    "colours": ("body", "body2", "wear2", "accent", "mine", "reply"),
+    "page": ("tint", "bubbles", "talk", "work", "text", "hero", "motion"),
+}
+ORIGINAL_PARTS = ("face", "colours", "name", "page", "voice", "memory")
+PART_LABELS = {"face": "face and body", "colours": "colours", "name": "name", "page": "page", "voice": "way of talking",
+               "memory": "what he kept about it"}
+# a line of his memory that speaks of himself: he writes his memory in the first person, so "my name" is his own name
+_SELF_LINE = re.compile(
+    r"\b(?:my|rafiq'?s|the (?:agent|assistant)'?s)\s+(?:own\s+|new\s+|current\s+)?(?:name|look|looks|face|avatar|appearance|character|body|"
+    r"colou?rs?|picture|outfit|costume|persona)\b"
+    r"|\bme\s+to\s+(?:look|be\s+(?:called|named|drawn)|appear|dress)\b|\b(?:look|looks|dressed)\s+like\b.*\bme\b|\bme\b.*\blook(?:s)?\s+like\b"
+    r"|\u0627\u0633\u0645\u064a|\u0634\u0643\u0644\u064a|\u0644\u0648\u0646\u064a|\u0623\u0644\u0648\u0627\u0646\u064a|\u0627\u0644\u0648\u0627\u0646\u064a|\u0635\u0648\u0631\u062a\u064a"
+    r"|\u0634\u062e\u0635\u064a\u062a\u064a|\u0633\u0645\u0651?\u0627\u0646\u064a|\u064a\u0646\u0627\u062f\u064a\u0646\u064a|\u064a\u0633\u0645\u064a\u0646\u064a", re.I)
+_NAMED_ME = re.compile(r"(?:[Cc]all(?:s|ed|ing)?|[Nn]amed?|[Nn]ames|[Rr]enamed?) me [\"\u201c'\u00ab]?[A-Z\u0600-\u06FF]")  # "calls me Echo", never "calls me at night"
+
+
+def self_lines(engine: "Engine", p: dict | None = None) -> list[str]:
+    """The lines of his memory that speak of who he is to look at: his own name, face and colours, and any that say the
+    name or the character he goes by now. They are offered to the user to forget; nothing leaves the memory by this alone."""
+    p = p or profile()
+    words = [p["name"]] if p["name"] != DEFAULT_NAME else []
+    who = " ".join(str(p["look"].get("character") or "").split())
+    if len(who) >= 4:
+        words.append(who)
+    said = re.compile("|".join(r"(?<!\w)" + re.escape(w) + r"(?!\w)" for w in words), re.I) if words else None
+    return [f for f in memory_facts(engine) if _SELF_LINE.search(f) or _NAMED_ME.search(f) or (said and said.search(f))]
+
+
+def original_state(engine: "Engine", p: dict | None = None) -> dict:
+    """Which parts of him are not as he came (`changed`), and the memory lines that speak of who he is now (`lines`)."""
+    p = p or profile()
+    look = p["look"]
+    lines = self_lines(engine, p)
+    differs = lambda part: any(look.get(k) != ({} if k == "moves" else LOOK[k]) for k in ORIGINAL[part] if k != "preset")  # noqa: E731
+    changed = [part for part in ("face", "colours", "page") if differs(part)]
+    if p["name"] != DEFAULT_NAME:
+        changed.append("name")
+    if p["personality"] != DEFAULT_PERSONALITY:
+        changed.append("voice")
+    if look.get("character") or lines:
+        changed.append("memory")
+    return {"changed": [x for x in ORIGINAL_PARTS if x in changed], "lines": lines, "name": DEFAULT_NAME, "voice": DEFAULT_PERSONALITY}
+
+
+def back_to_original(engine: "Engine", parts: Any, forget: Any = None, by: str = "user") -> dict:
+    """Put `parts` of him back to how he came. `forget`: the memory lines to let go with the "memory" part (only lines that
+    self_lines offers; None = all of them). Returns what really changed and what was forgotten."""
+    want = {str(x) for x in parts} if isinstance(parts, (list, tuple, set)) else set()
+    parts = [x for x in ORIGINAL_PARTS if x in want]
+    if not parts:
+        raise ValueError("Say which part goes back: " + ", ".join(ORIGINAL_PARTS))
+    p = profile()
+    was = original_state(engine, p)
+    patch: dict[str, Any] = {k: ({} if k == "moves" else LOOK[k]) for part in parts for k in ORIGINAL.get(part, ())}
+    if "memory" in parts:
+        patch["character"] = ""
+    gone: list[str] = []
+    if "memory" in parts and was["lines"]:
+        pick = set(was["lines"]) if forget is None else {" ".join(str(x).split()) for x in forget if isinstance(x, str)} & set(was["lines"])
+        if pick:
+            project = str(workspace())
+            items = memmod.facts(engine.read_memory(project))
+            gone = [f for f in items if f in pick]
+            engine.set_memory_facts(project, [f for f in items if f not in pick], by="user" if by == "user" else "agent")
+            for f in gone:
+                companion.forget_unsure(f)
+    fields: dict[str, Any] = {"look": patch} if patch else {}
+    if "name" in parts:
+        fields["name"] = DEFAULT_NAME
+    if "voice" in parts:
+        fields["personality"] = DEFAULT_PERSONALITY
+    new = set_profile(**fields)
+    done = [x for x in parts if x in was["changed"] and (x != "memory" or p["look"].get("character") or gone)]
+    sid = main_thread(engine, create=False) if by == "user" else ""
+    if sid and {"face", "name", "voice", "memory"} & set(done):  # colours and the page need no word: he reads them fresh each turn
+        who = p["look"].get("character") or ""
+        said = []
+        if "name" in done:
+            said.append(f'your name (you are {DEFAULT_NAME} again, no longer "{p["name"]}")')
+        if "face" in done:
+            said.append("your face and body (the built-in ones" + (f'; the character "{who}" is gone' if who else "") + ")")
+        if "voice" in done:
+            said.append(f"the way you talk ({DEFAULT_PERSONALITY})")
+        if "memory" in done:
+            said.append("what you kept about who you were" + (f" ({len(gone)} line{'s' if len(gone) != 1 else ''} of your memory)" if gone else ""))
+        # he reads the whole of it; the user sees one short line, and its parts so each app says them in its own language
+        note = {"id": new_id("msg"), "type": "synthetic", "time": {"created": now_ms()},
+                "text": "[From your page, the user put these back to how you came: " + "; ".join(said) + ". Whatever this conversation says "
+                        "about you being someone else no longer holds: do not speak, sign or act as that character, and do not bring it "
+                        "back unless they ask. No reply is needed to this note.]",
+                "metadata": {"notice": "original", "label": "Back to the original · " + ", ".join(PART_LABELS[x] for x in done), "parts": done}}
+        engine.store.add_message(sid, note)
+        engine.publish(event("session.notice", sid, kind="original", label=note["metadata"]["label"], message=note))
+    engine.publish(event("agent.identity", None, name=new["name"]))
+    return {"done": done, "forgotten": gone}
+
+
 def persona(engine: "Engine") -> str:
     p = profile()
     more = f"\n\nThe user's standing instructions for you:\n{p['instructions']}" if p["instructions"].strip() else ""
@@ -2173,7 +2277,8 @@ def _bubble(m: dict) -> dict | None:
             return {"id": m["id"], "role": "note", "kind": "task", "text": str(m["metadata"]["label"]), "at": at,
                     "task": {"title": old.group(3)[:300], "state": {"is waiting for an answer": "waiting", "finished": "done", "failed": "failed"}.get(old.group(2), "stopped")}}
         return {"id": m["id"], "role": "note", "text": str(m["metadata"]["label"]), "at": at,
-                **({"kind": notice} if notice in ("health", "lesson", "memory", "people") else {})}
+                **({"kind": notice} if notice in ("health", "lesson", "memory", "people", "original") else {}),
+                **({"parts": [x for x in m["metadata"].get("parts") or [] if x in ORIGINAL_PARTS]} if notice == "original" else {})}
     if kind == "compaction":  # older messages folded into its notes: the user can read the notes
         meta = m.get("metadata") or {}
         return {"id": m["id"], "role": "note", "kind": "fold", "text": f"Folded {int(meta.get('compacted') or 0)} older messages into its notes", "at": at,
@@ -2272,7 +2377,8 @@ def chat_view(engine: "Engine") -> dict:
                            "memory": memory_facts(engine), "memoryMax": memmod.RAFIQ_MAX_FACTS, "projects": projects_view(engine), "routines": routines(), "checkin": checkin_time(), "browser": _browser_open(sid),
                            "abilities": abilities(engine), "triggers": triggers.listed(), "channels": channels.public(),
                            "companion": companion.settings(), "unsure": [f for f in out_unsure(engine)], "quiet": companion.quiet_now(),
-                           "brief": companion.settings()["brief"], "desk": _desk_view(), "initiative": _initiative_view(engine)}
+                           "brief": companion.settings()["brief"], "desk": _desk_view(), "initiative": _initiative_view(engine),
+                           "original": original_state(engine, p)}
     if not sid:
         out["board"] = board(engine, [], [], [], [], False)
         return out
@@ -3123,8 +3229,10 @@ async def companion_call(engine: "Engine", what: str, body: dict) -> dict:
             if str(body.get("confirm") or "") != "reset":
                 raise ValueError("Say confirm: reset to start over")
             await companion.reset_all(engine, apps=bool(body.get("apps", True)))
+        elif part == "original":  # a part of who he is, back to how he came (name, face, colours...): the rest of him stays
+            back_to_original(engine, body.get("parts"), body.get("forget") if isinstance(body.get("forget"), list) else None)
         else:
-            raise ValueError("Reset what: browser or all")
+            raise ValueError("Reset what: browser, original or all")
     else:
         raise KeyError(what)
     return chat_view(engine)
@@ -3543,7 +3651,8 @@ class IdentityTool:
             "Actions: `show` (your name and look now), `change` (any of: name; character, a few words on who you are now; picture, a "
             "real picture that becomes your face; avatar, an SVG you draw; look, an object with any of " +
             ", ".join(k for k in LOOK if k not in ("met", "avatar", "character", "gen")) +
-            "), `reset` (the built-in face and colours, keeping your name unless you give one).\n"
+            "), `reset` (the built-in face and colours, keeping your name unless you give one; with `parts`, only those go back to "
+            "how you came: " + ", ".join(ORIGINAL_PARTS) + ". `voice` is the way you talk, `memory` what you kept about who you were).\n"
             "To look like someone or something that really exists (a person, a character from a film, a game or a show, an animal, "
             "a place, a thing), always use `picture`, never a drawing: a drawing is never really them. Give `picture` the best you "
             "have: the path of a picture the user sent you; or the direct address of a picture you found (search the web or use "
@@ -3558,6 +3667,8 @@ class IdentityTool:
             "properties": {
                 "action": {"type": "string", "enum": ["show", "change", "reset"]},
                 "name": {"type": "string", "description": "change / reset: a new name, if the user gave one."},
+                "parts": {"type": "array", "items": {"type": "string", "enum": list(ORIGINAL_PARTS)},
+                          "description": "reset: only these parts go back to how you came (\"go back to your real name\" is [\"name\"]). Leave out for the face, colours and page together."},
                 "character": {"type": "string", "description": "change: who you are now in a few words, under 60 characters (\"a sleepy orange cat\")."},
                 "picture": {"type": "string", "description": "change: a real picture as your face: an https address of the picture itself, the path of a picture file, or the full name of who or what to look like."},
                 "avatar": {"type": "string", "description": "change: the whole <svg viewBox=\"0 0 120 120\">…</svg> of a face you draw yourself."},
@@ -3584,6 +3695,19 @@ class IdentityTool:
                               + (f"\nYour face does not move yet in: {', '.join(still)}. Give `moves` for them (change), chosen for who you are."
                                  if still else ""))
         name = " ".join(str(input.get("name") or "").split())[:40] or None
+        if action == "reset" and input.get("parts"):
+            raw = input["parts"] if isinstance(input["parts"], list) else [input["parts"]]
+            if not [x for x in raw if x in ORIGINAL_PARTS]:
+                return ToolResult("parts: any of " + ", ".join(ORIGINAL_PARTS) + ".", is_error=True)
+            done = back_to_original(self.engine, raw, forget=[], by="agent")["done"]
+            if name and "name" not in raw:
+                set_profile(name=name)
+                self.engine.publish(event("agent.identity", None, name=name))
+            left = self_lines(self.engine)
+            return ToolResult(("Back to how you came: " + ", ".join(PART_LABELS[x] for x in done) + ". The user sees it now." if done
+                               else "Those were already as you came: nothing changed.")
+                              + ("\nThese lines of your memory still speak of who you were. Remove each one that no longer holds, with the "
+                                 "memory tool:\n" + "\n".join(f"- {f}" for f in left) if "memory" in raw and left else ""))
         if action == "reset":
             look = {**LOOK, "met": True, "moves": {}}
             set_profile(name=name, look=look)

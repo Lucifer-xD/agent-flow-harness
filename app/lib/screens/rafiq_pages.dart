@@ -27,6 +27,7 @@ import 'rafiq.dart';
 import 'pick.dart';
 import 'rafiq_more.dart';
 import 'rafiq_office.dart';
+import 'rafiq_original.dart';
 
 void _oops(BuildContext context, Object e) {
   if (context.mounted) toast(context, e is ApiError ? e.message : '$e', bad: true);
@@ -1903,6 +1904,7 @@ class RafiqSettingsPage extends StatelessWidget {
       return ListView(
         padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 30 + MediaQuery.paddingOf(context).bottom),
         children: [
+          RafiqNotOriginal(accent: accent),
           Group(
             children: [
               Tile(

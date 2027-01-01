@@ -42,6 +42,7 @@ import 'rafiq_day.dart';
 import 'scene.dart';
 import 'rafiq_more.dart';
 import 'rafiq_office.dart';
+import 'rafiq_original.dart';
 import 'rafiq_people.dart';
 import 'rafiq_vault.dart';
 
@@ -1163,6 +1164,8 @@ class _Chat extends StatelessWidget {
           );
         } else if (kind == 'lesson') {
           items.add(_Lesson('${m['text'] ?? ''}', key: ValueKey('n${m['id']}')));
+        } else if (kind == 'original') {
+          items.add(_NoteLine(originalNote(m), kind: kind, key: ValueKey('n${m['id']}'))); // its parts, named in this phone's language
         } else {
           items.add(_NoteLine('${m['text'] ?? ''}', kind: kind, key: ValueKey('n${m['id']}')));
         }

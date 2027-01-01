@@ -494,6 +494,60 @@ void main() {
     await shot(tester, 'rafiq-mem', () => const RafiqScreen(page: 4));
   });
 
+  // back to the original, one part at a time: while he is someone else his settings page says what is not as he came,
+  // and the sheet has a tick for each of those parts and for each line he kept about it
+  testWidgets('rafiq-original', (tester) async {
+    seed();
+    void echo() => Rafiq.i.view = {
+      ...Rafiq.i.view,
+      'profile': {
+        'name': x('إيكو'),
+        'personality': 'pro',
+        'look': {'kind': 'robot', 'body': '#c8794a', 'body2': '#7a4324', 'accent': '#e08a4f', 'mine': '#3a2a20', 'extra': 'none', 'wear': 'headphones', 'preset': '', 'character': x('روبوت نحاسي هادي')},
+      },
+      'original': {
+        'changed': ['face', 'colours', 'name', 'voice', 'memory'],
+        'lines': [x('Preference: عايزني أبقى اسمي إيكو وأتكلم رسمي'), x('Decision (2026-12-20): شكلي روبوت نحاسي هادي')],
+        'name': 'Rafiq',
+        'voice': 'funny',
+      },
+    };
+    echo();
+    await shot(tester, 'rafiq-original-page', () => const RafiqScreen(page: 5), then: () async {
+      expect(find.text(t('Not as he came')), findsOneWidget);
+    });
+    echo();
+    await shot(tester, 'rafiq-original', () => const RafiqScreen(page: 5), then: () async {
+      await tester.tap(find.text(t('Put back')));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 150));
+      }
+      expect(find.text(t('Put back these {} parts', 4)), findsOneWidget); // every part that changed but the way he talks
+      expect(find.text(t('As he came')), findsOneWidget); // his chat page was never touched
+      await tester.tap(find.text(t('The way he talks')).last);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(t('Put back these {} parts', 5)), findsOneWidget);
+      await tester.tap(find.text(t('The way he talks')).last); // and back, so the picture is the sheet as it opens
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(t('Put back these {} parts', 4)), findsOneWidget);
+    });
+    // as he came: the card is gone and the row under Start over says so
+    void asHeCame(List<String> changed) => Rafiq.i.view = {
+      ...Rafiq.i.view,
+      'profile': {'name': x('رفيق'), if (changed.isNotEmpty) 'personality': 'pro'},
+      'companion': <String, dynamic>{},
+      'original': {'changed': changed, 'lines': <String>[], 'name': 'Rafiq', 'voice': 'funny'},
+    };
+    for (final (name, changed) in [('rafiq-original-over', ['voice']), ('rafiq-original-none', <String>[])]) {
+      asHeCame(changed);
+      await shot(tester, name, () => const RafiqScreen(page: 5), then: () async {
+        expect(find.text(t('Not as he came')), changed.isEmpty ? findsNothing : findsOneWidget);
+        await tester.scrollUntilVisible(find.text(t('Reset its browser')), 300, scrollable: find.byType(Scrollable).first);
+        expect(find.text(t('Back to the original')), findsOneWidget);
+      });
+    }
+  });
+
   // his places: Tasks (what waits for you with its answers, what he is on, what is planned, what is done), Made, a
   // task opened, and the drawer with every page of his
   testWidgets('rafiq-tasks', (tester) async {

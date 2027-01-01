@@ -3288,6 +3288,8 @@ export function openAgent(ctx, opts = {}) {
     };
     return [
       old ? el("p.ac-fine.warn.st", `${homeName()} runs an older AFH: the look shows here but is kept only after you update it there.`) : null,
+      notOriginal().length ? el("div.ag-orig.st", el("span", el("b", "Not as he came"), originalChips()),
+        el("button.ac-ghost", { type: "button", on: { click: openOriginal } }, ico("undo"), "Back to the original…")) : null,
       el("div.rq-lbl.st", "Characters"),
       el("p.ac-fine.st", "Each one is a body, what it wears and a personality of its own: how it moves when nothing is going on and how it reacts. Your name for it stays."),
       el("div.rq-casts.st", CHARACTERS.map((c, i) => {
@@ -3328,9 +3330,11 @@ export function openAgent(ctx, opts = {}) {
         el("div.rq-choices.st", rows.map(([key, label, opts]) => el("div.ac-choice", el("span", label),
           el("div.ac-seg", opts.map(([v, t]) => el(`button${l[key] === v ? ".on" : ""}`, { type: "button", on: { click: () => { setLook({ [key]: v, preset: "" }); if (key === "persona") R.idle(PERSONAS[v].idle[0]); } } }, t))))))]),
       el("div.ac-look-foot.st",
-        el("button.ac-ghost", { type: "button", on: { click: async () => {
-          if (await confirmDialog({ title: "Back to the first look?", body: "The colours, body and page go back to how they came.", confirm: "Reset" })) { colourRev++; setLook({ ...LOOK, met: true }); }
-        } } }, ico("undo"), "Reset the look")),
+        chat?.original ? el("button.ac-ghost", { type: "button", disabled: !notOriginal().length, on: { click: openOriginal } }, ico("undo"), "Back to the original…")
+          // where he lives runs an older AFH: the look alone, from here
+          : el("button.ac-ghost", { type: "button", on: { click: async () => {
+            if (await confirmDialog({ title: "Back to the first look?", body: "The colours, body and page go back to how they came.", confirm: "Reset" })) { colourRev++; setLook({ ...LOOK, met: true }); }
+          } } }, ico("undo"), "Reset the look")),
     ];
   };
   const homeRow = (id, nm, state, text) => el(`button.ac-home${(over?.home || "self") === id ? ".on" : ""}`, { type: "button", dataset: { state },
@@ -3514,6 +3518,77 @@ export function openAgent(ctx, opts = {}) {
       el("small.ac-fine", `Its browser: ${health.browser === "on" ? "open" : "closed until it needs it"}`),
       (health.issues || []).filter((i) => i.key === "model").map((i) => el("p.ac-fine.warn", `Its model keeps failing: ${i.value}`)));
   };
+  // ---- back to the original, one part at a time (peers.back_to_original) ----
+  // The user made him someone else and wants a part of that undone without starting him over: his face, his colours, his
+  // name, his page, the way he talks, and what he kept about being that someone. The engine says which parts are not as
+  // he came (chat.original.changed) and which lines of his memory speak of him; each is a tick here, nothing goes unseen.
+  const ORIGINAL_PARTS = [["face", "Face and body"], ["colours", "Colours"], ["name", "Name"], ["page", "His chat page"], ["voice", "The way he talks"], ["memory", "What he kept about it"]];
+  /** The parts of him that are not as he came, as small labels (empty when he is the original, or where he lives cannot say). */
+  const notOriginal = () => { const c = chat?.original?.changed || []; return ORIGINAL_PARTS.filter(([k]) => c.includes(k)); };
+  const originalChips = () => el("span.orig-chips", notOriginal().map(([, label]) => el("i", label)));
+  const openOriginal = () => {
+    const o = chat?.original;
+    if (!o) return;
+    const l = L(), changed = new Set(o.changed || []);
+    const on = new Set([...changed].filter((k) => k !== "voice")); // the way he talks is not his look: theirs to tick
+    const lines = new Map((o.lines || []).map((t) => [t, true]));
+    const pic = (L_) => { const src = L_.avatar ? "" : portraitOf(L_, -0.3); return src ? el("img", { src, alt: "", draggable: false }) : avatar(L_); };
+    const first = { ...LOOK, met: true };
+    const tone = (L_) => L_.accent || pageColours(L_)[0];
+    const dots = (cols) => el("span.orig-dots", [...new Set(cols.filter(Boolean))].map((c) => el("i", { style: { background: c } })));
+    const to = (...what) => el("span.orig-to", ico("chev"), ...what);
+    const bits = (list) => list.filter(Boolean).map((t, i) => [i ? el("i.orig-sep", "·") : null, el("span", { dir: "auto" }, t)]);
+    const moodName = (v) => (MOODS.find((x) => x[0] === v) || MOODS[0])[1];
+    const now = {
+      face: bits([l.avatar ? (PICTURE.test(l.avatar) ? "His own picture" : "A face he drew") : (CHARACTERS.find((c) => c.id === l.preset)?.name || "A body you shaped"), l.character]),
+      colours: bits(["His body, the page and the messages"]),
+      name: bits([name()]),
+      page: bits(CHOICES[1][1].filter(([k]) => l[k] !== LOOK[k]).map(([, label]) => label)),
+      voice: bits([moodName(mood())]),
+      memory: bits([l.character ? `“${l.character}” under his name` : "", lines.size ? (lines.size === 1 ? "One line of his memory" : `${lines.size} lines of his memory`) : ""]),
+    };
+    const side = {
+      face: el("span.orig-pics", pic(l), ico("chev"), pic(first)),
+      colours: el("span.orig-pics", dots([l.body, tone(l), l.mine, l.reply]), ico("chev"), dots([LOOK.body, tone(first)])),
+      name: to(el("b", o.name || DEFAULT_NAME)),
+      voice: to(el("b", moodName(o.voice || "funny"))),
+    };
+    const lost = el("p.orig-lost", { hidden: true }, "His own picture is not kept anywhere else: once it goes, it can't be brought back.");
+    const go = el("button.btn.primary", { type: "button" }, "Put back");
+    const kept = el("div.orig-lines", { hidden: true }, el("small", "He forgets the ticked lines. Untick one to keep it."),
+      [...lines.keys()].map((t) => el("label.orig-line", el("input", { type: "checkbox", checked: true, on: { change: (e) => { lines.set(t, e.target.checked); } } }),
+        el("span", { dir: "auto" }, t))));
+    const sync = () => {
+      go.disabled = !on.size;
+      go.textContent = on.size > 1 ? `Put back these ${on.size} parts` : on.size ? "Put back this part" : "Put back";
+      lost.hidden = !(on.has("face") && l.avatar);
+      kept.hidden = !(on.has("memory") && lines.size);
+    };
+    const box = el("div.m-body.orig",
+      el("h2", "Back to the original"),
+      el("p.lead", "Tick what goes back to how he came. The rest of him stays: your conversation, what he knows about you, his routines, his apps and his model."),
+      el("div.orig-rows", ORIGINAL_PARTS.map(([k, label]) => {
+        if (!changed.has(k)) return el("div.orig-row.same", el("span.orig-box"), el("span.orig-text", el("b", label)), el("span.orig-as", "As he came"));
+        const tick = el("input", { type: "checkbox", checked: on.has(k), "aria-label": label,
+          on: { change: (e) => { if (e.target.checked) on.add(k); else on.delete(k); sync(); } } });
+        return [el("label.orig-row", tick, el("span.orig-text", el("b", label), el("small", now[k])), side[k] || null), k === "memory" ? kept : null];
+      })),
+      lost,
+      el("div.actions", el("button.btn.ghost", { type: "button", on: { click: () => m.close() } }, "Cancel"), go));
+    const m = modal(box, { small: true });
+    go.addEventListener("click", async () => {
+      const parts = [...on], forget = on.has("memory") ? [...lines].filter(([, v]) => v).map(([t]) => t) : [];
+      if (!parts.length) return;
+      m.close();
+      clearTimeout(saveTimer); saveTimer = 0; look = null; colourRev++; drafts.name = null; // an unsaved change of the look does not come back over it
+      if (await act(() => api.post("/api/agent/chat/reset", { what: "original", parts, forget }))) {
+        local("afh-agent-look", JSON.stringify(chat?.profile?.look || null));
+        sigs.page = ""; render();
+        toast("He is back as he came", "ok", 4200);
+      }
+    });
+    sync();
+  };
   const resetBox = () => {
     const ask = (what) => { resetAsk = what; sigs.page = ""; render(); };
     const done = (what, text) => act(async () => {
@@ -3523,6 +3598,10 @@ export function openAgent(ctx, opts = {}) {
       return r;
     });
     return [
+      chat?.original ? el("div.ac-reset", el("span", el("b", "Back to the original"),
+        el("small", notOriginal().length ? "His name, face, colours, page and what he kept about them: put any back on its own. Your conversation and what he knows about you stay."
+          : "His name, face, colours and page are as he came. Nothing to put back."), notOriginal().length ? originalChips() : null),
+        el("button.ac-ghost", { type: "button", disabled: !notOriginal().length, on: { click: openOriginal } }, "Choose…")) : null,
       el("div.ac-reset", el("span", el("b", "Reset its browser"), el("small", `Signs ${name()}'s browser out of every site and clears its cookies and history. Your own browser is not touched.`)),
         resetAsk === "browser" ? el("div.rq-line", el("button.ac-ghost", { type: "button", on: { click: () => ask("") } }, "Cancel"),
           el("button.ac-danger", { type: "button", on: { click: () => done("browser", "Its browser is new: signed out everywhere") } }, "Reset the browser"))
@@ -3547,9 +3626,9 @@ export function openAgent(ctx, opts = {}) {
     if (view === "triggers") return [chat?.triggers, chat?.channels, trigRev, trigForm?.kind, homeName(), name(), Math.floor(Date.now() / 60000)];
     if (view === "tasks") return [boardSig(), [...gone], undo?.id, picked, taskSeg, taskOpen, taskQ, (chat?.routines || []).length, homeName(), statusText(), shapeKey(L()), chat?.jobs, over?.sent, over?.incoming, [...open], chat?.desk, !!chat?.paused, !!shot?.open, name()];
     if (view === "made") return [board().made, name(), homeName(), !remoteHome(), madeKind, madeSort, madeGrid, shapeKey(L())];
-    if (view === "look") { const { body, body2, accent, mine, reply, wear2, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview]; }
+    if (view === "look") { const { body, body2, accent, mine, reply, wear2, ...rest } = L(); return [rest, colourRev, name(), !chat?.profile?.look, preview, chat?.original?.changed]; }
     if (view === "settings") return [over, awake, chat?.profile, chat?.channels, modelLabel(), (chat?.messages || []).filter((b) => b.steps?.length && !b.live).map((b) => b.id),
-      chat?.companion, health, resetAsk, resetApps];
+      chat?.companion, health, resetAsk, resetApps, chat?.original?.changed];
     return null;
   };
   const SUBS = { apps: "Sign it in to an app once and it does things in it for you. Hubs carry thousands more, and any other comes by its address.",

@@ -612,6 +612,18 @@ class Rafiq extends ChangeNotifier {
     return asMap(got['back']);
   }
   Future<void> resetBrowser() => _do('reset', {'what': 'browser'});
+
+  /// Which parts of him are not as he came, and the lines of his memory that speak of who he is now (AFH 1.88 on).
+  /// Null from an older AFH: there is nothing to offer then.
+  J? get original => view['original'] is Map ? asMap(view['original']) : null;
+  List<String> get notOriginal => [for (final x in (original?['changed'] as List? ?? const [])) '$x'];
+
+  /// Parts of him back to how he came: face, colours, name, page, voice, memory. [forget]: the memory lines that go
+  /// with "memory" (only lines his AFH offered are taken).
+  Future<void> backToOriginal(List<String> parts, {List<String> forget = const []}) async {
+    _unsent = {}; // a change of his look that had not left yet does not come back over it
+    await _do('reset', {'what': 'original', 'parts': parts, 'forget': forget});
+  }
   Future<void> resetAll({bool apps = true}) async {
     await _do('reset', {'what': 'all', 'confirm': 'reset', 'apps': apps});
     Settings.i.put('rafiq.name', '', quiet: true);

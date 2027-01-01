@@ -757,6 +757,19 @@ const AR = {
   "Only while it works": "أثناء عمله فقط", "Kept over its replies": "تبقى فوق ردوده", "Soft cards": "بطاقات ناعمة",
   // 1.74: everything in sync, one Rafiq, a face of its own that moves
   "Rafiq": "رفيق",
+  // back to the original, one part at a time (agent.js openOriginal)
+  "Back to the original": "إعادته لأصله", "Back to the original…": "إعادته لأصله", "Not as he came": "ليس كما جاء", "As he came": "كما جاء",
+  "Face and body": "الوجه والجسم", "Colours": "الألوان", "His chat page": "صفحة محادثته", "The way he talks": "طريقة كلامه",
+  "What he kept about it": "ما يتذكّره عن ذلك", "Choose…": "اختر…", "Put back": "إرجاع", "Put back this part": "أرجِع هذا الجزء",
+  "His own picture": "صورته الخاصة", "A face he drew": "وجه رسمه بنفسه", "A body you shaped": "جسم شكّلته أنت",
+  "His body, the page and the messages": "جسمه والصفحة والرسائل", "One line of his memory": "سطر واحد من ذاكرته",
+  "His own picture is not kept anywhere else: once it goes, it can't be brought back.": "صورته الخاصة غير محفوظة في أي مكان آخر: إذا ذهبت فلن تعود.",
+  "He forgets the ticked lines. Untick one to keep it.": "سينسى السطور المحدّدة. أزل العلامة عن أي سطر لتُبقيه.",
+  "His name, face, colours, page and what he kept about them: put any back on its own. Your conversation and what he knows about you stay.": "اسمه ووجهه وألوانه وصفحته وما يتذكّره عنها: أرجِع أي جزء وحده. محادثتكما وما يعرفه عنك يبقيان.",
+  "His name, face, colours and page are as he came. Nothing to put back.": "اسمه ووجهه وألوانه وصفحته كما جاء. لا شيء لإرجاعه.",
+  "Tick what goes back to how he came. The rest of him stays: your conversation, what he knows about you, his routines, his apps and his model.": "حدّد ما يعود كما جاء. الباقي يبقى: محادثتكما، وما يعرفه عنك، ومهامه، وتطبيقاته، ونموذجه.",
+  "He is back as he came": "عاد كما جاء",
+  "Funny": "مرح", "Warm": "ودود", "Professional": "محترف", "Paper": "ورقي", "Its messages": "رسائله",
   "Still": "ثابت",
   "Breathe": "يتنفس",
   "Bob": "يتمايل لأعلى وأسفل",
@@ -843,6 +856,11 @@ const AR = {
 
 // Text with numbers or names in it.
 const AR_PATTERNS = [
+  [/^Put back these (\d+) parts$/, "أرجِع الأجزاء المحدّدة ($1)"], [/^(\d+) lines of his memory$/, "$1 سطور من ذاكرته"],
+  [/^“(.+)” under his name$/, "«$1» تحت اسمه"], 
+  // the line in his chat after it (peers.PART_LABELS): the parts are named in Arabic too
+  [/^Back to the original · (.+)$/, (_, list) => "عاد لأصله · " + list.split(", ").map((x) => ({ "face and body": "الوجه والجسم", colours: "الألوان", name: "الاسم", page: "صفحة محادثته",
+    "way of talking": "طريقة كلامه", "what he kept about it": "ما يتذكّره عن ذلك" }[x] || x)).join("، ")],
   [/^What is safe and can be undone \(looking things up, a draft, a picture, code in a new branch\) (.+) does first and brings back done\. Sending, paying and deleting still follow the rules above\.$/, "الحاجات الأمان اللي ينفع ترجع فيها (بحث، مسودة، صورة، كود في فرع جديد) $1 بيعملها الأول ويجيبهالك خلصانة. الإرسال والدفع والمسح لسه ماشيين بالقواعد اللي فوق."],
   [/^Of its last (\d+) messages of its own you answered (\d+)\. What you let pass, it brings less often\.$/, "من آخر $1 رسايل بدأها لوحده رديت على $2. اللي بتعدّيه بيجيبه أقل."],
   [/^Every 10 minutes\. A site that is down or a run that failed wakes (.+) to find out why and fix what it safely can\. Tell it which ones in the chat\.$/, "كل ١٠ دقايق. موقع واقع أو تشغيل فشل بيصحّي $1 يعرف السبب ويصلّح اللي يقدر عليه بأمان. قوله عليهم في الشات."],
